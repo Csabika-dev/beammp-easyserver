@@ -343,7 +343,7 @@ export default {
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 26 November 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 28 November 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
@@ -383,12 +383,13 @@ export default {
         "All of these are off until the server owner sets them up. Each sends data straight from your computer to that service, under that service's own terms:",
         { ul: [
           "**Discord** (webhooks, bot, chat bridge, join alerts, event ads, weekly recaps): sends the messages you choose to your Discord server. They can include player names, chat, stats, ban reasons and, if you enable it, the server address.",
+          "**Discord members only**: when a player links their BeamMP name with `/link`, the dashboard keeps their Discord user ID, username and roles next to that name, and checks every 15 minutes whether they're still in your Discord. Players can remove the link with `/unlink`; you can remove it on the Config page.",
           "**Notifications** by email (your own mail server), Telegram, ntfy or a custom webhook: the notification text, which can include player names.",
           "**Google Drive copies**: nightly backups go to a folder in your own Google Drive. EasyServer asks only for access to the files it creates itself (the `drive.file` permission), reads your Google account email to show which account is connected, and uses this access only to save, list and restore its backups. It doesn't read your other files, share Google data with anyone, or use it for ads. EasyServer's use of information received from Google APIs follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Disconnect any time in the dashboard or in your Google account.",
           "**VirusTotal mod check** (your own key): sends a fingerprint of each mod file and uploads files VirusTotal hasn't seen before. VirusTotal shares uploaded files with security researchers.",
           "**DuckDNS**: your chosen domain name and your public IP address, so the name keeps pointing at your server.",
           "**Port forwarding (UPnP)**: talks only to your own router.",
-          "**Public status page**: shows the public what you pick: server status, map, mods, events and leaderboards. Online player names and your join address are only shown if you turn them on.",
+          "**Public status page**: shows the public what you pick: server status, map, mods, events and leaderboards. Online player names, a map with where the cars are, and your join address are only shown if you turn them on.",
           "**Raspberry Pi setup**: downloads the system image from raspberrypi.com. The Wi-Fi details you enter are written only to the SD card for the Pi.",
         ] },
       ]],

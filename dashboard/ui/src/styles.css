@@ -392,3 +392,12 @@ kbd{font:600 11px/1 var(--mono);padding:3px 5px;border-radius:5px;border:1px sol
 .badge.none{opacity:.6}
 .recap{background:var(--surface-2);border-radius:10px;padding:10px 14px;line-height:1.7;font-size:14px;overflow-wrap:anywhere}
 .recap b{display:block;margin-bottom:2px}
+
+/* server list look-alike (Config) - always dark, like the game */
+.bmp-list{background:#1b1d22;border:1px solid #333842;border-radius:8px;padding:10px 12px;color:#e6e6e6;font-family:system-ui,sans-serif;overflow:hidden}
+.bmp-row{display:flex;gap:12px;align-items:baseline}
+.bmp-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.bmp-cell{color:#aab0bb;font-size:13px;white-space:nowrap}
+.bmp-desc{margin-top:6px;font-size:13px;color:#c9ccd3;white-space:pre-wrap;overflow-wrap:anywhere}
+.bmp-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.bmp-tags span{background:#2c313b;border-radius:4px;padding:1px 6px;font-size:11px;color:#aab0bb}

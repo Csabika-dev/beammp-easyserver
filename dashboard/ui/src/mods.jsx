@@ -8,11 +8,21 @@ const S = () => L.state();
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const SAFETY = { clean: ["good", "✓ safe"], warning: ["warn", "⚠ check"], unchecked: ["", "not checked yet"] };
 // How long a new player waits for the mods: the download size over the upload speed (or the mod download limit).
+const waitFmt = s => s < 90 ? `${Math.max(1, s)} seconds` : `${Math.round(s / 60)} minutes`;
+// What joining really took: measured by the game plugin, from "joining" to driving.
+function RealWaits({ w }) {
+  if (!w || (!w.joins && !w.gave_up)) return null;
+  const slow = w.joins >= 10 && w.slowest > w.typical * 1.5;
+  return <div className="small" style={{ marginTop: 4 }}>
+    {w.joins > 0 && `Last ${w.days} days: joining took ${waitFmt(w.typical)} for most players${slow ? ` (1 in 10 waited over ${waitFmt(w.slowest)})` : ""}.`}
+    {w.gave_up > 0 && <>{" "}<b style={{ color: w.gave_up * 5 >= w.joins + w.gave_up ? "var(--crit-ink)" : undefined }}>{`${w.gave_up === 1 ? "1 player" : w.gave_up + " players"} left while still loading`}</b>{` (after ${waitFmt(w.gave_up_after)}).`}</>}
+  </div>;
+}
 function JoinTime({ d }) {
-  if (!d.download) return null;
+  if (!d.download) return <RealWaits w={d.waits} />;
   const up = (d.upload_mbit || 0) * 1000, lim = d.limit_kbps || 0;
   const kbps = up && lim ? Math.min(up, lim) : up || lim;
-  if (!kbps) return <div className="small muted" style={{ marginTop: 4 }}>{"Enter your upload speed on the Settings page (Computer load) to see how long joining takes."}</div>;
+  if (!kbps) return <><div className="small muted" style={{ marginTop: 4 }}>{"Enter your upload speed on the Settings page (Computer load) to see how long joining takes."}</div><RealWaits w={d.waits} /></>;
   const secs = d.download * 8 / (kbps * 1000), min = Math.round(secs / 60);
   const t = secs < 90 ? `${Math.max(1, Math.round(secs))} seconds` : min === 1 ? "1 minute" : `${min} minutes`;
   const on = d.mods.filter(m => m.enabled).sort((a, b) => b.size - a.size), top = on.slice(0, 3);
@@ -20,7 +30,7 @@ function JoinTime({ d }) {
   return <div className="small" style={{ marginTop: 4 }}>
     {`A new player waits about ${t} for it${lim && (!up || lim < up) ? " (with your mod download limit)" : ""} - longer if several join at once or their internet is slower.`}
     {on.length > 3 && share >= 50 && <>{" "}{`${top.map(m => m.name.replace(/\.zip$/i, "")).join(", ")} are ${share}% of it.`}</>}
-  </div>;
+  <RealWaits w={d.waits} /></div>;
 }
 // Smart mod manager: mods players download but don't use, and what turning them off saves
 const KIND = { unused: "Not used", map: "Map not played", double: "Duplicate" };

@@ -734,5 +734,44 @@ test("drift scores: records, personal bests, and scores no drift could give are 
 end)
 os.time = realTime
 
+test("how long joining takes is measured", function()
+  local t0, c = os.time, 5000
+  os.time = function() return c end
+  esOnJoin(2) c = c + 75 esOnJoined(2)
+  assert(read("events.log"):find('"ev":"loaded","id":2,"secs":75}', 1, true), "join time not logged")
+  esOnJoin(2) c = c + 40 esOnLeave(2)
+  assert(read("events.log"):find('"ev":"gaveup","id":2,"secs":40}', 1, true), "gave up not logged")
+  local before = select(2, read("events.log"):gsub('"ev":"gaveup"', ""))
+  esOnJoin(2) c = c + 10 esOnJoined(2) c = c + 600 esOnLeave(2)     -- played, then left: didn't give up
+  eq(select(2, read("events.log"):gsub('"ev":"gaveup"', "")), before, "a normal leave counted as giving up")
+  os.time = t0
+end)
+
+test("Discord members only: a code to link, then in", function()
+  local t0, c = os.time, 9000
+  os.time = function() return c end
+  write("discord.txt", "on=on\ninvite=https://discord.gg/abc\nname=carl\n")
+  eq(esOnAuth("Carl", "", false, {}), nil, "linked player refused")
+  eq(esOnAuth("Boss", "", false, {}), nil, "admin refused")
+  local why = esOnAuth("Alice", "", false, {})
+  local code = why and why:match("/link (%w+)")
+  assert(code and #code == 6 and why:find("discord.gg/abc", 1, true), tostring(why))
+  assert(read("events.log"):find('"ev":"linkcode","name":"Alice","code":"' .. code .. '"', 1, true), "code not sent to the dashboard")
+  c = c + 60
+  eq(esOnAuth("Alice", "", false, {}):match("/link (%w+)"), code, "a new code every try")
+  assert(esOnAuth("Alice", "", true, {}), "guest let in")
+  write("allowlist.txt", "mode=off\nAlice\n")
+  c = c + 11
+  eq(esOnAuth("Alice", "", false, {}), nil, "allow-listed player refused")
+  os.remove(DIR .. "allowlist.txt")
+  write("discord.txt", "on=on\nname=carl\nname=alice\n")
+  c = c + 11
+  eq(esOnAuth("alice", "", false, {}), nil, "linked after typing the code, still refused")
+  write("discord.txt", "on=off\n")
+  c = c + 11
+  eq(esOnAuth("Mallory", "", false, {}), nil, "off but still refusing")
+  os.time = t0
+end)
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

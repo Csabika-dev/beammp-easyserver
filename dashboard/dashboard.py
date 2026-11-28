@@ -41,7 +41,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.15.2"
+EASY_VERSION = "1.16.0"
 # Paid extras (supporter licence, Experimental for supporters only). Off = EasyServer is fully free:
 # no supporter box, and everyone can pick the Rolling release (newest code). Turn on again later.
 PAID_FEATURES = False
@@ -64,6 +64,71 @@ import modscan  # noqa: E402
 import tlsgen   # noqa: E402
 import upnp     # noqa: E402
 import guard    # noqa: E402
+
+
+# ----------------------------------------------------------------------------- trusted certificates
+def der_not_after(der):
+    """The 'valid until' time (Unix seconds) of a DER certificate, or None if it can't be read."""
+    def tlv(b, i):
+        tag, n = b[i], b[i + 1]
+        i += 2
+        if n & 0x80:
+            k = n & 0x7F
+            n, i = int.from_bytes(b[i:i + k], "big"), i + k
+        return tag, i, i + n                       # tag, start of the content, end
+    try:
+        _, i, _ = tlv(der, 0)                       # Certificate
+        _, i, _ = tlv(der, i)                       # tbsCertificate
+        if der[i] == 0xA0:                          # [0] version
+            i = tlv(der, i)[2]
+        for _ in range(3):                          # serial, signature algorithm, issuer
+            i = tlv(der, i)[2]
+        _, i, _ = tlv(der, i)                       # validity
+        i = tlv(der, i)[2]                          # notBefore
+        tag, a, b = tlv(der, i)                     # notAfter
+        s = der[a:b].decode("ascii").rstrip("Z")
+        if tag == 0x17:                             # UTCTime: YYMMDDHHMMSS
+            s = ("19" if int(s[:2]) >= 50 else "20") + s
+        import calendar
+        return calendar.timegm(time.strptime(s[:14], "%Y%m%d%H%M%S"))
+    except (IndexError, ValueError, UnicodeDecodeError):
+        return None
+
+
+_TRUST = {"t": 0, "data": None}
+
+
+def tls_context():
+    """Like ssl.create_default_context(), but on Windows it leaves out certificates that have
+    expired. Windows often keeps an old expired copy of a root next to the new one (e.g. the
+    'ISRG Root X2' cross-sign behind Let's Encrypt, used by ntfy.sh); Windows itself skips it,
+    Python picked it and refused the connection with 'certificate has expired'."""
+    if not IS_WIN:
+        return ssl.create_default_context()
+    with LOCK_TRUST:
+        if _TRUST["data"] is None or time.time() - _TRUST["t"] > 3600:
+            keep, t = [], time.time()
+            for store in ("ROOT", "CA"):
+                try:
+                    certs = ssl.enum_certificates(store)
+                except (OSError, AttributeError):
+                    continue
+                for der, enc, trust in certs:
+                    end = der_not_after(der) if enc == "x509_asn" else None
+                    if enc == "x509_asn" and (trust is True or "1.3.6.1.5.5.7.3.1" in trust) and (end is None or end > t):
+                        keep.append(der)
+            _TRUST.update(t=t, data=b"".join(keep))
+        data = _TRUST["data"]
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if data:
+        ctx.load_verify_locations(cadata=data)
+    else:
+        ctx.load_default_certs()
+    return ctx
+
+
+LOCK_TRUST = threading.Lock()
+ssl._create_default_https_context = tls_context    # every urllib request uses it
 
 # ----------------------------------------------------------------------------- paths
 if IS_WIN:
@@ -151,6 +216,7 @@ DEFAULT_SETTINGS = {
     "webhook_enabled": False,      # alerts to any web address (Slack, Mattermost, Rocket.Chat, Teams workflows, Home Assistant ...)
     "statuspage_on": False,        # public page /status: is the server up, players, uptime - no login
     "statuspage_players": False,   # ...also show the names of online players
+    "statuspage_map": False,       # ...and a map with where the cars are (names only with statuspage_players)
     "statuspage_title": "",
     "gdrive_on": False,            # a copy of the nightly backups in the owner's Google Drive (secret GDRIVE_REFRESH)
     "gdrive_client_id": "",        # an own Google app instead of the built-in one (its secret: GDRIVE_SECRET)
@@ -550,17 +616,19 @@ class ServerManager:
         self.version_cache = (None, None)
         self.restart_needed = False
         self._usage_prev = None
+        self._launched = 0
 
     # ---------- status
     def status(self):
         if IS_WIN:
             pid = win_server_pids().get(self.inst.id, {}).get("pid", 0)
+            starting = not pid and self.win_starting()
             with LOCK:
                 if pid and not self.started_at:
                     self.started_at = now()
                 if not pid:
                     self.started_at = None
-            return {"state": "running" if pid else "stopped", "pid": pid,
+            return {"state": "running" if pid else ("starting" if starting else "stopped"), "pid": pid,
                     "uptime": (now() - self.started_at) if (pid and self.started_at) else 0,
                     "restarts": 0}
         try:
@@ -620,7 +688,8 @@ class ServerManager:
         if not IS_WIN:
             return control(what, server=self.inst.id, timeout=60)
         if what in ("stop", "restart"):
-            pid = win_server_pids(max_age=0).get(self.inst.id, {}).get("pid")
+            pid = win_server_pids(max_age=0).get(self.inst.id, {}).get("pid") or win_launcher_pid(self.inst.id)
+            self._launched = 0
             if pid:
                 subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -629,7 +698,17 @@ class ServerManager:
             self._win_start()
         return {"ok": True, "msg": "done"}
 
+    def win_starting(self):
+        """True while start-server.ps1 is still getting the server ready (the mod virus
+        check can take a minute), so nobody starts it a second time meanwhile."""
+        if time.time() - self._launched < 15:      # PowerShell itself takes a moment to show up
+            return True
+        return bool(win_launcher_pid(self.inst.id))
+
     def _win_start(self):
+        if win_server_pids(max_age=0).get(self.inst.id) or self.win_starting():
+            return False                            # already running or on its way
+        self._launched = time.time()
         ps1 = os.path.join(ES_DIR, "start-server.ps1")
         subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Auto",
                           "-Server", self.inst.id],
@@ -695,16 +774,24 @@ def win_server_pids(max_age=3):
     with LOCK:
         if time.time() - _WIN_PIDS["t"] <= max_age:
             return _WIN_PIDS["data"]
-    ps = ("Get-CimInstance Win32_Process -Filter \"Name='BeamMP-Server.exe'\" | ForEach-Object { "
-          "'{0}|{1}|{2}|{3}' -f $_.ProcessId, ($_.KernelModeTime + $_.UserModeTime), $_.WorkingSetSize, $_.CommandLine }")
-    data = {}
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='BeamMP-Server.exe' OR Name='powershell.exe' OR Name='pwsh.exe'\" | "
+          "Where-Object { $_.Name -eq 'BeamMP-Server.exe' -or ($_.CommandLine -and $_.CommandLine -match 'start-server\\.ps1') } | "
+          "ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.ProcessId, ($_.KernelModeTime + $_.UserModeTime), $_.WorkingSetSize, "
+          "$_.Name, $_.CommandLine }")
+    data, launchers = {}, {}
     try:
         out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, text=True,
                              timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         for line in out.splitlines():
-            parts = line.strip().split("|", 3)
-            if len(parts) < 4 or not parts[0].isdigit():
+            parts = line.strip().split("|", 4)
+            if len(parts) < 5 or not parts[0].isdigit():
                 continue
+            if parts[3].lower() != "beammp-server.exe":
+                iid = launcher_server(parts[4])
+                if iid:
+                    launchers.setdefault(iid, set()).add(int(parts[0]))
+                continue
+            parts = parts[:3] + [parts[4]]
             m = RUNCFG_RE.search(parts[3])
             iid = (m.group(1) or "main").lower() if m else "main"
             data.setdefault(iid, {"pid": int(parts[0]),
@@ -713,8 +800,33 @@ def win_server_pids(max_age=3):
     except (OSError, subprocess.TimeoutExpired):
         pass
     with LOCK:
-        _WIN_PIDS.update(t=time.time(), data=data)
+        _WIN_PIDS.update(t=time.time(), data=data, launchers=launchers)
     return data
+
+
+LAUNCHER_RE = re.compile(r"""-Server\s+["']?([A-Za-z0-9]{1,12})""")
+
+
+def launcher_server(cmdline):
+    """Which server a start-server.ps1 command line starts ("main" without -Server)."""
+    if not re.search(r"start-server\.ps1", cmdline or "", re.I):
+        return None
+    m = LAUNCHER_RE.search(cmdline)
+    return m.group(1).lower() if m else "main"
+
+
+def win_launcher_pid(iid, max_age=3):
+    """PID of a start-server.ps1 that is still getting this server ready (virus check
+    of the mods, unlocking the key), or 0. The script keeps its PID in
+    %LOCALAPPDATA%\\BeamMP-EasyServer\\starting.<id> until it has started the server."""
+    try:
+        with open(os.path.join(os.environ.get("LOCALAPPDATA", ""), "BeamMP-EasyServer", "starting." + iid)) as f:
+            pid = int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+    win_server_pids(max_age=max_age)
+    with LOCK:
+        return pid if pid in _WIN_PIDS.get("launchers", {}).get(iid, ()) else 0
 
 
 _WIN_JOBS = {}
@@ -1417,7 +1529,7 @@ class Notifier:
         msg["From"] = self.s.get("smtp_from") or self.s.get("smtp_user") or to[0]
         msg["To"] = ", ".join(to)
         msg.set_content("%s\n\n%s\n\n-- BeamMP EasyServer on %s" % (title, message, socket.gethostname()))
-        ctx = ssl.create_default_context()
+        ctx = tls_context()
         if sec == "ssl":
             smtp = smtplib.SMTP_SSL(host, port, timeout=25, context=ctx)
         else:
@@ -1442,7 +1554,7 @@ def server_name():
     try:
         with open_shared(I().CONFIG) as f:
             data, _, _ = toml_parse(f.read(262144))
-        return str(data.get("General", {}).get("Name", ""))
+        return re.sub(r"\^.", "", str(data.get("General", {}).get("Name", ""))).strip()   # without ^6 colour codes
     except OSError:
         return ""
 
@@ -1498,6 +1610,66 @@ def write_allowlist(on, names):
         for n in names:
             f.write(n + "\n")
     os.replace(tmp, I().ALLOW_FILE)
+
+
+# ----------------------------------------------------------------------------- Discord members only
+# A player who isn't linked yet gets a code when they try to join ("type /link 7KQ4MZ in our Discord").
+# Only they see it in their game, so typing it in Discord proves both: this BeamMP name is theirs, and
+# they're in the Discord. The dashboard checks the role again every 15 minutes, and the game plugin
+# lets in the names in discord.txt.
+DLINKS_FILE = os.path.join(DATA_DIR, "discord_links.json")
+DLINK_CODE = re.compile(r"[A-HJ-NP-Z2-9]{6}")
+DLINK_RECHECK = 15 * 60
+
+
+def dlinks():
+    d = read_json(DLINKS_FILE, {})
+    return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("uid")} if isinstance(d, dict) else {}
+
+
+def dgate_cfg(inst):
+    g = inst.meta.get("discord_gate") or {}
+    return {"on": bool(g.get("on")), "role": str(g.get("role") or "")}
+
+
+def dgate_allowed(link, cfg):
+    return bool(link.get("member")) and (not cfg["role"] or cfg["role"] in (link.get("roles") or []))
+
+
+def write_dgate(inst, links=None):
+    """discord.txt for the game plugin: on/off, where to join the Discord, and the names that may join."""
+    cfg, links = dgate_cfg(inst), dlinks() if links is None else links
+    invite = str(APP.settings.get("statuspage_discord") or "") if APP else ""
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+             "on=%s" % ("on" if cfg["on"] else "off"), "invite=%s" % invite.replace("\n", "")]
+    lines += ["name=" + k for k, v in sorted(links.items()) if dgate_allowed(v, cfg)]
+    os.makedirs(inst.STATS_DIR, exist_ok=True)
+    shared_write(os.path.join(inst.STATS_DIR, "discord.txt"), "\n".join(lines) + "\n")
+
+
+def write_dgate_all(links=None):
+    links = dlinks() if links is None else links
+    with LOCK:
+        insts = list(INSTANCES.values())
+    for inst in insts:
+        if dgate_cfg(inst)["on"] or os.path.exists(os.path.join(inst.STATS_DIR, "discord.txt")):
+            try:
+                write_dgate(inst, links)
+            except OSError as e:
+                sys.stderr.write("discord.txt %s: %s\n" % (inst.id, short_err(e)))
+
+
+def dlink_find_code(code, max_age=1800):
+    """The BeamMP name the game plugin gave this code to, in the last 30 minutes (any server)."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    since = now() - max_age
+    for inst in insts:
+        use_server(inst.id)
+        for e in reversed(read_events(since)):
+            if e.get("ev") == "linkcode" and str(e.get("code") or "") == code and e.get("name"):
+                return clean_player_name(e["name"])
+    return None
 
 
 def clean_player_name(n):
@@ -7045,6 +7217,28 @@ def mod_advice(inst, days=30):
             "secs_after": int((total - save) * 8 / (kbps * 1000.0)) if kbps else None}
 
 
+def join_waits(days=7, evs=None):
+    """How long players really waited to join (mods download + map load) in the last days,
+    measured by the game plugin, and how many left before they got in."""
+    since = now() - days * 86400
+    loaded, gaveup = [], []
+    for e in evs if evs is not None else read_events(since):
+        if e.get("t", 0) < since or not isinstance(e.get("secs"), int) or not 0 <= e["secs"] <= 6 * 3600:
+            continue
+        if e.get("ev") == "loaded":
+            loaded.append(e["secs"])
+        elif e.get("ev") == "gaveup" and e["secs"] >= 5:        # a few seconds = a mistake, not waiting
+            gaveup.append(e["secs"])
+    loaded.sort()
+    out = {"days": days, "joins": len(loaded), "gave_up": len(gaveup)}
+    if loaded:
+        out["typical"] = loaded[len(loaded) // 2]
+        out["slowest"] = loaded[min(len(loaded) - 1, int(len(loaded) * 0.9))]     # 1 in 10 waited longer
+    if gaveup:
+        out["gave_up_after"] = sorted(gaveup)[len(gaveup) // 2]
+    return out
+
+
 def veh_activity(days=7):
     """What players spawned here lately, and what the rules refused."""
     since = now() - days * 86400
@@ -7878,6 +8072,13 @@ def public_status():
                 if rows and rounds:
                     champ = {"name": gc["champ_name"] or "Championship", "races": rounds,
                              "top": [{"name": r["name"], "points": r["points"], "wins": r["wins"]} for r in rows[:10]]}
+        lmap = None
+        if APP.settings.get("statuspage_map") and state == "up":
+            lm = live_map()
+            if lm["fresh"] and lm["cars"]:
+                lmap = {"tracks": [{"name": t["name"], "kind": t["kind"], "pts": t["pts"]} for t in lm["tracks"]],
+                        "cars": [dict({"x": round(c["x"]), "y": round(c["y"]), "role": c["role"]}, **({"n": c["n"]} if show_names else {}))
+                                 for c in lm["cars"]]}
         wait, dl = join_estimate(inst)
         mods = []
         if APP.settings.get("statuspage_mods"):
@@ -7888,7 +8089,7 @@ def public_status():
                         "players": len(players), "max": g.get("MaxPlayers"), "names": players[:50] if show_names else [],
                         "map": map_name(g.get("Map")) or "", "uptime": st.get("uptime") or 0, "history": up, "next_event": nxt,
                         "events": upcoming[:5], "drift": drift, "champ": champ, "join_secs": wait, "join_bytes": dl,
-                        "laps": laps, "join": join_info(inst) if st["state"] == "running" else None})
+                        "laps": laps, "livemap": lmap, "join": join_info(inst) if st["state"] == "running" else None})
     use_server("main")
     data = {"title": APP.settings.get("statuspage_title") or server_name() or "BeamMP server", "servers": servers,
             "about": APP.settings.get("statuspage_about") or "", "discord": APP.settings.get("statuspage_discord") or "",
@@ -7918,6 +8119,59 @@ code.sel{user-select:all;-webkit-user-select:all;background:var(--card);border:1
 .btn{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;text-decoration:none;background:#5865f2;color:#fff}
 .ev{padding:6px 0;border-top:1px solid var(--line)}.ev:first-of-type{border-top:0}
 </style></head><body><main>__BODY__<p class="small mute" style="margin-top:22px">Updated __UPDATED__ · refreshes every minute · __CREDIT__</p></main></body></html>"""
+
+
+PUBMAP_ROLE = {"cop": "#2f7cf6", "robber": "#dc2626", "race": "#16a34a", "out": "#8a93a3", "": "var(--ink)"}
+
+
+def public_map_svg(m):
+    """The live map on the public status page: a picture drawn here (the page runs no scripts),
+    fresh every time the page reloads. North is up, like the dashboard's map."""
+    e = html_escape
+    pts = [p for t in m["tracks"] for p in t["pts"]] + [[c["x"], c["y"]] for c in m["cars"]]
+    if not pts:
+        return ""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    aspect = 1.6
+    w = max(200 * aspect, max(xs) - min(xs), (max(ys) - min(ys)) * aspect) * 1.15
+    h = w / aspect
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    x0, y1 = cx - w / 2, cy + h / 2
+    u = w / 800
+
+    def X(x):
+        return "%.1f" % (x - x0)
+
+    def Y(y):
+        return "%.1f" % (y1 - y)
+    step = next((st for st in (25, 50, 100, 250, 500, 1000, 2500, 5000) if w / st <= 10), 10000)
+    out = ['<svg viewBox="0 0 %.1f %.1f" role="img" aria-label="Map of the cars on the server" style="width:100%%;height:auto;display:block;'
+           'background:var(--bg);border:1px solid var(--line);border-radius:10px;margin-top:10px">' % (w, h),
+           '<g stroke="var(--line)" stroke-width="%.2f">' % u]
+    g = (int(x0 // step) + 1) * step
+    while g < x0 + w:
+        out.append('<line x1="%s" x2="%s" y1="0" y2="%.1f"/>' % (X(g), X(g), h))
+        g += step
+    g = (int((y1 - h) // step) + 1) * step
+    while g < y1:
+        out.append('<line y1="%s" y2="%s" x1="0" x2="%.1f"/>' % (Y(g), Y(g), w))
+        g += step
+    out.append("</g>")
+    for t in m["tracks"]:
+        tp = t["pts"] + ([t["pts"][0]] if t["kind"] == "loop" else [])
+        if len(tp) > 1:
+            out.append('<polyline points="%s" fill="none" stroke="var(--mute)" stroke-opacity=".5" stroke-width="%.1f" stroke-linejoin="round"/>'
+                       % (" ".join("%s,%s" % (X(a), Y(b)) for a, b in tp), 6 * u))
+    for c in m["cars"]:
+        col, r = PUBMAP_ROLE.get(c["role"], PUBMAP_ROLE[""]), 10 * u          # big enough on a phone
+        out.append('<circle cx="%s" cy="%s" r="%.1f" fill="%s" stroke="var(--card)" stroke-width="%.1f"/>' % (X(c["x"]), Y(c["y"]), r, col, 3 * u))
+        if c.get("n"):
+            right = c["x"] - x0 > w * 0.6               # near the right edge: name on the left of the dot
+            out.append('<text x="%.1f" y="%.1f" font-size="%.1f" fill="var(--ink)"%s>%s</text>'
+                       % (c["x"] - x0 + (-16 if right else 16) * u, y1 - c["y"] + 8 * u, 24 * u,
+                          ' text-anchor="end"' if right else "", e(c["n"])))
+    out.append("</svg>")
+    return "".join(out)
 
 
 def render_status_page(d):
@@ -7951,6 +8205,10 @@ def render_status_page(d):
             parts.append('<p class="small mute" style="margin:6px 0 0">%s</p>' % e(" · ".join(extra)))
         if s["names"]:
             parts.append('<p class="small" style="margin:4px 0 0">%s</p>' % e(", ".join(s["names"])))
+        if s.get("livemap"):
+            parts.append(public_map_svg(s["livemap"]))
+            parts.append('<p class="small mute" style="margin:4px 0 0">Where the cars are right now (%d). North is up, updates every minute.</p>'
+                         % len(s["livemap"]["cars"]))
         if s.get("mods"):
             parts.append('<details class="small" style="margin-top:8px"><summary>%d mod%s · %s to download before joining</summary><ul style="margin:6px 0 0;padding-left:18px">%s</ul></details>' % (
                 len(s["mods"]), "" if len(s["mods"]) == 1 else "s", e(fmt_bytes(s["download"])),
@@ -8840,7 +9098,7 @@ class MiniWebSocket:
     def __init__(self, url, timeout=90):
         u = urllib.parse.urlsplit(url)
         raw = socket.create_connection((u.hostname, u.port or (80 if u.scheme == "ws" else 443)), timeout=30)
-        self.s = raw if u.scheme == "ws" else ssl.create_default_context().wrap_socket(raw, server_hostname=u.hostname)
+        self.s = raw if u.scheme == "ws" else tls_context().wrap_socket(raw, server_hostname=u.hostname)
         key = base64.b64encode(os.urandom(16)).decode()
         path = (u.path or "/") + ("?" + u.query if u.query else "")
         self.s.sendall(("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -8985,6 +9243,8 @@ class DiscordBot:
         self.wake = threading.Event()
         self.registered = {}          # guild id -> commands json we last sent
         self.busy = set()
+        self.roles = {}               # guild id -> [{id, name}] (for "Discord members only")
+        self.links_checked = 0
 
     def info(self):
         s = self.app.settings
@@ -9066,6 +9326,12 @@ class DiscordBot:
                 except Exception:
                     ws.close()
                     return
+                if time.time() - self.links_checked > DLINK_RECHECK:
+                    self.links_checked = time.time()
+                    try:
+                        self.recheck_links(token)
+                    except Exception as e:
+                        sys.stderr.write("discord members check: %s\n" % short_err(e))
                 time.sleep(interval)
 
         threading.Thread(target=beat, daemon=True).start()
@@ -9098,6 +9364,9 @@ class DiscordBot:
             elif op == 0 and t in ("GUILD_CREATE", "GUILD_UPDATE") and d.get("id"):
                 with LOCK:
                     self.guilds[str(d["id"])] = str(d.get("name") or d["id"])[:100]
+                    if isinstance(d.get("roles"), list):
+                        self.roles[str(d["id"])] = [{"id": str(r.get("id")), "name": str(r.get("name") or "")[:100]}
+                                                    for r in d["roles"] if r.get("name") != "@everyone" and not r.get("managed")]
                 self.pick_guild()
             elif op == 0 and t == "GUILD_DELETE" and d.get("id") and not d.get("unavailable"):
                 with LOCK:
@@ -9182,7 +9451,12 @@ class DiscordBot:
              "contexts": [0], "options": opts},
             {"name": "sleep", "description": "Put the server computer to sleep to save power (/start wakes it up)",
              "type": 1, "contexts": [0], "default_member_permissions": str(PERM_MANAGE_GUILD)},
-        ]
+        ] + ([
+            {"name": "link", "description": "Link your BeamMP name with the code the game showed you", "type": 1,
+             "contexts": [0], "options": [{"type": 3, "name": "code", "description": "The 6-letter code from the game",
+                                           "required": True, "min_length": 6, "max_length": 6}]},
+            {"name": "unlink", "description": "Unlink your BeamMP name from your Discord account", "type": 1, "contexts": [0]},
+        ] if any(dgate_cfg(i)["on"] for i in insts) else [])
 
     def sync_commands(self, token):
         if not self.app_id:
@@ -9247,6 +9521,12 @@ class DiscordBot:
                 discord_api("POST", cb, body={"type": 5})
                 return discord_api("PATCH", edit, body={"embeds": [discord_leaderboard_embed(inst, str(opts.get("what") or "laps"))],
                                                         "allowed_mentions": {"parse": []}})
+            if name in ("link", "unlink"):
+                user = member.get("user") or {}
+                msg = (self.do_link(uid, user.get("username") or who, member.get("roles") or [], str(opts.get("code") or ""))
+                       if name == "link" else self.do_unlink(uid))
+                return discord_api("POST", cb, body={"type": 4, "data": {"content": msg, "flags": 64,
+                                                                         "allowed_mentions": {"parse": []}}})
             if name == "join":
                 with LOCK:
                     inst = INSTANCES.get(str(opts.get("server") or "main")) or INSTANCES["main"]
@@ -9317,6 +9597,67 @@ class DiscordBot:
         self.app.notifier.add("moderation", "Allow-list changed from Discord", "%s by %s." % (msg.replace("*", ""), who[:60]),
                               "info", send=False)
         return msg + ("" if on else " (The list isn't switched on - /whitelist on makes the server invite-only.)")
+
+    def do_link(self, uid, user, roles, code):
+        code = code.strip().upper()
+        if not uid or not DLINK_CODE.fullmatch(code):
+            return "That doesn't look like a code from the game. It has 6 letters and numbers, like `7KQ4MZ`."
+        name = dlink_find_code(code)
+        if not name:
+            return "❌ That code isn't known (or is older than 30 minutes). Try to join the server again for a new one."
+        with LOCK:
+            links = dlinks()
+            for k in [k for k, v in links.items() if v.get("uid") == uid and k != name.lower()]:
+                links.pop(k)                                   # one BeamMP name per Discord account
+            links[name.lower()] = {"name": name, "uid": uid, "user": clean_player_name(user), "t": now(),
+                                   "member": True, "roles": [str(r) for r in roles][:100], "checked": now()}
+            write_json(DLINKS_FILE, links)
+        write_dgate_all(links)
+        activity(user, "Linked BeamMP name %s" % name, "discord")
+        with LOCK:
+            insts = [i for i in INSTANCES.values() if dgate_cfg(i)["on"]]
+        miss = [i.name for i in insts if not dgate_allowed(links[name.lower()], dgate_cfg(i))]
+        if insts and len(miss) == len(insts):
+            return ("🔗 Linked **%s** to your Discord. You don't have the role this server needs yet, so you can't join - "
+                    "ask the server's team." % discord_escape(name))
+        return "✅ Linked **%s** to your Discord. Join the server again - you're in." % discord_escape(name)
+
+    def do_unlink(self, uid):
+        with LOCK:
+            links = dlinks()
+            gone = [v["name"] for k, v in links.items() if v.get("uid") == uid]
+            links = {k: v for k, v in links.items() if v.get("uid") != uid}
+            write_json(DLINKS_FILE, links)
+        write_dgate_all(links)
+        return ("Unlinked **%s**." % discord_escape(", ".join(gone))) if gone else "Your Discord isn't linked to a BeamMP name."
+
+    def recheck_links(self, token):
+        """Still in the Discord, and which roles? Someone who left or lost the role can't join any more."""
+        gid = self.app.settings.get("discord_bot_guild")
+        with LOCK:
+            used = any(dgate_cfg(i)["on"] for i in INSTANCES.values())
+        if not (gid and used):
+            return
+        changed = False
+        for k, v in list(dlinks().items()):
+            try:
+                m = discord_api("GET", "/guilds/%s/members/%s" % (gid, v["uid"]), token)
+                now_member, roles = True, [str(r) for r in (m or {}).get("roles") or []][:100]
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    continue
+                now_member, roles = False, []
+            except OSError:
+                return
+            with LOCK:
+                links = dlinks()
+                if k in links and (links[k].get("member") != now_member or links[k].get("roles") != roles):
+                    links[k].update(member=now_member, roles=roles, checked=now())
+                    write_json(DLINKS_FILE, links)
+                    changed = True
+            time.sleep(0.3)
+        if changed:
+            write_dgate_all()
 
     def do_join(self, inst, who):
         """/join: anyone in the Discord server can open the port for a while ("Only when needed" mode)."""
@@ -9412,7 +9753,7 @@ USERS_FILE = os.path.join(DATA_DIR, "users.json")
 ROLES = {"viewer": 0, "moderator": 1, "admin": 2, "owner": 3}
 USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
-MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile"}         # what players wrote: not for read-only viewers
+MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate"}         # what players wrote: not for read-only viewers
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note"}
@@ -9513,7 +9854,7 @@ PERM_GROUPS = [
 PERM_IDS = [g[0] for g in PERM_GROUPS]
 _PG_EXACT = {
     "/api/players/act": "players", "/api/players/clear": "players", "/api/bans/add": "players", "/api/bans/remove": "players",
-    "/api/allowlist": "players", "/api/chat": "players", "/api/reports": "players", "/api/reports/close": "players",
+    "/api/allowlist": "players", "/api/discordgate": "players", "/api/discordgate/unlink": "players", "/api/chat": "players", "/api/reports": "players", "/api/reports/close": "players",
     "/api/players/profile": "players", "/api/players/note": "players", "/api/laps": "config",
     "/api/games": "config", "/api/recap": "config",
     "/api/server/action": "server", "/api/maintenance": "server", "/api/restarts": "server",
@@ -10178,6 +10519,13 @@ class App:
         if IS_WIN:
             return "Saved. Restart the server to apply." if self.server.status()["state"] == "running" else "Saved."
         return "Saved. The server restarts by itself in about 15 seconds."
+
+    def _pubmap_tick(self, inst):
+        """With the map on the public status page, keep the plugin writing positions while anyone plays:
+        the page only looks once a minute, and the plugin stops 20 seconds after the last look."""
+        s = self.settings
+        if s.get("statuspage_on") and s.get("statuspage_map") and analytics_online():
+            shared_write(laps_file("livemap.txt"), "until=%d\n" % (now() + LIVEMAP_ASK))
 
     # ---------- background monitor
     def monitor(self):
@@ -11408,6 +11756,10 @@ class App:
             self._rotation_tick(inst, S)
         except Exception as e:
             sys.stderr.write("map rotation %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            self._pubmap_tick(inst)
+        except OSError:
+            pass
         try:
             self._restart_tick(inst, S)
         except Exception as e:
@@ -12883,6 +13235,48 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True, "enabled": on, "names": names,
                         "note": "Saved - works right away, no restart needed." + (" Players already online stay connected." if on else "")})
 
+    def get_discordgate(self, q):
+        cfg, bot = dgate_cfg(I()), APP.bot
+        gid = APP.settings.get("discord_bot_guild") or ""
+        with LOCK:
+            roles = list(bot.roles.get(gid) or [])
+        links = sorted(({"name": v["name"], "user": v.get("user") or "", "t": v.get("t") or 0, "member": bool(v.get("member")),
+                         "allowed": dgate_allowed(v, cfg)} for v in dlinks().values()), key=lambda x: x["name"].lower())
+        self.send(200, dict(cfg, links=links, roles=roles, bot=bot.state == "online" and bool(gid),
+                            bot_setup=bool(APP.settings.get("discord_bot")), invite=bool(APP.settings.get("statuspage_discord")),
+                            plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua"))))
+
+    def post_discordgate(self, q):
+        b = self.body_json()
+        on, role = bool(b.get("on")), str(b.get("role") or "")
+        if role and not re.fullmatch(r"\d{5,25}", role):
+            return self.fail(400, "Pick a role from the list")
+        gid = APP.settings.get("discord_bot_guild") or ""
+        if on and not (APP.settings.get("discord_bot") and gid):
+            return self.fail(400, "Set up the Discord bot first (Settings → Discord bot) - players link their name with it")
+        was = dgate_cfg(I())["on"]
+        I().meta["discord_gate"] = {"on": on, "role": role}
+        save_servers()
+        write_dgate(I())
+        threading.Thread(target=lambda: APP.bot.sync_commands(APP.secrets.get("DISCORD_BOT_TOKEN")), daemon=True).start()
+        if on != was:
+            APP.notifier.add("player_denied", "Discord members only turned " + ("on" if on else "off"),
+                             "Players now link their BeamMP name in your Discord before they can join." if on
+                             else "Players don't need to link their Discord any more.", "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed." +
+                        (" Players already online stay connected." if on else "")})
+
+    def post_discordgate_unlink(self, q):
+        name = str(self.body_json().get("name") or "").lower()
+        with LOCK:
+            links = dlinks()
+            gone = links.pop(name, None)
+            write_json(DLINKS_FILE, links)
+        if not gone:
+            return self.fail(404, "That player isn't linked")
+        write_dgate_all(links)
+        self.send(200, {"ok": True, "note": "Unlinked %s. They get a new code the next time they try to join." % gone["name"]})
+
     def post_authkey(self, q):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))
         if key and not re.fullmatch(r"[A-Za-z0-9-]{8,128}", key):
@@ -12903,7 +13297,7 @@ class Handler(BaseHTTPRequestHandler):
                         "light": bool(I().meta.get("light_maps")), "current_map": current_map(),
                         "all_maps_size": sum(m["size"] for m in mods if (m["enabled"] or m.get("parked")) and m["maps"]),
                         "storage": mods_storage(I(), mods), "sets": mod_sets_view(I(), mods),
-                        "upload_mbit": APP.settings.get("upload_mbit") or 0,
+                        "upload_mbit": APP.settings.get("upload_mbit") or 0, "waits": join_waits(),
                         "limit_kbps": int((I().meta.get("limits") or {}).get("upload_kbps") or 0)})
 
     def get_mods_advice(self, q):
@@ -14218,6 +14612,7 @@ class Handler(BaseHTTPRequestHandler):
         s = APP.settings
         base = dashboard_url().rstrip("/")
         self.send(200, {"on": bool(s.get("statuspage_on")), "players": bool(s.get("statuspage_players")), "mods": bool(s.get("statuspage_mods")),
+                        "map": bool(s.get("statuspage_map")),
                         "address": bool(s.get("statuspage_address")), "relay": relay_on(),
                         "title": s.get("statuspage_title") or "", "about": s.get("statuspage_about") or "",
                         "discord": s.get("statuspage_discord") or "", "url": base + "/status", "lan_url": "http://%s:%s/status" % (lan_ip(), s.get("port")),
@@ -14230,6 +14625,8 @@ class Handler(BaseHTTPRequestHandler):
             upd["statuspage_on"] = bool(b["on"])
         if "players" in b:
             upd["statuspage_players"] = bool(b["players"])
+        if "map" in b:
+            upd["statuspage_map"] = bool(b["map"])
         if "title" in b:
             upd["statuspage_title"] = clean_msg(b["title"])[:80]
         if "about" in b:

@@ -60,6 +60,7 @@ def fake_control(action, timeout=240, **kw):
 
 D.control = fake_control
 D.Handler.log_message = lambda self, *a: None           # keep test output readable
+D.ServerManager.real_status, D.ServerManager.real_action = D.ServerManager.status, D.ServerManager.action
 D.ServerManager.status = lambda self: {"state": "stopped", "pid": 0, "uptime": 0, "restarts": 0}
 D.ServerManager.action = lambda self, a: {"ok": True, "msg": "fake"}
 

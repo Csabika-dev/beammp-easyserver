@@ -3399,6 +3399,78 @@ function sug.list(id)
   return out
 end
 
+-- How long joining really takes: from "joining" (downloading the mods, loading the map) to
+-- driving. Players who leave before that gave up waiting. The Mods page shows both.
+local loadingSince = {}
+local joiningBeforeWait = esOnJoin
+function esOnJoin(id)
+  loadingSince[id] = os.time()
+  joiningBeforeWait(id)
+end
+local joinedBeforeWait = esOnJoined
+function esOnJoined(id)
+  local t = loadingSince[id]
+  loadingSince[id] = nil
+  if t then event("loaded", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  joinedBeforeWait(id)
+end
+local leaveBeforeWait = esOnLeave
+function esOnLeave(id)
+  local t = loadingSince[id]
+  loadingSince[id] = nil
+  if t then event("gaveup", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  leaveBeforeWait(id)
+end
+
+-- Discord members only (dashboard: Config -> Who can join). discord.txt lists the BeamMP names that
+-- linked their Discord and have the role. Anyone else gets a code to type in the Discord (/link CODE):
+-- only they see it, so it proves the name is theirs. Players on the allow-list and admins always get in.
+local dgate = { at = -100, on = false, invite = "", names = {}, codes = {} }
+local CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+local function readDiscordGate(t)
+  if math.abs(t - dgate.at) < 10 then return end
+  dgate.at = t
+  local f = io.open(DIR .. "discord.txt", "r")
+  dgate.on, dgate.invite, dgate.names = false, "", {}
+  if not f then return end
+  for line in f:lines() do
+    line = trim(line)
+    local k, v = line:match("^(%a+)=(.*)$")
+    if k == "on" then dgate.on = v == "on"
+    elseif k == "invite" then dgate.invite = v
+    elseif k == "name" and v ~= "" then dgate.names[v:lower()] = true end
+  end
+  f:close()
+end
+local authBeforeDiscord = esOnAuth
+function esOnAuth(name, role, isGuest, identifiers)
+  local why = authBeforeDiscord(name, role, isGuest, identifiers)
+  if why then return why end
+  local t = os.time()
+  readDiscordGate(t)
+  if not dgate.on then return end
+  name = tostring(name or "")
+  local lname = name:lower()
+  if isGuest then
+    event("denied", string.format(',"name":"%s","guest":true', jsonEscape(name)))
+    return "This server is for members of its Discord. Log in with your BeamMP account first."
+  end
+  if dgate.names[lname] or isAdmin(lname) then return end
+  local on, listed = readAllowList()
+  if listed[lname] then return end
+  local c = dgate.codes[lname]
+  if not c or t - c.t > 1500 then                   -- the dashboard accepts a code for 30 minutes
+    local s = {}
+    for i = 1, 6 do local n = math.random(1, #CODE_CHARS) s[i] = CODE_CHARS:sub(n, n) end
+    c = { code = table.concat(s), t = t }
+    dgate.codes[lname] = c
+    event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), c.code))
+  end
+  event("denied", string.format(',"name":"%s","guest":false,"why":"discord"', jsonEscape(name)))
+  return "This server is for members of its Discord" .. (dgate.invite ~= "" and (" (" .. dgate.invite .. ")") or "") ..
+    ". In the Discord, type  /link " .. c.code .. "  then join again."
+end
+
 G.stats = G.readStats(G.F.stats)
 G.sstats = G.readStats(G.F.sstats)
 G.readBadges()
