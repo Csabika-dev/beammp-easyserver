@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.0 - Discord members only, join times, server-list preview and public live map
 
 - **Discord members only** (Config → Who can join, needs the Discord bot): only players in your Discord - optionally with a role - can join. A new player gets a 6-letter code in the game, types `/link CODE` in your Discord once, and joins again. Only they see the code, so nobody can link someone else's name. Leaving the Discord or losing the role locks them out again (checked every 15 minutes). Players on the allow-list and your admins always get in, and the linked players are listed on the card, with Unlink.
 - **Real joining times** (Mods page): how long joining really took in the last 7 days (mods download and map load, measured by the game plugin), and how many players left while still loading.
