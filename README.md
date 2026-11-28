@@ -342,6 +342,7 @@ The helper only moves or repairs the player's own car, and only when the server 
 
 - **Players → Online now & moderation**: **Mute 10 min**, **Kick** or **Ban…** (1 hour to forever, with a reason the player sees). Unban under **Banned players**. Send a message to everyone in the game chat.
 - **In-game admins:** **Config → Moderation & anti-bot → Admins**: their BeamMP names. They can then type `/kick name`, `/ban name 1d reason`, `/mute name 10`, `/unmute name`, `/unban name` in the game chat. Their bans are saved in the dashboard.
+- **Discord members only:** **Config → Who can join → Discord members only** (needs the Discord bot): only people in your Discord, optionally with a role, can join. New players get a code in the game and type `/link CODE` in your Discord once. Players on the allow-list and your admins always get in.
 - **Reports:** players type `/report name what happened`; it shows up under **Players → Reports** with the chat before it, and as an alert. **Vote kick** (`/votekick name reason`, then `/yes`) can be turned on for when no admin is online.
 - **Chat history:** **Players → Chat history** - search by word or player, click a message to see the conversation around it.
 - **Chat filter, anti-spam and anti-bot** are on the same card - see the [feature reference](#moderation--anti-bot-config-and-players-pages).
@@ -437,7 +438,7 @@ All alert channels use the same **Notify me about** switches (Settings). Securit
 <summary><b>Public status page (for your players)</b></summary>
 
 1. **Settings → Public status page** → turn it on.
-2. Choose whether to show player names and the mod list (with the download size), optionally a title → **Save**.
+2. Choose whether to show player names, a map with where the cars are (only dots unless names are on) and the mod list (with the download size), optionally a title → **Save**.
 3. Share `http://<your-address>:30815/status`. It shows each server's state (online, offline, maintenance, sleeping), players, map, mods, the next event and 30-day uptime. No login, no addresses, no buttons.
 4. For a website or bot: `/status.json`.
 
@@ -609,7 +610,6 @@ So you can share or back up your server folder and `ServerConfig.toml` without l
 
 Ideas for future versions (not built yet):
 
-- **Live map** on the status page with car positions (if the BeamMP server makes them available)
 - **More game-side rules**: blocking heavy props and articulated trailers, using the same helper mod as `/tp` and `/repair`
 - **Plugin ecosystem**: let developers add their own pages and tools to the dashboard
 - Mod download statistics

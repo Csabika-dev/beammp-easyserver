@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Discord members only** (Config → Who can join, needs the Discord bot): only players in your Discord - optionally with a role - can join. A new player gets a 6-letter code in the game, types `/link CODE` in your Discord once, and joins again. Only they see the code, so nobody can link someone else's name. Leaving the Discord or losing the role locks them out again (checked every 15 minutes). Players on the allow-list and your admins always get in, and the linked players are listed on the card, with Unlink.
+- **Real joining times** (Mods page): how long joining really took in the last 7 days (mods download and map load, measured by the game plugin), and how many players left while still loading.
+- **Server list preview** (Config): how the name, description and tags look in BeamMP's server list, colour codes (`^6`, `^l` …) included, as you type - with tips to stand out.
+- **Live map on the public status page** (Settings → Public status page, off by default): where the cars are, updated every minute. Only dots, unless player names are shown too.
+- **Windows: no more double start.** A restart from the dashboard no longer starts a second server while the first is still checking the mods for viruses. The server shows as "Starting" during the check, Stop during the check stops it, and the desktop shortcut won't start a second copy either.
+- **Windows: phone alerts (ntfy) and other web requests** no longer fail with "certificate has expired" when Windows keeps an old expired copy of a certificate (it happened with ntfy.sh's Let's Encrypt certificate).
+- The server name on the public status page, Discord messages and the weekly recap no longer shows colour codes like `^6`.
+
 ## 1.15.2 - Privacy
 
 - **Privacy policy**: the website has a [Privacy page](https://csabika-dev.github.io/beammp-easyserver/privacy.html) that explains what EasyServer, the website and the Discord sign-in helper do with personal data, and what server owners are responsible for.

@@ -53,6 +53,105 @@ function WhoCanJoin() {
   </div>);
 }
 
+/* ---------------- how the server looks in BeamMP's server list */
+// BeamMP's formatting codes: ^0-^f colours, ^l bold, ^m strike, ^n underline, ^o italic, ^r reset
+const BMP_COLORS = { 0: "#000000", 1: "#0000aa", 2: "#00aa00", 3: "#00aaaa", 4: "#aa0000", 5: "#aa00aa", 6: "#ffaa00", 7: "#aaaaaa",
+  8: "#555555", 9: "#5555ff", a: "#55ff55", b: "#55ffff", c: "#ff5555", d: "#ff55ff", e: "#ffff55", f: "#ffffff" };
+function bmpText(text) {
+  const out = []; let st = {}, buf = "", k = 0;
+  const flush = () => { if (buf) out.push(<span key={k++} style={{ ...st }}>{buf}</span>); buf = ""; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], n = (text[i + 1] || "").toLowerCase();
+    if (c === "^" && n && (BMP_COLORS[n] || "lmnor".includes(n))) {
+      flush();
+      if (BMP_COLORS[n]) st = { ...st, color: BMP_COLORS[n] };
+      else if (n === "l") st = { ...st, fontWeight: 700 };
+      else if (n === "m") st = { ...st, textDecoration: "line-through" };
+      else if (n === "n") st = { ...st, textDecoration: "underline" };
+      else if (n === "o") st = { ...st, fontStyle: "italic" };
+      else st = {};
+      i++; continue;
+    }
+    buf += c;
+  }
+  flush();
+  return out;
+}
+const plainName = s => s.replace(/\^[0-9a-flmnor]/gi, "");
+function listTips({ name, desc, tags, priv }) {
+  const tips = [], plain = plainName(name).trim(), letters = plain.replace(/[^A-Za-z]/g, "");
+  if (priv) tips.push(["warn", "It's a private server, so it isn't in the list at all. Friends join with Direct Connect."]);
+  if (!plain || /^(beammp server|test server|my server|server)$/i.test(plain)) tips.push(["warn", "Give it a name players remember - what you do there, like \"Friday Drift Club\"."]);
+  if (plain.length > 50) tips.push(["", "Long names get cut off in the list. Put the important words first."]);
+  if (letters.length > 8 && letters === letters.toUpperCase()) tips.push(["", "A name in capitals is hard to read - most servers that stand out use normal letters and one colour."]);
+  const codes = (name.match(/\^[0-9a-f]/gi) || []).length;
+  if (plain && !codes) tips.push(["", "Add a colour: ^6 makes what follows orange, ^l bold, ^r goes back to normal. For example: ^6^lFriday^r Drift Club"]);
+  if (codes > 5) tips.push(["", "Lots of colours are hard to read in the list. One or two stand out more."]);
+  if (!plainName(desc).trim()) tips.push(["warn", "Add a description: what players can do there (drift, races, roleplay), the rules in a few words, and your Discord."]);
+  if (!tags.trim()) tips.push(["", "Add tags (Freeroam, Drift, Racing, Roleplay …) - players filter the list by them."]);
+  return tips;
+}
+function ListPreview({ d }) {
+  const get = k => { const el = $("f_General_" + k); return el ? (el.type === "checkbox" ? el.checked : el.value) : (d.fields.find(f => f.key === k) || {}).value; };
+  const read = () => ({ name: String(get("Name") || ""), desc: String(get("Description") || ""), tags: String(get("Tags") || ""),
+    map: String(get("Map") || ""), max: get("MaxPlayers"), priv: !!get("Private") });
+  const [p, setP] = useState(read);
+  useEffect(() => {
+    const on = () => setP(read());
+    document.addEventListener("input", on); document.addEventListener("change", on);
+    const t = setTimeout(on, 0);
+    return () => { document.removeEventListener("input", on); document.removeEventListener("change", on); clearTimeout(t); };
+  }, []);
+  const map = p.map.replace(/^\/?levels\//, "").replace(/\/info\.json$/, "").replace(/\/$/, "");
+  const tips = listTips(p);
+  return (<div className="card" style={{ marginTop: 16 }}>
+    <h2>How it looks in the server list</h2>
+    <div className="bmp-list">
+      <div className="bmp-row"><span className="bmp-name">{bmpText(p.name || "(no name)")}</span><span className="bmp-cell">{map || "?"}</span><span className="bmp-cell">{`0/${p.max || "?"}`}</span></div>
+      <div className="bmp-desc">{p.desc ? bmpText(p.desc) : <span style={{ opacity: .5 }}>No description</span>}</div>
+      {p.tags.trim() && <div className="bmp-tags">{p.tags.split(",").map(t => t.trim()).filter(Boolean).slice(0, 8).map(t => <span key={t}>{t}</span>)}</div>}
+    </div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"A close look-alike - the game's own list may differ a little. Updates as you type; press Save changes to use it."}</p>
+    {tips.length > 0 && <ul className="small" style={{ margin: "10px 0 0", paddingLeft: 18 }}>{tips.map(([k, t]) => <li key={t} style={k === "warn" ? { color: "var(--warn-ink)" } : undefined}>{t}</li>)}</ul>}
+  </div>);
+}
+
+/* ---------------- Discord members only */
+function DiscordOnly() {
+  const [g, again, v, gErr] = useLoad("/api/discordgate");
+  if (!g) return <CardWait err={gErr} retry={again} />;
+  const save = () => {
+    const on = chk("dg_on");
+    if (on && !g.on && !confirm("Only let in members of your Discord?\n\n• Everyone else gets a code to type in your Discord (/link CODE), then joins again\n• Players on the allow-list above and your admins always get in\n• Players already online stay connected\n\nContinue?")) return;
+    post("/api/discordgate", { on, role: val("dg_role") }, undefined, again);
+  };
+  const unlink = async name => {
+    if (!confirm(`Unlink ${name}? They get a new code the next time they try to join.`)) return;
+    post("/api/discordgate/unlink", { name }, undefined, again);
+  };
+  const ok = g.links.filter(x => x.allowed).length;
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Discord members only" on={g.on} pill={g.on ? "On" : "Off"} />
+    <p className="small muted">Only players who are in your Discord can join - optionally only with a role (Members, Verified …). A new player gets a short code in the game and types <Mono>/link CODE</Mono> in your Discord once. Only they can see the code, so nobody can link someone else's name. Leaving the Discord or losing the role locks them out again (checked every 15 minutes).</p>
+    {!g.plugin && <Warn>The EasyServerStats plugin is missing, so this can't be enforced. Run the installer's Update once.</Warn>}
+    {!g.bot_setup ? <Warn>Set up the Discord bot first (Settings → Discord bot) - players link their name with it.</Warn>
+      : !g.bot && <Warn>The Discord bot isn't connected right now, so new players can't link. Check Settings → Discord bot.</Warn>}
+    <Toggle id="dg_on" on={g.on} title="Only let in members of my Discord">Players on the allow-list and your admins always get in</Toggle>
+    <label className="f"><span>Role they need</span><select id="dg_role" defaultValue={g.role}>
+      <option value="">Any member of the Discord</option>
+      {g.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+      {g.role && !g.roles.some(r => r.id === g.role) && <option value={g.role}>{"(a role that's gone)"}</option>}
+    </select><small>{g.roles.length ? "The roles of your Discord server." : "The roles show up once the bot is connected."}</small></label>
+    {!g.invite && <p className="small muted">{"Tip: add your Discord invite link under Settings → Public status page - refused players see it in the game."}</p>}
+    {g.links.length > 0 && <details style={{ marginTop: 10 }}><summary className="small"><b>{`Linked players (${ok} can join${g.links.length > ok ? `, ${g.links.length - ok} can't` : ""})`}</b></summary>
+      {g.links.map(x => <div key={x.name} className="row small" style={{ padding: "6px 0", borderTop: "1px solid var(--line)", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}><b>{x.name}</b> <span className="muted">{`Discord: ${x.user} · ${L.ago(x.t)}`}</span></div>
+        {!x.allowed && <span className="badge warn">{x.member ? "no role" : "left the Discord"}</span>}
+        <button className="btn sm" onClick={() => unlink(x.name)}>Unlink</button></div>)}</details>}
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
 /* ---------------- map vote */
 function MapVote() {
   const [mv, again, v, mvErr] = useLoad("/api/mapvote");
@@ -459,7 +558,7 @@ export function Config({ reload }) {
     <div><Issues list={issues || d.issues} /></div>
     <div className={mode === "form" ? "" : "hidden"} key={"f" + v}>
       <div className="grid g2" style={{ marginTop: 12 }}>
-        <div className="card"><h2>Basics</h2>{basic.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div>
+        <div><div className="card"><h2>Basics</h2>{basic.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div><ListPreview d={d} /></div>
         <div className="grid" style={{ alignContent: "start" }}>
           <div className="card"><h2>Options</h2>{toggles.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div>
           <div className="card"><h2>AuthKey</h2><p className="small muted">{d.has_authkey ? "✓ An AuthKey is saved (encrypted). Paste a new one to replace it." : "No AuthKey yet. Get one free at keymaster.beammp.com (Keys → +)."}</p>
@@ -471,6 +570,7 @@ export function Config({ reload }) {
     </div>
     <div key={"c" + page + ":" + reload}>
       <WhoCanJoin />
+      <DiscordOnly />
       <MapVote />
       <Restarts />
       <VehicleRules />

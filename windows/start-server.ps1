@@ -31,6 +31,20 @@ $running = Get-CimInstance Win32_Process -Filter "Name='BeamMP-Server.exe'" -Err
 if ($running) {
     Write-Host 'This BeamMP server is already running.' -ForegroundColor Yellow; Start-Sleep 4; exit
 }
+# Another copy of this script still getting the same server ready (the mod check can
+# take a minute)? It leaves its process id in starting.<server> until the server runs.
+$runDir = Join-Path $env:LOCALAPPDATA 'BeamMP-EasyServer'
+New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+$mark = Join-Path $runDir "starting.$Server"
+$other = 0
+if (Test-Path $mark) { [int]::TryParse(([IO.File]::ReadAllText($mark)).Trim(), [ref]$other) | Out-Null }
+if ($other -and $other -ne $PID) {
+    $o = Get-CimInstance Win32_Process -Filter "ProcessId=$other" -ErrorAction SilentlyContinue
+    if ($o -and $o.CommandLine -match 'start-server\.ps1') {
+        Write-Host 'This BeamMP server is already starting (checking the mods).' -ForegroundColor Yellow; Start-Sleep 4; exit
+    }
+}
+[IO.File]::WriteAllText($mark, "$PID")
 
 Write-Host 'Checking mods for viruses...' -ForegroundColor Cyan
 try {
@@ -40,8 +54,6 @@ try {
 } catch { Write-Host "  Mod check failed: $($_.Exception.Message)" -ForegroundColor Yellow }
 
 # Temporary config with the key, in your private AppData folder
-$runDir = Join-Path $env:LOCALAPPDATA 'BeamMP-EasyServer'
-New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $runCfg = Join-Path $runDir $RunName
 $txt = [IO.File]::ReadAllText($Cfg)
 $key = Get-EsSecret $Base $KeyName
@@ -58,6 +70,7 @@ $before = (Get-Item $runCfg).LastWriteTimeUtc
 
 Write-Host 'Starting the BeamMP server... (close this window or press Ctrl+C to stop it)' -ForegroundColor Cyan
 $p = Start-Process -FilePath $Exe -ArgumentList ('--config="' + $runCfg + '"') -WorkingDirectory $Dir -NoNewWindow -PassThru
+Remove-Item $mark -Force -ErrorAction SilentlyContinue
 
 # The server reads (and rewrites) its config once at startup. Wait for that,
 # then remove the key from the file - the server keeps it in memory only.

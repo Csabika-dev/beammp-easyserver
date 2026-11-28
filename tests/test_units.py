@@ -1,5 +1,6 @@
 """Unit tests: small functions that protect the server. Each security fix has a test here so it can't
 silently come back."""
+import os
 import socket
 import sys
 import time
@@ -200,3 +201,141 @@ class WindowsSleep(unittest.TestCase):
                     with self.assertRaises(OSError):
                         D.win_sleep()
             self.assertEqual(asked, [(False, False, False)])
+
+
+class WindowsStartOnce(unittest.TestCase):
+    """While start-server.ps1 is still virus-checking the mods, the server isn't running yet. The
+    dashboard used to see that as a crash and start a second copy."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.tmp, "BeamMP-EasyServer"))
+        self.procs = []                     # (pid, name, command line) that Windows "has" right now
+        self.started = []
+        self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp))
+
+    def cim(self, *a, **k):
+        out = "".join("%d|0|0|%s|%s\n" % p for p in self.procs)
+        return mock.Mock(stdout=out, returncode=0)
+
+    def mark(self, pid, iid="main"):
+        with open(os.path.join(self.tmp, "BeamMP-EasyServer", "starting." + iid), "w") as f:
+            f.write(str(pid))
+
+    def run_patched(self, fn):
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}), \
+                mock.patch.object(D.subprocess, "run", self.cim), \
+                mock.patch.object(D.subprocess, "Popen", lambda *a, **k: self.started.append(a[0])):
+            D._WIN_PIDS["t"] = 0
+            return fn()
+
+    LAUNCH = r'powershell.exe -NoProfile -File C:\BeamMP-Server\EasyServer\start-server.ps1 -Auto -Server main'
+
+    def test_which_server_a_start_script_is_for(self):
+        self.assertEqual(D.launcher_server(self.LAUNCH), "main")
+        self.assertEqual(D.launcher_server(r'powershell -File "C:\x\start-server.ps1"'), "main")
+        self.assertEqual(D.launcher_server(r'powershell -File C:\x\start-server.ps1 -Auto -Server "Drift2"'), "drift2")
+        self.assertIsNone(D.launcher_server(r'powershell -File C:\x\add-mods.ps1'))
+
+    def test_checking_mods_counts_as_starting_and_is_not_started_again(self):
+        self.procs = [(900, "powershell.exe", self.LAUNCH)]
+        self.mark(900)
+        self.assertEqual(self.run_patched(lambda: self.srv.real_status())["state"], "starting")
+        self.assertIs(self.run_patched(self.srv._win_start), False)
+        self.assertEqual(self.started, [])
+
+    def test_left_over_marker_does_not_block_a_start(self):
+        self.mark(900)                       # that script is gone (killed, PC restarted)
+        self.assertEqual(self.run_patched(lambda: self.srv.real_status())["state"], "stopped")
+        self.run_patched(self.srv._win_start)
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(self.run_patched(lambda: self.srv.real_status())["state"], "starting")    # just launched
+
+    def test_crash_still_shows_as_stopped(self):
+        # the server ran, then crashed; its start script is only closing its window now
+        self.procs = [(900, "powershell.exe", self.LAUNCH)]
+        self.assertEqual(self.run_patched(lambda: self.srv.real_status())["state"], "stopped")
+        self.run_patched(self.srv._win_start)
+        self.assertEqual(len(self.started), 1)
+
+    def test_running_server_is_not_started_twice(self):
+        self.procs = [(901, "BeamMP-Server.exe", r'BeamMP-Server.exe --config="C:\x\ServerConfig.run.toml"')]
+        self.assertEqual(self.run_patched(lambda: self.srv.real_status())["state"], "running")
+        self.assertIs(self.run_patched(self.srv._win_start), False)
+        self.assertEqual(self.started, [])
+
+    def test_stop_while_checking_mods_stops_the_start_script(self):
+        self.procs = [(900, "powershell.exe", self.LAUNCH)]
+        self.mark(900)
+        killed = []
+        real = self.cim
+
+        def run(cmd, *a, **k):
+            if cmd[0] == "taskkill":
+                killed.append(cmd[2])
+                return mock.Mock(stdout="", returncode=0)
+            return real(cmd, *a, **k)
+        with mock.patch.object(D.time, "sleep", lambda s: None):
+            with mock.patch.object(D, "IS_WIN", True), mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}), \
+                    mock.patch.object(D.subprocess, "run", run):
+                D._WIN_PIDS["t"] = 0
+                self.srv.real_action("stop")
+        self.assertEqual(killed, ["900"])
+
+
+class ExpiredCertificates(unittest.TestCase):
+    """Windows keeps expired copies of some roots; Python used to trust them and refused ntfy.sh."""
+
+    @unittest.skipUnless(sys.platform == "win32", "reads the Windows certificate store")
+    def test_reads_the_end_date_like_python_does(self):
+        import ssl
+        import tempfile
+        checked = 0
+        for der, enc, _ in ssl.enum_certificates("ROOT")[:25]:
+            if enc != "x509_asn":
+                continue
+            with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False) as f:
+                f.write(ssl.DER_cert_to_PEM_cert(der))
+            want = ssl.cert_time_to_seconds(ssl._ssl._test_decode_cert(f.name)["notAfter"])
+            os.remove(f.name)
+            self.assertEqual(D.der_not_after(der), want)
+            checked += 1
+        self.assertGreater(checked, 5)
+
+    def test_broken_certificate_gives_none(self):
+        self.assertIsNone(D.der_not_after(b"\x30\x03\x02\x01"))
+
+    def test_expired_ones_are_left_out(self):
+        import ssl
+        good, old = b"good", b"old"
+        loaded = []
+
+        class Ctx:
+            def load_verify_locations(self, cadata):
+                loaded.append(cadata)
+
+        with mock.patch.object(D, "IS_WIN", True), \
+                mock.patch.object(ssl, "enum_certificates", lambda s: [(good, "x509_asn", True), (old, "x509_asn", True)], create=True), \
+                mock.patch.object(D, "der_not_after", lambda d: time.time() + (86400 if d == good else -86400)), \
+                mock.patch.object(ssl, "SSLContext", lambda proto: Ctx()):
+            D._TRUST["data"] = None
+            D.tls_context()
+        D._TRUST["data"] = None
+        self.assertEqual(loaded, [good + good])          # ROOT and CA both list it here
+
+
+class JoinWaits(unittest.TestCase):
+    """The Mods page shows how long joining really took, measured by the game plugin."""
+
+    def test_typical_slowest_and_gave_up(self):
+        t = D.now()
+        evs = [{"t": t - 60, "ev": "loaded", "secs": s} for s in (30, 40, 50, 60, 70, 80, 90, 100, 110, 400)]
+        evs += [{"t": t - 60, "ev": "gaveup", "secs": 200}, {"t": t - 60, "ev": "gaveup", "secs": 2},   # 2 s = misclick
+                {"t": t - 9 * 86400, "ev": "loaded", "secs": 9999},                                       # too old
+                {"t": t - 60, "ev": "loaded", "secs": "x"}, {"t": t - 60, "ev": "loaded", "secs": -5}]
+        w = D.join_waits(7, evs)
+        self.assertEqual((w["joins"], w["typical"], w["slowest"], w["gave_up"], w["gave_up_after"]), (10, 80, 400, 1, 200))
+
+    def test_nothing_measured_yet(self):
+        self.assertEqual(D.join_waits(7, []), {"days": 7, "joins": 0, "gave_up": 0})
