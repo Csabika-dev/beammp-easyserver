@@ -24,7 +24,7 @@ No config files and no command line needed. The installer downloads the newest o
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click updates.
 - **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
 - **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands.
-- **🎮 Extras for players** - `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
+- **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
 - **🚗 Vehicle rules** - block props, big physics props, trailers or any car; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
 - **🔌 Server plugins** - install community plugins (CareerMP, freeRoamMP, BeamJoy …) from their authors' GitHub pages in a few clicks, turn them off and on, see their errors.
 - **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`.
@@ -66,14 +66,15 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server |
 | **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, events, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **mod sets** (switch between saved groups of mods), disk space, **light mode** for map mods, one-click mod updates, **modpacks** |
-| **Players** | Players per day, busiest hours, top players, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
+| **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
+| **Games** | Live map, races and championships, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
-| **Updates** | New BeamMP server and EasyServer versions, one-click server update |
+| **Updates** | New BeamMP server and EasyServer versions, one-click server update. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
 | **Notifications** | Crashes, updates, blocked mods, failed logins, joins, health problems ... sent to Discord, email, phone, Telegram or any webhook if you like |
 | **Settings** | Alerts, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, phone app, **public status page**, sleep & wake-up |
 
-In English, German, Spanish, Hungarian and Polish (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you click "Open port automatically" (and closed again when you turn it off).
+In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Turkish, Russian, Czech and Italian - the game chat too (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you click "Open port automatically" (and closed again when you turn it off).
 
 ---
 
@@ -656,4 +657,8 @@ BeamMP EasyServer is free. If it saved you some time, you can buy me a coffee us
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The BeamMP server itself is licensed separately by the BeamMP team.
+Copyright (C) 2026 BeamMP EasyServer contributors.
+
+BeamMP EasyServer is free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)): you can use, change and share it, and anyone who shares a changed copy, for free or paid, has to publish their source code under the same license. Versions up to 1.16.1 were released under the MIT license.
+
+The BeamMP server itself is licensed separately by the BeamMP team.

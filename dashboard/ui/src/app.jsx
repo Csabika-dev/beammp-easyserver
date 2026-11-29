@@ -191,6 +191,55 @@ function SecurityBar() {
   );
 }
 
+// A required update (EASY_REQUIRED on the Stable branch is newer than this dashboard): red, on every page,
+// and it can't be closed - it goes away once EasyServer is updated.
+function RequiredBar() {
+  const need = S().SESSION.easy_required;
+  if (!need || !need.version) return null;
+  return (
+    <div className="secbar" role="alert"><div style={{ flex: 1 }}>
+      <b>{"Required update: EasyServer " + need.version}</b>
+      {need.why && <div className="small">{need.why}</div>}
+      <div className="small">{"You have " + S().SESSION.version + ". Please update as soon as you can."}</div>
+    </div><button className="btn sm" onClick={() => L.bridge.show("updates")}>How to update</button></div>
+  );
+}
+
+// The licence screen: everyone who logs in reads what GPL-3.0 means once and presses "I understand"
+// (remembered per person on the server). The dashboard waits behind it.
+const LICENSE_URL = "https://github.com/Csabika-dev/beammp-easyserver/blob/main/LICENSE";
+function LicenseGate({ done }) {
+  const [busy, setBusy] = useState(false);
+  const ok = async () => {
+    setBusy(true);
+    try { await L.api("/api/license/ok", { method: "POST" }); S().SESSION.license_ok = true; done(); }
+    catch (e) { L.toast(e.message); setBusy(false); }
+  };
+  const list = xs => <ul className="lic-list">{xs.map(x => <li key={x}>{x}</li>)}</ul>;
+  return (
+    <div className="rv-back" role="dialog" aria-modal="true" aria-labelledby="lic-title"><div className="rv lic">
+      <h2 id="lic-title">EasyServer is now under the GPL-3.0 license</h2>
+      <p className="muted">Please read what this means for you. You only have to do this once.</p>
+      <h3 className="lic-good">✓ You can</h3>
+      {list(["Use EasyServer for free, for anything - also for servers that take donations or sell VIP perks.",
+        "Change it however you like.",
+        "Share copies with anyone, for free or for money."])}
+      <h3 className="lic-warn">! If you share or sell a copy, you must</h3>
+      {list(["Give everyone who gets it the full source code, with your changes, under the same GPL-3.0 license.",
+        "Keep the license and the copyright notices in it."])}
+      <h3 className="lic-bad">✕ You can't</h3>
+      {list(["Turn EasyServer, or a changed copy of it, into closed-source software.",
+        "Hold the authors responsible when something goes wrong: it comes without any warranty."])}
+      <p className="small muted">Just running EasyServer for your own servers asks nothing else of you. Versions up to 1.16.1 were released under the MIT license.</p>
+      <div className="row" style={{ marginTop: 14 }}>
+        <a className="btn ghost" href={LICENSE_URL} target="_blank" rel="noopener">Read the full license</a>
+        <span className="spacer" />
+        <button className="btn primary" disabled={busy} onClick={ok} autoFocus>I understand</button>
+      </div>
+    </div></div>
+  );
+}
+
 function ServerPick() {
   const { SERVERS, SERVER } = S();
   if (SERVERS.length < 2) return null;
@@ -248,9 +297,11 @@ function Shell({ tab, reload, unread, onLang, logout }) {
       <div>
         <nav className="mobilebar"><ServerPick /><button className="nav" aria-label="Search" onClick={() => window.esQuickSearch && window.esQuickSearch()}><Icon n="search" /></button>{navs}<button className="nav" onClick={flip}>Theme</button><button className="nav" onClick={flipLook}>{glass ? "Classic look" : "Glass look"}</button></nav>
         <SecurityBar />
+        <RequiredBar />
         <QuickSearch />
         <main id="main" className="enter" key={tab} ref={settle}>{(P => <P reload={reload} />)(PAGES[tab] || Overview)}</main>
       </div>
+      {!ses.license_ok && <LicenseGate done={() => redraw(x => x + 1)} />}
     </div>
   );
 }

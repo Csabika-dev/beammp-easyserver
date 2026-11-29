@@ -20,7 +20,11 @@ LANG = os.path.join(ROOT, "dashboard", "lang")
 
 # Text that reaches the chat through a variable instead of straight inside say(...)
 EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a race", "cops and robbers", "Championship",
-         "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"]
+         "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west",
+         "Infection", "Demolition derby", "King of the hill", "Hide and seek", "A race", "Cops and robbers", "a game",
+         "left their car and is out", "stopped moving and is out", "reset and is out",
+         "Untouchable", "stay free in a game of infection", "Last one standing", "win a demolition derby",
+         "win king of the hill", "Invisible", "stay hidden in hide and seek"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

@@ -575,7 +575,7 @@ end)
 test("badges for laps and records, and /badges", function()
   assert(read("badges.tsv"):find("Boss\tfirst_lap\t"), "no first lap badge")
   esOnChat(3, "Boss", "/badges")
-  assert(table.concat(to(3), " "):find("Your badges %(%d+/13%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
+  assert(table.concat(to(3), " "):find("Your badges %(%d+/17%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
   esOnChat(1, "Alice", "/badges bob")
   assert(table.concat(to(1), " "):find("Bob's badges"), "other player's badges")
 end)
@@ -732,6 +732,132 @@ test("drift scores: records, personal bests, and scores no drift could give are 
   tick()
   eq(sent(2, "esDriftCfg"), "0", "the mod wasn't told to stop")
 end)
+
+-- ------------------------------------------------------------------ party games
+local gameT = 10000
+local function play(sec, fn)      -- game time moves with the clock; fn(i) places the cars each second
+  for i = 1, sec do
+    clock = clock + 1 gameT = gameT + 1
+    if fn then fn(i) end
+    for _, c in pairs(car) do c.tim = gameT end
+    tick(4)
+  end
+end
+
+test("infection: IT catches a runner, the one still free wins", function()
+  clock = clock + 120
+  write("games.txt", "race=on\ncnr=on\ntraps=on\nbadges=on\ntag=on\nderby=on\nkoth=on\nhide=on\nparty_minutes=3\n")
+  car[1] = { 0, 0 } car[2] = { 500, 0 } car[3] = { 1000, 0 }
+  esOnChat(3, "Boss", "/tag start")
+  assert(all():find("Boss started Infection %(3 minutes%)"), "no start: " .. all())
+  esOnChat(1, "Alice", "/tag join") esOnChat(2, "Bob", "/tag join")
+  esOnChat(2, "Bob", "/cnr start")
+  assert(table.concat(to(2), " "):find("Infection is on %- one game at a time"), "a second game started")
+  play(31)
+  local it = all():match("(%a+) is IT!")
+  assert(it, "nobody is IT: " .. all())
+  local ids = { Alice = 1, Bob = 2, Boss = 3 }
+  local runner = it == "Alice" and "Bob" or "Alice"
+  local other = ({ Alice = true, Bob = true, Boss = true })
+  other[it], other[runner] = nil, nil
+  local last = next(other)
+  play(16)
+  assert(all():find("coming %- run!"), "never started")
+  chats = {}
+  play(2, function() car[ids[runner]] = { car[ids[it]][1] + 3, car[ids[it]][2] } end)
+  assert(all():find(it .. " caught " .. runner .. "! 1 left."), "no catch: " .. all())
+  car[ids[runner]] = { 5000, 5000 }
+  car[ids[it]] = { -5000, 0 }
+  play(3 * 60)
+  assert(all():find("Infection is over! Still free: " .. last), "runner should win: " .. all())
+  assert(read("events.log"):find('"ev":"party","mode":"tag","side":"runners"', 1, true), "game not logged")
+  assert(all():find(last .. " earned a badge: Untouchable"), "no badge")
+end)
+
+test("demolition derby: still cars and resets are out, the last one wins", function()
+  clock = clock + 60
+  car[1] = { 0, 0 } car[2] = { 100, 0 } car[3] = { 200, 0 }
+  esOnChat(3, "Boss", "/derby start")
+  esOnChat(1, "Alice", "/derby join") esOnChat(2, "Bob", "/derby join")
+  play(31)
+  assert(all():find("Demolition derby in 10 seconds"), "no countdown: " .. all())
+  play(11)
+  assert(all():find("GO! Wreck them!"), "never started")
+  chats = {}
+  esOnReset(2, 0)
+  assert(all():find("Bob reset and is out"), "reset not out: " .. all())
+  -- Boss keeps driving, Alice parks
+  play(16, function(i) car[3] = { 200 + i * 10, 0 } end)
+  assert(table.concat(to(1), " "):find("Keep moving!"), "no warning")
+  assert(all():find("Boss is the last one standing"), "Boss should win: " .. all())
+  assert(read("events.log"):find('"mode":"derby","side":"last","winners":["Boss"]', 1, true), "derby not logged")
+end)
+
+test("king of the hill: the only car on the hill scores, first to 60 wins", function()
+  clock = clock + 60
+  car[1] = { 300, 0 } car[2] = { 600, 0 } car[3] = { 0, 0 }
+  esOnChat(3, "Boss", "/koth start 5")
+  esOnChat(1, "Alice", "/koth join") esOnChat(2, "Bob", "/koth join")
+  play(31)
+  assert(all():find("The hill is where Boss is now"), "no hill: " .. all())
+  local hud = sent(1, "esHud") or ""
+  assert(hud:find('"k":"party"', 1, true) and hud:find('"lbl":"HILL"', 1, true), "no hill on screen: " .. hud)
+  play(15)
+  -- Alice drives onto the hill too: contested, nobody scores
+  play(10, function() car[1] = { 5, 0 } end)
+  hud = sent(3, "esHud") or ""
+  local me = tonumber(hud:match('"me":(%d+)'))
+  assert(hud:find('"hold":"many"', 1, true) and me and me <= 2, "contested hill scored: " .. hud)
+  write("livemap.txt", "until=" .. (clock + 60) .. "\n")
+  play(2)
+  local lm = read("livemap.json")
+  assert(lm:find('"party":{"hill":[0,0],"left":', 1, true) and lm:find('"mode":"koth"', 1, true), "no party game on the live map: " .. lm)
+  chats = {}
+  play(61, function() car[1] = { 300, 0 } end)
+  assert(all():find("Boss is the king of the hill with 60 points"), "no king: " .. all())
+  assert(read("events.log"):find('"mode":"koth","side":"hill","winners":["Boss"]', 1, true), "koth not logged")
+  assert(read("badges.tsv"):find("Boss\tkoth_win\t", 1, true), "no badge")
+end)
+
+test("hide and seek: the seeker finds a hider, the hidden one wins", function()
+  clock = clock + 60
+  car[1] = { 0, 0 } car[2] = { 2000, 0 } car[3] = { -2000, 0 }
+  esOnChat(1, "Alice", "/hide start 3")
+  esOnChat(2, "Bob", "/hide join") esOnChat(3, "Boss", "/hide join")
+  play(31)
+  local seeker = all():match("Seeking: (%a+)%.")
+  assert(seeker, "no seeker: " .. all())
+  local ids = { Alice = 1, Bob = 2, Boss = 3 }
+  local hiders = {}
+  for n in pairs(ids) do if n ~= seeker then hiders[#hiders + 1] = n end end
+  table.sort(hiders)
+  -- during the minute to hide, being close doesn't count
+  play(10, function() car[ids[hiders[1]]] = { car[ids[seeker]][1] + 5, 0 } end)
+  assert(not all():find("found"), "found during the head start")
+  play(51)
+  assert(all():find("here they come"), "seekers never started")
+  play(2)
+  assert(all():find(seeker .. " found " .. hiders[1] .. "! 1 still hidden."), "not found: " .. all())
+  car[ids[hiders[1]]] = { 9000, 0 } car[ids[seeker]] = { 9000, 50 }
+  chats = {}
+  play(3 * 60)
+  assert(all():find("Never found: " .. hiders[2]), "hider should win: " .. all())
+  assert(table.concat(to(ids[seeker]), " "):find("The nearest hider is"), "no hint for the seeker")
+end)
+
+test("party games can be turned off and stopped", function()
+  clock = clock + 60
+  write("games.txt", "race=on\ncnr=on\ntag=off\nderby=on\nparty_who=admins\n")
+  esOnChat(1, "Alice", "/tag start")
+  assert(table.concat(to(1), " "):find("Infection is turned off"), "off but started")
+  esOnChat(1, "Alice", "/derby start")
+  assert(table.concat(to(1), " "):find("Only admins can start Demolition derby"), "non-admin started")
+  esOnChat(3, "Boss", "/derby start")
+  esOnChat(3, "Boss", "/derby stop")
+  assert(all():find("Demolition derby was stopped by Boss"), "not stopped")
+  write("games.txt", "race=on\ncnr=on\ntraps=on\nbadges=on\nseasons=off\n")
+end)
+
 os.time = realTime
 
 test("how long joining takes is measured", function()

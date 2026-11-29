@@ -3328,7 +3328,7 @@ function esGameTick(fromPlayer)
   if G.race and not G.cfg.race then G.race = nil end
   if G.cnr and not G.cfg.cnr then G.cnr = nil end
   local wantMap = G.mapWanted(now)
-  local need = wantMap or (G.race and G.race.state ~= "join") or (G.cnr and G.cnr.state ~= "join") or
+  local need = G.needCars or wantMap or (G.race and G.race.state ~= "join") or (G.cnr and G.cnr.state ~= "join") or
     (G.cfg.traps and #G.trapsHere() > 0) or (G.ticks % 240 == 0 and G.cfg.badges)
   if need then G.sample() else G.cars, G.last = {}, {} end
   G.raceTick(now)
@@ -3396,6 +3396,515 @@ function sug.list(id)
   if G.cfg.drift then add("drift", "", "Best drift scores on this map") end
   local n = MP.GetPlayerName(id)
   if n and isAdmin(tostring(n):lower()) then add("track", "new name", "Admin: make a race track") end
+  return out
+end
+
+-- ------------------------------------------------------------------ party games
+-- Four more games started from the chat, one game of any kind at a time (races and cops and robbers
+-- included). Everyone types /<game> join in the 30 seconds after someone starts one.
+--   /tag    Infection: one player is IT. Drive into a runner (within 6 m) and they're IT too.
+--           Runners still free when the time runs out win; if everyone is caught, IT wins.
+--   /derby  Demolition derby: a car that stays put for 15 seconds, resets or leaves is out.
+--           The last car still going wins (everyone still in, if the time runs out).
+--   /koth   King of the hill: the hill is where the player who started it was. Every second
+--           you're the only car on it scores a point. First to 60 points, or the most at the end.
+--   /hide   Hide and seek: seekers wait a minute, then find the hiders by getting within 12 m.
+--           A found hider seeks too. Hiders still hidden when the time runs out win.
+-- games.txt: tag / derby / koth / hide = on/off, party_who = everyone/admins, party_minutes = 3..30
+G.PARTY = {
+  tag = { title = "Infection", min = 2 },
+  derby = { title = "Demolition derby", min = 2 },
+  koth = { title = "King of the hill", min = 2 },
+  hide = { title = "Hide and seek", min = 2 },
+}
+G.TAG_REACH, G.SEEK_REACH, G.HILL_RADIUS, G.HILL_POINTS, G.DERBY_STILL = 6, 12, 20, 60, 15
+G.party = nil
+G.BADGES[#G.BADGES + 1] = { "tag_survivor", "Untouchable", "stay free in a game of infection" }
+G.BADGES[#G.BADGES + 1] = { "derby_win", "Last one standing", "win a demolition derby" }
+G.BADGES[#G.BADGES + 1] = { "koth_win", "King of the hill", "win king of the hill" }
+G.BADGES[#G.BADGES + 1] = { "hide_win", "Invisible", "stay hidden in hide and seek" }
+
+G.readCfgBeforeParty = G.readCfg
+function G.readCfg(now)
+  local before = G.cfgRead
+  G.readCfgBeforeParty(now)
+  if G.cfgRead == before then return end
+  local c = G.cfg
+  c.tag, c.derby, c.koth, c.hide, c.party_who, c.party_minutes = true, true, true, true, "everyone", 5
+  local f = io.open(G.F.cfg, "r")
+  if not f then return end
+  for line in f:lines() do
+    local k, v = line:match("^([%w_]+)=(.-)%s*$")
+    if G.PARTY[k] then c[k] = v == "on"
+    elseif k == "party_who" then c[k] = v == "admins" and "admins" or "everyone"
+    elseif k == "party_minutes" then c[k] = math.max(3, math.min(30, math.floor(tonumber(v) or 5))) end
+  end
+  f:close()
+end
+
+-- what's on right now, as words for "... is on - one game at a time."
+function G.busyWith()
+  if G.race then return "A race" end
+  if G.cnr then return "Cops and robbers" end
+  if G.party then return G.PARTY[G.party.mode].title end
+end
+
+function G.partyCount(role)
+  local n, k = 0, G.party
+  if k and k.role then for _, r in pairs(k.role) do if r == role then n = n + 1 end end end
+  return n
+end
+
+function G.partyCmd(mode, id, name, arg)
+  local info = G.PARTY[mode]
+  local sub, rest = arg:match("^(%S*)%s*(.-)$")
+  sub = (sub or ""):lower()
+  local k = G.party
+  if not G.cfg[mode] then say(id, info.title .. " is turned off on this server.") return 1 end
+  if sub == "" or sub == "help" then
+    if k and k.mode == mode and k.state == "join" then
+      say(id, string.format("%s is starting. Type /%s join.", info.title, mode))
+    elseif k and k.mode == mode then
+      say(id, string.format("%s: %s left.", info.title, fmtLeft(math.max(0, k.endT - os.time()))))
+    elseif mode == "tag" then
+      say(id, "Infection: /tag start [minutes], then everyone types /tag join. One player is IT - drive into the others to make them IT too. Stay free until the time runs out to win.")
+    elseif mode == "derby" then
+      say(id, "Demolition derby: /derby start [minutes], then everyone types /derby join. Wreck the others - a car that stays put for 15 seconds, resets or leaves is out. Last car going wins.")
+    elseif mode == "koth" then
+      say(id, "King of the hill: /koth start [minutes] where you want the hill, then everyone types /koth join. Every second you're the only car on the hill scores a point - first to 60 wins.")
+    else
+      say(id, "Hide and seek: /hide start [minutes], then everyone types /hide join. Seekers wait a minute, then find the hiders by getting within 12 m. Stay hidden until the time runs out to win.")
+    end
+    return 1
+  end
+  if sub == "start" then
+    local busy = G.busyWith()
+    if busy then say(id, busy .. " is on - one game at a time.") return 1 end
+    if not G.may(id, G.cfg.party_who) then say(id, "Only admins can start " .. info.title .. " on this server.") return 1 end
+    local mins = tonumber(rest:match("^(%d+)") or "") or G.cfg.party_minutes
+    mins = math.max(3, math.min(30, mins))
+    G.party = { mode = mode, state = "join", by = id, byName = name, untilT = os.time() + G.JOIN_SECONDS, minutes = mins,
+                join = { [id] = true }, names = { [id] = name } }
+    say(-1, string.format("%s started %s (%d minutes)! Type /%s join in the next %d seconds.", name, info.title, mins, mode, G.JOIN_SECONDS))
+    return 1
+  end
+  if sub == "join" then
+    if not k or k.mode ~= mode then say(id, "No game is starting. Start one: /" .. mode .. " start") return 1 end
+    if k.state ~= "join" then say(id, "This game has already started - wait for the next one.") return 1 end
+    if not k.join[id] then
+      k.join[id], k.names[id] = true, name
+      say(-1, string.format("%s joined %s.", name, info.title))
+    else
+      say(id, "Got it.")
+    end
+    return 1
+  end
+  if sub == "leave" then
+    if k and k.mode == mode and k.join[id] then G.partyDrop(id, "left the game") say(id, "You left the game.") else say(id, "You're not playing.") end
+    return 1
+  end
+  if sub == "stop" or sub == "cancel" then
+    if not k or k.mode ~= mode then say(id, "No game is running.") return 1 end
+    if k.by ~= id and not isAdmin(name:lower()) then say(id, "Only " .. k.byName .. " or an admin can stop this game.") return 1 end
+    G.party = nil
+    say(-1, string.format("%s was stopped by %s.", info.title, name))
+    return 1
+  end
+  say(id, "Unknown command. Type /" .. mode .. " for help.")
+  return 1
+end
+
+function G.partyDrop(pid, why)
+  local k = G.party
+  if not k then return end
+  k.join[pid] = nil
+  if k.role and k.role[pid] and k.role[pid] ~= "out" then
+    k.role[pid] = "out"
+    k.outOrder = k.outOrder or {}
+    k.outOrder[#k.outOrder + 1] = k.names[pid]
+    say(-1, (k.names[pid] or "A player") .. " " .. why .. ".")
+  end
+end
+
+function G.partyBegin(k, now)
+  local list = {}
+  for pid in pairs(k.join) do list[#list + 1] = { pid = pid, r = math.random() } end
+  local info = G.PARTY[k.mode]
+  if #list < info.min then G.party = nil say(-1, string.format("%s needs at least %d players - game cancelled.", info.title, info.min)) return end
+  table.sort(list, function(a, b) return a.r < b.r end)
+  k.role, k.score, k.log, k.outOrder, k.noCar, k.anchor, k.warned = {}, {}, {}, {}, {}, {}, {}
+  k.players = {}
+  for _, x in ipairs(list) do k.players[#k.players + 1] = k.names[x.pid] end
+  k.startT = now
+  if k.mode == "tag" then
+    for i, x in ipairs(list) do k.role[x.pid] = i == 1 and "it" or "runner" end
+    k.first = k.names[list[1].pid]
+    k.state, k.headT, k.endT = "head", now + 15, now + 15 + k.minutes * 60
+    say(-1, string.format("%s is IT! Everyone else, get away - %s starts in 15 seconds.", k.first, k.first))
+  elseif k.mode == "hide" then
+    local nSeek = math.max(1, math.floor(#list / 4))
+    local seekers = {}
+    for i, x in ipairs(list) do
+      k.role[x.pid] = i <= nSeek and "seek" or "hider"
+      if i <= nSeek then seekers[#seekers + 1] = k.names[x.pid] end
+    end
+    k.state, k.headT, k.endT, k.nextHint = "head", now + 60, now + 60 + k.minutes * 60, now + 120
+    say(-1, "Seeking: " .. table.concat(seekers, ", ") .. ". Everyone else, hide - the seekers start in 60 seconds!")
+  elseif k.mode == "derby" then
+    for _, x in ipairs(list) do k.role[x.pid] = "in" end
+    k.state, k.headT, k.endT = "head", now + 10, now + 10 + k.minutes * 60
+    say(-1, "Demolition derby in 10 seconds! A car that stays put for 15 seconds, resets or leaves is out.")
+  else
+    local c = G.carOf(k.by) or G.carOf(list[1].pid)
+    if not c then G.party = nil say(-1, "King of the hill needs the player who started it in a car - game cancelled.") return end
+    for _, x in ipairs(list) do k.role[x.pid] = "on" k.score[x.pid] = 0 end
+    k.hill = { x = c.x, y = c.y, z = c.z }
+    k.state, k.headT, k.endT = "head", now + 15, now + 15 + k.minutes * 60
+    say(-1, string.format("The hill is where %s is now. Get there - points start in 15 seconds. First to %d wins!",
+      k.names[k.by] or k.names[list[1].pid], G.HILL_POINTS))
+  end
+end
+
+-- a player without a car for 30 seconds (15 in a derby) is out
+function G.partyCars(k, now)
+  local cars = {}
+  for pid, role in pairs(k.role) do
+    if role ~= "out" then
+      local c = G.carOf(pid)
+      if c then k.noCar[pid] = nil cars[pid] = c
+      elseif k.state == "on" then
+        local limit = k.mode == "derby" and 15 or 30
+        if not k.noCar[pid] then
+          k.noCar[pid] = now
+          say(pid, string.format("Get back in a car within %d seconds or you're out!", limit))
+        elseif now - k.noCar[pid] >= limit then
+          G.partyDrop(pid, "left their car and is out")
+        end
+      end
+    end
+  end
+  return cars
+end
+
+function G.partyTick(now)
+  local k = G.party
+  if not k then return end
+  if k.state == "join" then
+    if now >= k.untilT then G.partyBegin(k, now) end
+    return
+  end
+  if k.state == "head" and now >= k.headT then
+    k.state = "on"
+    if k.mode == "tag" then say(-1, k.first .. " is coming - run!")
+    elseif k.mode == "hide" then say(-1, "Ready or not, here they come!")
+    elseif k.mode == "derby" then say(-1, "GO! Wreck them!")
+    else say(-1, "The hill is open - hold it!") end
+  end
+  local cars = G.partyCars(k, now)
+  if not G.party then return end
+  if k.state == "on" then
+    if k.mode == "tag" or k.mode == "hide" then
+      local hunter, prey, reach = "it", "runner", G.TAG_REACH
+      if k.mode == "hide" then hunter, prey, reach = "seek", "hider", G.SEEK_REACH end
+      for pid, c in pairs(cars) do
+        if k.role[pid] == prey then
+          for hid, hc in pairs(cars) do
+            if k.role[hid] == hunter and G.dist(c, hc) <= reach then
+              k.role[pid] = hunter
+              k.log[#k.log + 1] = { by = k.names[hid], who = k.names[pid] }
+              local left = G.partyCount(prey)
+              if k.mode == "tag" then
+                say(-1, string.format("%s caught %s! %d left.", k.names[hid], k.names[pid], left))
+                say(pid, "You're IT now - catch the others!")
+              else
+                say(-1, string.format("%s found %s! %d still hidden.", k.names[hid], k.names[pid], left))
+                say(pid, "Found! Now you seek too.")
+              end
+              break
+            end
+          end
+        end
+      end
+      if k.mode == "hide" and now >= k.nextHint then
+        k.nextHint = now + 60
+        for sid, sc in pairs(cars) do
+          if k.role[sid] == "seek" then
+            local best
+            for pid, c in pairs(cars) do
+              if k.role[pid] == "hider" then local d = G.dist(sc, c) if not best or d < best then best = d end end
+            end
+            if best then say(sid, string.format("The nearest hider is %d m away.", math.floor(best / 10 + 0.5) * 10)) end
+          end
+        end
+      end
+    elseif k.mode == "derby" then
+      for pid, c in pairs(cars) do
+        if k.role[pid] == "in" then
+          local a = k.anchor[pid]
+          if not a or G.dist(a, c) > 3 or c.tim < a.tim then
+            k.anchor[pid], k.warned[pid] = { x = c.x, y = c.y, z = c.z, tim = c.tim }, nil
+          else
+            local still = c.tim - a.tim
+            if still >= G.DERBY_STILL then
+              G.partyDrop(pid, "stopped moving and is out")
+            elseif still >= 8 and not k.warned[pid] then
+              k.warned[pid] = true
+              say(pid, string.format("Keep moving! You're out in %d seconds.", math.ceil(G.DERBY_STILL - still)))
+            end
+          end
+        end
+      end
+    else
+      if now ~= k.lastSec then
+        k.lastSec = now
+        local on = {}
+        for pid, c in pairs(cars) do
+          if k.role[pid] == "on" and G.dist(c, k.hill) <= G.HILL_RADIUS then on[#on + 1] = pid end
+        end
+        k.holder = #on == 1 and on[1] or nil
+        k.contested = #on > 1
+        if k.holder then
+          local pid = k.holder
+          k.score[pid] = k.score[pid] + 1
+          if k.score[pid] == 30 then say(-1, string.format("%s has 30 points on the hill!", k.names[pid])) end
+          if k.score[pid] >= G.HILL_POINTS then return G.partyEnd(k, now) end
+        end
+      end
+    end
+  end
+  if not G.party then return end
+  local left = k.endT - now
+  if k.state == "on" and left > 0 and left ~= k.toldLeft and (left == 60 or left == 10 or left % 300 == 0) then
+    k.toldLeft = left
+    say(-1, string.format("%s: %s left.", G.PARTY[k.mode].title, fmtLeft(left)))
+  end
+  if k.state ~= "on" then return end
+  if k.mode == "tag" and G.partyCount("runner") == 0 then return G.partyEnd(k, now) end
+  if k.mode == "hide" and G.partyCount("hider") == 0 then return G.partyEnd(k, now) end
+  if (k.mode == "tag" and G.partyCount("it") == 0) or (k.mode == "hide" and G.partyCount("seek") == 0) then return G.partyEnd(k, now) end
+  if k.mode == "derby" and G.partyCount("in") <= 1 then return G.partyEnd(k, now) end
+  if k.mode == "koth" and G.partyCount("on") == 0 then G.party = nil say(-1, "King of the hill is over - nobody is left.") return end
+  if now >= k.endT then return G.partyEnd(k, now) end
+end
+
+function G.partyEnd(k, now)
+  G.party = nil
+  local function names(role)
+    local out = {}
+    for pid, r in pairs(k.role) do if r == role then out[#out + 1] = k.names[pid] end end
+    table.sort(out)
+    return out
+  end
+  local side, winners, rank = "", {}, {}
+  local played = math.max(0, now - (k.headT or now))
+  if k.mode == "tag" then
+    winners = names("runner")
+    if #winners > 0 then
+      side = "runners"
+      say(-1, "Infection is over! Still free: " .. table.concat(winners, ", ") .. ".")
+      for _, n in ipairs(winners) do G.give(n, "tag_survivor") end
+    else
+      side, winners = "it", { k.first }
+      say(-1, string.format("Everyone was caught in %s! %s started it.", fmtLeft(played), k.first))
+    end
+  elseif k.mode == "hide" then
+    winners = names("hider")
+    if #winners > 0 then
+      side = "hiders"
+      say(-1, "Hide and seek is over! Never found: " .. table.concat(winners, ", ") .. ".")
+      for _, n in ipairs(winners) do G.give(n, "hide_win") end
+    else
+      side, winners = "seekers", names("seek")
+      say(-1, string.format("The seekers found everyone in %s!", fmtLeft(played)))
+    end
+  elseif k.mode == "derby" then
+    side, winners = "last", names("in")
+    if #winners == 1 then
+      say(-1, winners[1] .. " is the last one standing - demolition derby won!")
+      G.give(winners[1], "derby_win")
+    elseif #winners > 1 then
+      say(-1, "Time's up! Still going: " .. table.concat(winners, ", ") .. ".")
+    else
+      say(-1, "Demolition derby is over - nobody is left.")
+    end
+    for i = #(k.outOrder or {}), 1, -1 do rank[#rank + 1] = { name = k.outOrder[i] } end
+    for i = #winners, 1, -1 do table.insert(rank, 1, { name = winners[i] }) end
+  else
+    side = "hill"
+    for pid, s in pairs(k.score) do rank[#rank + 1] = { name = k.names[pid], v = s } end
+    table.sort(rank, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.name < b.name end)
+    if rank[1] and rank[1].v > 0 then
+      winners = { rank[1].name }
+      say(-1, string.format("%s is the king of the hill with %d points!", rank[1].name, rank[1].v))
+      G.give(rank[1].name, "koth_win")
+    else
+      say(-1, "King of the hill is over - nobody held the hill.")
+    end
+  end
+  local function list(t) local o = {} for _, n in ipairs(t) do o[#o + 1] = G.json(n) end return "[" .. table.concat(o, ",") .. "]" end
+  local log = {}
+  for _, x in ipairs(k.log or {}) do log[#log + 1] = { by = x.by, who = x.who } end
+  local rk = {}
+  for _, r in ipairs(rank) do rk[#rk + 1] = r.v and { name = r.name, v = r.v } or { name = r.name } end
+  event("party", string.format(',"mode":"%s","side":"%s","winners":%s,"players":%s,"seconds":%d,"minutes":%d,"by":"%s","log":%s,"rank":%s',
+    k.mode, side, list(winners), list(k.players or {}), played, k.minutes, jsonEscape(k.byName),
+    #log > 0 and G.json(log) or "[]", #rk > 0 and G.json(rk) or "[]"))
+end
+
+-- on screen: the game's state for this player (the helper mod draws it)
+function G.hudParty(pid, now)
+  local k = G.party
+  if not k then return nil end
+  if k.state == "join" then
+    if k.join[pid] then return { k = "party", m = k.mode, st = "join", left = math.max(0, k.untilT - now) } end
+    return nil
+  end
+  local role = k.role and k.role[pid]
+  if not role then return nil end
+  local p = { k = "party", m = k.mode, st = k.state, role = role, left = math.max(0, k.endT - now) }
+  if k.state == "head" then p.go = math.max(0, k.headT - now) end
+  if k.mode == "tag" then p.n = G.partyCount("runner")
+  elseif k.mode == "hide" then p.n = G.partyCount("hider")
+  elseif k.mode == "derby" then
+    p.n = G.partyCount("in")
+    local a, c = k.anchor and k.anchor[pid], G.carOf(pid)
+    if role == "in" and a and c and k.state == "on" then
+      local still = c.tim - a.tim
+      if still >= 5 then p.still = math.max(0, math.ceil(G.DERBY_STILL - still)) end
+    end
+  else
+    p.cp, p.lbl, p.rad, p.me, p.need = { k.hill.x, k.hill.y, k.hill.z }, "HILL", G.HILL_RADIUS, k.score[pid] or 0, G.HILL_POINTS
+    local best, bn = -1, ""
+    for id, s in pairs(k.score) do if s > best then best, bn = s, k.names[id] end end
+    p.top, p.lead = best, bn
+    p.hold = k.holder == pid and "me" or (k.contested and "many") or (k.holder and "other") or "none"
+  end
+  return p
+end
+
+G.hudCnrBeforeParty = G.hudCnr
+function G.hudCnr(pid, now) return G.hudCnrBeforeParty(pid, now) or G.hudParty(pid, now) end
+
+-- above the cars: who's IT, who's seeking, who's holding the hill
+G.tagsBeforeParty = G.tagsJson
+function G.tagsJson()
+  local k = G.party
+  if not (k and k.role and k.state ~= "join") then return G.tagsBeforeParty() end
+  local list = {}
+  for _, c in ipairs(G.cars) do
+    local role = k.role[c.pid]
+    local r = (role == "it" and "it") or (role == "seek" and "seek") or (k.holder == c.pid and "king") or nil
+    if r then list[#list + 1] = { v = c.pid .. "-" .. c.vid, r = r } end
+  end
+  table.sort(list, function(a, b) return a.v < b.v end)
+  return #list > 0 and G.json(list) or "[]"
+end
+
+G.inGameBeforeParty = G.inGame
+function G.inGame(pid)
+  local busy = G.inGameBeforeParty(pid)
+  if busy then return busy end
+  local k = G.party
+  if k and k.role and k.role[pid] and k.role[pid] ~= "out" then return "a game" end
+end
+
+-- the live map and the stream overlay: the party game and the race standings
+G.writeMapBeforeParty = G.writeMap
+function G.writeMap(now)
+  G.writeMapBeforeParty(now)
+  local r, k = G.race, G.party
+  if not r and not k then return end
+  local f = io.open(G.F.map, "r")
+  local text = f and f:read("a") or ""
+  if f then f:close() end
+  if text:sub(-1) ~= "}" then return end
+  local extra = {}
+  if r and r.state ~= "join" then
+    local rows = {}
+    for pid, e in pairs(r.ent) do
+      if e.start then
+        rows[#rows + 1] = { n = e.name or G.pname(pid), pos = G.racePos(r, pid), lap = math.min(r.laps, e.lap + 1), done = e.done and true or false,
+                            ms = e.done and e.ms or (e.lastMs or 0) }
+      end
+    end
+    table.sort(rows, function(a, b) return a.pos < b.pos end)
+    extra[#extra + 1] = '"standings":' .. (#rows > 0 and G.json(rows) or "[]")
+  end
+  if k then
+    local p = { mode = k.mode, state = k.state, left = math.max(0, (k.endT or k.untilT or now) - now) }
+    if k.role then
+      local roles = {}
+      for pid, role in pairs(k.role) do roles[#roles + 1] = { n = k.names[pid], r = role, s = k.score and k.score[pid] or nil } end
+      table.sort(roles, function(a, b) return (a.s or 0) > (b.s or 0) or ((a.s or 0) == (b.s or 0) and a.n < b.n) end)
+      p.players = roles
+    end
+    if k.hill then p.hill = { k.hill.x, k.hill.y } end
+    extra[#extra + 1] = '"party":' .. G.json(p)
+  end
+  if #extra == 0 then return end
+  local out = io.open(G.F.map .. ".tmp", "w")
+  if not out then return end
+  out:write(text:sub(1, -2) .. "," .. table.concat(extra, ",") .. "}")
+  out:close()
+  os.remove(G.F.map)
+  os.rename(G.F.map .. ".tmp", G.F.map)
+end
+
+-- the timer: sample the cars while a party game is on, then run it
+G.tickBeforeParty = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end
+  local k = G.party
+  if k and not G.cfg[k.mode] then G.party, k = nil, nil end
+  if k and k.state ~= "join" then G.needCars = true end
+  G.tickBeforeParty(fromPlayer)
+  G.needCars = false
+  if G.party then G.partyTick(os.time()) end
+end
+
+local chatBeforeParty = esOnChat
+function esOnChat(id, name, message)
+  local cmd, arg = tostring(message or ""):match("^%s*/(%a+)%s*(.-)%s*$")
+  cmd = cmd and cmd:lower()
+  if cmd then
+    local nm = (tostring(name or ""):gsub("[%c\t]", ""))
+    G.readCfg(os.time())
+    local mode = (cmd == "tag" or cmd == "infection") and "tag" or (cmd == "derby") and "derby" or
+      (cmd == "koth" or cmd == "hill") and "koth" or (cmd == "hide" or cmd == "hideandseek") and "hide" or nil
+    if mode then return G.partyCmd(mode, id, nm, arg) end
+    if G.party then
+      local first = (arg:match("^(%S*)") or ""):lower()
+      local starts = (cmd == "cnr" or cmd == "copsandrobbers") and first == "start" or
+        (cmd == "race" or cmd == "races") and first ~= "" and first ~= "help" and first ~= "join" and first ~= "leave" and
+        first ~= "cancel" and first ~= "stop" and first ~= "top"
+      if starts then say(id, G.PARTY[G.party.mode].title .. " is on - one game at a time.") return 1 end
+    end
+  end
+  return chatBeforeParty(id, name, message)
+end
+
+local leftBeforeParty = esMsgLeft
+function esMsgLeft(id)
+  leftBeforeParty(id)
+  G.partyDrop(id, "left the server")
+end
+
+local resetBeforeParty = esOnReset
+function esOnReset(pid, vid)
+  resetBeforeParty(pid, vid)
+  local k = G.party
+  if k and k.mode == "derby" and k.state == "on" and k.role and k.role[pid] == "in" then G.partyDrop(pid, "reset and is out") end
+end
+
+local sugBeforeParty = sug.list
+function sug.list(id)
+  local out = sugBeforeParty(id)
+  G.readCfg(os.time())
+  local function add(c, a, d) out[#out + 1] = { c = c, a = a, d = d } end
+  if G.cfg.tag then add("tag", "start or join", "Infection") end
+  if G.cfg.derby then add("derby", "start or join", "Demolition derby") end
+  if G.cfg.koth then add("koth", "start or join", "King of the hill") end
+  if G.cfg.hide then add("hide", "start or join", "Hide and seek") end
   return out
 end
 

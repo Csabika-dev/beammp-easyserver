@@ -136,7 +136,8 @@ function Rules({ d, again }) {
   const save = async () => {
     const body = { race: chk("g_race"), cnr: chk("g_cnr"), traps: chk("g_traps"), badges: chk("g_badges"), seasons: chk("g_seasons"), drift: chk("g_drift"),
       race_who: sel("g_rwho"), cnr_who: sel("g_cwho"), cnr_minutes: Number(sel("g_min")), cnr_catch: Number(sel("g_catch")),
-      cnr_hold: Number(sel("g_hold")), cnr_busted: sel("g_busted") };
+      cnr_hold: Number(sel("g_hold")), cnr_busted: sel("g_busted"),
+      tag: chk("g_tag"), derby: chk("g_derby"), koth: chk("g_koth"), hide: chk("g_hide"), party_who: sel("g_pwho"), party_minutes: Number(sel("g_pmin")) };
     if (body.seasons && !d.seasons && !confirm("With seasons on, lap times, speed trap records and win counts start from zero on the 1st of every month. The winners are kept and get a badge. Turn seasons on?")) return;
     try { const r = await L.api("/api/games", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
@@ -153,6 +154,19 @@ function Rules({ d, again }) {
       <Toggle id="g_badges" on={d.badges} title="Badges">{"Earned for laps, wins, busts, distance and more - announced in the chat"}</Toggle>
       <Toggle id="g_seasons" on={d.seasons} title="Monthly seasons">{"Times and win counts start again every month; the winners are kept"}</Toggle>
       <Toggle id="g_drift" on={d.drift} title="Drift scoring">{"Points for sliding sideways, shown on screen, with a leaderboard for each map"}</Toggle>
+    </div>
+    <h3 className="ph">{"Party games"}</h3>
+    <div className="grid g2" style={{ gap: 4 }}>
+      <Toggle id="g_tag" on={d.tag} title="Infection">{"/tag start - one player is IT and drives into the others to make them IT too"}</Toggle>
+      <Toggle id="g_derby" on={d.derby} title="Demolition derby">{"/derby start - a car that stays put, resets or leaves is out; the last one going wins"}</Toggle>
+      <Toggle id="g_koth" on={d.koth} title="King of the hill">{"/koth start - every second you're alone on the hill scores a point"}</Toggle>
+      <Toggle id="g_hide" on={d.hide} title="Hide and seek">{"/hide start - seekers wait a minute, then find the hiders"}</Toggle>
+    </div>
+    <div className="row" style={{ gap: 8, margin: "4px 0 8px", flexWrap: "wrap" }}>
+      <Who id="g_pwho" v={d.party_who} />
+      <label className="small" htmlFor="g_pmin">{"A game lasts"}</label>
+      <select id="g_pmin" defaultValue={d.party_minutes} style={{ width: "auto" }}>{d.party_minutes_list.map(m => <option key={m} value={m}>{`${m} minutes`}</option>)}</select>
+      <span className="small muted">{"unless the player types another number, like /derby start 10"}</span>
     </div>
     <details className="small" style={{ margin: "8px 0 4px" }}><summary>{"Cops and robbers rules"}</summary>
       <div className="grid g2" style={{ gap: 10, marginTop: 10 }}>
@@ -183,7 +197,8 @@ function Races({ d }) {
     <p className="small muted">{"Start one in the game with /race and a track name, like /race Canyon run 3 for three laps. Everyone types /race join within 30 seconds, then a 5-second countdown. Positions come from each car's own clock, so lag doesn't change the result."}</p>
     <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
       <div>{d.races.length ? d.races.slice(0, 6).map((r, i) => <div className="card tight laptrack" key={i} style={{ marginBottom: 10 }}>
-        <div style={{ padding: "10px 14px 4px" }}><b>{r.track}</b><div className="small muted">{`${r.laps === 1 ? "1 lap" : r.laps + " laps"} · ${L.ago(r.t)}${r.by ? " · started by " + r.by : ""}`}</div></div>
+        <div className="row" style={{ padding: "10px 14px 4px" }}><div><b>{r.track}</b><div className="small muted">{`${r.laps === 1 ? "1 lap" : r.laps + " laps"} · ${L.ago(r.t)}${r.by ? " · started by " + r.by : ""}`}</div></div>
+          <span className="spacer" />{r.card && <ShareBtn card={r.card} server={d.server_name} />}</div>
         <table><tbody>{r.results.map((x, j) => <tr key={x.name}><td className="num muted" style={{ width: 34 }}>{j + 1}</td><td><Who name={x.name} /></td>
           <td className="num mono">{j ? x.gap : x.time}</td></tr>)}
           {r.dnf.length > 0 && <tr><td /><td colSpan={2} className="small muted">{"Didn't finish: " + r.dnf.join(", ")}</td></tr>}</tbody></table></div>)
@@ -238,11 +253,119 @@ function CopsAndRobbers({ d }) {
         <span><b>{g.winner === "cops" ? "Cops won" : "Robbers won"}</b>{` · ${fmtSecs(g.seconds)} · ${g.busts.length === 1 ? "1 bust" : g.busts.length + " busts"}`}
           <div className="small muted">{`Cops: ${g.cops.join(", ") || "-"} · Robbers: ${g.robbers.join(", ") || "-"}`}</div>
           {g.escaped.length > 0 && <div className="small muted">{"Got away: " + g.escaped.join(", ")}</div>}</span>
-        <span className="ln">{L.ago(g.t)}</span></div>)
+        <span className="ln">{L.ago(g.t)}{g.card && <ShareBtn card={g.card} server={d.server_name} />}</span></div>)
         : <Empty title="No games yet">{"It needs at least 2 players. With 3 or more it's more fun."}</Empty>}</div>
       <div style={{ display: "grid", gap: 12 }}>
         <Board title="Most busts this season" rows={d.busts} unit="Busts" empty="Nobody busted yet." />
         <Board title="Most getaways this season" rows={d.escapes} unit="Escapes" empty="Nobody got away yet." /></div>
+    </div>
+  </div>);
+}
+
+/* ================================================================== results cards: a picture to share */
+const MEDAL = ["🥇", "🥈", "🥉"];
+const CARD_COLORS = { race: "#f5a524", cnr: "#3b82f6", tag: "#22c55e", derby: "#ef4444", koth: "#a855f7", hide: "#14b8a6" };
+function fitText(g, text, max) {
+  let t = String(text);
+  if (g.measureText(t).width <= max) return t;
+  while (t.length > 1 && g.measureText(t + "…").width > max) t = t.slice(0, -1);
+  return t + "…";
+}
+export function drawCard(card, server) {
+  const W = 1080, H = 1350, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d"), col = CARD_COLORS[card.kind] || "#f5a524", font = (w, px) => `${w} ${px}px "Segoe UI", system-ui, sans-serif`;
+  const bg = g.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#10131a"); bg.addColorStop(1, "#1b1f2a");
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const glow = g.createRadialGradient(W * 0.85, 120, 20, W * 0.85, 120, 700);
+  glow.addColorStop(0, col + "55"); glow.addColorStop(1, col + "00");
+  g.fillStyle = glow; g.fillRect(0, 0, W, H);
+  g.fillStyle = col; g.fillRect(80, 110, 120, 10);
+  g.textBaseline = "alphabetic";
+  g.fillStyle = "#9aa3ae"; g.font = font(600, 36); g.fillText(fitText(g, server || "", W - 160), 80, 90);
+  g.fillStyle = "#ffffff"; g.font = font(800, 64); g.fillText(fitText(g, card.title, W - 160), 80, 210);
+  g.fillStyle = col; g.font = font(700, 50); g.fillText(fitText(g, card.headline, W - 160), 80, 300);
+  let y = 410;
+  card.rows.slice(0, 8).forEach((r, i) => {
+    g.fillStyle = i % 2 ? "rgba(255,255,255,0.03)" : "rgba(255,255,255,0.07)";
+    g.beginPath(); g.roundRect ? g.roundRect(70, y - 62, W - 140, 92, 18) : g.rect(70, y - 62, W - 140, 92); g.fill();
+    g.font = font(700, 44); g.fillStyle = "#cfd6df";
+    g.fillText(r.place <= 3 ? MEDAL[r.place - 1] : String(r.place), 100, y);
+    g.fillStyle = "#ffffff"; g.font = font(700, 44); g.fillText(fitText(g, r.name, 560), 200, y);
+    g.fillStyle = "#cfd6df"; g.font = font(600, 40); g.textAlign = "right"; g.fillText(fitText(g, r.value, 300), W - 100, y); g.textAlign = "left";
+    y += 108;
+  });
+  if (card.note) { g.fillStyle = "#9aa3ae"; g.font = font(500, 34); g.fillText(fitText(g, card.note, W - 160), 80, Math.min(y + 10, H - 170)); }
+  g.fillStyle = "rgba(255,255,255,0.12)"; g.fillRect(80, H - 140, W - 160, 2);
+  g.fillStyle = "#ffffff"; g.font = font(700, 36); g.fillText("BeamMP EasyServer", 80, H - 80);
+  g.fillStyle = "#9aa3ae"; g.font = font(500, 30); g.textAlign = "right";
+  g.fillText(new Date(card.t * 1000).toLocaleDateString(), W - 80, H - 80); g.textAlign = "left";
+  return c;
+}
+async function shareCard(card, server) {
+  const c = drawCard(card, server);
+  const blob = await new Promise(res => c.toBlob(res, "image/png"));
+  const name = `${card.kind}-results-${new Date(card.t * 1000).toISOString().slice(0, 10)}.png`;
+  const file = typeof File === "function" ? new File([blob], name, { type: "image/png" }) : null;
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: card.title }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  L.toast("Saved the picture - share it anywhere.", 5000);
+}
+const ShareBtn = ({ card, server }) => <button className="btn sm ghost" title="Make a picture of these results to share"
+  onClick={() => shareCard(card, server).catch(e => L.toast(e.message, 6000))}>{"Share"}</button>;
+
+/* ================================================================== party games */
+const PARTY_ICON = { tag: "🦠", derby: "💥", koth: "👑", hide: "🙈" };
+function PartyGames({ d }) {
+  const on = d.tag || d.derby || d.koth || d.hide;
+  return (<div className="card">
+    <div className="row"><h2 style={{ margin: 0 }}>{"Party games"}</h2><span className="spacer" /><span className={"pill " + (on ? "good" : "")}><span className="dot" />{on ? "On" : "Off"}</span></div>
+    <p className="small muted">{"Infection (/tag), demolition derby (/derby), king of the hill (/koth) and hide and seek (/hide). Someone types start, everyone types join within 30 seconds. One game of any kind runs at a time."}</p>
+    <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
+      <div>{d.party_games.length ? d.party_games.slice(0, 6).map((g, i) => <div className="issue info" key={i} style={{ marginBottom: 8 }}>
+        <span className="ic">{PARTY_ICON[g.mode]}</span>
+        <span><b>{g.title}</b>{` · ${fmtSecs(g.seconds)} · ${g.players.length === 1 ? "1 player" : g.players.length + " players"}`}
+          <div className="small">{g.card ? g.card.headline : ""}</div>
+          {g.mode === "koth" && g.rank.length > 0 && <div className="small muted">{g.rank.slice(0, 4).map(r => `${r.name} ${r.v || 0}`).join(" · ")}</div>}
+          {g.mode === "derby" && g.rank.length > 1 && <div className="small muted">{"Out in this order: " + g.rank.slice(1).reverse().map(r => r.name).join(", ")}</div>}</span>
+        <span className="ln">{L.ago(g.t)}{g.card && <ShareBtn card={g.card} server={d.server_name} />}</span></div>)
+        : <Empty title="No party games yet">{"Each needs at least 2 players in cars. Try /derby start on an open map."}</Empty>}</div>
+      <Board title="Party game wins this season" rows={d.party_board} unit="Wins" empty="Winners of party games show up here." />
+    </div>
+  </div>);
+}
+
+/* ================================================================== results to Discord + stream overlay */
+function Spread({ d, again }) {
+  const [ov, ovAgain, ovV, ovErr] = useLoad("/api/overlay");
+  const act = async (url, body) => { try { const r = await L.api(url, { json: body }); L.toast(r.note, 6000); again(); ovAgain(); } catch (e) { L.toast(e.message, 6000); } };
+  const link = ov && ov.path ? location.origin + ov.path : "";
+  const copy = async () => { try { await navigator.clipboard.writeText(link); L.toast("Link copied.", 3000); } catch (e) { L.toast("Copy it from the box.", 4000); } };
+  return (<div className="grid g2">
+    <div className="card">
+      <div className="row"><h2 style={{ margin: 0 }}>{"Results cards"}</h2><span className="spacer" /><span className={"pill " + (d.results_post ? "good" : "")}><span className="dot" />{d.results_post ? "On" : "Off"}</span></div>
+      <p className="small muted">{"After every race, cops and robbers game and party game, a results card goes to your Discord channel. Every result on this page also has a Share button that makes a picture for Instagram, TikTok or anywhere else."}</p>
+      <label className="toggle"><input type="checkbox" checked={d.results_post} onChange={e => act("/api/games", { action: "results_post", on: e.target.checked })} />
+        <span><b>{"Post results cards to Discord"}</b><small>{d.webhook ? "To the channel of your Discord webhook" : "Set up the Discord webhook first (Settings → Notifications)"}</small></span></label>
+      {d.webhook && <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn sm" onClick={() => act("/api/games", { action: "results_test" })}>{"Post the latest one now"}</button></div>}
+    </div>
+    <div className="card" key={ovV}>
+      <div className="row"><h2 style={{ margin: 0 }}>{"Stream overlay"}</h2><span className="spacer" /><span className={"pill " + (ov && ov.on ? "good" : "")}><span className="dot" />{ov && ov.on ? "On" : "Off"}</span></div>
+      <p className="small muted">{"Streaming your server? Add this link to OBS or Streamlabs as a Browser source (about 420 × 600). It shows the race positions, the chase, party games, the newest results and your leaderboards - nothing else."}</p>
+      {!ov ? <CardWait err={ovErr} retry={ovAgain} /> : ov.on ? <>
+        <input type="text" readOnly value={link} onFocus={e => e.target.select()} className="mono" style={{ width: "100%" }} />
+        <p className="small muted" style={{ margin: "6px 0" }}>{"Add ?pos=right to put it on the right, or ?scale=1.5 to make it bigger. Anyone with the link can see the overlay, so keep it out of the stream itself."}</p>
+        <div className="row" style={{ gap: 8 }}><button className="btn sm primary" onClick={copy}>{"Copy link"}</button>
+          <a className="btn sm" href={ov.path} target="_blank" rel="noopener noreferrer">{"Preview"}</a><span className="spacer" />
+          <button className="btn sm ghost" onClick={() => act("/api/overlay", { action: "new" })}>{"New link"}</button>
+          <button className="btn sm ghost" onClick={() => act("/api/overlay", { action: "off" })}>{"Turn off"}</button></div></>
+        : <div className="row"><span className="spacer" /><button className="btn sm primary" onClick={() => act("/api/overlay", { action: "new" })}>{"Make an overlay link"}</button></div>}
     </div>
   </div>);
 }
@@ -294,7 +417,8 @@ function Traps({ d, canEdit, again }) {
 }
 
 const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win: "🥇", race_5: "🏆", sheriff: "⭐", getaway: "💨", speed_demon: "📸",
-  flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑" };
+  flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑",
+  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈" };
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
@@ -358,6 +482,8 @@ const HOWTO = [
   ["/cnr start", "start cops and robbers"], ["/cnr join cop", "join, and ask to be a cop (or robber)"],
   ["/laps", "best lap times"], ["/trap", "speed trap records"], ["/badges", "your badges"], ["/season", "this season and last season's winners"],
   ["/champ", "championship standings"], ["/drift", "best drift scores on this map"],
+  ["/tag start", "start infection"], ["/derby start", "start a demolition derby"], ["/koth start", "start king of the hill where you are"],
+  ["/hide start", "start hide and seek"], ["/derby join", "join the party game that's starting (any of the four)"],
 ];
 
 export function Games({ reload }) {
@@ -366,7 +492,7 @@ export function Games({ reload }) {
   const canEdit = canEditGames();
   return (<>
     <h1>{"Games"}</h1>
-    <p className="muted" style={{ marginTop: -6 }}>{"Races, cops and robbers, speed traps, drifting and badges - all started by players in the chat. Results show up here."}</p>
+    <p className="muted" style={{ marginTop: -6 }}>{"Races, cops and robbers, party games, speed traps, drifting and badges - all started by players in the chat. Results show up here."}</p>
     {!d.plugin && <div className="issue warning"><span className="ic">⚠</span><span>{"The EasyServer plugin isn't on this server yet - run the installer again."}</span></div>}
     <LiveMap />
     <details className="card howto"><summary><b>{"Commands for players"}</b></summary>
@@ -376,11 +502,13 @@ export function Games({ reload }) {
     <Races d={d} />
     {(d.champ || canEdit || d.champ_history.length > 0) && <Championship d={d} canEdit={canEdit} again={retry} />}
     <CopsAndRobbers d={d} />
+    <PartyGames d={d} />
     <LapTimes key={"l" + reload} canEdit={canEdit} />
     <Traps d={d} canEdit={canEdit} again={retry} />
     {(d.drift || d.drift_boards.length > 0) && <Drift d={d} canEdit={canEdit} again={retry} />}
     <Badges d={d} />
     <Seasons d={d} />
+    {canEdit && <Spread d={d} again={retry} />}
     {canEdit && <Recap />}
     <ProfileHost />
   </>);

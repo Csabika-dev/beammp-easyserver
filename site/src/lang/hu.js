@@ -31,7 +31,7 @@ export default {
     newTitle: "Az {v} újdonságai", newRolling: "Már a Rollingban. Tesztelés után kerülnek a Stable-be.", newStable: "Már a Stable verzióban.",
     download: "Letöltés",
     copy: "Másolás", copied: "Másolva", pressCtrlC: "Nyomd meg: Ctrl+C",
-    license: "MIT licenc. Nem a BeamMP csapat vagy a BeamNG GmbH készítette, és nem kapcsolódik hozzájuk. Az EasyServer az ő munkájukra és sok mod- és pluginszerző munkájára épül: [a közreműködők]({GH}#-credits).",
+    license: "GPL-3.0 licenc. Nem a BeamMP csapat vagy a BeamNG GmbH készítette, és nem kapcsolódik hozzájuk. Az EasyServer az ő munkájukra és sok mod- és pluginszerző munkájára épül: [a közreműködők]({GH}#-credits).",
     tryTitle: "Próbáld ki a gépeden",
     viewOnGithub: "Megnézem a GitHubon",
     downloadFor: "Letöltés {os} rendszerre",
@@ -159,7 +159,7 @@ export default {
     faqTitle: "Kérdések",
     faqSub: "[További válaszok és a közösség](help.html)",
     faq: [
-      ["Ingyenes?", "Igen. Ingyenes és nyílt forráskódú (MIT licenc), minden funkcióval és reklámok nélkül. A BeamMP és a szervere is ingyenes. A játékhoz kell a saját BeamNG.drive példányod."],
+      ["Ingyenes?", "Igen. Ingyenes és nyílt forráskódú (GPL-3.0 licenc), minden funkcióval és reklámok nélkül. A BeamMP és a szervere is ingyenes. A játékhoz kell a saját BeamNG.drive példányod."],
       ["Ez a hivatalos BeamMP szerver?", "Az EasyServer a **hivatalos** BeamMP szervert telepíti, és naprakészen tartja. Maga az EasyServer közösségi projekt, nem a BeamMP csapat készítette vagy támogatja."],
       ["Milyen gép kell hozzá?", "Bármilyen 64 bites Windows 10 vagy 11 rendszerű PC, vagy Linux (Ubuntu, Linux Mint, Debian és mások, akár egy Raspberry Pi 4 vagy 5 64 bites rendszerrel). Egy baráti társaságnak egy régi laptop is elég. A feltöltési sebesség többet számít, mint a processzor."],
       ["Átállítja a routeremet?", "Csak ha a **Port megnyitása automatikusan** gombra kattintasz, ami megkéri a routert, hogy nyissa meg a játék portját. Különben csak a gép saját tűzfalán nyitja meg a portot, és előtte rákérdez."],
@@ -334,6 +334,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.17": [
+      ["Partijátékok", "Fertőzés, demolition derby, a domb ura és bújócska chates játékként, eredményekkel, szezongyőzelmekkel és új jelvényekkel."],
+      ["Eredmények és stream overlay", "Minden játék után eredménykártya megy a Discordodra, egy link pedig élőben mutatja a versenyeket és játékokat OBS-ben vagy Streamlabsben."],
+      ["Hat új nyelv", "A vezérlőpult mostantól franciául, brazil portugálul, törökül, oroszul, csehül és olaszul is beszél."],
+      ["Új licenc", "Az EasyServer mostantól GPL-3.0 licencű. Ingyenes és nyílt forráskódú marad, és a módosított példányoknak is nyílt forráskódúnak kell maradniuk."],
+    ],
     "1.16": [
       ["Csak Discord-tagok", "Csak a Discordod tagjai léphetnek be, ha kéred, egy adott ranggal. Az új játékosok egyszer összekötik a nevüket a /link paranccsal a Discordodon."],
       ["Valódi belépési idők", "A Modok oldal megmutatja, mennyi ideig tartott valójában a belépés az elmúlt héten, és hányan adták fel töltés közben."],

@@ -31,7 +31,7 @@ export default {
     newTitle: "Neu in {v}", newRolling: "Jetzt in Rolling. Sie kommen nach Stable, sobald sie getestet sind.", newStable: "Jetzt in der Stable-Version.",
     download: "Herunterladen",
     copy: "Kopieren", copied: "Kopiert", pressCtrlC: "Strg+C drücken",
-    license: "MIT-Lizenz. Nicht vom BeamMP-Team oder der BeamNG GmbH erstellt oder mit ihnen verbunden. EasyServer baut auf ihrer Arbeit und der vieler Mod- und Plugin-Autoren auf: [zu den Credits]({GH}#-credits).",
+    license: "GPL-3.0-Lizenz. Nicht vom BeamMP-Team oder der BeamNG GmbH erstellt oder mit ihnen verbunden. EasyServer baut auf ihrer Arbeit und der vieler Mod- und Plugin-Autoren auf: [zu den Credits]({GH}#-credits).",
     tryTitle: "Probier es auf deinem PC aus",
     viewOnGithub: "Auf GitHub ansehen",
     downloadFor: "Für {os} herunterladen",
@@ -159,7 +159,7 @@ export default {
     faqTitle: "Fragen",
     faqSub: "[Mehr Antworten und die Community](help.html)",
     faq: [
-      ["Ist es kostenlos?", "Ja. Es ist kostenlos und Open Source (MIT-Lizenz), mit allen Funktionen und ohne Werbung. BeamMP und sein Server sind auch kostenlos. Zum Spielen brauchst du dein eigenes BeamNG.drive."],
+      ["Ist es kostenlos?", "Ja. Es ist kostenlos und Open Source (GPL-3.0-Lizenz), mit allen Funktionen und ohne Werbung. BeamMP und sein Server sind auch kostenlos. Zum Spielen brauchst du dein eigenes BeamNG.drive."],
       ["Ist das der offizielle BeamMP-Server?", "EasyServer installiert den **offiziellen** BeamMP-Server und hält ihn aktuell. EasyServer selbst ist ein Community-Projekt, nicht vom BeamMP-Team gemacht oder unterstützt."],
       ["Welchen Computer brauche ich?", "Jeden 64-Bit-PC mit Windows 10 oder 11, oder Linux (Ubuntu, Linux Mint, Debian und andere, auch ein Raspberry Pi 4 oder 5 mit 64-Bit-System). Für eine Gruppe Freunde reicht ein alter Laptop. Die Upload-Geschwindigkeit zählt mehr als der Prozessor."],
       ["Ändert es meinen Router?", "Nur wenn du auf **Port automatisch öffnen** klickst - das bittet deinen Router, den Spielport zu öffnen. Sonst öffnet es den Port nur in der Firewall des Computers, und fragt vorher."],
@@ -334,6 +334,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.17": [
+      ["Partyspiele", "Infektion, Demolition Derby, King of the Hill und Verstecken als Chat-Spiele, mit Ergebnissen, Saisonsiegen und neuen Abzeichen."],
+      ["Ergebnisse und Stream-Overlay", "Nach jedem Spiel geht eine Ergebniskarte in deinen Discord, und ein Link zeigt Rennen und Spiele live in OBS oder Streamlabs."],
+      ["Sechs neue Sprachen", "Das Dashboard spricht jetzt auch Französisch, brasilianisches Portugiesisch, Türkisch, Russisch, Tschechisch und Italienisch."],
+      ["Neue Lizenz", "EasyServer steht jetzt unter der GPL-3.0. Es bleibt kostenlos und Open Source, und geänderte Kopien müssen auch Open Source bleiben."],
+    ],
     "1.16": [
       ["Nur Discord-Mitglieder", "Nur Leute aus deinem Discord, auf Wunsch mit einer Rolle, können beitreten. Neue Spieler verknüpfen ihren Namen einmal mit /link in deinem Discord."],
       ["Echte Ladezeiten", "Die Mods-Seite zeigt, wie lange das Beitreten letzte Woche wirklich gedauert hat und wie viele Spieler beim Laden aufgegeben haben."],

@@ -31,8 +31,13 @@ const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function pickLang() {
   const saved = store.get("es-lang", "");
   if (LANGS.some(l => l[0] === saved)) return saved;
-  const nav = (navigator.languages || [navigator.language || "en"]).map(x => String(x).slice(0, 2).toLowerCase());
-  return nav.find(c => LANGS.some(l => l[0] === c)) || "en";
+  // "pt-BR" picks pt-br, "fr-CA" picks fr, and plain "pt" still finds pt-br.
+  const nav = (navigator.languages || [navigator.language || "en"]).map(x => String(x).toLowerCase());
+  for (const n of nav) {
+    const hit = LANGS.find(l => l[0] === n) || LANGS.find(l => l[0] === n.slice(0, 2)) || LANGS.find(l => l[0].slice(0, 2) === n.slice(0, 2));
+    if (hit) return hit[0];
+  }
+  return "en";
 }
 async function loadLang(code) {
   LANG = "en"; DICT = null; PATS = [];
@@ -47,7 +52,7 @@ async function loadLang(code) {
         DICT[k] = v;
         if (!k.includes("{}") || !/[A-Za-z]{2}/.test(k.replace(/\{\}/g, ""))) continue;
         const parts = k.split("{}");
-        PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre: parts[0], post: parts[parts.length - 1], len: k.length });
+        PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre: parts[0], post: parts[parts.length - 1], len: k.length, lit: k.length - 2 * (parts.length - 1) });
       }
       PATS.sort((a, b) => b.len - a.len);         // the most specific text first
       LANG = code;
@@ -66,6 +71,9 @@ function tr(text, depth = 0) {
       if (!core.startsWith(p.pre) || !core.endsWith(p.post)) continue;
       const m = core.match(p.re);
       if (!m) continue;
+      // A short template ("{} players{}") must not swallow a whole English sentence that simply has no
+      // translation yet: that would give half-translated nonsense. Then the sentence stays English.
+      if (p.lit * 3 < core.length && m.slice(1).some(x => (x.match(/ /g) || []).length >= 4 && (depth >= 2 || tr(x, depth + 1) === x))) continue;
       let i = 0;
       // a filled-in part can be English text of its own ("Checks: {}. {}" + a sentence): translate it too
       out = p.v.replace(/\{(\d*)\}/g, (_, d) => { const x = m[d ? +d : ++i]; return x == null ? "" : depth < 2 ? tr(x, depth + 1) : x; });
