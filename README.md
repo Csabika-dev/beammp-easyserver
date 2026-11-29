@@ -656,4 +656,8 @@ BeamMP EasyServer is free. If it saved you some time, you can buy me a coffee us
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The BeamMP server itself is licensed separately by the BeamMP team.
+Copyright (C) 2026 BeamMP EasyServer contributors.
+
+BeamMP EasyServer is free software under the **GNU General Public License v3.0** ([LICENSE](LICENSE)): you can use, change and share it, and anyone who shares a changed copy, for free or paid, has to publish their source code under the same license. Versions up to 1.16.1 were released under the MIT license.
+
+The BeamMP server itself is licensed separately by the BeamMP team.

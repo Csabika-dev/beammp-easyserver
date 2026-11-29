@@ -39,7 +39,7 @@ export default {
     newTitle: "New in {v}", newRolling: "In Rolling now. They come to Stable once they've been tested.", newStable: "Out now in the Stable version.",
     download: "Download",
     copy: "Copy", copied: "Copied", pressCtrlC: "Press Ctrl+C",
-    license: "MIT license. Not made by or affiliated with the BeamMP team or BeamNG GmbH. EasyServer builds on their work and on many mod and plugin authors: [see the credits]({GH}#-credits).",
+    license: "GPL-3.0 license. Not made by or affiliated with the BeamMP team or BeamNG GmbH. EasyServer builds on their work and on many mod and plugin authors: [see the credits]({GH}#-credits).",
     tryTitle: "Try it on your PC",
     viewOnGithub: "View on GitHub",
     downloadFor: "Download for {os}",
@@ -167,7 +167,7 @@ export default {
     faqTitle: "Questions",
     faqSub: "[More answers and the community](help.html)",
     faq: [
-      ["Is it free?", "Yes. It's free and open source (MIT license), with every feature and no ads. BeamMP and its server are free too. You need your own copy of BeamNG.drive to play."],
+      ["Is it free?", "Yes. It's free and open source (GPL-3.0 license), with every feature and no ads. BeamMP and its server are free too. You need your own copy of BeamNG.drive to play."],
       ["Is this the official BeamMP server?", "EasyServer installs the **official** BeamMP server and keeps it updated. EasyServer itself is a community project, not made or endorsed by the BeamMP team."],
       ["What computer do I need?", "Any 64-bit Windows 10 or 11 PC, or Linux (Ubuntu, Linux Mint, Debian and others, including a Raspberry Pi 4 or 5 with a 64-bit OS). An old laptop is enough for a group of friends. Upload speed matters more than the processor."],
       ["Does it change my router?", "Only if you click **Open port automatically**, which asks your router to open the game port. Otherwise it just opens the port in the computer's own firewall, and asks first."],

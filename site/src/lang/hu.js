@@ -31,7 +31,7 @@ export default {
     newTitle: "Az {v} újdonságai", newRolling: "Már a Rollingban. Tesztelés után kerülnek a Stable-be.", newStable: "Már a Stable verzióban.",
     download: "Letöltés",
     copy: "Másolás", copied: "Másolva", pressCtrlC: "Nyomd meg: Ctrl+C",
-    license: "MIT licenc. Nem a BeamMP csapat vagy a BeamNG GmbH készítette, és nem kapcsolódik hozzájuk. Az EasyServer az ő munkájukra és sok mod- és pluginszerző munkájára épül: [a közreműködők]({GH}#-credits).",
+    license: "GPL-3.0 licenc. Nem a BeamMP csapat vagy a BeamNG GmbH készítette, és nem kapcsolódik hozzájuk. Az EasyServer az ő munkájukra és sok mod- és pluginszerző munkájára épül: [a közreműködők]({GH}#-credits).",
     tryTitle: "Próbáld ki a gépeden",
     viewOnGithub: "Megnézem a GitHubon",
     downloadFor: "Letöltés {os} rendszerre",
@@ -159,7 +159,7 @@ export default {
     faqTitle: "Kérdések",
     faqSub: "[További válaszok és a közösség](help.html)",
     faq: [
-      ["Ingyenes?", "Igen. Ingyenes és nyílt forráskódú (MIT licenc), minden funkcióval és reklámok nélkül. A BeamMP és a szervere is ingyenes. A játékhoz kell a saját BeamNG.drive példányod."],
+      ["Ingyenes?", "Igen. Ingyenes és nyílt forráskódú (GPL-3.0 licenc), minden funkcióval és reklámok nélkül. A BeamMP és a szervere is ingyenes. A játékhoz kell a saját BeamNG.drive példányod."],
       ["Ez a hivatalos BeamMP szerver?", "Az EasyServer a **hivatalos** BeamMP szervert telepíti, és naprakészen tartja. Maga az EasyServer közösségi projekt, nem a BeamMP csapat készítette vagy támogatja."],
       ["Milyen gép kell hozzá?", "Bármilyen 64 bites Windows 10 vagy 11 rendszerű PC, vagy Linux (Ubuntu, Linux Mint, Debian és mások, akár egy Raspberry Pi 4 vagy 5 64 bites rendszerrel). Egy baráti társaságnak egy régi laptop is elég. A feltöltési sebesség többet számít, mint a processzor."],
       ["Átállítja a routeremet?", "Csak ha a **Port megnyitása automatikusan** gombra kattintasz, ami megkéri a routert, hogy nyissa meg a játék portját. Különben csak a gép saját tűzfalán nyitja meg a portot, és előtte rákérdez."],

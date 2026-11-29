@@ -31,7 +31,7 @@ export default {
     newTitle: "Novedades de {v}", newRolling: "Ya en Rolling. Pasan a Stable cuando están probadas.", newStable: "Ya disponibles en la versión Stable.",
     download: "Descargar",
     copy: "Copiar", copied: "Copiado", pressCtrlC: "Pulsa Ctrl+C",
-    license: "Licencia MIT. No está hecho por el equipo de BeamMP ni por BeamNG GmbH, ni tiene relación con ellos. EasyServer se basa en su trabajo y en el de muchos autores de mods y plugins: [ver los créditos]({GH}#-credits).",
+    license: "Licencia GPL-3.0. No está hecho por el equipo de BeamMP ni por BeamNG GmbH, ni tiene relación con ellos. EasyServer se basa en su trabajo y en el de muchos autores de mods y plugins: [ver los créditos]({GH}#-credits).",
     tryTitle: "Pruébalo en tu PC",
     viewOnGithub: "Ver en GitHub",
     downloadFor: "Descargar para {os}",
@@ -159,7 +159,7 @@ export default {
     faqTitle: "Preguntas",
     faqSub: "[Más respuestas y la comunidad](help.html)",
     faq: [
-      ["¿Es gratis?", "Sí. Es gratis y de código abierto (licencia MIT), con todas las funciones y sin anuncios. BeamMP y su servidor también son gratis. Para jugar necesitas tu propia copia de BeamNG.drive."],
+      ["¿Es gratis?", "Sí. Es gratis y de código abierto (licencia GPL-3.0), con todas las funciones y sin anuncios. BeamMP y su servidor también son gratis. Para jugar necesitas tu propia copia de BeamNG.drive."],
       ["¿Es el servidor oficial de BeamMP?", "EasyServer instala el servidor **oficial** de BeamMP y lo mantiene actualizado. EasyServer es un proyecto de la comunidad, no lo hace ni lo respalda el equipo de BeamMP."],
       ["¿Qué ordenador necesito?", "Cualquier PC de 64 bits con Windows 10 u 11, o Linux (Ubuntu, Linux Mint, Debian y otros, incluida una Raspberry Pi 4 o 5 con sistema de 64 bits). Un portátil viejo basta para un grupo de amigos. La velocidad de subida importa más que el procesador."],
       ["¿Cambia algo en mi router?", "Solo si haces clic en **Abrir el puerto automáticamente**, que pide al router que abra el puerto del juego. Si no, solo abre el puerto en el cortafuegos del propio ordenador, y pregunta antes."],

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New license: GPL-3.0** (was MIT). EasyServer stays free and open source. Anyone who shares a changed copy, for free or paid, now has to publish their source code under the same license. Versions up to 1.16.1 stay MIT.
+
 ## 1.16.1 - "New in 1.16" box
 
 - The "New in" box on the dashboard and the website now shows what's new in 1.16. It still showed 1.15.
