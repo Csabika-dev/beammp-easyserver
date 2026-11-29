@@ -1,95 +1,95 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.15",
+ "version": "1.16",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.15",
+   "title": "New in 1.16",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Vehicle rules",
-     "Block props, trailers or any car, and stop spawn spam. Mod cars heavy enough to lag everyone are found automatically."
+     "Discord members only",
+     "Only people in your Discord, optionally with a role, can join. New players link their name once by typing /link in your Discord."
     ],
     [
-     "Server plugins",
-     "Install community game modes like CareerMP, freeRoamMP and BeamJoy, straight from each author's page."
+     "Real joining times",
+     "The Mods page shows how long joining really took last week, and how many players gave up while it was still loading."
     ],
     [
-     "Run it as a team",
-     "Invite friends with a link that works once and expires after an hour, and choose what each one can do on each server. They can sign in with Discord."
+     "Show off your server",
+     "Your public status page can show a live map of where the cars are, and Config previews how your server looks in BeamMP's server list."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.15",
+   "title": "Neu in 1.16",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Fahrzeugregeln",
-     "Requisiten, Anhänger oder beliebige Autos sperren und Spawn-Spam stoppen. Mod-Autos, die so schwer sind, dass alle ruckeln, werden automatisch erkannt."
+     "Nur Discord-Mitglieder",
+     "Nur Leute aus deinem Discord, auf Wunsch mit einer Rolle, können beitreten. Neue Spieler verknüpfen ihren Namen einmal mit /link in deinem Discord."
     ],
     [
-     "Server-Plugins",
-     "Community-Spielmodi wie CareerMP, freeRoamMP und BeamJoy direkt von der Seite des jeweiligen Autors installieren."
+     "Echte Ladezeiten",
+     "Die Mods-Seite zeigt, wie lange das Beitreten letzte Woche wirklich gedauert hat und wie viele Spieler beim Laden aufgegeben haben."
     ],
     [
-     "Als Team betreiben",
-     "Lade Freunde mit einem Link ein, der einmal funktioniert und nach einer Stunde abläuft, und bestimme pro Server, was jeder darf. Anmeldung auch mit Discord."
+     "Zeig deinen Server",
+     "Deine öffentliche Statusseite kann eine Live-Karte mit den Autos zeigen, und die Konfiguration zeigt vorab, wie dein Server in BeamMPs Serverliste aussieht."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.15",
+   "title": "Novedades de 1.16",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Reglas de vehículos",
-     "Bloquea objetos, remolques o cualquier coche, y frena el spam de apariciones. Los coches mod tan pesados que dan tirones a todos se detectan solos."
+     "Solo miembros de Discord",
+     "Solo pueden entrar las personas de tu Discord, si quieres con un rol. Los jugadores nuevos vinculan su nombre una vez escribiendo /link en tu Discord."
     ],
     [
-     "Plugins de servidor",
-     "Instala modos de juego de la comunidad como CareerMP, freeRoamMP y BeamJoy, directamente desde la página de cada autor."
+     "Tiempos de entrada reales",
+     "La página de Mods muestra cuánto tardó de verdad entrar la semana pasada y cuántos jugadores se rindieron mientras cargaba."
     ],
     [
-     "Gestionadlo en equipo",
-     "Invita a amigos con un enlace que funciona una vez y caduca a la hora, y elige qué puede hacer cada uno en cada servidor. Pueden entrar con Discord."
+     "Luce tu servidor",
+     "Tu página de estado pública puede mostrar un mapa en directo con los coches, y Configuración te enseña cómo se ve tu servidor en la lista de BeamMP."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.15 újdonságai",
+   "title": "Az 1.16 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Járműszabályok",
-     "Tilts le kellékeket, utánfutókat vagy bármilyen autót, és állítsd le a spawnspamet. A mindenkit lagoltató nehéz mod autókat magától kiszúrja."
+     "Csak Discord-tagok",
+     "Csak a Discordod tagjai léphetnek be, ha kéred, egy adott ranggal. Az új játékosok egyszer összekötik a nevüket a /link paranccsal a Discordodon."
     ],
     [
-     "Szerverpluginek",
-     "Telepíts közösségi játékmódokat, például CareerMP-t, freeRoamMP-t és BeamJoyt, egyenesen a szerzőjük oldaláról."
+     "Valódi belépési idők",
+     "A Modok oldal megmutatja, mennyi ideig tartott valójában a belépés az elmúlt héten, és hányan adták fel töltés közben."
     ],
     [
-     "Csapatban üzemeltetve",
-     "Hívd meg a barátaidat egy linkkel, ami egyszer működik és egy óra múlva lejár, és döntsd el, ki mit csinálhat az egyes szervereken. Discorddal is beléphetnek."
+     "Mutasd meg a szervered",
+     "A nyilvános állapotoldalad élő térképen mutathatja, merre járnak az autók, a Konfigurációban pedig látod, hogyan néz ki a szervered a BeamMP szerverlistájában."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.15",
+   "title": "Nowości w 1.16",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Zasady pojazdów",
-     "Blokuj rekwizyty, przyczepy lub dowolne auta i zatrzymaj spam spawnów. Modowe auta tak ciężkie, że wszystkim zacina, są wykrywane automatycznie."
+     "Tylko członkowie Discorda",
+     "Dołączyć mogą tylko osoby z twojego Discorda, jeśli chcesz, z wybraną rolą. Nowi gracze raz łączą swoją nazwę, wpisując /link na twoim Discordzie."
     ],
     [
-     "Pluginy serwera",
-     "Instaluj tryby gry od społeczności, jak CareerMP, freeRoamMP i BeamJoy, prosto ze strony każdego autora."
+     "Prawdziwe czasy wejścia",
+     "Strona Mody pokazuje, ile naprawdę trwało dołączanie w zeszłym tygodniu i ilu graczy zrezygnowało w trakcie ładowania."
     ],
     [
-     "Prowadźcie go zespołem",
-     "Zaproś znajomych linkiem, który działa raz i wygasa po godzinie, i wybierz, co każdy może robić na każdym serwerze. Mogą logować się przez Discorda."
+     "Pochwal się serwerem",
+     "Twoja publiczna strona statusu może pokazywać mapę na żywo z autami, a Konfiguracja pokazuje, jak twój serwer wygląda na liście serwerów BeamMP."
     ]
    ]
   }

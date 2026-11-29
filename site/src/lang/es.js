@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.16": [
+      ["Solo miembros de Discord", "Solo pueden entrar las personas de tu Discord, si quieres con un rol. Los jugadores nuevos vinculan su nombre una vez escribiendo /link en tu Discord."],
+      ["Tiempos de entrada reales", "La página de Mods muestra cuánto tardó de verdad entrar la semana pasada y cuántos jugadores se rindieron mientras cargaba."],
+      ["Luce tu servidor", "Tu página de estado pública puede mostrar un mapa en directo con los coches, y Configuración te enseña cómo se ve tu servidor en la lista de BeamMP."],
+    ],
     "1.15": [
       ["Reglas de vehículos", "Bloquea objetos, remolques o cualquier coche, y frena el spam de apariciones. Los coches mod tan pesados que dan tirones a todos se detectan solos."],
       ["Plugins de servidor", "Instala modos de juego de la comunidad como CareerMP, freeRoamMP y BeamJoy, directamente desde la página de cada autor."],
