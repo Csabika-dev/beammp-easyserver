@@ -17,7 +17,6 @@
 - **New license: GPL-3.0** (was MIT). EasyServer stays free and open source. Anyone who shares a changed copy, for free or paid, now has to publish their source code under the same license. Versions up to 1.16.1 stay MIT.
 - **License screen:** after updating, everyone who logs in to the dashboard sees once what they can and can't do under GPL-3.0, and presses **I understand**.
 - **Required updates:** when an update is one everyone really has to install (security or license), the dashboard shows a red banner on every page that stays until EasyServer is updated, and sends one alert. This works from 1.16.2 on.
-- The dashboard is translated again: the 1.16.0 additions (Discord members only, joining times, the server-list preview, the public map) are now in German, Spanish, Hungarian and Polish too.
 
 ## 1.16.1 - "New in 1.16" box
 
