@@ -1,6 +1,16 @@
 # Changelog
 
+## 1.16.1 - "New in 1.16" box
+
+- The "New in" box on the dashboard and the website now shows what's new in 1.16. It still showed 1.15.
+
 ## 1.16.0 - Discord members only, join times, server-list preview and public live map
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Discord members only: Only people in your Discord, optionally with a role, can join. New players link their name once by typing /link in your Discord.
+Real joining times: The Mods page shows how long joining really took last week, and how many players gave up while it was still loading.
+Show off your server: Your public status page can show a live map of where the cars are, and Config previews how your server looks in BeamMP's server list.
+-->
 
 - **Discord members only** (Config → Who can join, needs the Discord bot): only players in your Discord - optionally with a role - can join. A new player gets a 6-letter code in the game, types `/link CODE` in your Discord once, and joins again. Only they see the code, so nobody can link someone else's name. Leaving the Discord or losing the role locks them out again (checked every 15 minutes). Players on the allow-list and your admins always get in, and the linked players are listed on the card, with Unlink.
 - **Real joining times** (Mods page): how long joining really took in the last 7 days (mods download and map load, measured by the game plugin), and how many players left while still loading.
