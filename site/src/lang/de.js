@@ -334,6 +334,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.17": [
+      ["Partyspiele", "Infektion, Demolition Derby, King of the Hill und Verstecken als Chat-Spiele, mit Ergebnissen, Saisonsiegen und neuen Abzeichen."],
+      ["Ergebnisse und Stream-Overlay", "Nach jedem Spiel geht eine Ergebniskarte in deinen Discord, und ein Link zeigt Rennen und Spiele live in OBS oder Streamlabs."],
+      ["Sechs neue Sprachen", "Das Dashboard spricht jetzt auch Französisch, brasilianisches Portugiesisch, Türkisch, Russisch, Tschechisch und Italienisch."],
+      ["Neue Lizenz", "EasyServer steht jetzt unter der GPL-3.0. Es bleibt kostenlos und Open Source, und geänderte Kopien müssen auch Open Source bleiben."],
+    ],
     "1.16": [
       ["Nur Discord-Mitglieder", "Nur Leute aus deinem Discord, auf Wunsch mit einer Rolle, können beitreten. Neue Spieler verknüpfen ihren Namen einmal mit /link in deinem Discord."],
       ["Echte Ladezeiten", "Die Mods-Seite zeigt, wie lange das Beitreten letzte Woche wirklich gedauert hat und wie viele Spieler beim Laden aufgegeben haben."],

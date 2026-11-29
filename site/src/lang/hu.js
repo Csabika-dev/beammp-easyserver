@@ -334,6 +334,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.17": [
+      ["Partijátékok", "Fertőzés, demolition derby, a domb ura és bújócska chates játékként, eredményekkel, szezongyőzelmekkel és új jelvényekkel."],
+      ["Eredmények és stream overlay", "Minden játék után eredménykártya megy a Discordodra, egy link pedig élőben mutatja a versenyeket és játékokat OBS-ben vagy Streamlabsben."],
+      ["Hat új nyelv", "A vezérlőpult mostantól franciául, brazil portugálul, törökül, oroszul, csehül és olaszul is beszél."],
+      ["Új licenc", "Az EasyServer mostantól GPL-3.0 licencű. Ingyenes és nyílt forráskódú marad, és a módosított példányoknak is nyílt forráskódúnak kell maradniuk."],
+    ],
     "1.16": [
       ["Csak Discord-tagok", "Csak a Discordod tagjai léphetnek be, ha kéred, egy adott ranggal. Az új játékosok egyszer összekötik a nevüket a /link paranccsal a Discordodon."],
       ["Valódi belépési idők", "A Modok oldal megmutatja, mennyi ideig tartott valójában a belépés az elmúlt héten, és hányan adták fel töltés közben."],

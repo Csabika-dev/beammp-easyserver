@@ -1,95 +1,115 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.16",
+ "version": "1.17",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.16",
+   "title": "New in 1.17",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Discord members only",
-     "Only people in your Discord, optionally with a role, can join. New players link their name once by typing /link in your Discord."
+     "Party games",
+     "Infection, demolition derby, king of the hill and hide and seek as chat games, with results, season wins and new badges."
     ],
     [
-     "Real joining times",
-     "The Mods page shows how long joining really took last week, and how many players gave up while it was still loading."
+     "Results and stream overlay",
+     "A results card goes to your Discord after every game, and a link shows races and games live in OBS or Streamlabs."
     ],
     [
-     "Show off your server",
-     "Your public status page can show a live map of where the cars are, and Config previews how your server looks in BeamMP's server list."
+     "Six new languages",
+     "The dashboard now also speaks French, Brazilian Portuguese, Turkish, Russian, Czech and Italian."
+    ],
+    [
+     "New license",
+     "EasyServer is now GPL-3.0. It stays free and open source, and changed copies have to stay open source too."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.16",
+   "title": "Neu in 1.17",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Nur Discord-Mitglieder",
-     "Nur Leute aus deinem Discord, auf Wunsch mit einer Rolle, können beitreten. Neue Spieler verknüpfen ihren Namen einmal mit /link in deinem Discord."
+     "Partyspiele",
+     "Infektion, Demolition Derby, King of the Hill und Verstecken als Chat-Spiele, mit Ergebnissen, Saisonsiegen und neuen Abzeichen."
     ],
     [
-     "Echte Ladezeiten",
-     "Die Mods-Seite zeigt, wie lange das Beitreten letzte Woche wirklich gedauert hat und wie viele Spieler beim Laden aufgegeben haben."
+     "Ergebnisse und Stream-Overlay",
+     "Nach jedem Spiel geht eine Ergebniskarte in deinen Discord, und ein Link zeigt Rennen und Spiele live in OBS oder Streamlabs."
     ],
     [
-     "Zeig deinen Server",
-     "Deine öffentliche Statusseite kann eine Live-Karte mit den Autos zeigen, und die Konfiguration zeigt vorab, wie dein Server in BeamMPs Serverliste aussieht."
+     "Sechs neue Sprachen",
+     "Das Dashboard spricht jetzt auch Französisch, brasilianisches Portugiesisch, Türkisch, Russisch, Tschechisch und Italienisch."
+    ],
+    [
+     "Neue Lizenz",
+     "EasyServer steht jetzt unter der GPL-3.0. Es bleibt kostenlos und Open Source, und geänderte Kopien müssen auch Open Source bleiben."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.16",
+   "title": "Novedades de 1.17",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Solo miembros de Discord",
-     "Solo pueden entrar las personas de tu Discord, si quieres con un rol. Los jugadores nuevos vinculan su nombre una vez escribiendo /link en tu Discord."
+     "Juegos de fiesta",
+     "Infección, derbi de demolición, rey de la colina y escondite como juegos de chat, con resultados, victorias de temporada e insignias nuevas."
     ],
     [
-     "Tiempos de entrada reales",
-     "La página de Mods muestra cuánto tardó de verdad entrar la semana pasada y cuántos jugadores se rindieron mientras cargaba."
+     "Resultados y overlay para streaming",
+     "Después de cada partida llega una tarjeta de resultados a tu Discord, y un enlace muestra carreras y juegos en directo en OBS o Streamlabs."
     ],
     [
-     "Luce tu servidor",
-     "Tu página de estado pública puede mostrar un mapa en directo con los coches, y Configuración te enseña cómo se ve tu servidor en la lista de BeamMP."
+     "Seis idiomas nuevos",
+     "El panel ahora también habla francés, portugués de Brasil, turco, ruso, checo e italiano."
+    ],
+    [
+     "Nueva licencia",
+     "EasyServer ahora usa la GPL-3.0. Sigue siendo gratis y de código abierto, y las copias modificadas también tienen que seguir siéndolo."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.16 újdonságai",
+   "title": "Az 1.17 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Csak Discord-tagok",
-     "Csak a Discordod tagjai léphetnek be, ha kéred, egy adott ranggal. Az új játékosok egyszer összekötik a nevüket a /link paranccsal a Discordodon."
+     "Partijátékok",
+     "Fertőzés, demolition derby, a domb ura és bújócska chates játékként, eredményekkel, szezongyőzelmekkel és új jelvényekkel."
     ],
     [
-     "Valódi belépési idők",
-     "A Modok oldal megmutatja, mennyi ideig tartott valójában a belépés az elmúlt héten, és hányan adták fel töltés közben."
+     "Eredmények és stream overlay",
+     "Minden játék után eredménykártya megy a Discordodra, egy link pedig élőben mutatja a versenyeket és játékokat OBS-ben vagy Streamlabsben."
     ],
     [
-     "Mutasd meg a szervered",
-     "A nyilvános állapotoldalad élő térképen mutathatja, merre járnak az autók, a Konfigurációban pedig látod, hogyan néz ki a szervered a BeamMP szerverlistájában."
+     "Hat új nyelv",
+     "A vezérlőpult mostantól franciául, brazil portugálul, törökül, oroszul, csehül és olaszul is beszél."
+    ],
+    [
+     "Új licenc",
+     "Az EasyServer mostantól GPL-3.0 licencű. Ingyenes és nyílt forráskódú marad, és a módosított példányoknak is nyílt forráskódúnak kell maradniuk."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.16",
+   "title": "Nowości w 1.17",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Tylko członkowie Discorda",
-     "Dołączyć mogą tylko osoby z twojego Discorda, jeśli chcesz, z wybraną rolą. Nowi gracze raz łączą swoją nazwę, wpisując /link na twoim Discordzie."
+     "Gry imprezowe",
+     "Infekcja, derby zniszczenia, król wzgórza i zabawa w chowanego jako gry na czacie, z wynikami, zwycięstwami w sezonie i nowymi odznakami."
     ],
     [
-     "Prawdziwe czasy wejścia",
-     "Strona Mody pokazuje, ile naprawdę trwało dołączanie w zeszłym tygodniu i ilu graczy zrezygnowało w trakcie ładowania."
+     "Wyniki i nakładka do streamów",
+     "Po każdej grze na twój Discord trafia karta z wynikami, a link pokazuje wyścigi i gry na żywo w OBS lub Streamlabs."
     ],
     [
-     "Pochwal się serwerem",
-     "Twoja publiczna strona statusu może pokazywać mapę na żywo z autami, a Konfiguracja pokazuje, jak twój serwer wygląda na liście serwerów BeamMP."
+     "Sześć nowych języków",
+     "Panel mówi teraz także po francusku, portugalsku (Brazylia), turecku, rosyjsku, czesku i włosku."
+    ],
+    [
+     "Nowa licencja",
+     "EasyServer jest teraz na licencji GPL-3.0. Pozostaje darmowy i otwartoźródłowy, a zmienione kopie też muszą takie pozostać."
     ]
    ]
   }

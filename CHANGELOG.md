@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.16.2 - New license (GPL-3.0) and required updates
+## 1.17.0 - Party games, stream overlay, six new languages and a new license
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Party games: Infection, demolition derby, king of the hill and hide and seek as chat games, with results, season wins and new badges.
+Results and stream overlay: A results card goes to your Discord after every game, and a link shows races and games live in OBS or Streamlabs.
+Six new languages: The dashboard now also speaks French, Brazilian Portuguese, Turkish, Russian, Czech and Italian.
+New license: EasyServer is now GPL-3.0. It stays free and open source, and changed copies have to stay open source too.
+-->
 
 - **Party games** (Games page, all on by default): four new chat games next to races and cops and robbers.
   - **Infection** (`/tag start`): one player is IT and drives into the others to make them IT too. Whoever is still free when the time runs out wins.
@@ -16,7 +23,7 @@
 - **Six new languages**: Français, Português (Brasil), Türkçe, Русский, Čeština and Italiano - for the dashboard and for what the server says in the game chat. The dashboard picks your browser's language by itself (pt-BR included). German, Spanish, Hungarian and Polish are complete again too.
 - **New license: GPL-3.0** (was MIT). EasyServer stays free and open source. Anyone who shares a changed copy, for free or paid, now has to publish their source code under the same license. Versions up to 1.16.1 stay MIT.
 - **License screen:** after updating, everyone who logs in to the dashboard sees once what they can and can't do under GPL-3.0, and presses **I understand**.
-- **Required updates:** when an update is one everyone really has to install (security or license), the dashboard shows a red banner on every page that stays until EasyServer is updated, and sends one alert. This works from 1.16.2 on.
+- **Required updates:** when an update is one everyone really has to install (security or license), the dashboard shows a red banner on every page that stays until EasyServer is updated, and sends one alert. This works from 1.17.0 on.
 
 ## 1.16.1 - "New in 1.16" box
 

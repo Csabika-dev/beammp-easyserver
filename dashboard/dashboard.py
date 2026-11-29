@@ -41,11 +41,11 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.16.2"
-# A required update: every dashboard (1.16.2 and newer) reads these two lines from the Stable branch, and one
+EASY_VERSION = "1.17.0"
+# A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
-EASY_REQUIRED = "1.16.2"
+EASY_REQUIRED = "1.17.0"
 EASY_REQUIRED_WHY = "EasyServer has a new license (GPL-3.0)."
 # The licence screen: everyone who logs in clicks "I understand" once. A new id shows it again.
 LICENSE_ID = "gpl-3.0"
