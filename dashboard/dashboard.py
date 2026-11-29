@@ -41,7 +41,14 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.16.1"
+EASY_VERSION = "1.16.2"
+# A required update: every dashboard (1.16.2 and newer) reads these two lines from the Stable branch, and one
+# older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
+# updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
+EASY_REQUIRED = "1.16.2"
+EASY_REQUIRED_WHY = "EasyServer has a new license (GPL-3.0)."
+# The licence screen: everyone who logs in clicks "I understand" once. A new id shows it again.
+LICENSE_ID = "gpl-3.0"
 # Paid extras (supporter licence, Experimental for supporters only). Off = EasyServer is fully free:
 # no supporter box, and everyone can pick the Rolling release (newest code). Turn on again later.
 PAID_FEATURES = False
@@ -236,6 +243,7 @@ DEFAULT_SETTINGS = {
     "supporter": {},               # the supporter licence (key itself is a secret): instance, plan, last check
     "early_access": True,          # supporters: Experimental versions (newest features first, pre-releases) - supporters only
     "rolling": False,              # free mode (PAID_FEATURES off): hear about the Rolling release (newest code) too
+    "license_seen": {},            # who pressed "I understand" on the licence screen: {user: LICENSE_ID}
 }
 SECURITY_FILE = os.path.join(DATA_DIR, "security.json")
 GUARD_FILE = os.path.join(DATA_DIR, "guard.json")                 # what the guard knows (blocked, good players)
@@ -5622,6 +5630,21 @@ def rolling_version(repo):
     return (m.group(1), ROLLING_ZIP % repo) if m else None
 
 
+REQUIRED_RAW = "https://raw.githubusercontent.com/%s/stable/dashboard/dashboard.py"
+
+
+def required_version(repo):
+    """The oldest EasyServer version that's still OK, from the Stable branch: (version, why) or None."""
+    req = urllib.request.Request(REQUIRED_RAW % repo, headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        head = r.read(16 * 1024).decode("utf-8", "replace")
+    m = re.search(r'^EASY_REQUIRED = "(\d+\.\d+\.\d+)"', head, re.M)
+    if not m:
+        return None
+    w = re.search(r'^EASY_REQUIRED_WHY = "([^"\n]{0,200})"', head, re.M)
+    return m.group(1), (w.group(1) if w else "")
+
+
 def github_prerelease(repo):
     """The newest version past Stable, as (version, where to download it): the Rolling release when
     EasyServer is fully free, otherwise the newest Experimental version (supporters only).
@@ -10153,7 +10176,7 @@ MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgat
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note"}
-VIEWER_WRITE = {"/api/logout", "/api/notifications/read", "/api/logs/explain", "/api/devices",
+VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/api/logs/explain", "/api/devices",
                 "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/2fa/disable",
                 "/api/me/discord/link", "/api/me/discord/unlink"}
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
@@ -10161,6 +10184,11 @@ OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugi
                "/api/pi", "/api/machines", "/api/gdrive"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
+
+
+def license_seen(user):
+    seen = APP.settings.get("license_seen") or {}
+    return isinstance(seen, dict) and seen.get(str(user or "owner")) == LICENSE_ID
 
 
 def required_role(method, path):
@@ -10264,7 +10292,7 @@ _PG_EXACT = {
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
-                   "/api/me/2fa/disable", "/api/devices", "/api/logout"}
+                   "/api/me/2fa/disable", "/api/devices", "/api/logout", "/api/license/ok"}
 ROLES_FILE = os.path.join(DATA_DIR, "roles.json")
 INVITES_FILE = os.path.join(DATA_DIR, "team-invites.json")
 INVITE_HOURS = 1        # an invite link only works for a short time: less time for it to leak
@@ -12378,6 +12406,11 @@ class App:
         except Exception:
             res["easy_latest"] = None
         res["channel"] = update_channel()
+        try:
+            need = required_version(REPO)
+            res["easy_required"] = {"version": need[0], "why": need[1]} if need and newer(need[0], EASY_VERSION) else None
+        except Exception:
+            res["easy_required"] = (self.updates or {}).get("easy_required")     # offline: keep what we knew
         if res["channel"] == "experimental":
             try:
                 pre = github_prerelease(REPO)
@@ -12407,6 +12440,12 @@ class App:
                     self.notifier.add("update", "Early access: EasyServer %s is ready to try" % res["easy_early"],
                                       "Thanks for supporting EasyServer! Download it from your supporter order: %s" % res.get("easy_early_url"), "info")
             res["notified_early"] = res.get("easy_early") or prev.get("notified_early")
+            need = res.get("easy_required")
+            if need and prev.get("notified_required") != need["version"]:
+                self.notifier.add("update", "Required update: EasyServer %s" % need["version"],
+                                  "%s You have %s - please update. Download it from github.com/%s/releases/latest"
+                                  % ((need["why"] + " ") if need["why"] else "", EASY_VERSION, REPO), "warn")
+            res["notified_required"] = need["version"] if need else prev.get("notified_required")
             if res.get("easy_latest") and newer(res["easy_latest"], EASY_VERSION) \
                     and prev.get("notified_easy") != res["easy_latest"]:
                 self.notifier.add("update", "BeamMP EasyServer %s is available" % res["easy_latest"],
@@ -12928,6 +12967,8 @@ class Handler(BaseHTTPRequestHandler):
             "discord_login": dlogin_available() and dlogin_conf() is not None,
             "version": EASY_VERSION, "platform": "windows" if IS_WIN else "linux",
             "https": self.https,
+            "license_ok": bool(sess) and license_seen(sess.get("user", "owner")),
+            "easy_required": (app.updates or {}).get("easy_required") if sess else None,
         }, extra=extra)
 
     def api_setup(self, q):
@@ -13558,6 +13599,16 @@ class Handler(BaseHTTPRequestHandler):
             "cars": {"clear": ex["clear"], "every": ex["every"], "at": ex["at"], "afk": ex["afk"]},
             "restarts": {"on": rs["on"], "every": rs["every"], "at": rs["at"]},
         })
+
+    def post_license_ok(self, q):
+        """Pressed "I understand" on the licence screen: once per person."""
+        sess = APP.session(self.cookie("es_session")) or {}
+        who = str(sess.get("user") or "owner")[:64]
+        with LOCK:
+            seen = dict(APP.settings.data.get("license_seen") or {})
+            seen[who] = LICENSE_ID
+            APP.settings.update({"license_seen": seen})
+        self.send(200, {"ok": True})
 
     def post_review_ok(self, q):
         set_server_meta(I().id, reviewed=True)

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.2 - New license (GPL-3.0) and required updates
 
 - **Party games** (Games page, all on by default): four new chat games next to races and cops and robbers.
   - **Infection** (`/tag start`): one player is IT and drives into the others to make them IT too. Whoever is still free when the time runs out wins.
@@ -15,6 +15,9 @@
 - **Discord bot**: `/results` shows the newest results, and `/leaderboard` can show speed traps, cops and robbers and party games.
 - **Six new languages**: Français, Português (Brasil), Türkçe, Русский, Čeština and Italiano - for the dashboard and for what the server says in the game chat. The dashboard picks your browser's language by itself (pt-BR included). German, Spanish, Hungarian and Polish are complete again too.
 - **New license: GPL-3.0** (was MIT). EasyServer stays free and open source. Anyone who shares a changed copy, for free or paid, now has to publish their source code under the same license. Versions up to 1.16.1 stay MIT.
+- **License screen:** after updating, everyone who logs in to the dashboard sees once what they can and can't do under GPL-3.0, and presses **I understand**.
+- **Required updates:** when an update is one everyone really has to install (security or license), the dashboard shows a red banner on every page that stays until EasyServer is updated, and sends one alert. This works from 1.16.2 on.
+- The dashboard is translated again: the 1.16.0 additions (Discord members only, joining times, the server-list preview, the public map) are now in German, Spanish, Hungarian and Polish too.
 
 ## 1.16.1 - "New in 1.16" box
 
