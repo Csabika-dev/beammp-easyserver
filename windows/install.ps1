@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # makes downloads much faster
-$EasyVersion  = '1.17.0'
+$EasyVersion  = '1.18.0'
 $DefaultDir   = 'C:\BeamMP-Server'
 $StateFile    = Join-Path $env:ProgramData 'BeamMP-EasyServer\install-dir.txt'
 $ServerUrl    = 'https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe'
@@ -64,11 +64,20 @@ function Finish {
     Write-Host ''; Read-Host 'Press Enter to close'; exit
 }
 
+# Where the server is: from install-dir.txt in the ProgramData folder. Any user of the PC can make
+# that folder before the first install, so the file is only believed when SYSTEM, administrators
+# or you wrote it. It is read through the same opened file whose owner was checked (see
+# Initialize-EsFs): a file swapped in after the check is never read.
 function Get-InstallDir {
-    if (Test-Path $StateFile) {
-        $d = (Get-Content $StateFile -Raw).Trim()
-        if ($d -and (Test-Path $d)) { return $d }
-    }
+    try {
+        $h = [EsFs]::Open($StateFile, $false, 4)
+        try {
+            if (-not [EsFs]::IsDir($h) -and -not [EsFs]::IsLink($h) -and (Get-EsTrusted) -contains [EsFs]::Owner($h)) {
+                $d = [Text.Encoding]::Default.GetString([EsFs]::Read($h, 4096)).Trim()
+                if ($d -and (Test-Path $d)) { return $d }
+            }
+        } finally { $h.Dispose() }
+    } catch { }
     return $DefaultDir
 }
 
@@ -82,25 +91,473 @@ function Download-Server($dir) {
     Ok 'Server downloaded'
 }
 
+# The installer runs as administrator in folders that other accounts (or programs running as
+# you) may have prepared. Asking Windows by NAME ("is C:\x\y a link?" ... "now change C:\x\y")
+# is not safe there: the folder can be swapped for a link between the question and the change,
+# and the change then lands wherever the link points. So everything below works on the opened
+# file or folder itself (a handle): opened without following a link, checked, then changed or
+# listed through that same handle. PowerShell has no commands for that, hence this small helper.
+function Initialize-EsFs {
+    if ('EsFs' -as [type]) { return }
+    $source = @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+public static class EsFs
+{
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int infoClass, IntPtr buffer, uint size);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle h, int infoClass, IntPtr buffer, uint size);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder buffer, uint size, uint flags);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool GetVolumeInformationByHandleW(SafeFileHandle h, StringBuilder name, uint nameSize, IntPtr serial, IntPtr maxLen, out uint flags, StringBuilder fs, uint fsSize);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ReadFile(SafeFileHandle h, byte[] buffer, uint size, out uint read, IntPtr overlapped);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetKernelObjectSecurity(SafeFileHandle h, uint info, byte[] sd, uint size, out uint needed);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool SetKernelObjectSecurity(SafeFileHandle h, uint info, byte[] sd);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool LookupPrivilegeValueW(string system, string name, out long luid);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivilege state, uint size, IntPtr previous, IntPtr returned);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr h);
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    struct TokenPrivilege { public uint Count; public long Luid; public uint Attributes; }
+
+    static Win32Exception Last() { return new Win32Exception(Marshal.GetLastWin32Error()); }
+
+    // An administrator may take over and list any file, whatever its permissions say - but only
+    // after switching these rights on. Without them a folder that shuts administrators out
+    // could not be taken back. They are switched off again afterwards: programs the installer
+    // starts later (the Visual C++ setup, your browser) would otherwise start with them on.
+    public static void Privileges(bool on)
+    {
+        IntPtr token;
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) return;
+        try
+        {
+            foreach (string name in new string[] { "SeBackupPrivilege", "SeRestorePrivilege", "SeTakeOwnershipPrivilege" })
+            {
+                TokenPrivilege p = new TokenPrivilege();
+                p.Count = 1; p.Attributes = on ? 2u : 0u;
+                if (LookupPrivilegeValueW(null, name, out p.Luid)) AdjustTokenPrivileges(token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero);
+            }
+        }
+        finally { CloseHandle(token); }
+    }
+
+    // Opens the file or folder that has this name - never what a link with this name points to.
+    // what: 0 = look, 1 = change owner and permissions, 2 = delete, 4 = read the contents
+    public static SafeFileHandle Open(string path, bool dir, int what)
+    {
+        string p = path.StartsWith(@"\\?\") ? path : (path.StartsWith(@"\\") ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path);
+        uint access = 0x00020000 | 0x80 | 0x00100000;                  // read the permissions and the attributes
+        if (dir || what == 4) access |= 0x1;                           // list a folder / read a file
+        uint[] extra = new uint[] { 0 };
+        if (what == 1) extra = new uint[] { 0x000C0000, 0x00040000 };  // set owner + permissions; permissions alone when that's all we may
+        if (what == 2) extra = new uint[] { 0x00010100, 0x00010000 };  // delete (+ clear "read-only" on old Windows)
+        int err = 0;
+        foreach (uint x in extra)
+        {
+            // 0x02000000 = folders too, 0x00200000 = do not follow a link
+            SafeFileHandle h = CreateFileW(p, access | x, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+            err = Marshal.GetLastWin32Error();
+            if (!h.IsInvalid) return h;
+            h.Dispose();
+            if (err != 5) break;
+        }
+        throw new Win32Exception(err);
+    }
+
+    static void Tag(SafeFileHandle h, out uint attributes, out uint tag)
+    {
+        IntPtr b = Marshal.AllocHGlobal(8);
+        try
+        {
+            if (!GetFileInformationByHandleEx(h, 9, b, 8)) throw Last();
+            attributes = (uint)Marshal.ReadInt32(b, 0); tag = (uint)Marshal.ReadInt32(b, 4);
+        }
+        finally { Marshal.FreeHGlobal(b); }
+    }
+
+    public static bool IsDir(SafeFileHandle h) { uint a, t; Tag(h, out a, out t); return (a & 0x10) != 0; }
+
+    // A junction or symbolic link (a name for another place), or a file that has a second name
+    // somewhere else (hard link): changing it would change something outside the folder.
+    // Cloud-drive placeholders carry the same "special" flag but lead nowhere else.
+    public static bool IsLink(SafeFileHandle h)
+    {
+        uint a, t; Tag(h, out a, out t);
+        if ((a & 0x400) != 0 && (t & 0x20000000) != 0) return true;
+        if ((a & 0x10) != 0) return false;
+        IntPtr b = Marshal.AllocHGlobal(24);
+        try
+        {
+            if (!GetFileInformationByHandleEx(h, 1, b, 24)) throw Last();
+            return Marshal.ReadInt32(b, 16) > 1;
+        }
+        finally { Marshal.FreeHGlobal(b); }
+    }
+
+    // Can this drive protect files at all (NTFS can, FAT/exFAT can't)?
+    public static bool HasAcls(SafeFileHandle h)
+    {
+        uint flags;
+        return GetVolumeInformationByHandleW(h, null, 0, IntPtr.Zero, IntPtr.Zero, out flags, null, 0) && (flags & 0x8) != 0;
+    }
+
+    static string Final(SafeFileHandle h)
+    {
+        StringBuilder b = new StringBuilder(600);
+        uint n = GetFinalPathNameByHandleW(h, b, (uint)b.Capacity, 2);
+        if (n >= b.Capacity) { b = new StringBuilder((int)n + 2); n = GetFinalPathNameByHandleW(h, b, (uint)b.Capacity, 2); }
+        if (n == 0 || n >= b.Capacity) throw Last();
+        return b.ToString();
+    }
+
+    // Opens "name" inside an opened folder, and makes sure that what was opened really sits in
+    // that folder: had a folder on the way been swapped for a link, it would sit somewhere else.
+    public static SafeFileHandle OpenIn(SafeFileHandle parent, string parentPath, string name, bool dir, int what)
+    {
+        SafeFileHandle h = Open(parentPath + "\\" + name, dir, what);
+        try
+        {
+            if (!string.Equals(Final(h), Final(parent) + "\\" + name, StringComparison.Ordinal))
+                throw new InvalidOperationException(parentPath + "\\" + name + " is not where it should be (a link was put in the way)");
+            if (!dir && IsDir(h) && !IsLink(h)) throw new InvalidOperationException(parentPath + "\\" + name + " changed while it was being checked");
+        }
+        catch { h.Dispose(); throw; }
+        return h;
+    }
+
+    // The names in an opened folder; folders end with a backslash.
+    public static string[] List(SafeFileHandle h)
+    {
+        List<string> names = new List<string>();
+        const int size = 65536;
+        IntPtr buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            int cls = 11;                                   // from the start, then 10 = go on
+            while (true)
+            {
+                if (!GetFileInformationByHandleEx(h, cls, buf, size))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (err == 18) break;                   // no more files
+                    throw new Win32Exception(err);
+                }
+                cls = 10;
+                int off = 0;
+                while (true)
+                {
+                    int next = Marshal.ReadInt32(buf, off);
+                    uint attributes = (uint)Marshal.ReadInt32(buf, off + 56);
+                    int len = Marshal.ReadInt32(buf, off + 60);
+                    string name = Marshal.PtrToStringUni(IntPtr.Add(buf, off + 104), len / 2);
+                    if (name != "." && name != "..") names.Add((attributes & 0x10) != 0 ? name + "\\" : name);
+                    if (next == 0) break;
+                    off += next;
+                }
+            }
+        }
+        finally { Marshal.FreeHGlobal(buf); }
+        return names.ToArray();
+    }
+
+    // Who owns it (SID text).
+    public static string Owner(SafeFileHandle h)
+    {
+        uint need;
+        GetKernelObjectSecurity(h, 1, null, 0, out need);
+        if (need == 0) throw Last();
+        byte[] b = new byte[need];
+        if (!GetKernelObjectSecurity(h, 1, b, need, out need)) throw Last();
+        SecurityIdentifier owner = new RawSecurityDescriptor(b, 0).Owner;
+        if (owner == null) throw new InvalidOperationException("no owner");
+        return owner.Value;
+    }
+
+    // Replaces the whole permission list (and the owner, when one is given).
+    // kind 0: the top folder - its own list, nothing inherited from the drive.
+    // kind 1 / 2: a folder / a file inside - exactly what the top folder hands down, nothing of its own.
+    // Written straight onto the opened object: Windows does not walk the folder tree by name for it.
+    public static void Secure(SafeFileHandle h, string owner, string[] sids, int[] rights, int kind)
+    {
+        AceFlags flags = kind == 2 ? AceFlags.Inherited
+            : kind == 1 ? AceFlags.Inherited | AceFlags.ContainerInherit | AceFlags.ObjectInherit
+            : AceFlags.ContainerInherit | AceFlags.ObjectInherit;
+        RawAcl acl = new RawAcl(2, sids.Length);
+        for (int i = 0; i < sids.Length; i++)
+            acl.InsertAce(i, new CommonAce(flags, AceQualifier.AccessAllowed, rights[i], new SecurityIdentifier(sids[i]), false, null));
+        ControlFlags control = ControlFlags.SelfRelative | ControlFlags.DiscretionaryAclPresent |
+            ControlFlags.DiscretionaryAclAutoInherited | ControlFlags.DiscretionaryAclAutoInheritRequired;
+        uint info = 4 | (kind == 0 ? 0x80000000u : 0x20000000u);        // permission list; protected / not protected from inheriting
+        if (kind == 0) control |= ControlFlags.DiscretionaryAclProtected;
+        SecurityIdentifier o = null;
+        if (!string.IsNullOrEmpty(owner)) { o = new SecurityIdentifier(owner); info |= 1; }
+        RawSecurityDescriptor sd = new RawSecurityDescriptor(control, o, null, null, acl);
+        byte[] b = new byte[sd.BinaryLength];
+        sd.GetBinaryForm(b, 0);
+        if (!SetKernelObjectSecurity(h, info, b)) throw Last();
+    }
+
+    public static byte[] Read(SafeFileHandle h, int max)
+    {
+        byte[] b = new byte[max];
+        uint n;
+        if (!ReadFile(h, b, (uint)max, out n, IntPtr.Zero)) throw Last();
+        Array.Resize(ref b, (int)n);
+        return b;
+    }
+
+    // Deletes the opened file, empty folder or link (a link: only the link, never what it points to).
+    public static void Delete(SafeFileHandle h)
+    {
+        IntPtr b = Marshal.AllocHGlobal(40);
+        try
+        {
+            // gone at once, even if somebody still has it open, also when read-only (Windows 10 1809 and later)
+            Marshal.WriteInt32(b, 0, 0x1 | 0x2 | 0x10);
+            if (SetFileInformationByHandle(h, 21, b, 4)) return;
+            for (int i = 0; i < 40; i++) Marshal.WriteByte(b, i, 0);
+            Marshal.WriteInt32(b, 32, 0x80);
+            SetFileInformationByHandle(h, 0, b, 40);        // clear "read-only" (if it can't, the delete below says so)
+            Marshal.WriteByte(b, 0, 1);
+            if (!SetFileInformationByHandle(h, 4, b, 1)) throw Last();
+        }
+        finally { Marshal.FreeHGlobal(b); }
+    }
+
+    // Deletes an opened folder with everything in it, never leaving it through a link.
+    // Returns how many things could not be deleted.
+    public static int DeleteTree(SafeFileHandle h, string path)
+    {
+        int failed = 0;
+        if (IsDir(h) && !IsLink(h))
+        {
+            foreach (string n in List(h))
+            {
+                string name = n.TrimEnd('\\');
+                try
+                {
+                    using (SafeFileHandle c = OpenIn(h, path, name, n.EndsWith("\\"), 2)) failed += DeleteTree(c, path + "\\" + name);
+                }
+                catch { failed++; }
+            }
+        }
+        try { Delete(h); } catch { failed++; }
+        return failed;
+    }
+}
+'@
+    try { Add-Type -TypeDefinition $source; return } catch { }
+    # Windows builds the helper in your temporary folder, and that fails when the folder's name
+    # has letters the PC's language setting can't write (a Cyrillic or Chinese user name on an
+    # English Windows). So once more, in a new folder of our own in the Windows temp folder:
+    # other users can't list that folder or guess the name, and can't change what is made in it.
+    $old = $env:TEMP, $env:TMP
+    $tmp = Join-Path $env:SystemRoot ('Temp\es-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $tmp | Out-Null        # fails if it is already there: never somebody else's folder
+        $env:TEMP = $tmp; $env:TMP = $tmp
+        Add-Type -TypeDefinition $source
+    } finally {
+        $env:TEMP = $old[0]; $env:TMP = $old[1]
+        if ('EsFs' -as [type]) { Remove-EsTree $tmp } else { try { [IO.Directory]::Delete($tmp) } catch { } }
+    }
+}
+
+# Delete a folder with everything in it, without following links (Windows PowerShell's own
+# "Remove-Item -Recurse" walks into a junction and empties the folder it points to).
+# A link is removed as a link. What can't be deleted stays.
+function Remove-EsTree([string]$path) {
+    $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($full, $true, 2)
+        try { [void][EsFs]::DeleteTree($h, $full) } finally { $h.Dispose() }
+    } catch { } finally { [EsFs]::Privileges($false) }
+}
+
+# The accounts whose files the installer trusts: SYSTEM, administrators and (unless -AdminOnly) you.
+function Get-EsTrusted([switch]$AdminOnly) {
+    $t = @('S-1-5-18', 'S-1-5-32-544')
+    if (-not $AdminOnly) { $t += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    return $t
+}
+
 # Folders created in C:\ can be changed by EVERY user of the PC by default.
 # The server folder holds programs that run as you (and the installer runs
 # as administrator), so only you, administrators and SYSTEM may change it.
-function Protect-EsFolder([string]$dir, [switch]$AdminOnly) {
+#
+# A folder that was already there may have been prepared by somebody else, so this does not
+# just add rights: it takes over the ownership and REPLACES the permission list (adding to it
+# would keep a "full control" entry that another user put there for himself), on the folder and
+# on everything inside. The owner matters: an owner can always give himself full rights again.
+#
+# Server folder: you, administrators and SYSTEM - other users of the PC can't even read it (it
+#   holds the dashboard's HTTPS key, the SSH key for your other computers, logs and backups).
+#   Everything that uses it runs as you; the firewall task runs as SYSTEM.
+# -AdminOnly (the ProgramData folder with the script that runs as SYSTEM): only administrators
+#   and SYSTEM can change it. Other users may read it: the start shortcut and the dashboard run
+#   without admin rights and read install-dir.txt and guard-status.txt there. Nothing in it is secret.
+# -Must: stop (throw) instead of only warning when it can't be locked down.
+#
+# What ANOTHER account put there is not all kept. Taking a file over does not help against a
+# program that already has it open: it can go on writing into it, also after the installer has
+# put its own contents in. So where the installer itself puts programs, and everywhere in the
+# -AdminOnly folder, another account's files are deleted (the installer then writes new ones).
+# Elsewhere (your mods, settings, statistics) they are taken over and reported.
+#
+# Links are never followed. Where programs go a link is refused: they would land where it points.
+$script:EsForeign = New-Object System.Collections.Generic.List[string]   # what another account had put in the server folder
+function Protect-EsFolder([string]$dir, [switch]$AdminOnly, [switch]$Must) {
+    $stop = ''
+    $open = New-Object System.Collections.Stack           # opened folders still to go through
     try {
+        [EsFs]::Privileges($true)
         $full = [IO.Path]::GetFullPath($dir).TrimEnd('\')
         $bad = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE, $env:ProgramData, $env:PUBLIC) |
             Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
         if ($full -match '^[A-Za-z]:$' -or $bad -contains $full) { Warn "Not changing permissions of $full"; return }
-        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        $grants = @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-32-545:(OI)(CI)RX')
-        if (-not $AdminOnly) { $grants += "*${me}:(OI)(CI)M" }
-        & icacls.exe $full /inheritance:r /grant:r @grants /Q | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "icacls exit code $LASTEXITCODE" }
-        # everything inside follows the folder again (removes old "Everyone can change" rights)
-        if (Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue | Select-Object -First 1) {
-            & icacls.exe (Join-Path $full '*') /reset /T /C /Q | Out-Null
+        $admins = 'S-1-5-32-544'
+        $trusted = @(Get-EsTrusted -AdminOnly:$AdminOnly)     # may own things here
+        $known = @(Get-EsTrusted)                             # anybody else is "another account"
+        $sids = @('S-1-5-18', $admins)
+        $rights = @(0x1F01FF, 0x1F01FF)                       # full control
+        if ($AdminOnly) { $sids += 'S-1-5-32-545'; $rights += 0x1200A9 }                                           # other users: read
+        else { $sids += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $rights += 0x1301BF }       # you: modify
+        # $mine: programs the installer writes itself, and the folder the dashboard updates itself from
+        # (data\selfupdate: the copy of the updater that it runs, the unpacked new version, the backup).
+        # $code: places a link must not be in.
+        $mine = '^(BeamMP-Server\.exe$|EasyServer\\(python|dashboard|data\\selfupdate)(\\|$)|EasyServer\\(easyserver-common|start-server|add-mods)\.ps1$|(servers\\[^\\]+\\)?Resources\\Server\\EasyServerStats(\\|$))'
+        $code = '^(EasyServer(\\|$)|Resources$|Resources\\Server(\\|$)|servers$|servers\\[^\\]+$|servers\\[^\\]+\\Resources$|servers\\[^\\]+\\Resources\\Server(\\|$))'
+
+        try { $root = [EsFs]::Open($full, $true, 1) } catch { throw "can't open it: $($_.Exception.GetBaseException().Message)" }
+        $open.Push(@($root, $full, ''))
+        if ([EsFs]::IsLink($root) -or -not [EsFs]::IsDir($root)) {
+            [void]$open.Pop(); $root.Dispose()
+            $stop = "$full is a link to another folder, not a real folder. Delete the link or choose the real folder."
+        } else {
+            if (-not [EsFs]::HasAcls($root)) { throw 'this drive cannot protect files (it is not an NTFS drive)' }
+            $owner = [EsFs]::Owner($root)
+            $rootForeign = $known -notcontains $owner
+            # -AdminOnly: a folder that another account made is never taken over. That account can have kept
+            # the folder open from before, and through that it could later move the folder away and put its
+            # own under the same name - with its own script for the SYSTEM task. A new owner and new
+            # permissions do not take that away from it. (Clear-EsForeignState deletes such a folder at the
+            # start; this is for one that was made again since.)
+            if ($rootForeign -and $AdminOnly) { throw 'another Windows account made this folder again while the installer was running - run the installer again' }
+            [EsFs]::Secure($root, $(if ($trusted -notcontains $owner) { $admins } else { '' }), $sids, $rights, 0)
+            if ($rootForeign) { $script:EsForeign.Add($full) }
+
+            $failed = 0; $links = 0
+            while ($open.Count) {
+                $cur = $open.Pop(); $h = $cur[0]; $path = $cur[1]; $rel = $cur[2]
+                try {
+                    try { $names = [EsFs]::List($h) } catch { $failed++; continue }
+                    foreach ($n in $names) {
+                        $name = $n.TrimEnd('\'); $p = "$path\$name"
+                        $r = if ($rel) { "$rel\$name" } else { $name }
+                        $c = $null
+                        try {
+                            $c = [EsFs]::OpenIn($h, $path, $name, $n.EndsWith('\'), 1)
+                            $owner = [EsFs]::Owner($c)
+                            $foreign = $known -notcontains $owner
+                            if ($foreign -and ($AdminOnly -or $r -match $mine)) {
+                                # not adopted: deleted (opened again for deleting - whatever has that name in this folder goes)
+                                $c.Dispose(); $c = $null
+                                $c = [EsFs]::OpenIn($h, $path, $name, $n.EndsWith('\'), 2)
+                                $failed += [EsFs]::DeleteTree($c, $p)
+                                if (-not $AdminOnly) { $script:EsForeign.Add($p) }
+                                continue
+                            }
+                            if ([EsFs]::IsLink($c)) {
+                                if ($AdminOnly -or $r -match $code) {
+                                    if (-not $stop) { $stop = "$p is a link to another place. Programs would be installed through it - delete the link and run this again." }
+                                } else {
+                                    $links++
+                                    if ($foreign) { $script:EsForeign.Add($p) }
+                                }
+                                continue
+                            }
+                            $isDir = [EsFs]::IsDir($c)
+                            [EsFs]::Secure($c, $(if ($trusted -notcontains $owner) { $admins } else { '' }), $sids, $rights, $(if ($isDir) { 1 } else { 2 }))
+                            if ($foreign -and -not $AdminOnly) { $script:EsForeign.Add($p) }
+                            if ($isDir) { $open.Push(@($c, $p, $r)); $c = $null }
+                        } catch {
+                            # In the server folder a file that is gone since the folder was listed is no failure:
+                            # the running dashboard saves through .tmp files that live a moment. There is nothing
+                            # left to protect, and what replaced it was made under the new permissions.
+                            $e = $_.Exception.GetBaseException()
+                            if ($AdminOnly -or -not ($e -is [ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 2)) { $failed++ }
+                        } finally { if ($c) { $c.Dispose() } }
+                    }
+                } finally { $h.Dispose() }
+            }
+            if ($links) { Warn "$links link(s) inside $full were left alone (their permissions are not managed here)." }
+            if ($failed) { throw "$failed file(s) or folder(s) could not be changed" }
         }
-    } catch { Warn "Could not lock down the permissions of ${dir}: $($_.Exception.Message)" }
+    } catch {
+        if ($Must) { throw "Could not lock down the permissions of ${dir}: $($_.Exception.GetBaseException().Message)" }
+        Warn "Could not lock down the permissions of ${dir}: $($_.Exception.GetBaseException().Message)"
+    } finally {
+        foreach ($o in $open) { $o[0].Dispose() }
+        [EsFs]::Privileges($false)
+    }
+    if ($stop) { throw $stop }
+}
+
+# The ProgramData folder says where the server is and holds the script that runs as SYSTEM.
+# Any user of the PC may create folders in ProgramData, so one that somebody else made before
+# us is thrown away, never adopted. (Made by you, administrators or SYSTEM = an earlier install.)
+# This is the tidy-up with a message. What really keeps a planted folder from being used is
+# Get-InstallDir (believes only a trusted account's file) and Protect-EsFolder -AdminOnly
+# (refuses a folder another account made, deletes what another account put into ours):
+# somebody could make the folder again right after this.
+function Clear-EsForeignState {
+    $g = Split-Path $StateFile
+    $ok = $false
+    try {
+        $h = [EsFs]::Open($g, $true, 0)
+        try { $ok = [EsFs]::IsDir($h) -and -not [EsFs]::IsLink($h) -and (Get-EsTrusted) -contains [EsFs]::Owner($h) } finally { $h.Dispose() }
+    } catch {
+        $e = $_.Exception.GetBaseException()
+        if ($e -is [ComponentModel.Win32Exception] -and ($e.NativeErrorCode -eq 2 -or $e.NativeErrorCode -eq 3)) { return }    # not there
+    }
+    if ($ok) { return }
+    Warn "$g was made by another Windows account - not using it, starting clean."
+    Remove-EsTree $g
+    $left = $true
+    try { ([EsFs]::Open($g, $true, 0)).Dispose() } catch { $left = $false }
+    if ($left) { throw "$g was made by another Windows account and can't be removed. Delete it by hand and run this again." }
+}
+
+# Say so when another account's files were found in the server folder (they now belong to
+# administrators and that account can't change them any more, but they are still there).
+function Show-EsForeign {
+    if (-not $script:EsForeign.Count) { return }
+    Warn "$($script:EsForeign.Count) file(s)/folder(s) in the server folder were put there by ANOTHER Windows account, for example:"
+    $script:EsForeign | Select-Object -First 5 | ForEach-Object { Write-Host "       $_" -ForegroundColor Yellow }
+    Warn 'Programs among them were deleted and are installed fresh; the rest (mods, plugins, settings) was kept.'
+    Warn 'If that was not you: look through the folder, or uninstall, delete it and install again.'
 }
 
 function Copy-EsScripts($dir) {
@@ -120,6 +577,33 @@ function Find-DashboardSource {
     throw 'The dashboard files are missing - download the full ZIP again.'
 }
 
+# The dashboard's programs and its page: every .py and .html of the source folder, so a file
+# that a later version adds (selfupdate.py) is installed without a change here.
+# selfupdate.json says which release these files are (it lies next to the dashboard folder in
+# the ZIP). The dashboard reads it before it updates itself. A copy taken straight from the
+# source code has none: then an older one must not stay behind and describe other files.
+function Copy-EsDashboard([string]$src, [string]$dst) {
+    if (-not (Test-Path -LiteralPath (Join-Path $src 'webui.html'))) { throw 'The dashboard files are missing - download the full ZIP again.' }
+    Get-ChildItem -LiteralPath $src -File | Where-Object { '.py', '.html' -contains $_.Extension } |
+        ForEach-Object { Copy-Item -Force -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) }
+    $to = Join-Path $dst 'selfupdate.json'
+    $from = (Join-Path (Split-Path $src -Parent) 'selfupdate.json'), (Join-Path $src 'selfupdate.json') |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ($from) { Copy-Item -Force -LiteralPath $from -Destination $to }
+    elseif (Test-Path -LiteralPath $to) { Remove-Item -Force -LiteralPath $to }
+}
+
+# An update the dashboard started by itself (it runs EasyServer\data\selfupdate\runner.py) must not
+# go on swapping files under an install - or, when it then finds another version than it expected,
+# put its backup of the OLD files back over the new ones. What it had not finished no longer
+# counts: the installer puts a complete version in place.
+function Stop-EsSelfUpdate([string]$esDir) {
+    Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*EasyServer\data\selfupdate\runner.py*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path $esDir 'data\selfupdate\run.json') -Force -ErrorAction SilentlyContinue
+}
+
 function Stop-Dashboard {
     Stop-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" -ErrorAction SilentlyContinue |
@@ -134,8 +618,10 @@ function Install-Guard($esDir) {
     try {
         $gDir = Split-Path $StateFile
         New-Item -ItemType Directory -Force -Path $gDir | Out-Null
+        # lock the folder down BEFORE the script goes in, and no task when that fails:
+        # a script somebody else can edit must never run as SYSTEM
+        Protect-EsFolder $gDir -AdminOnly -Must
         Copy-Item -Force (Join-Path $PSScriptRoot 'guard.ps1') (Join-Path $gDir 'guard.ps1')
-        Protect-EsFolder $gDir -AdminOnly
         Unregister-ScheduledTask -TaskName $GuardTask -Confirm:$false -ErrorAction SilentlyContinue
         $arg = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $gDir 'guard.ps1')`" -DataDir `"$(Join-Path $esDir 'data')`""
         $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arg
@@ -145,7 +631,11 @@ function Install-Guard($esDir) {
         $who = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
         Register-ScheduledTask -TaskName $GuardTask -Action $action -Trigger $t1, $t2 -Settings $set -Principal $who | Out-Null
         Ok 'BeamMP-only guard ready (switch it on in the dashboard: Settings)'
-    } catch { Warn "The BeamMP-only guard couldn't be set up: $($_.Exception.Message)" }
+    } catch {
+        # also removes a task left by an earlier install: it would go on running from the folder that failed the check
+        Unregister-ScheduledTask -TaskName $GuardTask -Confirm:$false -ErrorAction SilentlyContinue
+        Warn "The BeamMP-only guard couldn't be set up: $($_.Exception.Message)"
+    }
 }
 
 # Wait until the dashboard really answers. If it doesn't, say so and show why
@@ -262,6 +752,25 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     $esDir = Join-Path $dir 'EasyServer'
     $pyDir = Join-Path $esDir 'python'
     $pyw = Join-Path $pyDir 'pythonw.exe'
+    # A Python that another Windows account put there (in a folder made before the install) is not
+    # reused: it would run as you at every logon. It is deleted and downloaded fresh.
+    $ci = [StringComparison]::OrdinalIgnoreCase
+    if ($script:EsForeign | Where-Object { ($_ + '\').StartsWith($pyDir + '\', $ci) -or ($pyDir + '\').StartsWith($_ + '\', $ci) }) {
+        Warn 'The Python in this folder came from another Windows account - downloading a fresh one.'
+        Remove-EsTree $pyDir
+        if (Test-Path $pyDir) { throw "Could not remove $pyDir" }
+    }
+    # A Python of another version than this release is made for (3.12 when it wants 3.13) is replaced
+    # too. A release that needs a newer Python does not install itself from the dashboard: it says
+    # "run the installer", so the installer has to be what brings it.
+    $pyVer = [regex]::Match($PythonUrl, '/python-(\d+)\.(\d+)\.')
+    if ($pyVer.Success -and (Test-Path $pyw) -and -not (Test-Path (Join-Path $pyDir "python$($pyVer.Groups[1].Value)$($pyVer.Groups[2].Value).dll"))) {
+        Write-Host '  The Python in this folder is another version - replacing it.'
+        Stop-EsSelfUpdate $esDir; Stop-Dashboard        # both run with it, and a running program can't be deleted
+        Start-Sleep -Milliseconds 500
+        Remove-EsTree $pyDir
+        if (Test-Path $pyDir) { throw "Could not remove $pyDir" }
+    }
     if (-not (Test-Path $pyw)) {
         Write-Host '  Downloading portable Python (about 10 MB)...'
         $zip = Join-Path $env:TEMP ('easyserver-python-' + [guid]::NewGuid().ToString('N') + '.zip')
@@ -270,20 +779,22 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
         Expand-Archive -Path $zip -DestinationPath $pyDir -Force
         Remove-Item $zip -ErrorAction SilentlyContinue
         if (-not (Test-Path $pyw)) { throw 'Portable Python could not be unpacked' }
-        try {
-            foreach ($exe in 'python.exe', 'pythonw.exe') { Assert-Signed (Join-Path $pyDir $exe) 'Python Software Foundation' }
-        } catch {
-            Remove-Item -LiteralPath $pyDir -Recurse -Force -ErrorAction SilentlyContinue
-            throw
-        }
+    }
+    # checked every time, also for a Python that was already there (not only right after the download)
+    try {
+        foreach ($exe in 'python.exe', 'pythonw.exe') { Assert-Signed (Join-Path $pyDir $exe) 'Python Software Foundation' }
+    } catch {
+        Remove-EsTree $pyDir
+        throw
     }
     Ok 'Portable Python ready'
+    Stop-EsSelfUpdate $esDir
     Stop-Dashboard
     if ($preset) { Set-DashSettings $esDir $preset }
     $src = Find-DashboardSource
     $dst = Join-Path $esDir 'dashboard'
     New-Item -ItemType Directory -Force -Path $dst, (Join-Path $esDir 'data') | Out-Null
-    foreach ($f in 'dashboard.py', 'webui.html', 'modscan.py', 'tlsgen.py', 'upnp.py', 'guard.py') { Copy-Item -Force (Join-Path $src $f) (Join-Path $dst $f) }
+    Copy-EsDashboard $src $dst
     # dashboard translations (a missing one just means that language shows English)
     $langSrc = Join-Path $src 'lang'
     if (Test-Path $langSrc) {
@@ -342,6 +853,11 @@ function Get-Shortcuts {
 # =============================================================================
 #  UNINSTALL
 # =============================================================================
+# the helper for opening files safely; without it nothing below may touch a folder
+try { Initialize-EsFs } catch { Warn "Windows did not let the installer load its file helper: $($_.Exception.Message)"; $script:EsFailed = $true; Finish }
+# before anything below reads where the server is
+try { Clear-EsForeignState } catch { Warn $_.Exception.Message; $script:EsFailed = $true; Finish }
+
 if ($Uninstall) {
     $dir = Get-InstallDir
     Step 'Removing BeamMP EasyServer'
@@ -354,8 +870,8 @@ if ($Uninstall) {
     $sc = Get-Shortcuts
     Remove-Item $sc.Start, $sc.Folder, $sc.Mods, $sc.Dash -ErrorAction SilentlyContinue; Ok 'Shortcuts removed'
     $a = Read-Host "Also delete the server folder with your settings and mods ($dir)? (y/N)"
-    if ($a -match '^[Yy]') { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue; Ok 'Folder deleted' }
-    Remove-Item -Recurse -Force (Split-Path $StateFile) -ErrorAction SilentlyContinue
+    if ($a -match '^[Yy]') { Remove-EsTree $dir; Ok 'Folder deleted' }
+    Remove-EsTree (Split-Path $StateFile)
     Write-Host ''; Write-Host 'BeamMP EasyServer removed.' -ForegroundColor Green
     Finish
 }
@@ -392,11 +908,16 @@ if ($Update) {
     if (-not (Test-Path (Join-Path $dir 'BeamMP-Server.exe'))) {
         Warn "No server found in $dir - run Install-BeamMP-Server.bat first."; $script:EsFailed = $true; Finish
     }
-    Protect-EsFolder $dir
-    if (Test-Path (Split-Path $StateFile)) { Protect-EsFolder (Split-Path $StateFile) -AdminOnly }
+    # asked now: Protect-EsFolder deletes program files that another Windows account put there
+    $hadDash = Test-Path (Join-Path $dir 'EasyServer\python\pythonw.exe')
+    try {
+        Protect-EsFolder $dir
+        if (Test-Path (Split-Path $StateFile)) { Protect-EsFolder (Split-Path $StateFile) -AdminOnly }
+    } catch { Warn $_.Exception.Message; $script:EsFailed = $true; Finish }
+    Show-EsForeign
     try { Download-Server $dir } catch { Warn "The server download failed: $($_.Exception.Message)"; $script:EsFailed = $true; Finish }
     [void](Copy-EsScripts $dir)
-    if (Test-Path (Join-Path $dir 'EasyServer\python\pythonw.exe')) {
+    if ($hadDash) {
         try { Install-Dashboard $dir } catch { Warn "Dashboard update failed: $($_.Exception.Message)"; $script:EsFailed = $true }
     }
     if ($Unattended) { Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
@@ -595,7 +1116,8 @@ try {
     New-Item -ItemType Directory -Force -Path $cfg.Dir, (Join-Path $cfg.Dir 'Resources\Client'), (Join-Path $cfg.Dir 'Resources\Server') | Out-Null
     New-Item -ItemType Directory -Force -Path (Split-Path $StateFile) | Out-Null
     Protect-EsFolder $cfg.Dir
-    Protect-EsFolder (Split-Path $StateFile) -AdminOnly
+    Show-EsForeign
+    Protect-EsFolder (Split-Path $StateFile) -AdminOnly -Must
     Set-Content -Path $StateFile -Value $cfg.Dir
     Ok $cfg.Dir
 
@@ -607,7 +1129,9 @@ try {
         Ok 'Already installed'
     } else {
         Write-Host '  Installing it (takes a minute)...'
-        $vcTmp = Join-Path $env:TEMP ('vc_redist-' + [guid]::NewGuid().ToString('N') + '.exe')
+        # downloaded into the admin-only folder (locked down just above), not into TEMP: there a program
+        # running as you could swap the file between the signature check and the start
+        $vcTmp = Join-Path (Split-Path $StateFile) ('vc_redist-' + [guid]::NewGuid().ToString('N') + '.exe')
         Invoke-WebRequest -Uri $VcRedistUrl -OutFile $vcTmp -UseBasicParsing
         Assert-Signed $vcTmp 'Microsoft Corporation'
         $p = Start-Process -FilePath $vcTmp -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru

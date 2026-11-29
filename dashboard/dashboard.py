@@ -41,12 +41,12 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.17.0"
+EASY_VERSION = "1.18.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
-EASY_REQUIRED = "1.17.0"
-EASY_REQUIRED_WHY = "EasyServer has a new license (GPL-3.0)."
+EASY_REQUIRED = "1.18.0"
+EASY_REQUIRED_WHY = "This version fixes security problems."
 # The licence screen: everyone who logs in clicks "I understand" once. A new id shows it again.
 LICENSE_ID = "gpl-3.0"
 # Paid extras (supporter licence, Experimental for supporters only). Off = EasyServer is fully free:
@@ -71,6 +71,10 @@ import modscan  # noqa: E402
 import tlsgen   # noqa: E402
 import upnp     # noqa: E402
 import guard    # noqa: E402
+try:
+    import selfupdate as SU   # noqa: E402
+except ImportError:           # put here by an installer older than 1.18.0: EasyServer can't update itself then
+    SU = None
 
 
 # ----------------------------------------------------------------------------- trusted certificates
@@ -180,6 +184,7 @@ DEFAULT_SETTINGS = {
     "discord_enabled": False,
     "email_enabled": False,
     "smtp_host": "", "smtp_port": 587, "smtp_security": "starttls",
+    "smtp_lan": None,           # "host:port" of a mail server inside the home network that the owner saved (see smtp_lan_mark)
     "smtp_user": "", "smtp_from": "", "smtp_to": "",
     "auto_restart": True,
     "update_check": True,
@@ -190,6 +195,7 @@ DEFAULT_SETTINGS = {
     # it makes DDoS attacks on your home much harder, but adds lag.
     "relay_enabled": False,
     "relay_host": "",
+    "relay_lan": None,             # a relay address inside the home network that the owner saved (see relay_reach_ok)
     "relay_ports": {},             # server id -> port players use on the relay
     "flood_protect": False,        # Linux: per-address limits on the game ports (nftables)
     "guard_on": False,             # BeamMP-only guard: block addresses that keep knocking on the game port but never play
@@ -244,6 +250,10 @@ DEFAULT_SETTINGS = {
     "early_access": True,          # supporters: Experimental versions (newest features first, pre-releases) - supporters only
     "rolling": False,              # free mode (PAID_FEATURES off): hear about the Rolling release (newest code) too
     "license_seen": {},            # who pressed "I understand" on the licence screen: {user: LICENSE_ID}
+    # EasyServer updating itself. Only the owner changes these three, through /api/updates/auto (never /api/settings).
+    "easy_auto_update": False,     # install new Stable EasyServer versions by themselves
+    "easy_auto_hour": 4,           # ...between this hour and 3 hours later (local time), when nobody is playing
+    "easy_auto_ack": 0,            # when the owner ticked "I understand" in the risk dialog
 }
 SECURITY_FILE = os.path.join(DATA_DIR, "security.json")
 GUARD_FILE = os.path.join(DATA_DIR, "guard.json")                 # what the guard knows (blocked, good players)
@@ -415,6 +425,8 @@ def open_shared(path, mode="r"):
              "wb": os.O_WRONLY | os.O_CREAT | os.O_TRUNC, "a": os.O_WRONLY | os.O_CREAT | os.O_APPEND}[mode]
     flags |= (getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) |
               getattr(os, "O_BINARY", 0))
+    if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
+        raise OSError("not a regular file: %s" % path)      # Windows has no O_NOFOLLOW: refuse links by hand
     fd = os.open(path, flags, 0o664)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -616,6 +628,11 @@ def control(action, timeout=240, **kw):
 
 
 # ----------------------------------------------------------------------------- server control
+# The server's own start line, e.g. "[29/11/26 18:02:11.123] [INFO] BeamMP-Server v3.4.1". Only bracketed
+# tags may come before it, so a chat message or a player name can't pass for it.
+SERVER_VERSION_LINE_RE = re.compile(r"(?m)^(?:\[[^\]\r\n]{0,40}\] ?){1,4}BeamMP[- ]Server v(\d+\.\d+\.\d+)\b")
+
+
 class ServerManager:
     def __init__(self, inst):
         self.inst = inst
@@ -733,6 +750,8 @@ class ServerManager:
             mtime = os.path.getmtime(EXE)
         except OSError:
             return None
+        if not IS_WIN:
+            return self._logged_version(mtime)
         if self.version_cache[0] == mtime:
             return self.version_cache[1]
         try:
@@ -743,6 +762,36 @@ class ServerManager:
         except (OSError, subprocess.TimeoutExpired):
             ver = None
         self.version_cache = (mtime, ver)
+        return ver
+
+    def _logged_version(self, exe_mtime):
+        """Linux: the version the server wrote into its own log when it last started.
+
+        The program file belongs to the game server user. Running it here, even just with
+        --version, would run whatever that user put there as the dashboard user - with every
+        key in reach. So it is never run by the dashboard; the log is only read as text."""
+        try:
+            log_mtime = os.path.getmtime(self.inst.SERVER_LOG)
+        except OSError:
+            log_mtime = None
+        key = (exe_mtime, log_mtime)
+        if self.version_cache[0] == key:
+            return self.version_cache[1]
+        ver = None
+        # a log last written before the program was replaced still names the old version: unknown beats wrong
+        if log_mtime is not None and log_mtime >= exe_mtime:
+            try:
+                with open_shared(self.inst.SERVER_LOG, "rb") as f:
+                    size = os.fstat(f.fileno()).st_size
+                    data = f.read(64 * 1024)                 # the start line is at the top of a fresh log...
+                    if size > len(data):                     # ...or further down when the log was appended to
+                        f.seek(max(len(data), size - 256 * 1024))
+                        data += b"\n" + f.read()
+                found = SERVER_VERSION_LINE_RE.findall(data.decode("utf-8", "replace"))
+                ver = found[-1] if found else None
+            except OSError:
+                ver = None
+        self.version_cache = (key, ver)
         return ver
 
     def update(self):
@@ -940,6 +989,10 @@ def _split_value(rest):
     return rest.rstrip(), ""
 
 
+_TOML_ESC = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+_TOML_CTRL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+
 def _parse_value(raw):
     if raw.startswith('"'):
         if len(raw) < 2 or not raw.endswith('"'):
@@ -948,10 +1001,24 @@ def _parse_value(raw):
         out, i = [], 0
         while i < len(body):
             c = body[i]
-            if c == "\\" and i + 1 < len(body):
-                n = body[i + 1]
-                out.append({"n": "\n", "t": "\t", '"': '"', "\\": "\\"}.get(n, n))
-                i += 2
+            if c == "\\":
+                # Escapes are read exactly the way the BeamMP server's TOML reader reads them, and what it
+                # would refuse is refused here too. Otherwise "../" looks like harmless
+                # letters to validate_config and becomes "../" inside the game server.
+                n = body[i + 1:i + 2]
+                if n in _TOML_ESC:
+                    out.append(_TOML_ESC[n])
+                    i += 2
+                    continue
+                size = {"u": 4, "U": 8}.get(n)
+                digits = body[i + 2:i + 2 + size] if size else ""
+                if not size or not re.fullmatch("[0-9A-Fa-f]{%d}" % size, digits):
+                    raise ValueError("unknown \\ code in text value (write \\\\ for a real backslash)")
+                cp = int(digits, 16)
+                if cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+                    raise ValueError("\\%s%s is not a character" % (n, digits))
+                out.append(chr(cp))
+                i += 2 + size
                 continue
             if c == '"':
                 raise ValueError("unexpected quote inside text value")
@@ -965,15 +1032,35 @@ def _parse_value(raw):
     if re.fullmatch(r"[+-]?\d+\.\d+", raw):
         return float(raw)
     if raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+        # A '...' value can't contain a ' in TOML. This also refuses ''' (text over several lines): the server
+        # would read the next lines as part of that text while this reader takes them as settings, so a
+        # harmless ResourceFolder could be shown here and a different one used by the server.
+        if "'" in raw[1:-1]:
+            raise ValueError("unexpected ' inside text value (use \"double quotes\")")
         return raw[1:-1]
     raise ValueError("can't read the value %r (text needs \"quotes\")" % raw[:40])
+
+
+def _toml_lines(text):
+    """Lines the way TOML counts them: only a line feed (or CR LF) ends a line. str.splitlines() also breaks
+    on form feeds, U+2028 and friends, so the dashboard would check other lines than the server reads."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def toml_parse(text):
     """Returns (data, positions, issues). data = {section: {key: value}}."""
     data, pos, issues = {}, {}, []
     section = ""
-    for n, line in enumerate(text.splitlines(), 1):
+    for n, line in enumerate(_toml_lines(text), 1):
+        if _TOML_CTRL.search(line):
+            # TOML allows no control character except tab. A stray carriage return or form feed could be
+            # a line break for the server and not for this reader (or the other way round).
+            issues.append({"level": "error", "line": n, "field": None,
+                           "message": "Line %d contains an invisible control character - delete the line and type it again" % n})
+            continue
         s = line.strip()
         if not s or s.startswith("#"):
             continue
@@ -1012,11 +1099,13 @@ def toml_format(v):
     if isinstance(v, (int, float)):
         return str(v)
     s = str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t")
+    # every other control character as \uXXXX, so a value can never break out of its own line
+    s = _TOML_CTRL.sub(lambda m: "\\u%04X" % ord(m.group()), s)
     return '"%s"' % s
 
 
 def toml_set(text, section, key, value):
-    lines = text.splitlines()
+    lines = _toml_lines(text)
     cur, last_in_section, sec_line = "", None, None
     for i, line in enumerate(lines):
         s = line.strip()
@@ -1316,8 +1405,9 @@ def list_quarantine():
             if n.lower().endswith(".zip"):
                 why = ""
                 try:
-                    with open(os.path.join(I().QUAR_DIR, n + ".why.txt"), encoding="utf-8") as f:
-                        why = f.read()[:2000]
+                    # open_shared: the game server can write in this folder, so never follow a link
+                    with open_shared(os.path.join(I().QUAR_DIR, n + ".why.txt")) as f:
+                        why = f.read(8192)[:2000]
                 except OSError:
                     pass
                 out.append({"name": n, "why": why})
@@ -1532,6 +1622,12 @@ class Notifier:
         to = [a.strip() for a in (self.s.get("smtp_to") or "").split(",") if a.strip()]
         if not to:
             raise ValueError("no recipient address")
+        # Same rule as the webhook: no connections into the home network, or the email test would be a port
+        # scanner. Checked here again because a name can point somewhere else later. The one exception is the
+        # exact server the owner saved (None = saved before this check existed).
+        lan = self.s.get("smtp_lan")
+        if lan is not None and lan != "%s:%d" % (host, port) and not public_host(str(host).strip("[]")):
+            raise ValueError("the mail server isn't an internet address - only the owner can save one inside the home network")
         msg = EmailMessage()
         msg["Subject"] = "[BeamMP] " + title
         msg["From"] = self.s.get("smtp_from") or self.s.get("smtp_user") or to[0]
@@ -1952,6 +2048,11 @@ PI_USER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_. -]{0,31}")
 PI_PORT = 30815
 _PI_LOCK = threading.Lock()
 _PI = {"scan": None, "scanning": False, "job": None}
+PI_HK_RE = re.compile(r"es-[0-9a-f]{16}")
+PI_HOSTKEY_TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa")
+PI_HOSTKEY_B64 = re.compile(r"[A-Za-z0-9+/]{40,4000}={0,2}")
+_PI_HK_LOCK = threading.Lock()
+_PI_TRUST = {}                  # address -> (fingerprint shown to the owner, when): waiting for "yes, that's it"
 _NOWIN = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if IS_WIN else {}
 
 
@@ -2103,8 +2204,24 @@ def pi_scan():
     for x in saved:                     # a known Pi that got a new address from the router
         if x.get("mac") and x["mac"] not in (macs.get(x["ip"]), None):
             moved = next((ip for ip, m in macs.items() if m == x["mac"] and ip.startswith(base + ".")), None)
+            # The network chip's number is only a hint: any device can copy one. The entry follows it only when
+            # the computer at the new address shows the SSH identity saved at pairing (pi_ssh refuses any other).
+            hk = adopted = ""
             if moved:
-                pi_remember(x["ip"], ip=moved)
+                hk = x.get("hk") or ""
+                if not hk:
+                    hk = adopted = pi_hk_adopt(x["ip"])
+            if moved and hk and pi_same_computer(dict(x, ip=moved, hk=hk)):
+                with _PI_LOCK:
+                    pis = pi_saved()
+                    if not any(y["ip"] == moved for y in pis):
+                        for y in pis:
+                            if y["ip"] == x["ip"]:
+                                y.update(ip=moved, hk=hk)
+                                adopted = ""
+                        pi_store(pis)
+            if adopted:                 # not used after all: don't leave one more copy behind on every scan
+                pi_unpin(adopted)
     known = {x["ip"] for x in pi_saved()}
     found = []
     for ip in ips:
@@ -2160,6 +2277,138 @@ def pi_quote(x):
     return "'" + str(x).replace("'", "'\"'\"'") + "'"
 
 
+def pi_hk_new():
+    """A name of its own for one paired computer's SSH identity in known_hosts (not its address, which can change)."""
+    return "es-" + secrets.token_hex(8)
+
+
+def pi_pin(hk, typ, key):
+    """Save an SSH identity (public host key) under the computer's own name."""
+    os.makedirs(PI_DIR, exist_ok=True)
+    with _PI_HK_LOCK, open(os.path.join(PI_DIR, "known_hosts"), "a", encoding="ascii") as f:
+        f.write("%s %s %s\n" % (hk, typ, key))
+
+
+def pi_unpin(hk):
+    """Forget the SSH identity saved under this name."""
+    path = os.path.join(PI_DIR, "known_hosts")
+    with _PI_HK_LOCK:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().split("\n")
+            keep = [l for l in lines if l.split(" ", 1)[0] != hk]
+            if len(keep) != len(lines):
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    f.write("\n".join(keep))
+                os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+
+
+def pi_fingerprint(key):
+    """The short form of an SSH identity, the way ssh-keygen -l prints it."""
+    return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(key)).digest()).decode().rstrip("=")
+
+
+def pi_hostkey(ip):
+    """The SSH identity the computer at this address shows: (type, key). Only asks for it - nothing is sent there."""
+    exe = pi_ssh_exe("ssh-keyscan")
+    if not exe:
+        raise RuntimeError("This computer has no SSH tools. On Windows: Settings → System → Optional features → OpenSSH Client.")
+    try:
+        r = subprocess.run([exe, "-T", "8", "-t", "ed25519,ecdsa,rsa", ip], capture_output=True, timeout=45, **_NOWIN)
+        rows = [l.split() for l in r.stdout.decode("ascii", "replace").splitlines()]
+    except (OSError, subprocess.SubprocessError):
+        rows = []
+    keys = {}
+    for row in rows:
+        if len(row) == 3 and row[0] == ip and row[1] in PI_HOSTKEY_TYPES and PI_HOSTKEY_B64.fullmatch(row[2]):
+            keys.setdefault(row[1], row[2])
+    for typ in PI_HOSTKEY_TYPES:
+        if typ in keys:
+            return typ, keys[typ]
+    try:
+        socket.create_connection((ip, 22), timeout=4).close()
+        why = "it answers, but didn't say who it is"
+    except ConnectionRefusedError:
+        why = "connection refused"
+    except OSError:
+        why = "timed out"
+    raise RuntimeError(pi_ssh_error(why))
+
+
+class PiConfirm(RuntimeError):
+    """The owner has to say this really is their computer before anything is sent to it."""
+
+    def __init__(self, msg, fingerprint):
+        super().__init__(msg)
+        self.fingerprint = fingerprint
+
+
+def pi_trust(ip, said=""):
+    """Before the first login: the password must not go to a computer nobody has checked (another device on
+    the network could answer for that address). Shows the computer's SSH fingerprint; when the owner confirms
+    it (sends it back), it is saved
+    and from then on only that computer is talked to. Returns the name it is saved under."""
+    typ, key = pi_hostkey(ip)
+    fp = pi_fingerprint(key)
+    with _PI_LOCK:
+        for k in [k for k, v in _PI_TRUST.items() if now() - v[1] > 600]:
+            del _PI_TRUST[k]
+        asked = _PI_TRUST.get(ip)
+        yes = hmac.compare_digest(str(said).encode("utf-8", "replace"), fp.encode())
+        # only the fingerprint sent back counts as a yes. Pressing the button again is NOT one: after "Cancel"
+        # (not my computer) a second press must not send the password
+        ok = yes or bool(asked and asked[0] == fp and len(asked) > 2 and asked[2])
+        if not ok:
+            _PI_TRUST[ip] = (fp, now(), False)
+        elif not asked or asked[0] != fp or not (len(asked) > 2 and asked[2]):
+            # a real yes stays good for the rest of the 10 minutes (for this same identity only), so a mistyped
+            # password doesn't bring the question back
+            _PI_TRUST[ip] = (fp, now(), True)
+    if not ok:
+        kind = "ed25519" if typ == "ssh-ed25519" else "rsa" if typ == "ssh-rsa" else "ecdsa"
+        raise PiConfirm("First time talking to %s - nothing was sent to it yet. To be sure it's really your computer, compare its "
+                        "fingerprint: %s. On that computer, this shows it: ssh-keygen -lf /etc/ssh/ssh_host_%s_key.pub "
+                        "(on Windows: ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_%s_key.pub). "
+                        "Go on only if it's the same." % (ip, fp, kind, kind), fp)
+    hk = pi_hk_new()
+    pi_pin(hk, typ, key)
+    return hk
+
+
+def pi_hk_adopt(ip):
+    """A computer paired by an older version has its SSH identity saved under its address. Save it under a
+    name of its own as well, so the check still works when the router gives the computer a new address.
+    Returns that name, or "" when nothing is saved for the address."""
+    kg, path = pi_ssh_exe("ssh-keygen"), os.path.join(PI_DIR, "known_hosts")
+    if not kg or not os.path.isfile(path):
+        return ""
+    try:
+        r = subprocess.run([kg, "-F", ip, "-f", path], capture_output=True, timeout=20, **_NOWIN)
+        rows = [l.split() for l in r.stdout.decode("ascii", "replace").splitlines()]
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    keys = [(row[1], row[2]) for row in rows if len(row) >= 3 and not row[0].startswith(("#", "@"))
+            and row[1] in PI_HOSTKEY_TYPES and PI_HOSTKEY_B64.fullmatch(row[2])]
+    if not keys:
+        return ""
+    hk = pi_hk_new()
+    for typ, key in keys:
+        pi_pin(hk, typ, key)
+    return hk
+
+
+def pi_same_computer(pi):
+    """True when the computer at pi["ip"] shows the SSH identity saved for this entry."""
+    try:
+        code, out = pi_ssh(pi, "echo ES_KEY_OK", timeout=20)
+    except Exception:
+        return False
+    # "permission denied" comes after the identity check: a Windows PC that doesn't take the key is still the same PC
+    return code != 255 or "permission denied" in out.lower()
+
+
 def pi_ssh(pi, cmd, password=None, stdin_data=None, timeout=60, on_line=None):
     """Run a command on the Pi. With password (the first login only) ssh gets it through SSH_ASKPASS; otherwise
     this dashboard's key. Returns (exit code, output); 255 = ssh itself failed."""
@@ -2167,8 +2416,18 @@ def pi_ssh(pi, cmd, password=None, stdin_data=None, timeout=60, on_line=None):
     if not exe:
         raise RuntimeError("This computer has no SSH client. On Windows: Settings → System → Optional features → OpenSSH Client.")
     key, _ = pi_key()
-    args = [exe, "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", 'UserKnownHostsFile="%s"' % os.path.join(PI_DIR, "known_hosts"),
+    # The other computer must show the SSH identity that was saved for it; an unknown or different one is
+    # refused before any password, sudo password or server export is sent. The identity is saved under the
+    # entry's own name (hk) and not under its address, so a device that takes over the address, or a new address
+    # the entry moved to, gets the same check. (Entries from older versions have no name yet: those are checked
+    # by address.) Only a card made here may be accepted unseen, never with a password - see pi_card_wait.
+    hk = pi.get("hk") if PI_HK_RE.fullmatch(str(pi.get("hk") or "")) else ""
+    check = "accept-new" if hk and pi.get("hk_new") and password is None else "yes"
+    args = [exe, "-T", "-o", "StrictHostKeyChecking=" + check, "-o", 'UserKnownHostsFile="%s"' % os.path.join(PI_DIR, "known_hosts"),
+            "-o", "HashKnownHosts=no", "-o", "CheckHostIP=no",
             "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "LogLevel=ERROR"]
+    if hk:
+        args += ["-o", "HostKeyAlias=" + hk]
     env, tmp = dict(os.environ), None
     if password is not None:
         tmp = tempfile.mkdtemp(prefix="es-ask-")
@@ -2246,10 +2505,13 @@ if ($admin) {
 """
 
 
-def pi_pair(ip, user, password):
-    """Log in once with the password, leave this dashboard's key there, and learn what the computer is."""
+def pi_pair(ip, user, password, hk=""):
+    """Log in once with the password, leave this dashboard's key there, and learn what the computer is.
+    hk: the name its SSH identity is saved under (pi_trust) - the login only goes to that computer."""
     _, pub = pi_key()
     pi = {"ip": ip, "user": user}
+    if hk:
+        pi["hk"] = hk
     win = pi_os_from_banner(pi_banner(ip)) == "windows"
     if win:
         cmd = pi_ps(PI_PAIR_WIN % pub.replace("'", ""))
@@ -2273,6 +2535,8 @@ def pi_pair(ip, user, password):
         return m.group(1) if m else ""
     bits = val("ES_BITS", r"\d+")
     info = {"user": user, "mac": pi_neighbors().get(ip, ""), "bits": int(bits) if bits else 0, "host": val("ES_HOST")}
+    if hk:
+        info["hk"] = hk
     if win:
         admin = val("ES_ADMIN") == "1"
         # Windows only lets an admin's key in through administrators_authorized_keys, so it may still say no to
@@ -3184,7 +3448,11 @@ def pi_card_job(o):
             add("Checking the download…")
             pi_card_check(path, img, job)
             tmp = tempfile.mkdtemp(prefix="card-", dir=PI_DIR)
-            files, cmdline = pi_card_files(o["host"], o["user"], o["pw_hash"], pi_key()[1], o["ssid"], o["psk"], o["country"])
+            # A secret only this card knows, in the note behind the key: pi_card_wait asks for proof of it, so
+            # another device on the network can't pass itself off as the new Pi.
+            o["proof"] = secrets.token_hex(16)
+            pub = " ".join(pi_key()[1].split()[:2]) + " beammp-easyserver-" + o["proof"]
+            files, cmdline = pi_card_files(o["host"], o["user"], o["pw_hash"], pub, o["ssid"], o["psk"], o["country"])
             spec = {"disk": o["disk"]["n"], "size": o["disk"]["size"], "image": path, "extract_size": img["size"],
                     "sha256": img["sha256"], "files": files, "cmdline": cmdline, "status": os.path.join(tmp, "status.json")}
             write_json(os.path.join(tmp, "card.json"), spec)
@@ -3318,19 +3586,29 @@ def pi_card_wait(o, job, add):
         for ip in dict.fromkeys(cands):
             if not pi_private(ip):
                 continue
+            # Letting this dashboard's key in proves nothing (an SSH server can say yes to every key). The real Pi
+            # can mix the card's secret with a fresh random number; a stand-in can't, and can't ask the real Pi
+            # either, because it has no way to log in there. The identity seen in this very connection is kept.
+            hk, nonce = pi_hk_new(), secrets.token_hex(16)
+            want = hashlib.sha256(("beammp-easyserver-%s\n%s\n" % (o["proof"], nonce)).encode()).hexdigest()
             try:
-                code, out = pi_ssh({"ip": ip, "user": user}, "echo ES_KEY_OK", timeout=20)
+                code, out = pi_ssh({"ip": ip, "user": user, "hk": hk, "hk_new": True},
+                                   "{ grep -o 'beammp-easyserver-[0-9a-f]\\{32\\}' ~/.ssh/authorized_keys | head -n 1; echo %s; } | sha256sum"
+                                   % nonce, timeout=20)
             except Exception:
+                pi_unpin(hk)
                 continue
-            if "ES_KEY_OK" in out:
-                add("Found it at %s - setting it up." % ip)
-                pi = pi_pair(ip, user, None)
-                job.update(state="done", ip=ip)
-                if pi_problem(pi):
-                    raise RuntimeError(pi_problem(pi))
-                if _PI["job"] is job:
-                    pi_job("install", pi, name=o["name"])
-                return
+            if want not in out:
+                pi_unpin(hk)
+                continue
+            add("Found it at %s - setting it up." % ip)
+            pi = pi_pair(ip, user, None, hk)
+            job.update(state="done", ip=ip)
+            if pi_problem(pi):
+                raise RuntimeError(pi_problem(pi))
+            if _PI["job"] is job:
+                pi_job("install", pi, name=o["name"])
+            return
         time.sleep(10)
     if _PI["job"] is job:
         raise RuntimeError("The Raspberry Pi didn't show up within 40 minutes. Is it plugged in, and is the Wi-Fi name and "
@@ -5046,6 +5324,15 @@ def fmt_addr(host, port):
     return ("[%s]:%s" if ":" in str(host) else "%s:%s") % (host, port)
 
 
+def relay_reach_ok(host):
+    """May the dashboard connect to the relay address to test it? Yes when it is an internet address, or the
+    exact address inside the home network that the owner saved (a VPN, for example). Otherwise someone with
+    the settings permission could save a name of their own, point it at a device in the home network later
+    and read from the setup checks which of its ports are open. None = saved before this check existed."""
+    lan = APP.settings.get("relay_lan")
+    return lan is None or (bool(lan) and lan == host) or public_host(host)
+
+
 def tcp_open(host, port, timeout=3.0):
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -5137,7 +5424,7 @@ def network_check(cfg, status, deep):
         rhost, rport, _ = game_address()
         c("Hide my IP", "ok", "On - players join through the relay at %s instead of your home address" % fmt_addr(rhost, rport))
         if running and tcp:
-            ok = tcp_open(rhost, rport, timeout=5)
+            ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
             c("Reachable through the relay (quick test)", "ok" if ok else "bad",
               "The relay forwards to this server" if ok else
               "Nothing answers at %s. Check that the relay (playit.gg, VPN or your VPS tunnel) is running "
@@ -5327,7 +5614,7 @@ def health_report(deep=False):
     if relay_on():
         rhost, rport, _ = game_address()
         if running:
-            ok = tcp_open(rhost, rport, timeout=5)
+            ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
             c("external", "External connectivity", "pass" if ok else "fail",
               "Players can reach the server through the relay." if ok else "Nothing answers at the relay address.",
               "" if ok else "Check that the relay (playit.gg / VPN / VPS tunnel) is running - Network page has details.")
@@ -5490,7 +5777,8 @@ def diagnostic_report():
     w("")
     s = APP.settings.public()
     keep = ("port", "https", "remote_enabled", "relay_enabled", "flood_protect", "auto_restart", "auto_update",
-            "discord_bot", "discord_bridge", "discord_status_msg", "backup_on", "sleep_on", "sleep_idle", "ntfy_enabled")
+            "discord_bot", "discord_bridge", "discord_status_msg", "backup_on", "sleep_on", "sleep_idle", "ntfy_enabled",
+            "easy_auto_update", "easy_auto_hour")
     w("== Dashboard settings ==")
     w(json.dumps({k: s.get(k) for k in keep}, sort_keys=True))
     w("")
@@ -5661,6 +5949,110 @@ def github_prerelease(repo):
     return v, SUPPORTER_DOWNLOADS
 
 
+# ----------------------------------------------------------------------------- EasyServer updating itself
+# Optional and off by default (Updates page, owner only). The checks, the file swap and the roll-back are
+# in selfupdate.py; this side decides WHEN (App.easy_update_tick) and tells the owner how it went.
+SELFUPDATE_DIR = os.path.join(DATA_DIR, "selfupdate")        # Windows: download, backup, the updater's copy. Both: boot.txt
+SELFUPDATE_STATUS = "/etc/beammp-easyserver/self-update.json"   # Linux: how the last update ended (written by root)
+INSTALL_ENV = "/etc/beammp-easyserver/install.env"
+EASY_AUTO_WINDOW = 3            # hours: automatic installs happen from easy_auto_hour until this much later
+EASY_AUTO_QUIET = 600           # ...after nobody was online on any server for this long
+EASY_AUTO_PENDING = 3600        # an update that hasn't reported back after this is counted as failed
+EASY_AUTO_WAIT = 7 * 86400      # no quiet hour for this long: tell the owner
+# Reasons where nothing was touched and another night may go better. Anything else is tried once per version.
+# ("soak": GitHub says the release is younger than the saved date said; "wrong_version": a newer one came out.)
+EASY_AUTO_SOFT = ("network", "players_online", "busy", "too_soon", "soak", "wrong_version")
+EASY_AUTO_RETRY = 20 * 3600
+
+
+def selfupdate_support(version=None):
+    """Why EasyServer can't update itself here, or None when it can: "mac", "rolling", "old_installer",
+    or "needs_installer" (this one version needs admin rights; only known once it was downloaded)."""
+    if os.path.isfile(HOST_FILE) or on_mac():
+        return "mac"
+    if update_channel() != "stable":
+        return "rolling"                # only Stable releases are ever installed
+    if SU is None:
+        return "old_installer"
+    if IS_WIN:
+        # the updater swaps the files in <server>\EasyServer\dashboard: a dashboard run from anywhere else isn't that one
+        if os.path.normcase(os.path.realpath(HERE)) != os.path.normcase(os.path.realpath(os.path.join(ES_DIR, "dashboard"))):
+            return "old_installer"
+    elif SU.read_env(INSTALL_ENV).get("SELF_UPDATE") != "1":
+        return "old_installer"          # the root part of the updater comes with the 1.18.0 installer
+    if version and APP.easy_auto()["needs_installer"] == version:
+        return "needs_installer"
+    return None
+
+
+def easy_hour():
+    h = APP.settings.get("easy_auto_hour")
+    return h if isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 23 else 4
+
+
+def easy_window(hour, t=None):
+    """When the quiet window that is open now, or else the next one, starts (Unix time, local clock)."""
+    t = now() if t is None else t
+    lt = time.localtime(t)
+    for day in (-1, 0, 1):              # yesterday's window can still be open after midnight (hour 22 or 23)
+        start = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + day, hour, 0, 0, 0, 0, -1)))
+        if t < start + EASY_AUTO_WINDOW * 3600:
+            return start
+    return start
+
+
+def easy_release_info():
+    """What GitHub says about the newest Stable release, as far as the Updates page needs it."""
+    meta = SU.fetch_release()
+    name = SU.ASSETS["windows" if IS_WIN else "linux"]
+    assets = meta.get("assets") if isinstance(meta.get("assets"), list) else []
+    a = next((x for x in assets if isinstance(x, dict) and x.get("name") == name), {})
+    try:
+        import calendar
+        published = calendar.timegm(time.strptime(meta.get("published_at"), "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        published = None
+    return {"tag": str(meta.get("tag_name") or "")[:20], "published_at": str(meta.get("published_at") or "")[:30],
+            "published": published, "digest": bool(a.get("digest"))}
+
+
+def easy_plugin_mark():
+    """A fingerprint of the stats plugin the main server has. An update that changes it means the running
+    servers still have the old plugin loaded, so they are restarted once nobody is playing."""
+    try:
+        with open(os.path.join(INSTANCES["main"].STATS_DIR, "main.lua"), "rb") as f:
+            return hashlib.sha256(f.read(8 * 1024 * 1024)).hexdigest()
+    except OSError:
+        return ""
+
+
+def easy_result():
+    """How the last self-update ended, as selfupdate.py wrote it down, or None."""
+    if SU is None:
+        return None
+    if IS_WIN:
+        return SU.boot_report(SELFUPDATE_DIR)
+    return SU.read_json(SELFUPDATE_STATUS)
+
+
+def easy_handoff(run_id, popen=None, leave=None):
+    """Windows: start the updater (a copy of selfupdate.py, so it never runs a file it is replacing) and
+    exit. The updater waits for this process to end, swaps the files and starts the new dashboard."""
+    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    cmd = [exe if os.path.isfile(exe) else sys.executable, "-I", os.path.join(SELFUPDATE_DIR, "runner.py"),
+           "apply-windows", "--id", run_id]
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    kw = dict(cwd=SELFUPDATE_DIR, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    popen = popen or subprocess.Popen
+    try:
+        # out of the scheduled task's job: the task ends when this dashboard exits, and would take the updater with it
+        popen(cmd, creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000), **kw)
+    except OSError:
+        popen(cmd, creationflags=flags, **kw)       # a job that doesn't allow that
+    time.sleep(1.5)                                  # let the "installing" notification go out
+    (leave or os._exit)(0)
+
+
 # ----------------------------------------------------------------------------- supporter licence (Lemon Squeezy)
 def ls_call(action, **fields):
     data = urllib.parse.urlencode(fields).encode()
@@ -5700,7 +6092,8 @@ def supporter_active():
 # ----------------------------------------------------------------------------- logs + hints
 def tail_log(lines=300):
     try:
-        with open(I().SERVER_LOG, "rb") as f:
+        # open_shared: the log is in the game server's own folder, so never follow a link
+        with open_shared(I().SERVER_LOG, "rb") as f:
             f.seek(0, 2)
             size = f.tell()
             f.seek(max(0, size - 256 * 1024))
@@ -7353,19 +7746,28 @@ def clean_jbm(v):
     return v if JBM_RE.fullmatch(v) else None
 
 
+_JBEAM_TABLE = re.compile(r'"(nodes|beams)"\s*:\s*\[')
+_JBEAM_BRACKET = re.compile(r"[\[\]]")
+
+
 def _jbeam_counts(text):
     """Rough node and beam counts of a .jbeam file (rows of the "nodes" and "beams" tables)."""
     nodes = beams = 0
-    for m in re.finditer(r'"(nodes|beams)"\s*:\s*\[', text):
-        i, depth, start = m.end(), 1, m.end()
-        while i < len(text) and depth:
-            c = text[i]
-            if c == "[":
-                depth += 1
-            elif c == "]":
-                depth -= 1
-            i += 1
-        body = text[start:i]
+    pos = 0
+    while True:
+        m = _JBEAM_TABLE.search(text, pos)
+        if not m:
+            break
+        depth, end = 1, len(text)
+        for b in _JBEAM_BRACKET.finditer(text, m.end()):
+            depth += 1 if b.group() == "[" else -1
+            if not depth:
+                end = b.end()
+                break
+        body = text[m.end():end]
+        # Go on after this table, not inside it: a file made of thousands of "nodes":[ that never close would
+        # otherwise be read to its end once for each of them (hours of work from a few MB).
+        pos = end
         if m.group(1) == "nodes":
             nodes += len(re.findall(r'\[\s*"[^"\n]+"\s*,\s*-?\d', body))
         else:
@@ -7385,7 +7787,7 @@ def mod_vehicles(path):
     found = {}
     try:
         with zipfile.ZipFile(path) as z:
-            budget = 96 * 1024 ** 2
+            budget = info_budget = 96 * 1024 ** 2
             for zi in z.infolist():
                 m = re.match(r"^vehicles/([^/]+)/(.+)$", zi.filename, re.I)
                 if not m or zi.is_dir() or not JBM_RE.fullmatch(m.group(1)) or m.group(1).lower() == "common":
@@ -7395,9 +7797,14 @@ def mod_vehicles(path):
                 fn = m.group(2).lower()
                 if fn.startswith("info") and fn.endswith(".json") and "/" not in fn and zi.file_size < 256 * 1024 and not v["type"]:
                     v["defines"] = True
+                    if info_budget <= 0:            # a zip with endless info files: stop unpacking them
+                        continue
+                    info_budget -= zi.file_size
                     try:
                         raw = z.read(zi).decode("utf-8", "replace")
-                        raw = re.sub(r"(?m)^\s*//.*$", "", raw)
+                        # [ \t] and not \s: \s also eats line breaks, which makes a file of empty lines take
+                        # forever (and nothing else in the dashboard runs meanwhile)
+                        raw = re.sub(r"(?m)^[ \t]*//.*$", "", raw)
                         raw = re.sub(r",\s*([}\]])", r"\1", raw)
                         info = json.loads(raw)
                         if isinstance(info, dict):
@@ -7765,6 +8172,18 @@ def plugin_catalog():
     return out
 
 
+def _plug_folder_ok(f):
+    """A plugin folder name from the record that is safe to move or delete ("." and ".." fit the pattern too)."""
+    # (Windows drops dots at the end of a name: "EasyServerStats." would be our own plugin's folder)
+    return (isinstance(f, str) and bool(PLUGIN_FOLDER_RE.fullmatch(f)) and not f.endswith(".")
+            and not WIN_RESERVED_RE.fullmatch(f) and f.lower() != OWN_PLUGIN.lower())
+
+
+def _plug_client_ok(c):
+    """A client mod name from the record that is safe to move or delete: a plain zip name, no path in it."""
+    return isinstance(c, str) and safe_zip_name(c) == c and c.lower() != TOOLS_MOD
+
+
 def _plug_read():
     try:
         with open(PLUGINS_FILE, encoding="utf-8") as f:
@@ -7957,7 +8376,7 @@ def plugin_set_on(rec_id, on, inst=None):
         raise RuntimeError("Unknown plugin")
     off = plugin_off_dir(inst)
     for f in rec["server"]:
-        if not PLUGIN_FOLDER_RE.fullmatch(f) or f.lower() == OWN_PLUGIN.lower():
+        if not _plug_folder_ok(f):
             continue
         a, b = os.path.join(plugin_server_dir(inst), f), os.path.join(off, f)
         src, dest = (b, a) if on else (a, b)
@@ -7965,7 +8384,7 @@ def plugin_set_on(rec_id, on, inst=None):
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             _move_new(src, dest)
     for c in rec["client"]:
-        if not safe_zip_name(c):
+        if not _plug_client_ok(c):                   # truthy isn't enough: "../x.zip" cleans up to "x.zip"
             continue
         a, b = os.path.join(inst.CLIENT_DIR, c), os.path.join(inst.DISABLED_DIR, c)
         src, dest = (b, a) if on else (a, b)
@@ -7984,13 +8403,17 @@ def plugin_remove(rec_id, inst=None, keep_record=False):
     rec = d.get(inst.id, {}).get(rec_id)
     if not rec:
         raise RuntimeError("Unknown plugin")
+    # The names come from a saved file. Check them like plugin_plan did, so an edited record
+    # can't make this delete a folder or file outside the plugin and mod folders.
     for f in rec["server"]:
-        if PLUGIN_FOLDER_RE.fullmatch(f) and f.lower() != OWN_PLUGIN.lower():
+        if _plug_folder_ok(f):
             for base in (plugin_server_dir(inst), plugin_off_dir(inst)):
                 p = os.path.join(base, f)
                 if os.path.isdir(p) and not os.path.islink(p):
                     shutil.rmtree(p)
     for c in rec["client"]:
+        if not _plug_client_ok(c):
+            continue
         for base in (inst.CLIENT_DIR, inst.DISABLED_DIR):
             try:
                 os.remove(os.path.join(base, c))
@@ -10181,7 +10604,7 @@ VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/a
                 "/api/me/discord/link", "/api/me/discord/unlink"}
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
-               "/api/pi", "/api/machines", "/api/gdrive"}
+               "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
 
@@ -10189,6 +10612,30 @@ ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/over
 def license_seen(user):
     seen = APP.settings.get("license_seen") or {}
     return isinstance(seen, dict) and seen.get(str(user or "owner")) == LICENSE_ID
+
+
+# The role tables in this section are looked up by the exact path, and the handler is found from the
+# same path. So a path must have exactly ONE spelling: if "/api/plugins_install" or
+# "/api/plugins-install" also reached post_plugins_install, the tables would not know that spelling and
+# an owner-only action would pass as an ordinary admin one. Only lower-case words joined by "/" are
+# routes; the few routes that really have a dash in their name are listed here.
+API_PATH_RE = re.compile(r"/api/[a-z0-9]+(?:/[a-z0-9]+)*")
+DASHED_ROUTES = {"/api/flood-status", "/api/relay-check"}
+_DASHED_TAILS = {p[5:].replace("-", "_") for p in DASHED_ROUTES}
+
+
+def api_handler_name(method, path):
+    """The Handler method that answers method+path, or None when the path is not written the one
+    canonical way. No two paths give the same name, so the role tables and the handler can't disagree."""
+    if path in DASHED_ROUTES:
+        tail = path[5:].replace("-", "_")
+    elif API_PATH_RE.fullmatch(path):
+        tail = path[5:].replace("/", "_")
+        if tail in _DASHED_TAILS:           # "/api/relay/check" must not be a second name for "/api/relay-check"
+            return None
+    else:
+        return None
+    return "%s_%s" % (method.lower(), tail)
 
 
 def required_role(method, path):
@@ -10459,10 +10906,10 @@ def totp_matches(secret, code):
 
 
 def ip_is_remote(ip):
-    try:
-        return ipaddress.ip_address(ip).is_global
-    except ValueError:
-        return True
+    """From the internet = not from the home network. The same test gate() uses (ip_is_lan), so the two
+    can't disagree: 100.64.0.0/10 (carrier NAT, Tailscale) is neither "private" nor "global" and used
+    to count as internet for the gate but as home for team logins and invites."""
+    return not ip_is_lan(ip)
 
 
 # --- "Sign in with Discord" for team accounts (owner: password only)
@@ -10726,10 +11173,7 @@ def device_login(tok, ip):
         role = "owner"
         if user.lower() != "owner":
             u = find_user(user)
-            try:
-                local = not ipaddress.ip_address(ip).is_global
-            except ValueError:
-                local = False
+            local = not ip_is_remote(ip)
             if not u or u.get("disabled") or (not local and not (u.get("remote") and u.get("totp"))):
                 return None
             user, role = u["name"], u["role"]
@@ -10760,7 +11204,7 @@ ACTION_LABELS = {
     "/api/mods/rescan": "Re-checked mods", "/api/bans/add": "Banned {name}", "/api/bans/remove": "Unbanned {name}",
     "/api/players/act": "Player {action}: {name}", "/api/allowlist": "Changed the allow-list", "/api/settings": "Changed settings",
     "/api/password": "Changed the password", "/api/devices": "Forgot remembered devices", "/api/remote": "Changed internet access / HTTPS", "/api/authkey": "Changed the AuthKey",
-    "/api/import": "Imported a backup", "/api/reports/close": "Marked a player report as handled", "/api/chat/clear": "Deleted the chat history", "/api/backups/restore": "Restored a nightly backup", "/api/mods/sets": "Mod set {action}: {name}", "/api/upnp": "Automatic port forwarding: {on}", "/api/modbrowser/install": "Installed a mod from the mod browser", "/api/supporter": "Changed the supporter licence", "/api/guard": "Unblocked an address in the BeamMP-only guard", "/api/invite": "Changed the invite message", "/api/map": "Switched the map to {map}", "/api/restarts": "Changed scheduled restarts",
+    "/api/import": "Imported a backup", "/api/reports/close": "Marked a player report as handled", "/api/chat/clear": "Deleted the chat history", "/api/backups/restore": "Restored a nightly backup", "/api/mods/sets": "Mod set {action}: {name}", "/api/upnp": "Automatic port forwarding: {on}", "/api/modbrowser/install": "Installed a mod from the mod browser", "/api/supporter": "Changed the supporter licence", "/api/updates/auto": "Changed automatic EasyServer updates", "/api/updates/easyinstall": "Started an EasyServer update", "/api/guard": "Unblocked an address in the BeamMP-only guard", "/api/invite": "Changed the invite message", "/api/map": "Switched the map to {map}", "/api/restarts": "Changed scheduled restarts",
     "/api/moderation": "Changed moderation settings", "/api/extras": "Changed cars & chat settings",
     "/api/messages": "Changed chat messages", "/api/rotation": "Changed map rotation", "/api/template": "Applied a template",
     "/api/backups/now": "Made a backup", "/api/events": "Changed events", "/api/events/stop": "Ended an event early",
@@ -10858,6 +11302,10 @@ class App:
         self.sleeping = False
         self.state = read_json(STATE_FILE, {})
         self.updates = self.state.get("updates", {})
+        self.easy_next = 0             # EasyServer updating itself: the next look (once a minute)
+        self.easy_rel_next = 0
+        self.easy_empty_since = None   # nobody has been online on any server since
+        self.monitor_job = ""          # what the monitor loop is doing right now (see easy_busy)
         with open(os.path.join(HERE, "webui.html"), encoding="utf-8") as f:
             self.page = f.read()
 
@@ -11002,14 +11450,22 @@ class App:
                              ("duckdns", self.duck_tick), ("resources", self.resource_tick),
                              ("discord status", self.status_msg_tick), ("mod updates", self.mod_update_tick),
                              ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
-                             ("upnp", self.upnp_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick)):
+                             ("upnp", self.upnp_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
+                             ("easyserver update", self.easy_update_tick)):
+                # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
+                # mod update begun now would be cut off half-way. Both catch up afterwards.
+                if name in ("backup", "mod updates") and self.easy_auto()["pending"]:
+                    continue
+                self.monitor_job = name
                 try:
                     fn()
                 except Exception as e:
                     sys.stderr.write("%s: %s\n" % (name, short_err(e)))
+                self.monitor_job = ""
                 use_server("main")
             try:
-                if self.settings.get("update_check") and now() >= next_update:
+                # (automatic EasyServer updates need to know what the newest version is)
+                if (self.settings.get("update_check") or self.settings.get("easy_auto_update")) and now() >= next_update:
                     next_update = now() + 6 * 3600
                     self.check_updates(notify=True)
             except Exception as e:
@@ -11847,6 +12303,8 @@ class App:
             return "the dashboard is being used"
         if self.bot.busy:
             return "a server is being started from Discord"
+        if self.easy_auto()["pending"]:         # asleep half-way, the updater would find no new dashboard and undo it
+            return "EasyServer is updating itself"
         return ""
 
     def sleep_tick(self):
@@ -12290,8 +12748,10 @@ class App:
                             denied.append((n, bool(e.get("guest"))))
                     elif e.get("ev") in ("ban", "unban", "kick", "mute"):
                         n, by = clean_player_name(e.get("name")), clean_player_name(e.get("by") or "?")
-                        activity(by, "/%s %s%s" % (e["ev"], n, (" (%s)" % str(e.get("reason"))[:80]) if e.get("reason") else ""), "game", server=inst.id)
-                        reason = re.sub(r"[\t\r\n]", " ", str(e.get("reason") or ""))[:200]
+                        # chat_text: a vote kick's reason is typed by a player and ends up in the Discord alert,
+                        # where [text](link) would turn into a clickable link
+                        reason = chat_text(e.get("reason"))[:200]
+                        activity(by, "/%s %s%s" % (e["ev"], n, (" (%s)" % reason[:80]) if reason else ""), "game", server=inst.id)
                         if e["ev"] == "ban" and isinstance(e.get("until"), int):
                             try:
                                 ban_player(n, e["until"], reason, "in game: " + by)
@@ -12411,6 +12871,14 @@ class App:
             res["easy_required"] = {"version": need[0], "why": need[1]} if need and newer(need[0], EASY_VERSION) else None
         except Exception:
             res["easy_required"] = (self.updates or {}).get("easy_required")     # offline: keep what we knew
+        # When the newest release came out: automatic updates wait two days after that. Only asked for when
+        # they are on, so nobody else makes this extra request.
+        res["easy_release"] = (self.updates or {}).get("easy_release")
+        if SU and self.settings.get("easy_auto_update") and res["easy_latest"] and newer(res["easy_latest"], EASY_VERSION):
+            try:
+                res["easy_release"] = easy_release_info()
+            except Exception:
+                pass
         if res["channel"] == "experimental":
             try:
                 pre = github_prerelease(REPO)
@@ -12444,7 +12912,7 @@ class App:
             if need and prev.get("notified_required") != need["version"]:
                 self.notifier.add("update", "Required update: EasyServer %s" % need["version"],
                                   "%s You have %s - please update. Download it from github.com/%s/releases/latest"
-                                  % ((need["why"] + " ") if need["why"] else "", EASY_VERSION, REPO), "warn")
+                                  % ((need["why"] + " ") if need["why"] else "", EASY_VERSION, REPO), "warning")
             res["notified_required"] = need["version"] if need else prev.get("notified_required")
             if res.get("easy_latest") and newer(res["easy_latest"], EASY_VERSION) \
                     and prev.get("notified_easy") != res["easy_latest"]:
@@ -12455,6 +12923,298 @@ class App:
                 res["notified_easy"] = prev.get("notified_easy")
         self.save_state()
         return res
+
+    # ---------- EasyServer updating itself (Updates page; optional, only the owner turns it on)
+    def easy_auto(self):
+        """What is remembered about self-updates (state.json), with every field present:
+        pending = the update that is running, tried = {version: how it went} (a version is tried by
+        itself only once), notified = what the owner was already told, wait_since = {version: since when
+        it could have been installed}, last = how the last one ended."""
+        with LOCK:
+            ea = self.state.get("easy_auto")
+            if not isinstance(ea, dict):
+                ea = self.state["easy_auto"] = {}
+            for k, kind in (("tried", dict), ("wait_since", dict), ("notified", list)):
+                if not isinstance(ea.get(k), kind):
+                    ea[k] = kind()
+            p = ea.get("pending")
+            if not (isinstance(p, dict) and isinstance(p.get("id"), str) and isinstance(p.get("version"), str)
+                    and isinstance(p.get("at"), int)):
+                ea["pending"] = None
+            if not isinstance(ea.get("last"), dict):
+                ea["last"] = None
+            ea["restart_servers"] = ea.get("restart_servers") is True
+            if not isinstance(ea.get("needs_installer"), str):
+                ea["needs_installer"] = ""          # the version that can't be installed without admin rights
+            return ea
+
+    def easy_note(self, key):
+        """True the first time it is asked about key: every message about an update goes out once."""
+        with LOCK:
+            ea = self.easy_auto()
+            if key in ea["notified"]:
+                return False
+            ea["notified"].append(key)
+            del ea["notified"][:-60]
+            return True
+
+    def easy_soak_until(self, ver):
+        """When version ver has been out for two days (0 = no need to wait: a required update).
+        None = not known yet."""
+        up = self.updates or {}
+        need = (up.get("easy_required") or {}).get("version")
+        if isinstance(need, str) and re.fullmatch(r"\d+\.\d+\.\d+", need) and not newer(ver, need):
+            return 0
+        rel = up.get("easy_release") or {}
+        if rel.get("tag") != "v" + ver or not isinstance(rel.get("published"), int):
+            return None
+        return rel["published"] + SU.SOAK
+
+    def easy_busy(self):
+        """Is something running that a dashboard restart would cut off?"""
+        if self.bot.busy:                                   # a server is being started or stopped from Discord
+            return True
+        if self.monitor_job in ("backup", "mod updates"):   # the nightly backup or a mod update is being made
+            return True
+        return any(t.name in ("backup-copy", "backup-gdrive", "easy-update") for t in threading.enumerate())
+
+    def easy_public(self, owner=False):
+        """The "auto" part of GET /api/updates."""
+        ea = self.easy_auto()
+        on = bool(self.settings.get("easy_auto_update"))
+        ver = (self.updates or {}).get("easy_latest")
+        new = isinstance(ver, str) and newer(ver, EASY_VERSION)
+        reason = selfupdate_support(ver if new else None)
+        soak = self.easy_soak_until(ver) if new and SU else None
+        with LOCK:
+            pend, last = ea["pending"], ea["last"]
+            return {"on": on, "hour": easy_hour(), "supported": reason is None, "reason": reason, "owner": bool(owner),
+                    "pending": {k: pend.get(k) for k in ("id", "version", "at", "trigger")} if pend else None,
+                    "next_window": easy_window(easy_hour()) if on else None,
+                    "soak_until": soak if soak and soak > now() else None,
+                    "last": dict(last) if last else None}
+
+    def easy_update_tick(self):
+        """Installs a new Stable EasyServer version by itself, if the owner turned that on: at least two days
+        after its release, in the chosen quiet hours, after ten minutes with nobody online."""
+        t = now()
+        if self.upnp_players():
+            self.easy_empty_since = None
+        elif self.easy_empty_since is None:
+            self.easy_empty_since = t
+        if t < self.easy_next:
+            return
+        self.easy_next = t + 60
+        ea = self.easy_auto()
+        self.easy_collect()
+        self.easy_restart_servers()
+        if ea["pending"] or not self.settings.get("easy_auto_update"):
+            return
+        ver = (self.updates or {}).get("easy_latest")
+        if not isinstance(ver, str) or not newer(ver, EASY_VERSION) or selfupdate_support(ver):
+            return
+        tr = ea["tried"].get(ver)
+        if isinstance(tr, dict) and not (tr.get("code") in EASY_AUTO_SOFT and t - int(tr.get("at") or 0) > EASY_AUTO_RETRY):
+            return                                          # one try per version; the owner can press "Try again"
+        until = self.easy_soak_until(ver)
+        if until is None and t >= self.easy_rel_next:
+            self.easy_rel_next = t + 3600
+            try:
+                info = easy_release_info()
+            except Exception as e:
+                sys.stderr.write("easyserver update: %s\n" % short_err(e))
+            else:
+                with LOCK:
+                    self.updates["easy_release"] = info
+                self.save_state()
+                until = self.easy_soak_until(ver)
+        if until is None or t < until:
+            return
+        with LOCK:
+            if set(ea["wait_since"]) != {ver}:              # from here on it only waits for a quiet hour
+                ea["wait_since"] = {ver: t}
+                self.save_state()
+            since = int(ea["wait_since"][ver] or t)
+        quiet = self.easy_empty_since is not None and t - self.easy_empty_since >= EASY_AUTO_QUIET
+        if easy_window(easy_hour(), t) > t or not quiet or self.easy_busy():
+            if t - since > EASY_AUTO_WAIT and self.easy_note("wait-" + ver):
+                self.notifier.add("update", "EasyServer %s is still waiting" % ver,
+                                  "EasyServer %s has waited 7 days for a quiet hour. Open Updates to install it now." % ver, "warning")
+                self.save_state()
+            return
+        self.easy_start(ver, "auto")
+
+    def easy_start(self, ver, trigger, retry=False):
+        """Begin installing version ver ("auto" = by itself, "manual" = the owner pressed Install now).
+        It is written down as tried BEFORE anything starts, so a crash half-way can't make it try for ever."""
+        t = now()
+        with LOCK:
+            ea = self.easy_auto()
+            if ea["pending"]:
+                return None
+            pend = {"id": "%s-%d-%s" % (ver, t, secrets.token_hex(3)), "version": ver, "from": EASY_VERSION, "at": t,
+                    "trigger": trigger, "plugin": easy_plugin_mark()}
+            ea["tried"][ver] = {"at": t, "result": "started", "code": ""}
+            for old in sorted(ea["tried"], key=lambda v: int((ea["tried"][v] or {}).get("at") or 0))[:-20]:
+                del ea["tried"][old]
+            if ea["needs_installer"] == ver:
+                ea["needs_installer"] = ""
+            ea["pending"] = pend
+            self.save_state()
+        threading.Thread(target=self.easy_update_run, args=(ver, trigger, retry), daemon=True, name="easy-update").start()
+        return pend
+
+    def easy_update_run(self, ver, trigger, retry=False):
+        """The update itself (its own thread). Windows: download and check the release, then hand over to
+        the updater and exit. Linux: ask the root helper, which checks and installs it by itself and
+        restarts this dashboard."""
+        pend = self.easy_auto()["pending"] or {}
+        rid = pend.get("id") or "%s-%d" % (ver, now())
+        plat = "windows" if IS_WIN else "linux"
+        text = "Installing EasyServer %s%s." % (ver, " automatically" if trigger == "auto" else "")
+        try:
+            need = ((self.updates or {}).get("easy_required") or {}).get("version")
+            asset = SU.check_release(SU.fetch_release(), EASY_VERSION, plat, soak=SU.SOAK if trigger == "auto" else 0,
+                                     required=need if isinstance(need, str) else None)
+            if asset["version"] != ver:
+                raise SU.UpdateError("wrong_version", "the newest release is %s now" % asset["version"])
+            if IS_WIN:
+                os.makedirs(SELFUPDATE_DIR, exist_ok=True)
+                staging, manifest = SU.stage(asset, SELFUPDATE_DIR, plat)
+                run_file = os.path.join(SELFUPDATE_DIR, "run.json")
+                try:
+                    why = SU.needs_installer(manifest)
+                    if why:                                 # admin rights needed: the owner gets a message instead
+                        raise SU.UpdateError("needs_installer", why)
+                    if self.upnp_players():                 # someone joined during the download
+                        raise SU.UpdateError("players_online")
+                    shutil.copyfile(os.path.join(HERE, "selfupdate.py"), os.path.join(SELFUPDATE_DIR, "runner.py"))
+                    SU.write_json(run_file, {"id": rid, "from": EASY_VERSION, "to": ver, "trigger": trigger,
+                                             "started": now(), "pid": os.getpid()})
+                    self.notifier.add("update", "EasyServer is updating itself", text, "info")
+                    self.save_state()
+                    try:
+                        easy_handoff(rid)                   # does not come back
+                    except OSError:
+                        raise SU.UpdateError("spawn_failed")
+                except Exception:                           # not handed over: leave nothing an updater could pick up
+                    shutil.rmtree(staging, ignore_errors=True)
+                    try:
+                        os.remove(run_file)
+                    except OSError:
+                        pass
+                    raise
+            else:
+                if self.upnp_players():
+                    raise SU.UpdateError("players_online")
+                # only the version goes to the root helper: it finds and checks the release itself
+                r = control("self-update", timeout=60, version=ver, **({"retry": True} if retry else {}))
+                if not r.get("ok"):
+                    raise SU.UpdateError(str(r.get("code") or "helper"), str(r.get("msg") or ""))
+                self.notifier.add("update", "EasyServer is updating itself", text, "info")
+        except Exception as e:
+            sys.stderr.write("easyserver update %s: %s\n" % (ver, short_err(e)))
+            self.easy_finish({"id": rid, "from": EASY_VERSION, "to": ver, "result": "failed",
+                              "code": getattr(e, "code", None) or "error", "at": now()})
+
+    def easy_collect(self):
+        """Pick up how an update ended (the updater writes it down; this dashboard may be the new one)."""
+        try:
+            res = easy_result()
+        except Exception as e:
+            res = None
+            sys.stderr.write("easyserver update: %s\n" % short_err(e))
+        ea = self.easy_auto()
+        # The updater's result stays on disk until the next update. It is handled once: the list of what
+        # was already told (easy_note) is short, and an old result must never come back as news.
+        if isinstance(res, dict) and res.get("id") and str(res["id"])[:64] != ea.get("seen"):
+            self.easy_finish(res)
+            with LOCK:
+                ea["seen"] = str(res["id"])[:64]
+                self.save_state()
+        pend = ea["pending"]
+        if pend and now() - pend["at"] > EASY_AUTO_PENDING:
+            self.easy_finish({"id": pend["id"], "from": pend.get("from"), "to": pend["version"], "result": "failed",
+                              "code": "timeout", "at": now()})
+
+    def easy_finish(self, res):
+        """Remember how an update ended and tell the owner - once per update, however often it is seen."""
+        rid = re.sub(r"[^A-Za-z0-9_.-]", "", str(res.get("id")))[:64]
+        vers = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
+        with LOCK:
+            ea = self.easy_auto()
+            if not rid or not self.easy_note(rid):
+                return False
+            pend = ea["pending"]
+            at = res.get("at") if isinstance(res.get("at"), int) and not isinstance(res.get("at"), bool) else now()
+            # Linux: root gives its result its own id, so there it is the version and the time that match
+            mine = bool(pend) and (rid == pend["id"] or (res.get("to") == pend["version"] and at >= pend["at"] - 60))
+            to = res.get("to") if isinstance(res.get("to"), str) and vers.fullmatch(res["to"]) else (pend["version"] if mine else "")
+            frm = res.get("from") if isinstance(res.get("from"), str) and vers.fullmatch(res["from"]) else \
+                (pend.get("from") if mine else None) or ("" if to == EASY_VERSION else EASY_VERSION)
+            result = res.get("result") if res.get("result") in ("ok", "rolled_back", "failed", "incomplete") else "failed"
+            code = re.sub(r"[^a-z0-9_]", "", str(res.get("code") or "").lower())[:40]
+            trigger = (pend.get("trigger") if mine else None) or "auto"
+            ea["last"] = {"id": rid, "from": frm, "to": to, "result": result, "code": code, "at": at, "trigger": trigger}
+            if to:
+                ea["tried"][to] = {"at": at, "result": result, "code": code}
+            if mine:
+                ea["pending"] = None
+                if result == "ok" and pend.get("plugin") and easy_plugin_mark() != pend["plugin"]:
+                    ea["restart_servers"] = True            # the running servers still have the old plugin loaded
+            if code == "needs_installer" and to:
+                ea["needs_installer"] = to
+            self.save_state()
+        auto = " automatically" if trigger == "auto" else ""
+        old = frm or "the version before"
+        if result == "ok":
+            self.notifier.add("update", "EasyServer updated", "EasyServer updated%s: %s \u2192 %s." % (auto, old, to), "success")
+        elif result == "incomplete" or code == "rollback_failed":
+            self.notifier.add("update", "EasyServer update interrupted", "An EasyServer update was interrupted. Run "
+                              "Update-BeamMP-Server.bat (Linux: the install command) to repair it.", "error")
+        elif result == "rolled_back":
+            self.notifier.add("update", "EasyServer update undone", "EasyServer %s didn't start, so %s was put back. "
+                              "Automatic updates will skip %s." % (to, old, to), "error")
+        elif code == "needs_installer":
+            if self.easy_note("admin-" + to):
+                self.notifier.add("update", "EasyServer %s needs the installer" % to,
+                                  "EasyServer %s can't install automatically because it needs admin rights. Run "
+                                  "Update-BeamMP-Server.bat (Linux: the install command)." % to, "warning")
+                self.save_state()
+        elif not (trigger == "auto" and code in EASY_AUTO_SOFT):    # (those are tried again another night)
+            self.notifier.add("update", "EasyServer update failed", "%s to %s failed (%s). Your server still runs %s."
+                              % ("Automatic update" if auto else "The update", to or "the newest version", code or "error",
+                                 old), "error")
+        return True
+
+    def easy_restart_servers(self):
+        """After an update that changed the stats plugin: restart every running server once, when nobody plays."""
+        ea = self.easy_auto()
+        if not ea["restart_servers"] or self.upnp_players():
+            return
+        with LOCK:
+            ea["restart_servers"] = False
+            insts = list(INSTANCES.values())
+            self.save_state()
+        for inst in insts:
+            use_server(inst.id)
+            try:
+                if inst.server.status()["state"] == "running":
+                    inst.server.action("restart")
+            except Exception as e:
+                sys.stderr.write("easyserver update, restart %s: %s\n" % (inst.id, short_err(e)))
+        use_server("main")
+
+    def easy_boot(self):
+        """Right after the port is open: leave the proof that this version started (the updater waits for
+        it and puts the old version back otherwise), and report an update that just ended or was cut off."""
+        if SU is None:
+            return
+        try:
+            SU.write_boot(SELFUPDATE_DIR, EASY_VERSION)
+        except OSError as e:
+            sys.stderr.write("easyserver update: boot.txt: %s\n" % short_err(e))
+        self.easy_collect()
 
     # ---------- login protection
     def is_locked(self, ip):
@@ -12533,7 +13293,8 @@ class App:
             self.sessions[tok] = {"created": t, "last": t, "ip": ip, "csrf": secrets.token_urlsafe(24), "user": user, "role": role}
         return tok
 
-    def session(self, tok):
+    def session(self, tok, ip=None):
+        """The session for a cookie. ip = the address this request comes from."""
         if not tok:
             return None
         with LOCK:
@@ -12544,7 +13305,10 @@ class App:
                 return None
         if s.get("user", "owner") != "owner":   # an extra account: still there? role changed? still allowed from outside?
             u = find_user(s["user"])
-            if not u or u.get("disabled") or (ip_is_remote(s.get("ip", "")) and not (u.get("remote") and u.get("totp"))):
+            # checked for the address that logged in AND the one asking now: a session started on the
+            # home Wi-Fi must not keep working from the internet for an account that isn't allowed there
+            outside = ip_is_remote(s.get("ip", "")) or (ip is not None and ip_is_remote(ip))
+            if not u or u.get("disabled") or (outside and not (u.get("remote") and u.get("totp"))):
                 with LOCK:
                     self.sessions.pop(tok, None)
                 return None
@@ -12740,7 +13504,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def authed(self, mutating):
-        sess = APP.session(self.cookie("es_session"))
+        sess = APP.session(self.cookie("es_session"), self.ip)
         if not sess:
             self.fail(401, "Please log in")
             return None
@@ -12796,7 +13560,9 @@ class Handler(BaseHTTPRequestHandler):
             sess = self.authed(method != "GET")
             if not sess:
                 return
-            fn = getattr(self, "%s_%s" % (method.lower(), path[5:].replace("/", "_").replace("-", "_")), None)
+            # one spelling per route (see api_handler_name): the role checks below look this same path up
+            name = api_handler_name(method, path)
+            fn = getattr(self, name, None) if name else None
             if not fn:
                 return self.fail(404, "not found")
             _TL.user = sess.get("user", "owner")
@@ -12943,13 +13709,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_session(self, q):
         app = APP
-        sess = app.session(self.cookie("es_session"))
+        sess = app.session(self.cookie("es_session"), self.ip)
         extra = None
         if not sess and self.cookie(DEVICE_COOKIE) and app.secrets.has("MODS_PASSWORD"):
             who = None if app.is_locked(self.ip) else device_login(self.cookie(DEVICE_COOKIE), self.ip)
             if who:
                 tok = app.new_session(self.ip, who["user"], who["role"])
-                sess = app.session(tok)
+                sess = app.session(tok, self.ip)
                 sess["device"] = who["device"]
                 extra = {"Set-Cookie": [self.cookie_header(tok),
                                         self.cookie_header(self.cookie(DEVICE_COOKIE), name=DEVICE_COOKIE, max_age=DEVICE_DAYS * 86400)]}
@@ -12969,7 +13735,17 @@ class Handler(BaseHTTPRequestHandler):
             "https": self.https,
             "license_ok": bool(sess) and license_seen(sess.get("user", "owner")),
             "easy_required": (app.updates or {}).get("easy_required") if sess else None,
+            "easy_auto": self.session_easy_auto() if sess else None,
         }, extra=extra)
+
+    def session_easy_auto(self):
+        """For the "required update" bar: will it install by itself, and when."""
+        a = APP.easy_public()
+        last = a["last"] or {}
+        # "on" only when it can really install here (the bar promises "installs automatically"), and only
+        # how the NEWEST version went counts: an older version's failure says nothing about this one
+        return {"on": a["on"] and a["supported"], "next_window": a["next_window"] if a["supported"] else None,
+                "last_result": last.get("result") if last.get("to") == (APP.updates or {}).get("easy_latest") else None}
 
     def api_setup(self, q):
         app = APP
@@ -13602,7 +14378,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_license_ok(self, q):
         """Pressed "I understand" on the licence screen: once per person."""
-        sess = APP.session(self.cookie("es_session")) or {}
+        sess = APP.session(self.cookie("es_session"), self.ip) or {}
         who = str(sess.get("user") or "owner")[:64]
         with LOCK:
             seen = dict(APP.settings.data.get("license_seen") or {})
@@ -14252,6 +15028,9 @@ class Handler(BaseHTTPRequestHandler):
         """Test every server through the relay (TCP; UDP can't be tested from here)."""
         if not APP.settings.get("relay_host"):
             return self.fail(400, "Enter the relay address first")
+        if self.sess.get("role", "owner") != "owner" and not public_host(APP.settings.get("relay_host")):
+            # checked at the moment of connecting too: a name can be pointed at the home network later
+            return self.fail(403, "Only the owner can test a relay address that isn't an internet address")
         out = []
         for r in relay_servers():
             host = APP.settings.get("relay_host")
@@ -14484,7 +15263,66 @@ class Handler(BaseHTTPRequestHandler):
         up["paid"] = PAID_FEATURES
         if up["channel"] != "experimental":
             up.pop("easy_early", None)
+        up["auto"] = APP.easy_public(self.sess.get("role", "owner") == "owner")
         self.send(200, up)
+
+    def easy_fail(self, status, code, msg):
+        """A refusal the Updates page can tell apart: {"ok": false, "error": text, "code": short word}."""
+        self.send(status, {"ok": False, "error": msg, "code": code})
+
+    def post_updates_auto(self, q):
+        """Automatic EasyServer updates on/off and the hour. Owner only: it lets new code install itself."""
+        if self.sess.get("role", "owner") != "owner":
+            return self.fail(403, "Only the owner can do that.")
+        b = self.body_json(1024)
+        upd = {}
+        if "hour" in b:
+            if not isinstance(b["hour"], int) or isinstance(b["hour"], bool) or not 0 <= b["hour"] <= 23:
+                return self.easy_fail(400, "bad_hour", "The hour must be a whole number from 0 to 23")
+            upd["easy_auto_hour"] = b["hour"]
+        if "on" in b:
+            if not isinstance(b["on"], bool):
+                return self.easy_fail(400, "bad_on", "on must be true or false")
+            if b["on"]:                                     # (turning it off always works)
+                if b.get("ack") is not True:
+                    return self.easy_fail(400, "ack_required", "Tick \"I understand\" first")
+                ver = (APP.updates or {}).get("easy_latest")
+                reason = selfupdate_support(ver if isinstance(ver, str) and newer(ver, EASY_VERSION) else None)
+                if reason:
+                    return self.easy_fail(409, reason, "Automatic updates aren't available here (%s)" % reason)
+                upd["easy_auto_ack"] = now()
+            upd["easy_auto_update"] = b["on"]
+        if not upd:
+            return self.easy_fail(400, "empty", "Nothing to change")
+        APP.settings.update(upd)
+        APP.easy_next = 0
+        self.send(200, {"ok": True, "auto": APP.easy_public(True)})
+
+    def post_updates_easyinstall(self, q):
+        """"Install now": the newest Stable EasyServer, whatever the hour and however new it is. Owner only."""
+        if self.sess.get("role", "owner") != "owner":
+            return self.fail(403, "Only the owner can do that.")
+        b = self.body_json(1024)
+        ver, retry = b.get("version"), b.get("retry") is True
+        latest = (APP.updates or {}).get("easy_latest")
+        if not isinstance(ver, str) or not latest or ver != latest or not newer(ver, EASY_VERSION):
+            return self.easy_fail(400, "not_latest", "That is not the newest EasyServer version")
+        ea = APP.easy_auto()
+        with LOCK:
+            if retry and ea["needs_installer"] == ver:      # the owner ran the installer or fixed it: look again
+                ea["needs_installer"] = ""
+        reason = selfupdate_support(ver)
+        if reason:
+            return self.easy_fail(409, reason, "EasyServer can't update itself here (%s)" % reason)
+        if ea["pending"] or APP.easy_busy():
+            return self.easy_fail(409, "busy", "Something else is running (an update or a backup) - try again in a few minutes")
+        if APP.upnp_players():
+            return self.easy_fail(409, "players_online", "Players are online - the dashboard restarts during the update, "
+                                  "so wait until nobody is playing")
+        pend = APP.easy_start(ver, "manual", retry)         # (a try by hand also replaces what is in "tried")
+        if not pend:
+            return self.easy_fail(409, "busy", "An update is running already")
+        self.send(200, {"ok": True, "pending": {k: pend[k] for k in ("id", "version", "at", "trigger")}})
 
     def post_updates_check(self, q):
         b = self.body_json(1024) if int(self.headers.get("Content-Length") or 0) else {}
@@ -14801,6 +15639,10 @@ class Handler(BaseHTTPRequestHandler):
                 o = INSTANCES.get(q["other"])
             if not o:
                 return self.fail(400, "Unknown server")
+            # the login check was made for THIS server only; an account limited to some servers
+            # must not read another one's config through the comparison (same answer as "no such server")
+            if self.sess.get("user", "owner") != "owner" and not user_role_for(find_user(self.sess["user"]) or {"servers": {}}, o.id):
+                return self.fail(400, "Unknown server")
             me = I()
             use_server(o.id)
             a = APP.read_config_text()
@@ -15111,7 +15953,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- log explainer
     def get_logs_explain(self, q):
         try:
-            with open(I().SERVER_LOG, "rb") as f:
+            with open_shared(I().SERVER_LOG, "rb") as f:
                 f.seek(0, 2)
                 size = f.tell()
                 f.seek(max(0, size - 4 * 1024 * 1024))
@@ -15576,7 +16418,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Enter the computer's address on your network, like 192.168.0.23")
         if act == "forget":
             with _PI_LOCK:
+                gone = [x for x in pi_saved() if x["ip"] == ip]
                 pi_store([x for x in pi_saved() if x["ip"] != ip])
+            for x in gone:
+                if x.get("hk"):
+                    pi_unpin(x["hk"])
             return self.send(200, {"ok": True, "note": "Forgotten. EasyServer stays on that computer."})
         if act not in ("install", "update", "password"):
             return self.fail(400, "Unknown action")
@@ -15590,7 +16436,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(400, "Enter the computer's user name (like pi)")
                 if not b.get("password"):
                     return self.fail(400, "Enter the computer's password")
-                pi = pi_pair(ip, user, str(b["password"])[:200])
+                # a new computer: the owner confirms its fingerprint first; a paired one: only to the saved identity
+                fresh = "" if pi else pi_trust(ip, str(b.get("fingerprint") or ""))
+                try:
+                    pi = pi_pair(ip, user, str(b["password"])[:200], fresh or str(pi.get("hk") or ""))
+                except Exception:
+                    if fresh:               # the login didn't work out: don't keep an identity nothing refers to
+                        pi_unpin(fresh)
+                    raise
             if pi is None:
                 return self.fail(404, "Set up this computer first")
             if pi_problem(pi):
@@ -15614,6 +16467,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "This computer asks for its password for system changes - enter it")
             name = re.sub(r"[\x00-\x1f\"]", "", str(b.get("name") or "")).strip()[:60]
             pi_job(act, pi, name=name, sudo_pw=sudo_pw)
+        except PiConfirm as e:
+            return self.fail(409, str(e), confirm=True, fingerprint=e.fingerprint)
         except RuntimeError as e:
             return self.fail(502, str(e))
         except (OSError, subprocess.SubprocessError) as e:
@@ -16687,6 +17542,14 @@ class Handler(BaseHTTPRequestHandler):
         app = APP
         b = self.body_json()
         upd = clean_settings(b)
+        owner = self.sess.get("role", "owner") == "owner"
+        smtp_lan_mark(upd, owner)
+        if "relay_host" in upd and upd["relay_host"] != app.settings.get("relay_host"):
+            inside = bool(upd["relay_host"]) and not public_host(upd["relay_host"])
+            if inside and not owner:
+                # (the relay test connects to it - same reason as for the mail server)
+                return self.fail(403, "Only the owner can set a relay address that isn't an internet address")
+            upd["relay_lan"] = upd["relay_host"] if inside else ""     # see relay_reach_ok
         # The saved email password only ever goes to the mail server it was
         # typed in for: changing the server or login without typing the
         # password again forgets it (so a stolen login can't redirect it).
@@ -16765,7 +17628,13 @@ class Handler(BaseHTTPRequestHandler):
         app = APP
         if app.settings.get("remote_enabled"):
             return self.fail(400, "Turn off internet access first")
+        # asks for the owner's password, so it gets the same brake as the login page: otherwise it
+        # could be used to try passwords as fast as the computer answers
+        if app.is_locked(self.ip):
+            return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
         if not hmac.compare_digest(str(self.body_json().get("password", "")).encode(), app.secrets.get("MODS_PASSWORD").encode()):
+            time.sleep(0.7)
+            app.login_failed(self.ip)
             return self.fail(400, "Wrong password")
         app.secrets.set("TOTP_SECRET", "")
         self.send(200, {"ok": True})
@@ -16888,11 +17757,15 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(s, dict):
                     try:
                         allowed = clean_settings(s)
+                        smtp_lan_mark(allowed, True)        # importing is the owner's own doing
+                        if "relay_host" in allowed and allowed["relay_host"] != app.settings.get("relay_host"):
+                            allowed["relay_lan"] = allowed["relay_host"] if (
+                                allowed["relay_host"] and not public_host(allowed["relay_host"])) else ""
                     except ValueError as e:
                         return self.fail(400, "Imported settings: %s" % e)
                     if smtp_target_changed(allowed) and app.secrets.has("SMTP_PASSWORD"):
                         # never send the saved email password to a mail server from a file
-                        for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security"):
+                        for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security", "smtp_lan"):
                             allowed.pop(k, None)
                         report["skipped"].append("email server settings (keeps your current mail server)")
                     app.settings.update(allowed)
@@ -17063,6 +17936,23 @@ def clean_settings(b):
     return upd
 
 
+def smtp_lan_mark(upd, owner):
+    """A mail server that isn't on the public internet (this computer, the home network) may only be chosen by
+    the owner: for anyone else, picking the address and port and reading the error of the email test would be a
+    way to look around the home network. Remembers the owner's choice so that only that one is ever connected to."""
+    cur = APP.settings
+    if not any(k in upd and str(upd[k]) != str(cur.get(k)) for k in ("smtp_host", "smtp_port")):
+        return
+    host, port = upd.get("smtp_host", cur.get("smtp_host")), int(upd.get("smtp_port", cur.get("smtp_port")) or 587)
+    if host and not public_host(str(host).strip("[]")):
+        if not owner:
+            raise ValueError("Only the owner can set a mail server that isn't an internet address (this one is inside "
+                             "the home network, or its name wasn't found)")
+        upd["smtp_lan"] = "%s:%d" % (host, port)
+    else:
+        upd["smtp_lan"] = ""
+
+
 def smtp_target_changed(upd):
     cur = APP.settings
     return any(k in upd and str(upd[k]) != str(cur.get(k)) for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security"))
@@ -17230,6 +18120,10 @@ def main():
             time.sleep(1)
     if not httpd:
         sys.exit("Port %d is busy - is the dashboard already running?" % port)
+    try:
+        APP.easy_boot()                 # tells a running self-update that this version started
+    except Exception as e:
+        sys.stderr.write("easyserver update: %s\n" % short_err(e))
     threading.Thread(target=APP.monitor, daemon=True).start()
     threading.Thread(target=APP.guard_loop, daemon=True).start()
     threading.Thread(target=APP.bot.run, daemon=True).start()

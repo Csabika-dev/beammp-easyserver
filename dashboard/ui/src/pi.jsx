@@ -1,6 +1,7 @@
 // "Other computers" card (Servers page): find a Raspberry Pi, a Linux mini PC or NAS, or a Windows PC on the home
 // network and install or update EasyServer on it from here. On Windows it can also make a ready-to-go Pi SD card.
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import * as L from "./legacy.js";
 import { CardWait, Empty, Pill, useLoad } from "./ui.jsx";
 
@@ -139,12 +140,36 @@ function OtherHelp() {
     </ul></details>;
 }
 
+// First time talking to a computer: its password must not go to something that only answers at its address.
+// The owner compares the computer's SSH fingerprint; "go on" sends that same fingerprint back with the request.
+function TrustAsk({ ask, close, go }) {
+  useEffect(() => { const k = e => { if (e.key === "Escape") close(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
+  const kind = (/ssh_host_([a-z0-9]+)_key\.pub/.exec(ask.text) || [])[1];   // which of its keys this is (the dashboard's text names the file)
+  const ip = ask.ip;
+  return createPortal(<div className="rv-back" role="dialog" aria-modal="true" aria-labelledby="trust-title" onClick={e => { if (e.target === e.currentTarget) close(); }}><div className="rv">
+    <h2 id="trust-title" style={{ marginTop: 0 }}>{"Is this really your computer?"}</h2>
+    <p>{`First time talking to ${ip} - nothing was sent to it yet. Another device on your network could answer in its place, so check its fingerprint before your password goes there:`}</p>
+    <p className="mono" style={{ wordBreak: "break-all", fontWeight: 600 }}>{ask.fingerprint}</p>
+    {kind ? <>
+      <p className="small">{"On that computer, type this command. It must show exactly the same fingerprint:"}</p>
+      <p className="small mono" style={{ wordBreak: "break-all" }}>{"ssh-keygen -lf /etc/ssh/ssh_host_" + kind + "_key.pub"}</p>
+      <p className="small">{"On a Windows PC:"}</p>
+      <p className="small mono" style={{ wordBreak: "break-all" }}>{"ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_" + kind + "_key.pub"}</p>
+    </> : <p className="small" data-notr="">{ask.text}</p>}
+    <p className="small muted">{"If it's different, press Cancel: that is not your computer."}</p>
+    <div className="row" style={{ marginTop: 14, gap: 8 }}><span className="spacer" />
+      <button className="btn ghost" onClick={close} autoFocus>{"Cancel"}</button>
+      <button className="btn primary" onClick={go}>{"It's the same - go on"}</button></div>
+  </div></div>, document.body);
+}
+
 export function RaspberryPi() {
   const [d, again, , err] = useLoad("/api/pi");
   const [busy, setBusy] = useState(false);
   const [manual, setManual] = useState("");
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState(null);   // a new computer's fingerprint, waiting for the owner's yes
   const running = !!(d && ((d.job && d.job.state === "running") || d.scanning));
   const watching = !!(d && d.job && d.job.state === "waiting");
   useEffect(() => { if (!running && !watching) return; const t = setInterval(again, running ? 2000 : 8000); return () => clearInterval(t); }, [running, watching]);
@@ -154,9 +179,14 @@ export function RaspberryPi() {
   const act = async body => {
     setBusy(true);
     try { const r = await L.api("/api/pi", { json: body }); if (r.note) L.toast(r.note, 6000); await again(); if (body.action === "card") setMaking(false); return true; }
-    catch (e) { L.toast(e.message, 9000); return false; }
+    catch (e) {
+      const x = e.data || {};
+      if (e.status === 409 && x.confirm && typeof x.fingerprint === "string" && x.fingerprint && !body.fingerprint) { setAsk({ body, ip: body.ip, fingerprint: x.fingerprint, text: e.message }); return false; }
+      L.toast(e.message, 9000); return false;
+    }
     finally { setBusy(false); }
   };
+  const trust = ask && <TrustAsk ask={ask} close={() => setAsk(null)} go={() => { const a = ask; setAsk(null); act({ ...a.body, fingerprint: a.fingerprint }); }} />;
   const known = new Set(d.pis.map(p => p.ip));
   const found = ((d.scan && d.scan.found) || []).filter(f => !known.has(f.ip));
   const job = d.job;
@@ -188,6 +218,7 @@ export function RaspberryPi() {
       {making && <CardMaker d={d} busy={busy || running} act={act} />}
     </div>}
     <OtherHelp />
+    {trust}
     <details className="small" style={{ marginTop: 10 }}><summary>{"It's there but not found? Enter its address"}</summary>
       <div className="row" style={{ gap: 8, marginTop: 8 }}>
         <input type="text" value={manual} onChange={e => setManual(e.target.value.trim())} placeholder="192.168.0.23" style={{ width: 170 }} aria-label="Address of that computer" />

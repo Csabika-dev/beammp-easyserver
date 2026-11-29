@@ -54,20 +54,58 @@ MAGIC = [(b"MZ", "a Windows program"), (b"\x7fELF", "a Linux program"),
 # extensions are never treated as programs to avoid false alarms.
 MAGIC_SAFE_EXT = {"txt", "json", "jbeam", "lua", "md", "cs", "ini", "csv", "html", "css", "js"}
 
+# A URL runs up to the next blank or quote
+_URL_START = re.compile(r"https?://")
+_URL_END = re.compile(r"[\s\"']")
+_URL_PROGRAM = re.compile(r"\.(exe|dll|bat|ps1|scr|msi)\b")
+
+
+def _links_to_program(code):
+    r"""Same answer as  https?://[^\s"']+\.(exe|dll|bat|ps1|scr|msi)\b  in one pass.
+
+    As a single regex that rule is quadratic: in "http://http://http://..."
+    every "http://" is a new starting point that walks to the end of the text
+    and back. A mod file is hostile input and one re.search holds the whole
+    dashboard (GIL), so each stretch of text is looked at only once here: the
+    first "http://" of a run without blanks/quotes gives the longest URL in that
+    run, so whatever a later "http://" in it could find, this one finds too."""
+    done = 0
+    for m in _URL_START.finditer(code):
+        if m.start() < done:
+            continue
+        end = _URL_END.search(code, m.end())
+        done = end.start() if end else len(code)
+        if _URL_PROGRAM.search(code, m.end() + 1, done):
+            return True
+    return False
+
+
+# These rules run on files from strangers, inside the dashboard process: every
+# one must stay linear-time. Never put two unbounded repeats that can match
+# the same characters next to each other (the old "require\s*\(?\s*" took hours
+# on "require" + a few MB of spaces). A rule is a regex, or a function
+# (code) -> bool where a single regex can't be linear.
 LUA_PATTERNS = [
     (r"\bos\.execute\s*\(", "runs system commands (os.execute)"),
     (r"\bio\.popen\s*\(", "runs system commands (io.popen)"),
     (r"\bffi\.load\s*\(", "loads native code (ffi.load)"),
     (r"\bpackage\.loadlib\s*\(", "loads native code (package.loadlib)"),
-    (r"require\s*\(?\s*[\"']socket", "opens network connections (socket)"),
+    (r"require\s*(?:\(\s*)?[\"']socket","opens network connections (socket)"),
     (r"\b(loadstring|load)\s*\(\s*[\"'][A-Za-z0-9+/=\\]{400,}", "runs hidden encoded code"),
-    (r"(\\x[0-9a-fA-F]{2}){80,}|(\\\d{2,3}){120,}", "contains a large block of encoded bytes"),
-    (r"https?://[^\s\"']+\.(exe|dll|bat|ps1|scr|msi)\b", "links to a program download"),
+    # the (?<!...) only lets a block be counted from its first byte: without it a block
+    # that is one byte too short is counted again from each of its bytes (seconds per MB)
+    (r"(?<!\\x[0-9a-fA-F]{2})(\\x[0-9a-fA-F]{2}){80,}|(?<!\\\d\d)(?<!\\\d{3})(\\\d{2,3}){120,}",
+     "contains a large block of encoded bytes"),
+    (_links_to_program,"links to a program download"),
     (r"\bos\.remove\s*\(\s*[\"'][A-Za-z]:\\", "deletes files on the PC"),
 ]
 MAX_TOTAL_UNCOMPRESSED = 12 * 1024 ** 3      # 12 GB
 MAX_RATIO = 250                              # compression ratio of a single large entry
 MAX_ENTRIES = 200_000
+# Lua text read by the rules above, per zip. Even linear rules cost about a second per
+# 8 MB and hold the dashboard (GIL) meanwhile, and a zip can hold thousands of Lua files
+# that are a few KB each when packed. No real mod comes near this.
+MAX_LUA_CHECKED = 32 * 1024 ** 2
 
 
 # --------------------------------------------------------------------------- helpers
@@ -126,6 +164,7 @@ def builtin_checks(path):
             return verdict, reasons
         total = 0
         has_mod_content = False
+        lua_bytes = 0
         for info in infos:
             name = info.filename.replace("\\", "/")
             low = name.lower()
@@ -163,9 +202,13 @@ def builtin_checks(path):
                             flag("blocked", "%s is really %s" % (name, what))
                             break
                 if ext == "lua" and info.file_size < 8 * 1024 ** 2:
+                    lua_bytes += info.file_size
+                    if lua_bytes > MAX_LUA_CHECKED:
+                        flag("warning", "has more Lua script than can be checked (over %d MB)" % (MAX_LUA_CHECKED >> 20))
+                        continue
                     code = z.read(info).decode("utf-8", "replace")
                     for pat, what in LUA_PATTERNS:
-                        if re.search(pat, code):
+                        if pat(code) if callable(pat) else re.search(pat, code):
                             flag("warning", "Lua script %s %s" % (name, what))
             except (RuntimeError, zipfile.BadZipFile, NotImplementedError, OSError, EOFError) as e:
                 flag("blocked", "damaged or unreadable file inside: %s (%s)" % (name, e.__class__.__name__))

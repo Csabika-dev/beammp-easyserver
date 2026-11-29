@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.18.0 - Automatic updates and security fixes
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Automatic updates: EasyServer can now update itself at night when nobody is playing. It is off until the owner turns it on, and the old version comes back if the new one doesn't start.
+Security fixes: A full security review found 27 problems, two of them serious. All are fixed, so please update.
+Safer pairing: Before your password goes to another computer, the dashboard shows that computer's fingerprint so you can check it is really yours.
+-->
+
+**Please update: this version fixes security problems.** Older dashboards (1.17.0) show a red banner until they are updated. On Windows run `Update-BeamMP-Server.bat`; on Linux run the install command again.
+
+- **Automatic EasyServer updates (optional, off by default)**: the owner can turn them on under Updates, after reading what the risks are.
+  - New Stable versions install by themselves in a quiet time of the night (04:00-07:00 unless you pick another hour), only when nobody has been playing for 10 minutes, and at least 2 days after the release came out.
+  - The download is checked against GitHub's checksum before anything is replaced. EasyServer makes a backup first, and if the new dashboard doesn't start, the old version comes back by itself.
+  - Updates that need admin rights (Windows) are never installed automatically: you get a message instead.
+  - Not available on Mac or on the Rolling release. Run the installer once (this update) to get it.
+  - The risks, as the dashboard says them: a new version can have bugs that only show up later; the dashboard restarts for about a minute; and if the EasyServer project on GitHub were ever taken over, a bad update could install by itself (on Linux the updater runs as root).
+- **Install now**: the owner can install a new EasyServer version from the Updates page with one button, when nobody is playing.
+- **Security fixes** from a full review of the dashboard, the game plugin and the installers:
+  - **Team permissions**: a team member with the admin role could reach owner-only actions (installing plugins, deleting servers, restoring backups) by writing the address in another way, and any viewer could download backups the same way. Fixed.
+  - **Windows installer**: on a PC with more than one user, another user who made the server folder first could later replace a script that runs with full rights, and could read the dashboard's HTTPS key. The installer now takes folders over properly, deletes programs another account put there, and no longer gives other users read access.
+  - **Linux installer**: several ways for the game-server account to become root or take over the dashboard are closed.
+  - **Game plugin**: one very long chat message or bad position data from one player can no longer freeze the plugin; players with a changed game can't fake leave or chat events any more to get past anti-bot, vote kick and mute; fake drift scores and speed-trap records are refused.
+  - **Mods**: a specially made mod zip can no longer freeze the dashboard.
+  - **Other computers**: before your password goes to a computer for the first time, the dashboard shows that computer's fingerprint and asks if it is really yours. A paired computer is recognised by that fingerprint from then on.
+  - **Team accounts for home only** stop working when the device leaves the home network, and an account limited to one server can no longer read another server's settings.
+  - Smaller fixes: the ServerConfig.toml reader, log files, UPnP, the email test, Discord messages from vote kicks, the firewall helper and the Mac installer.
+- **Linux**: all 10 dashboard languages are now installed (before, only 4 were). The BeamMP version on the Updates page is now read from the server's log, so it shows "?" until the server has started once.
+- **Release ZIPs** no longer contain leftover `__pycache__` files, and every ZIP is checked the same way the updater checks it before it is published.
+
 ## 1.17.0 - Party games, stream overlay, six new languages and a new license
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

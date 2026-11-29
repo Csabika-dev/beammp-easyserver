@@ -70,6 +70,26 @@ local function event(kind, extra)
   append(string.format('{"t":%d,"ev":"%s"%s}', os.time(), kind, extra or ""))
 end
 
+-- What a car's position packet says comes straight from the player's game, and a modified game can
+-- send anything: text or a table where a number belongs, a missing value, infinity. One such value
+-- used in a sum is a Lua error that stops the whole timer for everyone, so every reader goes through
+-- these two: three real numbers no map is big enough for, or nothing (the car is then skipped).
+local function vec3(v)
+  if type(v) ~= "table" then return nil end
+  local x, y, z = v[1], v[2], v[3]
+  if z == nil then z = 0 end
+  if math.type(x) == nil or math.type(y) == nil or math.type(z) == nil then return nil end
+  -- "not <=" instead of ">" so that not-a-number is refused too
+  if not (math.abs(x) <= 1e6 and math.abs(y) <= 1e6 and math.abs(z) <= 1e6) then return nil end
+  return x, y, z
+end
+-- the car's own clock (seconds): tonumber() alone lets "1e999" (infinity) through
+local function carClock(v)
+  local n = tonumber(v)
+  if n and math.abs(n) <= 1e9 then return n end
+  return nil
+end
+
 local function writeOnline()
   local names = {}
   local players = MP.GetPlayers() or {}
@@ -450,21 +470,22 @@ local function sampleTick(now)
     if type(vs) == "table" then
       for vid, _ in pairs(vs) do
         local raw = MP.GetPositionRaw(pid, vid)
-        local p = type(raw) == "table" and raw.pos
-        if type(p) == "table" and p[1] then
+        local px, py, pz = vec3(type(raw) == "table" and raw.pos)
+        if px then
           local key = pid .. ":" .. vid
           local old = seen[key]
-          local cur = { x = p[1], y = p[2], z = p[3], still = now }
+          local cur = { x = px, y = py, z = pz, still = now }
           if old then
-            local d = math.sqrt((p[1] - old.x) ^ 2 + (p[2] - old.y) ^ 2 + (p[3] - old.z) ^ 2)
+            local d = math.sqrt((px - old.x) ^ 2 + (py - old.y) ^ 2 + (pz - old.z) ^ 2)
             if d < 0.5 then cur.still, cur.warned = old.still, old.warned else moved = true end
             if cfg.top and d >= 0.5 and d < 400 then        -- bigger jumps are resets / teleports
               local r = rec(pid)
               if r then r.dist = r.dist + d / 1000 statsDirty = true end
             end
           end
-          if cfg.top and type(raw.vel) == "table" and raw.vel[1] then
-            local kmh = math.sqrt(raw.vel[1] ^ 2 + raw.vel[2] ^ 2 + raw.vel[3] ^ 2) * 3.6
+          local vx, vy, vz = vec3(raw.vel)
+          if cfg.top and vx then
+            local kmh = math.sqrt(vx ^ 2 + vy ^ 2 + vz ^ 2) * 3.6
             local r = rec(pid)
             if r and kmh < 1000 and kmh > r.speed + 0.5 then r.speed = kmh statsDirty = true end
           end
@@ -1861,11 +1882,12 @@ function esLapTick(fromPlayer)
     if type(vs) == "table" then
       for vid, _ in pairs(vs) do
         local raw = MP.GetPositionRaw(pid, vid)
-        local p, tim = type(raw) == "table" and raw.pos, type(raw) == "table" and tonumber(raw.tim)
-        if type(p) == "table" and p[1] and tim then
+        local px, py, pz = vec3(type(raw) == "table" and raw.pos)
+        local tim = type(raw) == "table" and carClock(raw.tim)
+        if px and tim then
           local key = pid .. ":" .. vid
           local s = lapRun[key]
-          local cur = { p[1], p[2], p[3] }
+          local cur = { px, py, pz }
           if s and (tim < s.tim or tim - s.tim > 5 or (cur[1] - s.x) ^ 2 + (cur[2] - s.y) ^ 2 > 400 ^ 2) then
             s.track = nil                    -- reset, teleport or a long gap: that lap doesn't count
           end
@@ -1922,8 +1944,8 @@ local function carPos(pid)
   if type(vs) ~= "table" then return nil end
   for vid, _ in pairs(vs) do
     local raw = MP.GetPositionRaw(pid, vid)
-    local p = type(raw) == "table" and raw.pos
-    if type(p) == "table" and p[1] then return { p[1], p[2], p[3] } end
+    local px, py, pz = vec3(type(raw) == "table" and raw.pos)
+    if px then return { px, py, pz } end
   end
   return nil
 end
@@ -2213,13 +2235,15 @@ function G.sample()
     if type(vs) == "table" then
       for vid, _ in pairs(vs) do
         local raw = MP.GetPositionRaw(pid, vid)
-        local p, tim = type(raw) == "table" and raw.pos, type(raw) == "table" and tonumber(raw.tim)
-        if type(p) == "table" and p[1] and tim then
+        local px, py, pz = vec3(type(raw) == "table" and raw.pos)
+        local tim = type(raw) == "table" and carClock(raw.tim)
+        if px and tim then
           local key = pid .. ":" .. vid
-          local c = { pid = pid, vid = vid, key = key, x = p[1], y = p[2], z = p[3] or 0, tim = tim }
+          local c = { pid = pid, vid = vid, key = key, x = px, y = py, z = pz, tim = tim }
           local old = G.last[key]
-          if type(raw.vel) == "table" and raw.vel[1] then
-            c.kmh = math.sqrt(raw.vel[1] ^ 2 + raw.vel[2] ^ 2 + (raw.vel[3] or 0) ^ 2) * 3.6
+          local vx, vy, vz = vec3(raw.vel)
+          if vx then
+            c.kmh = math.sqrt(vx ^ 2 + vy ^ 2 + vz ^ 2) * 3.6
           elseif old and tim > old.tim then
             c.kmh = math.sqrt((c.x - old.x) ^ 2 + (c.y - old.y) ^ 2 + (c.z - old.z) ^ 2) / (tim - old.tim) * 3.6
           else
@@ -2845,6 +2869,27 @@ function G.trapTop(id)
   return best
 end
 
+-- The speed a car is clocked at. c.kmh is what the player's game says its speed is, and a modified
+-- game can say anything, so it only counts as far as the car really moved that fast between the last
+-- two looks (a little more is allowed: it may still be speeding up), and never past G.TRAP_MAX -
+-- the same limit /top has. nil: not a speed any car does.
+-- G.moved: how fast the car really went over the last step, by the car's own clock. nil when no time
+-- passed on that clock (the same packet looked at twice - or a game that holds its clock still so
+-- that this can't be worked out): such a step is never a pass or a drive.
+G.TRAP_MAX = 1000
+function G.moved(c)
+  local f = c.from
+  if not f or not (c.tim > f.tim) then return nil end
+  return math.sqrt((c.x - f.x) ^ 2 + (c.y - f.y) ^ 2 + (c.z - f.z) ^ 2) / (c.tim - f.tim) * 3.6
+end
+function G.trapSpeed(c)
+  local moved = G.moved(c)
+  if not moved then return nil end
+  local kmh = math.min(c.kmh, moved * 1.15 + 10)
+  if not (kmh >= 20 and kmh < G.TRAP_MAX) then return nil end
+  return kmh
+end
+
 function G.trapTick(now)
   if not G.cfg.traps then return end
   local here = G.trapsHere()
@@ -2855,8 +2900,9 @@ function G.trapTick(now)
       if (not G.trapLast[k] or now - G.trapLast[k] >= 5) and c.kmh >= 20 and G.passed(c, t.p, 12) then
         G.trapLast[k] = now
         local name = G.pname(c.pid)
-        if name ~= "" then
-          local kmh = math.floor(c.kmh * 10 + 0.5) / 10
+        local speed = G.trapSpeed(c)
+        if name ~= "" and speed then
+          local kmh = math.floor(speed * 10 + 0.5) / 10
           local rows = G.trapBest[t.id] or {}
           G.trapBest[t.id] = rows
           local top, mine = G.trapTop(t.id), rows[name:lower()]
@@ -3209,23 +3255,61 @@ function G.hudTick(now)
   end
 end
 
--- a player whose mod just loaded (joined, or reloaded the map) gets everything again
+-- a player whose mod just loaded (joined, or reloaded the map) gets everything again - at most
+-- every 5 s per player, like the settings and the command list above: the event comes from the
+-- player's game, and one that sends it in a loop would otherwise get four messages back every tick
 G.helloBefore = esToolsHello
+G.helloAt = {}
 function esToolsHello(id)
   G.helloBefore(id)
-  if type(id) == "number" then G.hudSent[id], G.tagsSent[id], G.langSent[id], G.driftSent[id] = nil, nil, nil, nil end
+  if type(id) ~= "number" or not MP.GetPlayerName(id) then return end
+  local t = os.time()
+  if t - (G.helloAt[id] or 0) < 5 then return end
+  G.helloAt[id] = t
+  G.hudSent[id], G.tagsSent[id], G.langSent[id], G.driftSent[id] = nil, nil, nil, nil
 end
 
 -- ------------------------------------------------------------------ drift scoring
 -- The helper mod scores drifts on the player's own PC, where the car's angle and speed are known
 -- every frame: points for every second sideways, more for a bigger angle and more speed. A drift
 -- ends when the car straightens up for a moment (banked and sent here) or hits something (lost).
--- The server only accepts scores a real drift could give, at most one every 2 seconds, and none
--- during a race or a chase. drift.tsv: best per player per map:
+-- The server only accepts scores a real drift could give, at most one every 2 seconds, none
+-- during a race or a chase, and only from a player whose car it has just seen moving (the score
+-- is the game's word, so a modified game could otherwise send records from a parked car or with
+-- no car at all). "Moving" is what the car really covered between two looks, not the speed its
+-- game reports; the drift can't be longer than that drive, nor worth more than its top speed
+-- allows. drift.tsv: best per player per map:
 --   map <TAB> name <TAB> points <TAB> car <TAB> unix time
 G.F.drift = DIR .. "drift.tsv"
 G.driftSent, G.driftAt = {}, {}
-G.DRIFT_RATE = 1000          -- most points a second of drifting can give (angle 100 at 200 km/h is 900)
+G.DRIFT_RATE = 1000          -- most points a second of drifting can give (the mod: 800, at 200 km/h fully sideways)
+-- The mod gives at most 4 points a second per km/h (fully sideways). Here: 5 per km/h of the
+-- fastest the car was seen going on this drive, plus 100 - the server looks 4 times a second and
+-- the car may have been a little faster in between.
+G.DRIFT_PER_KMH, G.DRIFT_BASE = 5, 100
+-- pid -> the drive the player is on: { since, last = when a car of theirs was first / last seen
+-- really doing 20 km/h or more, top = the fastest it was seen going }
+G.driftMoved = {}
+G.DRIFT_SEEN = 10            -- a score counts if that was in the last 10 seconds (a drift is sent 1.5 s after it ends);
+                             -- a longer stop (or gap in what the server sees) starts a new drive
+G.DRIFT_SLACK = 3            -- seconds a drift may be longer than the drive was seen: whole-second clock, first look
+
+-- every timer tick while drift scoring is on: remember who is really driving, since when and how fast
+function G.driftWatch(now)
+  if not G.cfg.drift then G.driftMoved = {} return end
+  for _, c in ipairs(G.cars) do
+    local kmh = G.trapSpeed(c)             -- nil for a car that didn't cover the ground, whatever speed it reports
+    if kmh then
+      local d = G.driftMoved[c.pid]
+      if not d or now - d.last > G.DRIFT_SEEN then
+        d = { since = now, top = 0 }
+        G.driftMoved[c.pid] = d
+      end
+      d.last = now
+      if kmh > d.top then d.top = kmh end
+    end
+  end
+end
 
 function G.driftRead()
   local rows = {}
@@ -3255,6 +3339,12 @@ function esDrift(pid, data)
   local s, secs = tostring(data or ""):match('^{"s":(%d+),"t":([%d.]+)}$')
   s, secs = tonumber(s), tonumber(secs)
   if not s or not secs or secs < 1 or secs > 120 or s < 1 or s > secs * G.DRIFT_RATE then return end
+  -- the mod only scores above 25 km/h and sends the drift 1.5 s after it ends: no car seen moving, no drift
+  local d = G.driftMoved[pid]
+  if not d or now - d.last > G.DRIFT_SEEN then return end
+  -- ...and no drift is longer than the drive it was part of, or worth more than that speed gives
+  if secs > d.last - d.since + G.DRIFT_SLACK then return end
+  if s > secs * math.min(G.DRIFT_RATE, d.top * G.DRIFT_PER_KMH + G.DRIFT_BASE) then return end
   local name = G.pname(pid)
   if name == "" then return end
   local vs, car = MP.GetPlayerVehicles(pid), ""
@@ -3329,8 +3419,9 @@ function esGameTick(fromPlayer)
   if G.cnr and not G.cfg.cnr then G.cnr = nil end
   local wantMap = G.mapWanted(now)
   local need = G.needCars or wantMap or (G.race and G.race.state ~= "join") or (G.cnr and G.cnr.state ~= "join") or
-    (G.cfg.traps and #G.trapsHere() > 0) or (G.ticks % 240 == 0 and G.cfg.badges)
+    (G.cfg.traps and #G.trapsHere() > 0) or (G.ticks % 240 == 0 and G.cfg.badges) or G.cfg.drift
   if need then G.sample() else G.cars, G.last = {}, {} end
+  G.driftWatch(now)
   G.raceTick(now)
   G.cnrTick(now)
   G.trapTick(now)
@@ -3377,6 +3468,7 @@ function esMsgLeft(id)
   G.cnrDrop(id, "left the server")
   G.lastRace[id] = nil
   G.hudSent[id], G.tagsSent[id], G.langSent[id], G.driftSent[id], G.driftAt[id] = nil, nil, nil, nil, nil
+  G.driftMoved[id], G.helloAt[id] = nil, nil
   if G.doneHud then G.doneHud[id] = nil end
 end
 
@@ -3978,6 +4070,66 @@ function esOnAuth(name, role, isGuest, identifiers)
   event("denied", string.format(',"name":"%s","guest":false,"why":"discord"', jsonEscape(name)))
   return "This server is for members of its Discord" .. (dgate.invite ~= "" and (" (" .. dgate.invite .. ")") or "") ..
     ". In the Discord, type  /link " .. c.code .. "  then join again."
+end
+
+-- ------------------------------------------------------------------ calls that come from a player's game
+-- A player's game can send the server an event with any name, and BeamMP then runs the handler
+-- registered for that name with (player id, the text the game sent) - also for the server's own
+-- events below. The timers already ignore that (fromPlayer); these are the outermost handlers of the
+-- others, and they drop such a call before any layer above sees it. Otherwise a modified game could
+-- "leave" while staying connected (which forgets the anti-bot check, the vote-kick wait and a vote
+-- against the player) or "chat" without the mute and the filter looking at the text.
+-- The real events never look like that: join/leave have nothing after the id, chat has a name and
+-- a message, the vehicle events have a vehicle number, and the login has a name instead of an id.
+G.CHAT_MAX = 500          -- bytes. The commands' patterns get very slow on long text, and one Lua state runs everything
+G.guarded = { chat = esOnChat, join = esOnJoin, joined = esOnJoined, leave = esOnLeave, reset = esOnReset,
+              deleted = esOnDeleted, spawn = esVehSpawn, edited = esVehEdited, auth = esOnAuth }
+
+function esOnChat(id, name, message)
+  if type(name) ~= "string" or type(message) ~= "string" then return 1 end
+  local real = MP.GetPlayerName(id)
+  if type(real) == "string" and real ~= name then return 1 end
+  if #message > G.CHAT_MAX then        -- before any pattern looks at it
+    say(id, "That message is too long.")
+    return 1
+  end
+  return G.guarded.chat(id, name, message)
+end
+
+function esOnJoin(id, extra)
+  if extra ~= nil then return end
+  return G.guarded.join(id)
+end
+function esOnJoined(id, extra)
+  if extra ~= nil then return end
+  return G.guarded.joined(id)
+end
+function esOnLeave(id, extra)
+  if extra ~= nil then return end
+  return G.guarded.leave(id)
+end
+
+function esOnReset(pid, vid, ...)
+  if math.type(vid) == nil then return end
+  return G.guarded.reset(pid, vid, ...)
+end
+function esOnDeleted(pid, vid, ...)
+  if math.type(vid) == nil then return end
+  return G.guarded.deleted(pid, vid, ...)
+end
+function esVehSpawn(pid, vid, data, ...)
+  if math.type(vid) == nil then return end
+  return G.guarded.spawn(pid, vid, data, ...)
+end
+function esVehEdited(pid, vid, data, ...)
+  if math.type(vid) == nil then return end
+  return G.guarded.edited(pid, vid, data, ...)
+end
+
+-- the login: a real one has the player's name first, a call from a game has a player id there
+function esOnAuth(name, ...)
+  if type(name) ~= "string" then return end
+  return G.guarded.auth(name, ...)
 end
 
 G.stats = G.readStats(G.F.stats)

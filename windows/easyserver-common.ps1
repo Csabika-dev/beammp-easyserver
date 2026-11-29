@@ -77,17 +77,34 @@ $Script:BlockedExt = @('exe','dll','scr','com','pif','cpl','sys','drv','ocx','ms
     'apk','deb','rpm','run','bin','iso','img','vhd','vhdx','docm','xlsm','pptm')
 $Script:ArchiveExt = @('zip','rar','7z','tar','gz','bz2','xz','cab','zst')
 $Script:MagicSafeExt = @('txt','json','jbeam','lua','md','cs','ini','csv','html','css','js')
+# These rules run on files from strangers: every one must stay linear-time (they are the rules of
+# dashboard\modscan.py, keep the two the same). Never put two unbounded repeats that can match the
+# same characters next to each other: the old "require\s*\(?\s*" took hours on "require" followed
+# by a few MB of spaces.
 $Script:LuaRules = @(
     @('\bos\.execute\s*\(', 'runs system commands (os.execute)'),
     @('\bio\.popen\s*\(', 'runs system commands (io.popen)'),
     @('\bffi\.load\s*\(', 'loads native code (ffi.load)'),
     @('\bpackage\.loadlib\s*\(', 'loads native code (package.loadlib)'),
-    @('require\s*\(?\s*["'']socket', 'opens network connections (socket)'),
+    @('require\s*(?:\(\s*)?["'']socket', 'opens network connections (socket)'),
     @('\b(loadstring|load)\s*\(\s*["''][A-Za-z0-9+/=\\]{400,}', 'runs hidden encoded code'),
-    @('(\\x[0-9a-fA-F]{2}){80,}|(\\\d{2,3}){120,}', 'contains a large block of encoded bytes'),
-    @('https?://[^\s"'']+\.(exe|dll|bat|ps1|scr|msi)\b', 'links to a program download'),
+    # the (?<!...) only lets a block be counted from its first byte: without it a block that is
+    # one byte too short is counted again from each of its bytes (seconds per MB)
+    @('(?<!\\x[0-9a-fA-F]{2})(\\x[0-9a-fA-F]{2}){80,}|(?<!\\\d\d)(?<!\\\d{3})(\\\d{2,3}){120,}', 'contains a large block of encoded bytes'),
+    # the (?<!...) only lets the FIRST "http://" of a stretch without blanks or quotes start a
+    # link: it reaches everything a later one in that stretch could. Without it, in
+    # "http://http://http://..." every "http://" walks to the end of the text and back.
+    @('https?://(?<!https?://[^\s"'']*?https?://)[^\s"'']+\.(exe|dll|bat|ps1|scr|msi)\b', 'links to a program download'),
     @('\bos\.remove\s*\(\s*["''][A-Za-z]:\\', 'deletes files on the PC')
 )
+# Compiled once: upper/lower case does not matter (as with -match), and as a second safety net
+# a single rule gives up after a few seconds whatever the file looks like.
+foreach ($rule in $Script:LuaRules) {
+    $rule[0] = New-Object Text.RegularExpressions.Regex($rule[0], [Text.RegularExpressions.RegexOptions]::IgnoreCase, [TimeSpan]::FromSeconds(5))
+}
+# Lua text read by the rules above, per zip: a zip can hold thousands of Lua files that are a
+# few KB each when packed. No real mod comes near this.
+$Script:MaxLuaChecked = 32MB
 $Script:ScanVersion = 1
 
 function New-EsResult { return [pscustomobject]@{ Verdict = 'clean'; Reasons = New-Object System.Collections.ArrayList; Checks = New-Object System.Collections.ArrayList; Notes = New-Object System.Collections.ArrayList; VT = $false } }
@@ -109,7 +126,7 @@ function Invoke-EsBuiltinCheck([string]$Path, $r) {
     [void]$r.Checks.Add('built-in')
     try { $zip = [IO.Compression.ZipFile]::OpenRead($Path) } catch { Add-EsFlag $r 'blocked' 'not a valid .zip file'; return }
     try {
-        $total = [int64]0; $hasMod = $false
+        $total = [int64]0; $hasMod = $false; $luaBytes = [int64]0
         if ($zip.Entries.Count -gt 200000) { Add-EsFlag $r 'blocked' 'contains an absurd number of files'; return }
         foreach ($e in $zip.Entries) {
             $name = $e.FullName.Replace('\', '/')
@@ -133,9 +150,25 @@ function Invoke-EsBuiltinCheck([string]$Path, $r) {
                     elseif ($n -eq 4 -and (($buf[0] -eq 0xCF -and $buf[1] -eq 0xFA) -or ($buf[0] -eq 0xCA -and $buf[1] -eq 0xFE))) { Add-EsFlag $r 'blocked' "$name is really a macOS/Java program" }
                 }
                 if ($ext -eq 'lua' -and $e.Length -lt 8MB) {
+                    $luaBytes += $e.Length
+                    if ($luaBytes -gt $Script:MaxLuaChecked) { Add-EsFlag $r 'warning' "has more Lua script than can be checked (over $($Script:MaxLuaChecked / 1MB) MB)"; continue }
+                    # The size above is what the zip SAYS. Read no more than that: a crafted entry can say
+                    # "100 bytes" and unpack to gigabytes, all of it into memory. (A file never has more
+                    # characters than bytes.) One that is longer than it says is damaged - see the catch below.
                     $sr = New-Object IO.StreamReader($e.Open())
-                    $code = $sr.ReadToEnd(); $sr.Dispose()
-                    foreach ($rule in $Script:LuaRules) { if ($code -match $rule[0]) { Add-EsFlag $r 'warning' "Lua script $name $($rule[1])" } }
+                    try {
+                        $sb = New-Object Text.StringBuilder; $chunk = New-Object char[] 65536
+                        while (($got = $sr.Read($chunk, 0, $chunk.Length)) -gt 0) {
+                            if ($sb.Length + $got -gt $e.Length) { throw 'the file is larger than the zip says' }
+                            [void]$sb.Append($chunk, 0, $got)
+                        }
+                        $code = $sb.ToString()
+                    } finally { $sr.Dispose() }
+                    try {
+                        foreach ($rule in $Script:LuaRules) { if ($rule[0].IsMatch($code)) { Add-EsFlag $r 'warning' "Lua script $name $($rule[1])" } }
+                    } catch [Text.RegularExpressions.RegexMatchTimeoutException] {
+                        Add-EsFlag $r 'warning' "Lua script $name took too long to check"
+                    }
                 }
             } catch { Add-EsFlag $r 'blocked' "damaged or unreadable file inside: $name" }
         }
