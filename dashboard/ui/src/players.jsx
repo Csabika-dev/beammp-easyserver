@@ -50,6 +50,25 @@ function BarChart({ values, labels, tip, title, h = 190, labelsMax = 8 }) {
   </div></div>);
 }
 
+/* ---------------- who comes back */
+function Returning({ r }) {
+  if (!r || !r.weeks) return null;
+  const max = Math.max(1, ...r.weeks.map(w => w.active));
+  return (<div className="card" style={{ marginTop: 16 }}><h2>{"Who comes back"}</h2>
+    <p className="small muted">{"New players and players who came back, week by week (Monday to Sunday). New means not seen in the last 90 days."}</p>
+    <div className="grid g3" style={{ marginBottom: 14 }}>
+      <div className="stat"><div className="label">{"New players (30 days)"}</div><div className="value">{r.new_30d}</div></div>
+      <div className="stat"><div className="label">{"Came back (30 days)"}</div><div className="value">{r.returning_30d}</div><div className="note">{"played before and came again"}</div></div>
+      <div className="stat"><div className="label">{"Played again within a week"}</div><div className="value">{r.came_back_pct === null ? "-" : r.came_back_pct + "%"}</div>
+        <div className="note">{r.came_back_of ? `${r.came_back} of ${r.came_back_of} new players` : "not enough new players yet"}</div></div>
+    </div>
+    <div className="weeks" role="img" aria-label="New and returning players per week">{r.weeks.map(w => <div key={w.week} className="wk" title={`${w.week}: ${w.new} new, ${w.returning} came back`}>
+      <div className="col"><i style={{ height: `${100 * w.returning / max}%`, background: "var(--good)" }} /><i style={{ height: `${100 * w.new / max}%`, background: "var(--accent)" }} /></div>
+      <span>{w.week.slice(5).replace("-", "/")}</span></div>)}</div>
+    <div className="legend"><i style={{ background: "var(--accent)" }} />{"new"}<i style={{ background: "var(--good)", marginLeft: 10 }} />{"came back"}</div>
+  </div>);
+}
+
 /* ---------------- maintenance mode */
 function Maintenance() {
   const [mt, err, load] = useApi("/api/maintenance", 0);
@@ -251,6 +270,7 @@ export function Players({ reload }) {
         {d.recent.length ? d.recent.slice(0, 12).map((r, i) => <tr key={i}><td><Who name={r.name} bold={false} /></td><td className="num muted">{L.fmtTime(r.start)}</td><td className="num">{r.minutes + " min"}</td></tr>)
           : <tr><td colSpan={3} className="muted">No sessions yet</td></tr>}</tbody></table></div>
     </div>
+    <Returning r={d.retention} />
     <Records d={d} />
     <MapStats key={"s" + reload} />
     <ProfileHost onBan={onBan} />

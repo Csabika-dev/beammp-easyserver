@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Party games** (Games page, all on by default): four new chat games next to races and cops and robbers.
+  - **Infection** (`/tag start`): one player is IT and drives into the others to make them IT too. Whoever is still free when the time runs out wins.
+  - **Demolition derby** (`/derby start`): a car that stays put for 15 seconds, resets or leaves is out. The last car going wins.
+  - **King of the hill** (`/koth start`): the hill is where the player who started it stands. Every second you're the only car on it scores a point; first to 60 wins.
+  - **Hide and seek** (`/hide start`): the seekers wait a minute, then find the hiders by getting within 12 m.
+  - Everyone types `/tag join` (or `/derby join` …) within 30 seconds. Games last 5 minutes unless the player types another number (`/derby start 10`); the owner can change that and who may start them. One game of any kind runs at a time.
+  - Roles, a timer and the hill show on players' screens. Results go to the Games page with this season's wins, and there are four new badges.
+- **Results cards**: after every race, cops and robbers game and party game, a card with the results goes to your Discord channel (Games → Results cards, needs the Discord webhook). Every result on the Games page also has a **Share** button that makes a picture for Instagram, TikTok or anywhere else.
+- **Stream overlay** (Games → Stream overlay): a link to add to OBS or Streamlabs as a browser source. It shows race positions, the chase, party games, the newest results and your leaderboards. Only people with the link can see it, and you can make a new link or turn it off at any time.
+- **Who comes back** (Players page): new and returning players week by week, how many new players played again within a week, and how many came back in the last 30 days.
+- **Discord bot**: `/results` shows the newest results, and `/leaderboard` can show speed traps, cops and robbers and party games.
+- **Six new languages**: Français, Português (Brasil), Türkçe, Русский, Čeština and Italiano - for the dashboard and for what the server says in the game chat. The dashboard picks your browser's language by itself (pt-BR included). German, Spanish, Hungarian and Polish are complete again too.
 - **New license: GPL-3.0** (was MIT). EasyServer stays free and open source. Anyone who shares a changed copy, for free or paid, now has to publish their source code under the same license. Versions up to 1.16.1 stay MIT.
 
 ## 1.16.1 - "New in 1.16" box

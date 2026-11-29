@@ -146,6 +146,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .heat .c{aspect-ratio:1/1;border-radius:3px;background:var(--surface-2);position:relative}
 .heat .lab{font-size:11px;color:var(--muted);text-align:center}
 .heat .rl{text-align:left}
+.weeks{display:flex;gap:8px;align-items:stretch;height:150px}.wk{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.wk .col{flex:1;width:100%;max-width:34px;display:flex;flex-direction:column-reverse;gap:2px}.wk i{display:block;width:100%;border-radius:3px;min-height:0}
+.wk span{font-size:11px;color:var(--muted);white-space:nowrap}
 .legend{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-top:10px}
 .legend i{width:18px;height:10px;border-radius:2px;display:inline-block}
 /* notifications */

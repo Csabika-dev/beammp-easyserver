@@ -3448,7 +3448,9 @@ if __name__ == "__main__":
 # ----------------------------------------------------------------------------- games
 # The plugin runs races, cops and robbers, speed traps, badges and seasons in the game. Here: which
 # are on and their rules (games.txt), the results and leaderboards, the live map, and a weekly recap.
-GAME_SWITCHES = ("race", "cnr", "traps", "badges", "seasons", "champ", "drift")
+GAME_SWITCHES = ("race", "cnr", "traps", "badges", "seasons", "champ", "drift", "tag", "derby", "koth", "hide")
+PARTY_MODES = {"tag": "Infection", "derby": "Demolition derby", "koth": "King of the hill", "hide": "Hide and seek"}
+PARTY_MINUTES = (3, 5, 10, 15, 20, 30)
 CHAMP_POINTS = {"f1": (25, 18, 15, 12, 10, 8, 6, 4, 2, 1), "simple": (10, 8, 6, 5, 4, 3, 2, 1)}
 CNR_MINUTES = (3, 5, 10, 15, 20, 30)
 CNR_CATCH = (6, 8, 10, 15, 20)
@@ -3461,6 +3463,8 @@ BADGES = [
     ("getaway", "Getaway driver", "Stay free as a robber until the time runs out"), ("speed_demon", "Speed demon", "Set a speed trap record"),
     ("flat_out", "Flat out", "Drive 200 km/h"), ("km_100", "100 km club", "Drive 100 km"), ("km_1000", "Road tripper", "Drive 1000 km"),
     ("night_owl", "Night owl", "Drive between 2 and 5 in the morning"), ("season_champ", "Season champion", "Win a season leaderboard"),
+    ("tag_survivor", "Untouchable", "Stay free in a game of infection"), ("derby_win", "Last one standing", "Win a demolition derby"),
+    ("koth_win", "King of the hill", "Win king of the hill"), ("hide_win", "Invisible", "Stay hidden in hide and seek"),
 ]
 TRAP_RE = re.compile(r"^([\w\-]+)\t([^\t]+)\t([^\t]*)\t(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$")
 LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after the last look
@@ -3469,14 +3473,17 @@ LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after
 def read_games_cfg():
     d = {"race": True, "race_who": "everyone", "cnr": True, "cnr_who": "everyone", "cnr_minutes": 10, "cnr_catch": 10,
          "cnr_hold": 3, "cnr_busted": "out", "traps": True, "badges": True, "seasons": False,
-         "champ": False, "champ_name": "", "champ_points": "f1", "champ_started": 0, "drift": False}
+         "champ": False, "champ_name": "", "champ_points": "f1", "champ_started": 0, "drift": False,
+         "tag": True, "derby": True, "koth": True, "hide": True, "party_who": "everyone", "party_minutes": 5}
     for line in shared_read(laps_file("games.txt"), 4096).splitlines():
         k, _, v = line.partition("=")
         v = v.strip()
         if k in GAME_SWITCHES:
             d[k] = v == "on"
-        elif k in ("race_who", "cnr_who"):
+        elif k in ("race_who", "cnr_who", "party_who"):
             d[k] = "admins" if v == "admins" else "everyone"
+        elif k == "party_minutes" and v.isdigit():
+            d[k] = max(3, min(30, int(v)))
         elif k == "cnr_busted":
             d[k] = "cop" if v == "cop" else "out"
         elif k in ("cnr_minutes", "cnr_catch", "cnr_hold", "champ_started") and v.isdigit():
@@ -3493,7 +3500,7 @@ def write_games_cfg(d):
     lines += ["race_who=%s" % d["race_who"], "cnr_who=%s" % d["cnr_who"], "cnr_busted=%s" % d["cnr_busted"],
               "cnr_minutes=%d" % d["cnr_minutes"], "cnr_catch=%d" % d["cnr_catch"], "cnr_hold=%d" % d["cnr_hold"],
               "champ_name=%s" % re.sub(r"[\x00-\x1f]", "", d["champ_name"])[:60], "champ_points=%s" % d["champ_points"],
-              "champ_started=%d" % d["champ_started"]]
+              "champ_started=%d" % d["champ_started"], "party_who=%s" % d["party_who"], "party_minutes=%d" % d["party_minutes"]]
     shared_write(laps_file("games.txt"), "# Managed by the dashboard (Games page)\n" + "\n".join(lines) + "\n")
 
 
@@ -3657,8 +3664,9 @@ def track_shapes(only_map):
 def games_summary():
     cfg = read_games_cfg()
     t_now = now()
-    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season")]
-    races, cnr, recent_badges = [], [], []
+    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season", "party")]
+    races, cnr, recent_badges, party = [], [], [], []
+    party_wins = {}
     for e in reversed(evs):
         ev = e["ev"]
         if ev == "race" and len(races) < 15 and isinstance(e.get("results"), list):
@@ -3671,12 +3679,21 @@ def games_summary():
                     item["ms"] = r["ms"]
                     res.append(item)
             races.append({"t": e["t"], "track": str(e.get("track"))[:40], "laps": int(e.get("laps") or 1), "results": res,
-                          "dnf": [str(x)[:64] for x in (e.get("dnf") or [])[:12]], "by": str(e.get("by") or "")[:64]})
+                          "dnf": [str(x)[:64] for x in (e.get("dnf") or [])[:12]], "by": str(e.get("by") or "")[:64],
+                          "card": result_card(e)})
         elif ev == "cnr" and len(cnr) < 10:
             names = lambda k: [str(x)[:64] for x in (e.get(k) or [])[:30] if isinstance(x, str)]
             busts = [{"cop": str(b.get("cop"))[:64], "robber": str(b.get("robber"))[:64]} for b in (e.get("busts") or [])[:40] if isinstance(b, dict)]
             cnr.append({"t": e["t"], "winner": "cops" if e.get("winner") == "cops" else "robbers", "seconds": int(e.get("seconds") or 0),
-                        "cops": names("cops"), "robbers": names("robbers"), "escaped": names("escaped"), "busts": busts})
+                        "cops": names("cops"), "robbers": names("robbers"), "escaped": names("escaped"), "busts": busts,
+                        "card": result_card(e)})
+        elif ev == "party" and e.get("mode") in PARTY_MODES:
+            item = party_result(e)
+            if len(party) < 12:
+                party.append(dict(item, card=result_card(e)))
+            if e["t"] >= season_start():
+                for n in item["winners"]:
+                    party_wins[n] = party_wins.get(n, 0) + 1
         elif ev == "badge" and len(recent_badges) < 12:
             recent_badges.append({"t": e["t"], "name": str(e.get("name"))[:64], "badge": str(e.get("badge"))[:20]})
     season = read_game_counts(season=True)
@@ -3697,7 +3714,131 @@ def games_summary():
                 badge_leaders=top_owners, recent_badges=recent_badges, season_archive=read_seasons(), season=season_info(),
                 players_with_badges=len(owners), champ_table=read_champ()[0][:50], champ_rounds=read_champ()[1],
                 champ_history=read_champ_history(), champ_scales={k: list(v) for k, v in CHAMP_POINTS.items()},
-                drift_boards=drift_boards())
+                drift_boards=drift_boards(), party_games=party, party_modes=PARTY_MODES, party_minutes_list=list(PARTY_MINUTES),
+                party_board=[{"name": n, "n": c} for n, c in sorted(party_wins.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:10]],
+                results_post=results_post_cfg()["on"], webhook=bool(webhook_parts()[0]), server_name=I().name)
+
+
+def season_start():
+    """When this month's season started (the 1st, at midnight)."""
+    lt = time.localtime(now())
+    return int(time.mktime((lt.tm_year, lt.tm_mon, 1, 0, 0, 0, 0, 0, -1)))
+
+
+def party_result(e):
+    """A finished party game (an "ev":"party" line of events.log), cleaned up for the page and the cards."""
+    names = lambda v: [str(x)[:64] for x in (v or [])[:40] if isinstance(x, str)]
+    rank = []
+    for r in (e.get("rank") or [])[:40]:
+        if isinstance(r, dict) and isinstance(r.get("name"), str):
+            rank.append({"name": r["name"][:64], "v": int(r["v"]) if isinstance(r.get("v"), int) else None})
+    log = [{"by": str(x.get("by"))[:64], "who": str(x.get("who"))[:64]} for x in (e.get("log") or [])[:60] if isinstance(x, dict)]
+    return {"t": e["t"], "mode": e["mode"], "title": PARTY_MODES[e["mode"]],
+            "side": str(e.get("side") or "")[:10], "winners": names(e.get("winners")), "players": names(e.get("players")),
+            "seconds": int(e.get("seconds") or 0), "by": str(e.get("by") or "")[:64], "log": log, "rank": rank}
+
+
+# ----------------------------------------------------------------------------- results cards
+# One card per finished race, cops and robbers game or party game: the same card is posted to Discord
+# (Games page -> Results cards), drawn as a picture to share (the Share button on the Games page) and
+# shown on the stream overlay.
+RESULT_COLORS = {"race": 0xF5A524, "cnr": 0x3B82F6, "tag": 0x22C55E, "derby": 0xEF4444, "koth": 0xA855F7, "hide": 0x14B8A6}
+
+
+def _plural(n, one, many):
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def result_card(e):
+    """{kind, t, title, headline, rows: [{place, name, value}], note} for a race / cnr / party line of events.log."""
+    ev = e.get("ev")
+    rows, note, headline = [], "", ""
+    if ev == "race" and isinstance(e.get("results"), list):
+        res = [r for r in e["results"][:20] if isinstance(r, dict) and isinstance(r.get("ms"), int)]
+        for i, r in enumerate(res):
+            rows.append({"place": i + 1, "name": str(r.get("name"))[:64],
+                         "value": fmt_lap(r["ms"]) if i == 0 else "+%.3f" % ((r["ms"] - res[0]["ms"]) / 1000.0)})
+        laps = int(e.get("laps") or 1)
+        title = "%s · %s" % (str(e.get("track") or "Race")[:40], _plural(laps, "lap", "laps"))
+        headline = ("%s wins!" % rows[0]["name"]) if rows else "Nobody finished"
+        dnf = [str(x)[:64] for x in (e.get("dnf") or [])[:12] if isinstance(x, str)]
+        if dnf:
+            note = "Didn't finish: " + ", ".join(dnf)
+        return {"kind": "race", "t": e["t"], "title": title, "headline": headline, "rows": rows, "note": note}
+    if ev == "cnr":
+        busts = {}
+        for b in (e.get("busts") or [])[:60]:
+            if isinstance(b, dict) and isinstance(b.get("cop"), str):
+                busts[b["cop"][:64]] = busts.get(b["cop"][:64], 0) + 1
+        for i, (n, c) in enumerate(sorted(busts.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:10]):
+            rows.append({"place": i + 1, "name": n, "value": _plural(c, "bust", "busts")})
+        escaped = [str(x)[:64] for x in (e.get("escaped") or [])[:20] if isinstance(x, str)]
+        cops_won = e.get("winner") == "cops"
+        headline = "Cops win!" if cops_won else "Robbers win!"
+        if escaped:
+            note = "Got away: " + ", ".join(escaped)
+        return {"kind": "cnr", "t": e["t"], "title": "Cops and robbers · %s" % fmt_clock(int(e.get("seconds") or 0)),
+                "headline": headline, "rows": rows, "note": note}
+    if ev == "party" and e.get("mode") in PARTY_MODES:
+        g = party_result(e)
+        m, w = g["mode"], g["winners"]
+        if m == "derby":
+            rows = [{"place": i + 1, "name": r["name"], "value": "last one standing" if i == 0 and len(w) == 1 else ("still in" if r["name"] in w else "out")}
+                    for i, r in enumerate(g["rank"][:12])]
+            headline = ("%s is the last one standing!" % w[0]) if len(w) == 1 else ("Still going: " + ", ".join(w)) if w else "Nobody is left"
+        elif m == "koth":
+            rows = [{"place": i + 1, "name": r["name"], "value": _plural(r["v"] or 0, "point", "points")} for i, r in enumerate(g["rank"][:12])]
+            headline = ("%s is the king of the hill!" % w[0]) if w else "Nobody held the hill"
+        else:
+            caught = {}
+            for x in g["log"]:
+                caught[x["by"]] = caught.get(x["by"], 0) + 1
+            free_word = "free" if m == "tag" else "never found"
+            rows = [{"place": i + 1, "name": n, "value": free_word} for i, n in enumerate(w)] if g["side"] in ("runners", "hiders") else []
+            for n, c in sorted(caught.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:10]:
+                rows.append({"place": len(rows) + 1, "name": n, "value": _plural(c, "catch", "catches") if m == "tag" else _plural(c, "find", "finds")})
+            if m == "tag":
+                headline = ("Still free: " + ", ".join(w)) if g["side"] == "runners" else "Everyone was caught!"
+            else:
+                headline = ("Never found: " + ", ".join(w)) if g["side"] == "hiders" else "The seekers found everyone!"
+        return {"kind": m, "t": e["t"], "title": "%s · %s" % (g["title"], _plural(len(g["players"]), "player", "players")),
+                "headline": headline[:200], "rows": rows, "note": ""}
+    return None
+
+
+def fmt_clock(sec):
+    m, s_ = divmod(max(0, int(sec)), 60)
+    return "%d:%02d" % (m, s_)
+
+
+def recent_result_cards(since, limit=10):
+    out = []
+    for e in read_events(since):
+        if e.get("ev") in ("race", "cnr", "party"):
+            c = result_card(e)
+            if c:
+                out.append(c)
+    return out[-limit:]
+
+
+def result_embed(card, server_name=""):
+    medal = lambda p: MEDALS[p - 1] if p <= 3 else "%d." % p
+    icon = {"race": "🏁", "cnr": "🚓", "tag": "🦠", "derby": "💥", "koth": "👑", "hide": "🙈"}.get(card["kind"], "🏁")
+    lines = ["**%s**" % discord_escape(card["headline"])]
+    lines += ["%s **%s** - %s" % (medal(r["place"]), discord_escape(r["name"]), discord_escape(r["value"])) for r in card["rows"][:10]]
+    if card["note"]:
+        lines.append("_%s_" % discord_escape(card["note"]))
+    emb = {"title": "%s %s" % (icon, card["title"]), "description": "\n".join(lines)[:3900],
+           "color": RESULT_COLORS.get(card["kind"], 0xF5A524), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(card["t"])),
+           "footer": {"text": "Results by BeamMP EasyServer - free server tool for BeamMP"}}
+    if server_name:
+        emb["author"] = {"name": server_name[:250]}
+    return emb
+
+
+def results_post_cfg(inst=None):
+    v = (inst or I()).meta.get("results_post")
+    return {"on": bool(v.get("on")) if isinstance(v, dict) else False}
 
 
 def game_counts_for(name):
@@ -3739,9 +3880,143 @@ def live_map():
             game["race"] = {"track": str(d["race"].get("track"))[:40], "laps": int(d["race"].get("laps") or 1), "state": str(d["race"].get("state"))[:12]}
         if isinstance(d.get("cnr"), dict):
             game["cnr"] = {"state": str(d["cnr"].get("state"))[:8], "left": int(d["cnr"].get("left") or 0)}
+        if game.get("race") and isinstance(d.get("standings"), list):
+            st = []
+            for r in d["standings"][:40]:
+                if isinstance(r, dict) and isinstance(r.get("n"), str):
+                    st.append({"n": r["n"][:64], "pos": int(r.get("pos") or 0), "lap": int(r.get("lap") or 0), "done": r.get("done") is True,
+                               "ms": int(r.get("ms") or 0)})
+            game["race"]["standings"] = st
+        p = d.get("party")
+        if isinstance(p, dict) and p.get("mode") in PARTY_MODES:
+            pl = []
+            for x in (p.get("players") or [])[:60]:
+                if isinstance(x, dict) and isinstance(x.get("n"), str):
+                    pl.append({"n": x["n"][:64], "r": str(x.get("r") or "")[:8], "s": int(x["s"]) if isinstance(x.get("s"), int) else None})
+            game["party"] = {"mode": p["mode"], "title": PARTY_MODES[p["mode"]], "state": str(p.get("state") or "")[:8],
+                             "left": int(p.get("left") or 0), "players": pl}
     return {"t": t, "fresh": fresh, "map": here, "cars": cars, "tracks": track_shapes(here), "traps": traps, "game": game,
             "running": inst.server.status()["state"] == "running",
             "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))}
+
+
+# ----------------------------------------------------------------------------- stream overlay
+# A page for OBS (Browser source) that shows what's happening in the game: the race with positions, the
+# chase, the party game and the newest results, with the leaderboards in between. It has its own secret
+# link (Games page -> Stream overlay) so it needs no login, and shows nothing but the game.
+def overlay_key(inst=None):
+    v = (inst or I()).meta.get("overlay")
+    return v.get("key") if isinstance(v, dict) and isinstance(v.get("key"), str) and len(v["key"]) >= 20 else ""
+
+
+def overlay_server(key):
+    if not key or not re.fullmatch(r"[\w-]{20,64}", key):
+        return None
+    with LOCK:
+        insts = list(INSTANCES.values())
+    for inst in insts:
+        k = overlay_key(inst)
+        if k and hmac.compare_digest(k.encode(), key.encode()):
+            return inst
+    return None
+
+
+def overlay_data():
+    lm = live_map()
+    g = lm["game"]
+    t = now()
+    out = {"t": t, "server": I().name, "map": lm["map"], "online": len(online_names() or []), "running": lm["running"]}
+    if g.get("race") and g["race"]["state"] != "join":
+        out["race"] = g["race"]
+    if g.get("cnr") and g["cnr"]["state"] != "join":
+        roles = [c["role"] for c in lm["cars"]]
+        out["cnr"] = dict(g["cnr"], cops=roles.count("cop"), robbers=roles.count("robber"))
+    if g.get("party") and g["party"]["state"] != "join":
+        out["party"] = g["party"]
+    cards = recent_result_cards(t - 900, 1)
+    if cards:
+        out["result"] = cards[-1]
+    boards = []
+    laps = sorted(laps_summary(5, lm["map"]), key=lambda x: -x["drivers"])
+    for tr in laps[:2]:
+        if tr["top"]:
+            boards.append({"title": "Lap record · %s" % tr["name"], "rows": [{"name": r["name"], "value": r["time"]} for r in tr["top"][:5]]})
+    for tr in read_traps():
+        if (not tr["map"] or tr["map"] == lm["map"]) and read_trap_speeds().get(tr["id"]):
+            boards.append({"title": "Speed trap · %s" % tr["name"],
+                           "rows": [{"name": r["name"], "value": "%d km/h" % r["kmh"]} for r in read_trap_speeds()[tr["id"]][:5]]})
+            break
+    for b in drift_boards():
+        if b["map"] == lm["map"] and b["top"]:
+            boards.append({"title": "Best drifts", "rows": [{"name": r["name"], "value": "%d" % r["score"]} for r in b["top"][:5]]})
+    out["boards"] = boards[:4]
+    return out
+
+
+OVERLAY_HTML = r"""<!doctype html><html><head><meta charset="utf-8"><title>EasyServer overlay</title>
+<style>
+html,body{margin:0;background:transparent;overflow:hidden;font:600 18px/1.3 "Segoe UI",system-ui,sans-serif;color:#fff}
+#o{position:fixed;bottom:24px;width:360px;transform-origin:bottom left}
+#o.right{right:24px;transform-origin:bottom right}#o.left{left:24px}
+.p{background:rgba(12,14,20,.86);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px 16px;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+.h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:15px;color:#f5a524;text-transform:none;letter-spacing:.2px}
+.h b{color:#fff;font-size:20px}.big{font-size:22px;margin:6px 0 4px}
+.r{display:flex;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,.08)}.r:first-of-type{border-top:0}
+.r i{width:26px;color:#9aa3ae;font-style:normal;font-variant-numeric:tabular-nums}.r span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r em{font-style:normal;color:#cfd6df;font-variant-numeric:tabular-nums}.r.me1 i{color:#f5c542}.r.me2 i{color:#c9d1db}.r.me3 i{color:#d39a6a}
+.n{color:#9aa3ae;font-size:14px;margin-top:6px}.f{color:#6f7884;font-size:12px;margin-top:8px;text-align:right}
+.cop{color:#5aa2ff}.robber,.it,.seek{color:#ff6a5a}.out{color:#7c838c}
+</style></head><body><div id="o" class="left"></div>
+<script nonce="__NONCE__">
+(function () {
+  var q = new URLSearchParams(location.search), box = document.getElementById("o");
+  box.className = q.get("pos") === "right" ? "right" : "left";
+  var sc = parseFloat(q.get("scale") || "1"); if (sc > 0.4 && sc < 4) box.style.transform = "scale(" + sc + ")";
+  var esc = function (x) { return String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
+  var clock = function (s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); };
+  var lap = function (ms) { var m = Math.floor(ms / 60000), s = (ms % 60000) / 1000; return (m ? m + ":" + (s < 10 ? "0" : "") : "") + s.toFixed(3); };
+  var row = function (p, name, val, cls) {
+    return '<div class="r me' + p + '"><i>' + p + '</i><span class="' + (cls || "") + '">' + esc(name) + '</span><em>' + esc(val) + "</em></div>";
+  };
+  var ROLE = { it: "IT", runner: "free", seek: "seeker", hider: "hiding", "in": "in", out: "out", on: "" };
+  var turn = 0, data = null;
+  function draw() {
+    var d = data, h = "";
+    if (!d) { box.innerHTML = ""; return; }
+    if (d.race && d.race.standings && d.race.standings.length) {
+      h += '<div class="h"><b>' + esc(d.race.track) + "</b><span>" + esc(d.race.laps) + " lap" + (d.race.laps === 1 ? "" : "s") + "</span></div>";
+      d.race.standings.slice(0, 8).forEach(function (r) { h += row(r.pos, r.n, r.done ? lap(r.ms) : "Lap " + r.lap); });
+    } else if (d.cnr) {
+      h += '<div class="h"><b>Cops and robbers</b><span>' + clock(d.cnr.left) + "</span></div>";
+      h += '<div class="big"><span class="cop">' + d.cnr.cops + " cop" + (d.cnr.cops === 1 ? "" : "s") + '</span> · <span class="robber">' +
+           d.cnr.robbers + " robber" + (d.cnr.robbers === 1 ? "" : "s") + " free</span></div>";
+    } else if (d.party) {
+      var p = d.party;
+      h += '<div class="h"><b>' + esc(p.title) + "</b><span>" + (p.state === "head" ? "starting" : clock(p.left)) + "</span></div>";
+      p.players.slice(0, 8).forEach(function (x, i) {
+        h += row(i + 1, x.n, x.s != null ? x.s + " pts" : (ROLE[x.r] || x.r), x.r);
+      });
+    } else if (d.result && turn % 3 !== 2) {
+      var c = d.result;
+      h += '<div class="h"><b>' + esc(c.title) + "</b><span>Results</span></div><div class=\"big\">" + esc(c.headline) + "</div>";
+      c.rows.slice(0, 5).forEach(function (r) { h += row(r.place, r.name, r.value); });
+      if (c.note) h += '<div class="n">' + esc(c.note) + "</div>";
+    } else if (d.boards && d.boards.length) {
+      var b = d.boards[Math.floor(turn / 2) % d.boards.length];
+      h += '<div class="h"><b>' + esc(b.title) + "</b><span>" + esc(d.online) + " online</span></div>";
+      b.rows.forEach(function (r, i) { h += row(i + 1, r.name, r.value); });
+    } else {
+      h += '<div class="h"><b>' + esc(d.server) + "</b><span>" + esc(d.online) + " online</span></div>";
+    }
+    box.innerHTML = '<div class="p">' + h + '<div class="f">' + esc(d.server) + " · BeamMP EasyServer</div></div>";
+  }
+  function poll() {
+    fetch(location.pathname + ".json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { data = d; draw(); }).catch(function () {});
+  }
+  poll(); setInterval(poll, 1000); setInterval(function () { turn++; draw(); }, 8000);
+})();
+</script></body></html>"""
 
 
 # ----------------------------------------------------------------------------- weekly recap
@@ -4534,6 +4809,37 @@ def event_sessions(evs, t_now):
     return [(n, a, max(a, b)) for n, a, b in sessions], samples
 
 
+def retention(sessions, t_now, weeks=8):
+    """Who comes back: per week (Monday to Sunday) the players who were new and the ones who came back, and how
+    many new players played again within a week of their first day. "New" means not seen in the last 90 days."""
+    first, starts = {}, {}
+    for n, a, _ in sessions:
+        first[n] = min(first.get(n, a), a)
+        starts.setdefault(n, []).append(a)
+    lt = time.localtime(t_now)
+    monday = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - lt.tm_wday, 0, 0, 0, 0, 0, -1)))
+    out = []
+    for w in range(weeks - 1, -1, -1):
+        ws = int(time.mktime(time.localtime(monday - w * 7 * 86400)[:3] + (0, 0, 0, 0, 0, -1)))
+        we = ws + 7 * 86400
+        active = {n for n, a, b in sessions if a < we and b >= ws}
+        new = {n for n in active if ws <= first[n] < we}
+        out.append({"week": time.strftime("%Y-%m-%d", time.localtime(ws)), "active": len(active), "new": len(new),
+                    "returning": len(active) - len(new)})
+    lim = t_now - 30 * 86400
+    new30 = [n for n, f in first.items() if f >= lim]
+    seen30 = {n for n, a, b in sessions if b >= lim}
+    # came back: played again on a later day, within 7 days of the first time (only players first seen 7+ days ago)
+    judged = [n for n in new30 if first[n] <= t_now - 7 * 86400]
+    def back(n):
+        day_end = int(time.mktime(time.localtime(first[n])[:3] + (23, 59, 59, 0, 0, -1)))
+        return any(day_end < a <= first[n] + 7 * 86400 for a in starts[n])
+    came = [n for n in judged if back(n)]
+    return {"weeks": out, "new_30d": len(new30), "returning_30d": len(seen30 - set(new30)),
+            "came_back": len(came), "came_back_of": len(judged),
+            "came_back_pct": round(100 * len(came) / len(judged)) if judged else None}
+
+
 def analytics(max_players):
     t_now = now()
     since = t_now - 90 * 86400
@@ -4622,7 +4928,7 @@ def analytics(max_players):
             "avg_players": round(avg, 2),
             "busiest_hour": busiest,
         },
-        "days": days, "heatmap": heatmap, "hourly": hourly, "top": top,
+        "days": days, "heatmap": heatmap, "hourly": hourly, "top": top, "retention": retention(sessions, t_now),
         "recent": [{"name": n, "start": a, "end": b, "minutes": round((b - a) / 60)} for n, a, b in recent],
         "has_data": bool(evs),
     }
@@ -6483,6 +6789,45 @@ local HUD_JS = [==[(function (s) {
             }
           }
         }
+      } else if (s.k === "party") {
+        var title = { tag: "Infection", derby: "Demolition derby", koth: "King of the hill", hide: "Hide and seek" }[s.m] || "";
+        if (s.st === "join") {
+          H.row("l", H.t(title));
+          H.row("s", H.t("Starts in {}", H.clock(left)));
+        } else {
+          var role = { it: "IT", runner: "RUNNER", seek: "SEEKER", hider: "HIDER", "in": "STILL IN", out: "OUT", on: "KING OF THE HILL" }[s.role] || "";
+          H.box.className = (s.role === "it" || s.role === "seek") ? "robber" : s.role === "out" ? "out" : (s.role === "runner" || s.role === "hider") ? "cop" : "";
+          H.row("t", H.t(role));
+          if (s.role === "out") { H.row("s", H.t("You're out - watch the rest of the game")); }
+          else if (s.st === "head") {
+            if (s.m === "derby") {
+              H.row("l", H.t("Get ready"));
+              H.big.style.display = "block"; H.big.textContent = go > 0 ? String(Math.ceil(go)) : H.t("GO!");
+            } else if (s.m === "hide") {
+              H.row("l", H.t(s.role === "seek" ? "You start in {}" : "Hide! Seekers start in {}", H.clock(go)));
+            } else if (s.m === "tag") {
+              H.row("l", H.t(s.role === "it" ? "You start in {}" : "Head start: {} - get away!", H.clock(go)));
+            } else {
+              H.row("l", H.t("Points start in {}", H.clock(go)) + H.m());
+            }
+          } else {
+            var line = H.t("{} left", H.clock(left));
+            if (s.m === "tag") line += " · " + H.t(s.n === 1 ? "{} runner free" : "{} runners free", s.n);
+            if (s.m === "hide") line += " · " + H.t(s.n === 1 ? "{} hider left" : "{} hiders left", s.n);
+            if (s.m === "derby") line += " · " + H.t(s.n === 1 ? "{} car still in" : "{} cars still in", s.n);
+            H.row("l", line);
+            if (s.m === "derby" && s.still != null) H.row("s", H.t("Keep moving! Out in {} s", s.still));
+            if (s.m === "koth") {
+              H.row("s", H.t("You: {} points · Leader: {} ({})", s.me || 0, s.lead || "-", s.top || 0) + H.m());
+              H.row("s", H.t(s.hold === "me" ? "You hold the hill!" : s.hold === "many" ? "Contested - nobody scores" :
+                             s.hold === "other" ? "Someone else holds the hill" : "Nobody holds the hill"));
+              var kb = H.row("bar", ""), kf = document.createElement("i");
+              kf.style.width = Math.round(100 * Math.min(1, (s.me || 0) / (s.need || 60))) + "%";
+              kf.style.background = "#f5a524";
+              kb.appendChild(kf);
+            }
+          }
+        }
       }
       H.box.style.display = H.box.childNodes.length ? "block" : "none";
     };
@@ -6512,28 +6857,36 @@ local function pt(x)
   local a, b, c = tonumber(x[1]), tonumber(x[2]), tonumber(x[3])
   if a and b and c then return { a, b, c } end
 end
+local HUD_ROLES = { cop = true, robber = true, out = true, it = true, runner = true, seek = true, hider = true, ["in"] = true, on = true }
+local PARTY_MODES = { tag = true, derby = true, koth = true, hide = true }
+local HOLDS = { me = true, many = true, other = true, none = true }
 local function onHud(data)
   local ok, d = pcall(jsonDecode, data or "")
-  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr") then
+  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr" and d.k ~= "party") then
     hud, hudJson = nil, "null"
   else
     hud = { k = d.k, st = str(d.st, 12), track = str(d.track, 40), who = str(d.who, 40),
-      role = (d.role == "cop" or d.role == "robber" or d.role == "out") and d.role or nil,
+      role = HUD_ROLES[d.role] and d.role or nil, m = PARTY_MODES[d.m] and d.m or nil, lbl = d.lbl == "HILL" and "HILL" or nil,
+      hold = HOLDS[d.hold] and d.hold or nil, lead = str(d.lead, 40), n = num(d.n, 0, 999), still = num(d.still, 0, 60),
+      me = num(d.me, 0, 9999), top = num(d.top, 0, 9999),
       laps = num(d.laps, 1, 99), lap = num(d.lap, 1, 99), pos = num(d.pos, 0, 999), of = num(d.of, 0, 999),
       cpn = num(d.cpn, 0, 999), cps = num(d.cps, 0, 999), ms = num(d.ms, 0, 1e8), best = num(d.best, 0, 1e8),
-      left = num(d.left, 0, 7200), go = num(d.go, 0, 600), held = num(d.held, 0, 60), need = num(d.need, 1, 60),
+      left = num(d.left, 0, 7200), go = num(d.go, 0, 600), held = num(d.held, 0, 60), need = num(d.need, 1, 999),
       free = num(d.free, 0, 999), cops = num(d.cops, 0, 999), rad = num(d.rad, 1, 100), fin = d.fin == true, last = d.last == true,
       cp = pt(d.cp), cp2 = pt(d.cp2) }
     hudJson = jsonEncode(hud)
   end
   pushHud()
 end
+-- above a car: the words and the colour for each kind of tag the server sends
+local TAG_LOOK = { cop = { "COP", 30, 90, 230 }, robber = { "ROBBER", 215, 35, 35 }, it = { "IT", 215, 35, 35 },
+                   seek = { "SEEKER", 230, 120, 20 }, king = { "KING", 220, 160, 20 } }
 local function onTags(data)
   local ok, d = pcall(jsonDecode, data or "[]")
   tags = {}
   if ok and type(d) == "table" then
     for _, x in ipairs(d) do
-      if type(x) == "table" and type(x.v) == "string" and x.v:match("^%d+%-%d+$") and (x.r == "cop" or x.r == "robber") then
+      if type(x) == "table" and type(x.v) == "string" and x.v:match("^%d+%-%d+$") and TAG_LOOK[x.r] then
         tags[#tags + 1] = { v = x.v, r = x.r }
       end
     end
@@ -6570,7 +6923,7 @@ local function L(key, ...)
   end))
 end
 
-local COLORS = { next = { 1, 0.78, 0.1 }, fin = { 0.25, 1, 0.45 }, start = { 0.2, 0.75, 1 } }
+local COLORS = { next = { 1, 0.78, 0.1 }, fin = { 0.25, 1, 0.45 }, start = { 0.2, 0.75, 1 }, zone = { 1, 0.35, 0.85 } }
 local function drawMark(p, rgb, rad, strong, label)
   local base = vec3(p[1], p[2], p[3] - 0.6)
   local c = function(a) return ColorF(rgb[1], rgb[2], rgb[3], a) end
@@ -6587,8 +6940,8 @@ local function drawGames(dt)
   local mine = be:getPlayerVehicle(0)
   local myPos = mine and vec3(mine:getPosition())
   if hud and hud.cp then
-    local rgb = hud.cpn == 0 and COLORS.start or (hud.fin and COLORS.fin or COLORS.next)
-    local label = hud.cpn == 0 and L("START") or (hud.fin and L(hud.last and "FINISH" or "LAP") or L("CHECKPOINT {}", hud.cpn))
+    local rgb = hud.lbl and COLORS.zone or (hud.cpn == 0 and COLORS.start or (hud.fin and COLORS.fin or COLORS.next))
+    local label = hud.lbl and L(tostring(hud.lbl)) or (hud.cpn == 0 and L("START") or (hud.fin and L(hud.last and "FINISH" or "LAP") or L("CHECKPOINT {}", hud.cpn)))
     drawMark(hud.cp, rgb, hud.rad or 15, true, label)
     if hud.cp2 then drawMark(hud.cp2, COLORS.next, hud.rad or 15, false, nil) end
     distT = distT + (dt or 0)
@@ -6608,9 +6961,9 @@ local function drawGames(dt)
       if obj and not (MPVehicleGE.isOwn and MPVehicleGE.isOwn(gid)) then
         local pos = vec3(obj:getPosition()) + vec3(0, 0, 2.4)
         if not cam or (pos - cam):length() < 400 then
-          local cop = t.r == "cop"
-          debugDrawer:drawTextAdvanced(pos, String(L(cop and "COP" or "ROBBER")), ColorF(1, 1, 1, 1), true, false,
-            cop and ColorI(30, 90, 230, 230) or ColorI(215, 35, 35, 230))
+          local look = TAG_LOOK[t.r] or TAG_LOOK.robber
+          debugDrawer:drawTextAdvanced(pos, String(L(look[1])), ColorF(1, 1, 1, 1), true, false,
+            ColorI(look[2], look[3], look[4], 230))
         end
       end
     end
@@ -6855,6 +7208,11 @@ GAME_HUD_TEXT = (
     "You start in {}", "Head start: {} - get away!", "{} left", "{} robber free", "{} robbers free",
     "Stopping {} - {}/{} s", "{} is stopping you - drive away!", "GO!", "START", "FINISH", "LAP", "CHECKPOINT {}",
     "DRIFT", "DRIFT LOST", "Angle {}° · {} s",
+    "Infection", "Demolition derby", "King of the hill", "Hide and seek", "IT", "RUNNER", "SEEKER", "HIDER", "STILL IN",
+    "KING OF THE HILL", "KING", "HILL", "You're out - watch the rest of the game", "Hide! Seekers start in {}", "Points start in {}",
+    "{} runner free", "{} runners free", "{} hider left", "{} hiders left", "{} car still in", "{} cars still in",
+    "Keep moving! Out in {} s", "You: {} points · Leader: {} ({})", "You hold the hill!", "Contested - nobody scores",
+    "Someone else holds the hill", "Nobody holds the hill",
 )
 
 
@@ -9049,6 +9407,27 @@ def discord_leaderboard_embed(inst, what):
                      for i, r in enumerate(rows[:10])] if rounds else []
             if lines:
                 lines.append("_%d race%s so far_" % (rounds, "" if rounds == 1 else "s"))
+        elif what == "traps":
+            title = "Speed traps" + suffix
+            speeds = read_trap_speeds()
+            for t in read_traps()[:6]:
+                rows = speeds.get(t["id"], [])[:3]
+                if rows:
+                    lines.append("**%s**" % discord_escape(t["name"]))
+                    lines += ["%s %s - %d km/h" % (_medal(i), discord_escape(r["name"]), r["kmh"]) for i, r in enumerate(rows)]
+        elif what == "cnr":
+            title = "Cops and robbers - this season" + suffix
+            season = read_game_counts(season=True)
+            for key, label in (("busts", "Most busts"), ("escapes", "Most getaways")):
+                top = [r for r in sorted(season, key=lambda r: -r[key]) if r[key] > 0][:5]
+                if top:
+                    lines.append("**%s**" % label)
+                    lines += ["%s %s - %d" % (_medal(i), discord_escape(r["name"]), r[key]) for i, r in enumerate(top)]
+        elif what == "party":
+            title = "Party game wins - this season" + suffix
+            g = games_summary()
+            lines = ["%s **%s** - %d win%s" % (_medal(i), discord_escape(r["name"]), r["n"], "" if r["n"] == 1 else "s")
+                     for i, r in enumerate(g["party_board"])]
         elif what == "time":
             title = "Most played - last 30 days" + suffix
             lines = ["%s **%s** - %s" % (_medal(i), discord_escape(p["name"]), fmt_hours(p["seconds"])) for i, p in enumerate(playtime_top(inst))]
@@ -9446,7 +9825,11 @@ class DiscordBot:
             {"name": "leaderboard", "description": "The best lap times, drifts, championship or most played", "type": 1, "contexts": [0],
              "options": [{"type": 3, "name": "what", "description": "Which leaderboard", "required": True,
                           "choices": [{"name": "lap times", "value": "laps"}, {"name": "drift", "value": "drift"},
-                                      {"name": "championship", "value": "champ"}, {"name": "most played", "value": "time"}]}] + opts},
+                                      {"name": "championship", "value": "champ"}, {"name": "most played", "value": "time"},
+                                      {"name": "speed traps", "value": "traps"}, {"name": "cops and robbers", "value": "cnr"},
+                                      {"name": "party games", "value": "party"}]}] + opts},
+            {"name": "results", "description": "The results of the latest race, cops and robbers or party game", "type": 1,
+             "contexts": [0], "options": opts},
             {"name": "join", "description": "Open the server so you can join (it closes again once nobody plays)", "type": 1,
              "contexts": [0], "options": opts},
             {"name": "sleep", "description": "Put the server computer to sleep to save power (/start wakes it up)",
@@ -9521,6 +9904,19 @@ class DiscordBot:
                 discord_api("POST", cb, body={"type": 5})
                 return discord_api("PATCH", edit, body={"embeds": [discord_leaderboard_embed(inst, str(opts.get("what") or "laps"))],
                                                         "allowed_mentions": {"parse": []}})
+            if name == "results":
+                with LOCK:
+                    inst = INSTANCES.get(str(opts.get("server") or "main")) or INSTANCES["main"]
+                discord_api("POST", cb, body={"type": 5})
+                here = I().id
+                use_server(inst.id)
+                try:
+                    cards = recent_result_cards(now() - 120 * 86400, 1)
+                finally:
+                    use_server(here)
+                body = {"embeds": [result_embed(cards[-1], inst.name if len(INSTANCES) > 1 else "")]} if cards else \
+                    {"content": "No race, chase or party game has finished yet."}
+                return discord_api("PATCH", edit, body=dict(body, allowed_mentions={"parse": []}))
             if name in ("link", "unlink"):
                 user = member.get("user") or {}
                 msg = (self.do_link(uid, user.get("username") or who, member.get("roles") or [], str(opts.get("code") or ""))
@@ -9763,7 +10159,7 @@ VIEWER_WRITE = {"/api/logout", "/api/notifications/read", "/api/logs/explain", "
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
                "/api/pi", "/api/machines", "/api/gdrive"}
-ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
+ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
 
 
@@ -9856,7 +10252,7 @@ _PG_EXACT = {
     "/api/players/act": "players", "/api/players/clear": "players", "/api/bans/add": "players", "/api/bans/remove": "players",
     "/api/allowlist": "players", "/api/discordgate": "players", "/api/discordgate/unlink": "players", "/api/chat": "players", "/api/reports": "players", "/api/reports/close": "players",
     "/api/players/profile": "players", "/api/players/note": "players", "/api/laps": "config",
-    "/api/games": "config", "/api/recap": "config",
+    "/api/games": "config", "/api/recap": "config", "/api/overlay": "config",
     "/api/server/action": "server", "/api/maintenance": "server", "/api/restarts": "server",
     "/api/map": "map", "/api/rotation": "map", "/api/mapvote": "map", "/api/events": "map", "/api/events/stop": "map",
     "/api/modbrowser/install": "mods", "/api/modpack/code": "mods", "/api/modpack": "mods",
@@ -10347,7 +10743,7 @@ ACTION_LABELS = {
     "/api/timed": "Changed timed announcements", "/api/tools": "Changed the in-game tools (/tp, /repair)", "/api/vehicles": "Changed the vehicle rules", "/api/vehicles/preset": "Vehicle rules preset: {preset}", "/api/vehicles/block": "Blocked/allowed vehicle {jbm}", "/api/plugins/install": "Installed a server plugin", "/api/plugins/toggle": "Turned a server plugin on/off: {id}", "/api/plugins/remove": "Removed the server plugin {id}", "/api/modpack/code": "Installed mods from a mod pack code", "/api/mods/light": "Light mode for map mods: {on}", "/api/maintenance": "Maintenance mode {state}", "/api/preset": "Applied the preset {preset}", "/api/servers/clone": "Cloned a server",
     "/api/config/restore": "Restored an older config", "/api/statuspage": "Changed the status page", "/api/joinalerts": "Changed join alerts",
     "/api/laps": "Lap times: {action}", "/api/players/note": "Wrote a note about {name}",
-    "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap",
+    "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap", "/api/overlay": "Changed the stream overlay link",
     "/api/updates/install": "Installed a BeamMP update", "/api/duckdns": "Changed DuckDNS", "/api/integrations": "Changed notification integrations",
 }
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
@@ -11714,6 +12110,26 @@ class App:
         if r and broadcast(r[0], r[1]):
             set_server_meta(inst.id, recap_last=now())
 
+    def _results_tick(self, inst):
+        """Post a results card to Discord for every race, chase and party game that finished since the last look."""
+        if not results_post_cfg(inst)["on"] or not webhook_parts()[0]:
+            return
+        seen = inst.meta.get("results_seen")
+        t = now()
+        if not isinstance(seen, int) or seen > t:
+            set_server_meta(inst.id, results_seen=t)      # turned on just now: only what finishes from here on
+            return
+        cards = [c for c in recent_result_cards(seen + 1, 5) if c["t"] > seen]
+        if not cards:
+            return
+        set_server_meta(inst.id, results_seen=max(c["t"] for c in cards))
+        name = inst.name if len(INSTANCES) > 1 else ""
+        for c in cards:
+            try:
+                webhook_call("POST", body={"username": "BeamMP results", "embeds": [result_embed(c, name)], "allowed_mentions": {"parse": []}})
+            except Exception as e:
+                sys.stderr.write("results card: %s\n" % short_err(e))
+
     def _bridge_flag(self, inst, S):
         want = "on" if (self.settings.get("discord_bridge") and
                         (self.settings.get("discord_bridge_server") or "main") == inst.id and webhook_parts()[0]) else "off"
@@ -11752,6 +12168,10 @@ class App:
             self._recap_tick(inst)
         except Exception as e:
             sys.stderr.write("weekly recap %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            self._results_tick(inst)
+        except Exception as e:
+            sys.stderr.write("results cards %s: %s\n" % (inst.id, short_err(e)))
         try:
             self._rotation_tick(inst, S)
         except Exception as e:
@@ -12330,6 +12750,8 @@ class Handler(BaseHTTPRequestHandler):
                 return getattr(self, "api_" + path[5:].replace("/", "_"))(q)
             if method in ("GET", "HEAD") and path in ("/status", "/status.json"):
                 return self.status_page(path)
+            if method in ("GET", "HEAD") and path.startswith("/overlay/"):
+                return self.overlay_page(path)
             if not path.startswith("/api/"):
                 return self.fail(404, "not found")
             sess = self.authed(method != "GET")
@@ -12435,6 +12857,21 @@ class Handler(BaseHTTPRequestHandler):
                "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; "
                "frame-ancestors 'none'; base-uri 'none'") % nonce
         self.send(200, html_.encode(), "text/html", {"Content-Security-Policy": csp})
+
+    def overlay_page(self, path):
+        key = path[len("/overlay/"):]
+        js = key.endswith(".json")
+        inst = overlay_server(key[:-5] if js else key)
+        if not inst:
+            return self.send(404, "This overlay link doesn't work any more - copy the new one from the Games page.", "text/plain")
+        if js:
+            use_server(inst.id)
+            return self.send(200, overlay_data(), extra={"Cache-Control": "no-store"})
+        nonce = secrets.token_urlsafe(16)
+        self.send(200, OVERLAY_HTML.replace("__NONCE__", nonce).encode(), "text/html",
+                  {"Content-Security-Policy": "default-src 'none'; script-src 'nonce-%s'; style-src 'unsafe-inline'; connect-src 'self'; "
+                                              "frame-ancestors 'none'; base-uri 'none'; form-action 'none'" % nonce,
+                   "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     def status_page(self, path):
         if not APP.settings.get("statuspage_on"):
@@ -13569,7 +14006,7 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["champ_name"] = re.sub(r"[\x00-\x1f]", "", str(b["champ_name"] or "")).strip()[:60]
             if cfg["champ"] and not cfg["champ_started"]:
                 cfg["champ_started"] = now()
-            for k in ("race_who", "cnr_who"):
+            for k in ("race_who", "cnr_who", "party_who"):
                 if k in b:
                     if b[k] not in ("everyone", "admins"):
                         return self.fail(400, "Pick who can start games from the list")
@@ -13578,7 +14015,8 @@ class Handler(BaseHTTPRequestHandler):
                 if b["cnr_busted"] not in ("out", "cop"):
                     return self.fail(400, "Pick what happens to a busted robber from the list")
                 cfg["cnr_busted"] = b["cnr_busted"]
-            for k, allowed in (("cnr_minutes", CNR_MINUTES), ("cnr_catch", CNR_CATCH), ("cnr_hold", CNR_HOLD)):
+            for k, allowed in (("cnr_minutes", CNR_MINUTES), ("cnr_catch", CNR_CATCH), ("cnr_hold", CNR_HOLD),
+                               ("party_minutes", PARTY_MINUTES)):
                 if k in b:
                     try:
                         v = int(b[k])
@@ -13589,6 +14027,23 @@ class Handler(BaseHTTPRequestHandler):
                     cfg[k] = v
             write_games_cfg(cfg)
             return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." + self._games_mod_note()})
+        if act == "results_post":
+            on = bool(b.get("on"))
+            set_server_meta(I().id, results_post={"on": on}, results_seen=now())
+            if on and not webhook_parts()[0]:
+                return self.send(200, {"ok": True, "note": "Saved - add the Discord webhook under Settings -> Notifications so the cards have somewhere to go."})
+            return self.send(200, {"ok": True, "note": "Saved - every race, chase and party game now gets a results card in Discord." if on
+                                   else "Saved - no more results cards in Discord."})
+        if act == "results_test":
+            cards = recent_result_cards(now() - 120 * 86400, 1)
+            if not cards:
+                return self.fail(400, "No game has finished yet - play one first")
+            try:
+                webhook_call("POST", body={"username": "BeamMP results", "embeds": [result_embed(cards[-1], I().name if len(INSTANCES) > 1 else "")],
+                                           "allowed_mentions": {"parse": []}})
+            except Exception as e:
+                return self.fail(400, "Discord didn't take it: %s" % short_err(e))
+            return self.send(200, {"ok": True, "note": "Posted the latest results card to Discord."})
         if act in ("champ_new", "champ_end"):
             cfg = read_games_cfg()
             winner = end_champ(cfg)
@@ -13633,6 +14088,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Unknown action")
         write_trap_speeds(speeds)
         self.send(200, {"ok": True, "note": note})
+
+    def get_overlay(self, q):
+        key = overlay_key()
+        self.send(200, {"on": bool(key), "path": ("/overlay/" + key) if key else ""})
+
+    def post_overlay(self, q):
+        b = self.body_json()
+        if b.get("action") == "off":
+            set_server_meta(I().id, overlay={"key": ""})
+            return self.send(200, {"ok": True, "note": "The overlay link is off - the old one stops working.", "on": False, "path": ""})
+        key = secrets.token_urlsafe(24)
+        set_server_meta(I().id, overlay={"key": key})
+        self.send(200, {"ok": True, "note": "New overlay link made - the old one stops working.", "on": True, "path": "/overlay/" + key})
 
     def get_livemap(self, q):
         self.send(200, live_map())
