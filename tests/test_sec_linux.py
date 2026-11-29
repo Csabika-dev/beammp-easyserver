@@ -124,7 +124,10 @@ class FirewallPorts(unittest.TestCase):
                 "   0: 00000000:7922 00000000:0000 0A 00000000:00000000 00:00000000 00000000   %d        0 111 1\n"
                 "   1: 0100007F:1538 00000000:0000 0A 00000000:00000000 00:00000000 00000000   113        0 222 1\n"
                 "   2: 0100007F:9999 0100007F:8888 01 00000000:00000000 00:00000000 00000000   %d        0 333 1\n")
-        uid = C.pwd.getpwnam("beammp-dash").pw_uid if hasattr(C.pwd, "getpwnam") else 998
+        try:
+            uid = C.pwd.getpwnam("beammp-dash").pw_uid
+        except (AttributeError, KeyError):     # not installed here (a developer's PC, the test runner)
+            uid = 998
         real_open = open
 
         def fake_open(name, *a, **kw):

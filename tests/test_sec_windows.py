@@ -46,9 +46,23 @@ def function_text(src, name):
         i += 1
 
 
+def _elevated():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+ELEVATED = WIN and _elevated()
+
+
 def ps(script, *args, timeout=120):
+    # started from PowerShell 7 (GitHub's Windows runner), the module path points at PowerShell 7's modules,
+    # which Windows PowerShell 5.1 can't load (Get-Acl fails): let it use its own
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script] + list(args),
-                       capture_output=True, text=True, timeout=timeout)
+                       capture_output=True, text=True, timeout=timeout, env=env)
     return r
 
 
@@ -122,6 +136,10 @@ class FolderPermissions(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def run_ps(self, body, before=""):
+        if ELEVATED and "Use-Stranger" in body:
+            # an elevated account's new files belong to Administrators, who are always trusted: the
+            # "another account" stand-in only works for a normal user (as on a developer's PC)
+            self.skipTest("needs a normal (not elevated) account")
         script = os.path.join(self.tmp, "t.ps1")
         with open(script, "w", encoding="ascii") as f:
             f.write("param($Install, $Work)\n" + before + LOADER + body)
