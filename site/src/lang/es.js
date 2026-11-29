@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.18": [
+      ["Actualizaciones automáticas", "EasyServer ahora puede actualizarse solo por la noche, cuando nadie juega. Está apagado hasta que el dueño lo activa, y la versión anterior vuelve si la nueva no arranca."],
+      ["Correcciones de seguridad", "Una revisión de seguridad completa encontró 27 problemas, dos de ellos graves. Todos están corregidos, así que actualiza."],
+      ["Emparejamiento más seguro", "Antes de que tu contraseña vaya a otro ordenador, el panel muestra su huella para que compruebes que de verdad es el tuyo."],
+    ],
     "1.17": [
       ["Juegos de fiesta", "Infección, derbi de demolición, rey de la colina y escondite como juegos de chat, con resultados, victorias de temporada e insignias nuevas."],
       ["Resultados y overlay para streaming", "Después de cada partida llega una tarjeta de resultados a tu Discord, y un enlace muestra carreras y juegos en directo en OBS o Streamlabs."],

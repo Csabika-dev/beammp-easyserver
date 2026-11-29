@@ -68,7 +68,7 @@ class RequiredUpdate(unittest.TestCase):
         D.APP.notifier.items.remove(mark)
         warns = [x for x in new if "Required update" in str(x.get("title"))]
         self.assertEqual(len(warns), 1, new)
-        self.assertEqual(warns[0].get("level", warns[0].get("severity")), "warn", warns[0])
+        self.assertEqual(warns[0].get("level", warns[0].get("severity")), "warning", warns[0])
 
     def test_up_to_date_shows_nothing(self):
         r = self.check((D.EASY_VERSION, ""))

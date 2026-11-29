@@ -1,5 +1,6 @@
 // Dashboard pages written in React. Each gets `reload` (bumped when the page should load again).
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import * as L from "./legacy.js";
 import { cacheGet, cachedApi, Empty, PageWait, Skel } from "./ui.jsx";
 import { AllComputers, RaspberryPi, canSetUpPi } from "./pi.jsx";
@@ -32,9 +33,66 @@ const Pill = ({ ok, yes, no }) => <span className={"pill " + (ok ? "good" : "war
 
 /* ------------------------------------------------------------------ Updates */
 const isNew = (a, b) => { if (!a || !b) return false; const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; };
+// EasyServer updating itself. The quiet window is 3 hours long, starting at the hour the owner picked.
+const hh = h => String(((h % 24) + 24) % 24).padStart(2, "0") + ":00";
+const AUTO_OFF = {
+  rolling: "Automatic updates only install Stable versions. Switch to Stable to use them.",
+  mac: "Not available on Mac yet. Run the Mac install command again to update.",
+  old_installer: "Run the installer once more to turn this on (one time only).",
+  needs_installer: "This update needs admin rights. Run Update-BeamMP-Server.bat (Linux: the install command).",
+};
+// why an update didn't go through, in plain words (anything else shows the short code the updater gave)
+const EASY_WHY = {
+  players_online: "someone was playing", busy: "something else was running", network: "no internet connection",
+  timeout: "it took too long", needs_installer: "it needs admin rights", too_soon: "it was tried a moment ago",
+  wrong_version: "a newer version came out meanwhile", incomplete: "it was interrupted",
+};
+// Start installing EasyServer version v now (owner only - the dashboard checks that itself). True when it started.
+export async function easyInstall(v, retry) {
+  if (!confirm(`Install EasyServer ${v} now? The dashboard restarts (about 1 minute). Nobody may be playing.`)) return false;
+  try { await L.api("/api/updates/easyinstall", { json: retry ? { version: v, retry: true } : { version: v } }); L.toast(`Installing EasyServer ${v}…`, 6000); return true; }
+  catch (e) { L.toast(e.message, 8000); return false; }
+}
+
+// The owner reads what can go wrong and ticks the box; only then is "Turn on" sent (with ack).
+function AutoRisk({ close, done }) {
+  const [sure, setSure] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { const k = e => { if (e.key === "Escape") close(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
+  const go = async () => {
+    setBusy(true);
+    try { await L.api("/api/updates/auto", { json: { on: true, ack: true } }); L.toast("Automatic updates are on"); done(); }
+    catch (e) { L.toast(e.message, 8000); setBusy(false); }
+  };
+  return createPortal(<div className="rv-back" role="dialog" aria-modal="true" aria-labelledby="auto-title" onClick={e => { if (e.target === e.currentTarget) close(); }}><div className="rv">
+    <h2 id="auto-title" style={{ marginTop: 0 }}>Turn on automatic updates?</h2>
+    <p>EasyServer will install new Stable versions by itself, without asking you first.</p>
+    <ul className="lic-list">
+      <li>{"A new version can have bugs. If the dashboard doesn't start, the old version comes back by itself, but some bugs only show up later."}</li>
+      <li>{"The dashboard restarts for about a minute. It never updates while someone is playing."}</li>
+      <li>{"Updates come only from the official EasyServer releases on GitHub and are checked on download. If that project were ever taken over, a bad update could reach your PC automatically. (Linux: the updater runs as root.)"}</li>
+      <li>{"Updates that need admin rights are never installed automatically. You get a message instead."}</li>
+    </ul>
+    <p className="small muted">You can turn this off at any time.</p>
+    <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: "wrap" }}>
+      <label className="row" style={{ gap: 8, cursor: "pointer" }}><input type="checkbox" checked={sure} onChange={e => setSure(e.target.checked)} autoFocus /><b>I understand</b></label>
+      <span className="spacer" />
+      <button className="btn ghost" onClick={close}>Cancel</button>
+      <button className="btn primary" disabled={!sure || busy} onClick={go}>Turn on</button>
+    </div>
+  </div></div>, document.body);
+}
+
 export function Updates({ reload }) {
   const [d, err, retry] = useApi("/api/updates", reload);
   const [busy, setBusy] = useState("");
+  const [risk, setRisk] = useState(false);
+  // while EasyServer installs itself: keep asking how it went (the dashboard is away for a minute in between),
+  // and when the new version is in, load the page again so the new dashboard is the one on screen
+  const pending = !!(d && d.auto && d.auto.pending), was = useRef(false);
+  useEffect(() => {
+    if (pending) { was.current = true; const t = setInterval(retry, 4000); return () => clearInterval(t); }
+    if (was.current) { was.current = false; if (((d.auto || {}).last || {}).result === "ok") location.reload(); }
+  }, [pending]);
   if (!d) return <Wait err={err} retry={retry} />;
   const srvNew = isNew(d.latest, d.installed), esNew = isNew(d.easy_latest, d.easy_installed), exp = d.channel === "experimental";
   const chan = c => async () => { try { await L.api("/api/updates/check", { json: { channel: c } }); L.toast(c === "stable" ? "Stable versions only" : "You'll hear about newer versions too"); } catch (e) { L.toast(e.message); } L.bridge.show("updates"); };
@@ -45,6 +103,30 @@ export function Updates({ reload }) {
     try { const r = await L.api("/api/updates/install", { method: "POST" }); L.toast("Updated to " + (r.installed || "the newest version")); } catch (e) { L.toast(e.message); }
     setBusy(""); L.bridge.show("updates");
   };
+  // --- EasyServer installing its own updates (a dashboard older than 1.18 sends no "auto": then none of this shows)
+  const au = d.auto, last = (au && au.last) || null;
+  const autoWhy = !au ? "" : !au.owner ? "Only the owner can change this." : (AUTO_OFF[au.reason] || "");
+  const canInstall = !!au && au.owner && au.supported && !au.pending;
+  const setAuto = async body => { try { await L.api("/api/updates/auto", { json: body }); } catch (e) { L.toast(e.message, 8000); } retry(); };
+  const flipAuto = () => { if (!au.on) setRisk(true); else if (confirm("Turn off automatic EasyServer updates?")) setAuto({ on: false }); };
+  const esInstall = async (v, again) => { setBusy("easy"); await easyInstall(v, again); setBusy(""); retry(); };
+  const tryAgain = v => canInstall && <>{" "}<button className="btn sm" disabled={busy === "easy"} onClick={() => esInstall(v, true)}>Try again</button></>;
+  const stuck = last && last.result !== "ok" && esNew && last.to === d.easy_latest;   // the newest version was tried and didn't go in
+  // each sentence is one piece of text with the values filled in, so it can be translated as a whole
+  const from = (last && last.from) || d.easy_installed, to = last ? last.to : "", newest = d.easy_latest;
+  const why = last ? EASY_WHY[last.result === "incomplete" ? "incomplete" : last.code] || last.code || last.result : "";
+  const t0 = au ? hh(au.hour) : "", t1 = au ? hh(au.hour + 3) : "", soak = au && au.soak_until ? L.fmtTime(au.soak_until) : "", done = last ? L.fmtTime(last.at) : "";
+  const doing = au && au.pending ? au.pending.version : "", was0 = (last && last.from) || "?";
+  const status = !au ? null
+    : au.pending ? `Installing EasyServer ${doing}…`
+    : stuck ? (last.result === "rolled_back"
+      ? <>{`${to} did not start, so EasyServer went back to ${from}.`}{tryAgain(to)}</>
+      : <>{`Update to ${to} failed (${why}). Still on ${from}.`}{tryAgain(to)}</>)
+    : esNew && au.on && au.supported ? (soak
+      ? `Next: ${newest}, after ${soak} (waiting 2 days after release).`
+      : `Next: ${newest}, tonight between ${t0} and ${t1} if nobody is playing.`)
+    : last && last.result === "ok" && to ? (last.trigger === "auto" ? `Last automatic update: ${was0} → ${to}, done ${done}.` : `Last update: ${was0} → ${to}, done ${done}.`)
+    : null;
   const Stat = ({ label, v }) => <div className="stat"><div className="label">{label}</div><div className="value">{v || "?"}</div></div>;
   const note = !d.paid
     ? (exp ? "You hear about the Rolling release too: the newest features as soon as they're made. They may have bugs - if something breaks, install the newest Stable over it (settings and mods stay)." : "Tested versions only. Pick Rolling to get the newest features as soon as they're made (may have bugs).")
@@ -64,7 +146,8 @@ export function Updates({ reload }) {
       <div className="card"><h2>BeamMP EasyServer (this dashboard)</h2>
         <div className="row"><Stat label="Installed" v={d.easy_installed} /><span className="spacer" /><Stat label="Newest" v={d.easy_latest} /></div>
         <p><Pill ok={!esNew} yes="Up to date" no="Update available" /></p>
-        {esNew && <p className="small">Download it from <a href={`https://github.com/${d.repo}/releases/latest`} target="_blank" rel="noopener noreferrer">GitHub</a> and run the installer again - your settings and mods are kept.</p>}
+        {esNew && canInstall && <p><button className="btn primary" disabled={busy === "easy"} onClick={() => esInstall(d.easy_latest)}>{`Install ${newest} now`}</button></p>}
+        {esNew && !canInstall && !(au && au.pending) && <p className="small">Download it from <a href={`https://github.com/${d.repo}/releases/latest`} target="_blank" rel="noopener noreferrer">GitHub</a> and run the installer again - your settings and mods are kept.</p>}
         {d.easy_early && <div className="banner" style={{ margin: "8px 0" }}><span className="small"><b>{(exp ? (d.paid ? "Experimental" : "Rolling release") : "Early access") + " " + d.easy_early}</b> is out. <a href={d.easy_early_url || `https://github.com/${d.repo}/releases`} target="_blank" rel="noopener noreferrer">Download it</a> and run the installer again.</span></div>}
         <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 6 }}><span className="small"><b>Version:</b></span>
           <button className={"btn sm" + (exp ? "" : " on")} onClick={chan("stable")}>Stable</button>
@@ -73,8 +156,18 @@ export function Updates({ reload }) {
             : <button className={"btn sm" + (exp ? " on" : "")} onClick={chan("experimental")}>Rolling</button>}
         </div>
         <p className="small muted" style={{ margin: "6px 0 0" }}>{note}</p>
+        {au && <div style={{ marginTop: 12, borderTop: "1px solid var(--line)" }}>
+          <label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!au.on} disabled={!au.owner || (!au.on && !au.supported)} onChange={flipAuto} />
+            <span><b>Install EasyServer updates automatically</b>{autoWhy && <small>{autoWhy}</small>}</span></label>
+          <p className="small muted" style={{ margin: 0 }}>{"Only Stable versions, at least 2 days after release. Installed between "}
+            <select value={au.hour} disabled={!au.owner} aria-label="Start of the quiet hours" style={{ width: "auto", padding: "2px 6px" }} onChange={e => setAuto({ hour: +e.target.value })}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
+            {` and ${t1} when nobody is playing.`}</p>
+          {status && <p className="small" style={{ margin: "8px 0 0" }}>{status}</p>}
+        </div>}
       </div>
     </div>
+    {risk && <AutoRisk close={() => setRisk(false)} done={() => { setRisk(false); retry(); }} />}
   </>);
 }
 

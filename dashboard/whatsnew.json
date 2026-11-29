@@ -1,115 +1,95 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.17",
+ "version": "1.18",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.17",
+   "title": "New in 1.18",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Party games",
-     "Infection, demolition derby, king of the hill and hide and seek as chat games, with results, season wins and new badges."
+     "Automatic updates",
+     "EasyServer can now update itself at night when nobody is playing. It is off until the owner turns it on, and the old version comes back if the new one doesn't start."
     ],
     [
-     "Results and stream overlay",
-     "A results card goes to your Discord after every game, and a link shows races and games live in OBS or Streamlabs."
+     "Security fixes",
+     "A full security review found 27 problems, two of them serious. All are fixed, so please update."
     ],
     [
-     "Six new languages",
-     "The dashboard now also speaks French, Brazilian Portuguese, Turkish, Russian, Czech and Italian."
-    ],
-    [
-     "New license",
-     "EasyServer is now GPL-3.0. It stays free and open source, and changed copies have to stay open source too."
+     "Safer pairing",
+     "Before your password goes to another computer, the dashboard shows that computer's fingerprint so you can check it is really yours."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.17",
+   "title": "Neu in 1.18",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Partyspiele",
-     "Infektion, Demolition Derby, King of the Hill und Verstecken als Chat-Spiele, mit Ergebnissen, Saisonsiegen und neuen Abzeichen."
+     "Automatische Updates",
+     "EasyServer kann sich jetzt nachts selbst aktualisieren, wenn niemand spielt. Das ist aus, bis der Besitzer es einschaltet, und die alte Version kommt zurück, wenn die neue nicht startet."
     ],
     [
-     "Ergebnisse und Stream-Overlay",
-     "Nach jedem Spiel geht eine Ergebniskarte in deinen Discord, und ein Link zeigt Rennen und Spiele live in OBS oder Streamlabs."
+     "Sicherheitskorrekturen",
+     "Eine vollständige Sicherheitsprüfung hat 27 Probleme gefunden, zwei davon ernst. Alle sind behoben, bitte aktualisiere."
     ],
     [
-     "Sechs neue Sprachen",
-     "Das Dashboard spricht jetzt auch Französisch, brasilianisches Portugiesisch, Türkisch, Russisch, Tschechisch und Italienisch."
-    ],
-    [
-     "Neue Lizenz",
-     "EasyServer steht jetzt unter der GPL-3.0. Es bleibt kostenlos und Open Source, und geänderte Kopien müssen auch Open Source bleiben."
+     "Sichereres Koppeln",
+     "Bevor dein Passwort an einen anderen Computer geht, zeigt das Dashboard dessen Fingerabdruck, damit du prüfen kannst, dass es wirklich deiner ist."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.17",
+   "title": "Novedades de 1.18",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Juegos de fiesta",
-     "Infección, derbi de demolición, rey de la colina y escondite como juegos de chat, con resultados, victorias de temporada e insignias nuevas."
+     "Actualizaciones automáticas",
+     "EasyServer ahora puede actualizarse solo por la noche, cuando nadie juega. Está apagado hasta que el dueño lo activa, y la versión anterior vuelve si la nueva no arranca."
     ],
     [
-     "Resultados y overlay para streaming",
-     "Después de cada partida llega una tarjeta de resultados a tu Discord, y un enlace muestra carreras y juegos en directo en OBS o Streamlabs."
+     "Correcciones de seguridad",
+     "Una revisión de seguridad completa encontró 27 problemas, dos de ellos graves. Todos están corregidos, así que actualiza."
     ],
     [
-     "Seis idiomas nuevos",
-     "El panel ahora también habla francés, portugués de Brasil, turco, ruso, checo e italiano."
-    ],
-    [
-     "Nueva licencia",
-     "EasyServer ahora usa la GPL-3.0. Sigue siendo gratis y de código abierto, y las copias modificadas también tienen que seguir siéndolo."
+     "Emparejamiento más seguro",
+     "Antes de que tu contraseña vaya a otro ordenador, el panel muestra su huella para que compruebes que de verdad es el tuyo."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.17 újdonságai",
+   "title": "Az 1.18 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Partijátékok",
-     "Fertőzés, demolition derby, a domb ura és bújócska chates játékként, eredményekkel, szezongyőzelmekkel és új jelvényekkel."
+     "Automatikus frissítések",
+     "Az EasyServer mostantól magától is frissülhet éjszaka, amikor senki sem játszik. Ki van kapcsolva, amíg a tulajdonos be nem kapcsolja, és a régi verzió visszajön, ha az új nem indul el."
     ],
     [
-     "Eredmények és stream overlay",
-     "Minden játék után eredménykártya megy a Discordodra, egy link pedig élőben mutatja a versenyeket és játékokat OBS-ben vagy Streamlabsben."
+     "Biztonsági javítások",
+     "Egy teljes biztonsági átvizsgálás 27 hibát talált, kettő közülük súlyos. Mindet kijavítottuk, ezért kérjük, frissíts."
     ],
     [
-     "Hat új nyelv",
-     "A vezérlőpult mostantól franciául, brazil portugálul, törökül, oroszul, csehül és olaszul is beszél."
-    ],
-    [
-     "Új licenc",
-     "Az EasyServer mostantól GPL-3.0 licencű. Ingyenes és nyílt forráskódú marad, és a módosított példányoknak is nyílt forráskódúnak kell maradniuk."
+     "Biztonságosabb párosítás",
+     "Mielőtt a jelszavad egy másik számítógépre menne, a vezérlőpult megmutatja annak ujjlenyomatát, hogy ellenőrizhesd: tényleg a tiéd."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.17",
+   "title": "Nowości w 1.18",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Gry imprezowe",
-     "Infekcja, derby zniszczenia, król wzgórza i zabawa w chowanego jako gry na czacie, z wynikami, zwycięstwami w sezonie i nowymi odznakami."
+     "Automatyczne aktualizacje",
+     "EasyServer może teraz sam się aktualizować w nocy, gdy nikt nie gra. Jest to wyłączone, dopóki właściciel tego nie włączy, a stara wersja wraca, jeśli nowa się nie uruchomi."
     ],
     [
-     "Wyniki i nakładka do streamów",
-     "Po każdej grze na twój Discord trafia karta z wynikami, a link pokazuje wyścigi i gry na żywo w OBS lub Streamlabs."
+     "Poprawki bezpieczeństwa",
+     "Pełny przegląd bezpieczeństwa znalazł 27 problemów, w tym dwa poważne. Wszystkie są naprawione, więc zaktualizuj."
     ],
     [
-     "Sześć nowych języków",
-     "Panel mówi teraz także po francusku, portugalsku (Brazylia), turecku, rosyjsku, czesku i włosku."
-    ],
-    [
-     "Nowa licencja",
-     "EasyServer jest teraz na licencji GPL-3.0. Pozostaje darmowy i otwartoźródłowy, a zmienione kopie też muszą takie pozostać."
+     "Bezpieczniejsze parowanie",
+     "Zanim twoje hasło trafi na inny komputer, panel pokazuje jego odcisk, żebyś mógł sprawdzić, że to naprawdę twój."
     ]
    ]
   }

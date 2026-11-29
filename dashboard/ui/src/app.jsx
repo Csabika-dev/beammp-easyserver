@@ -3,7 +3,7 @@
 // helpers in legacy.js reach the app through `bridge`.
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { Logs, Notifications, Servers, Updates } from "./pages.jsx";
+import { Logs, Notifications, Servers, Updates, easyInstall } from "./pages.jsx";
 import { Health } from "./health.jsx";
 import { Players } from "./players.jsx";
 import { Mods } from "./mods.jsx";
@@ -196,12 +196,27 @@ function SecurityBar() {
 function RequiredBar() {
   const need = S().SESSION.easy_required;
   if (!need || !need.version) return null;
+  // Automatic updates are on and nothing went wrong so far: it installs itself in tonight's quiet hours
+  // (a required update doesn't wait the two days). The owner can also start it right away.
+  const au = S().SESSION.easy_auto, owner = (S().SESSION.role || "owner") === "owner";
+  const auto = !!(au && au.on && au.next_window && (!au.last_result || au.last_result === "ok"));
+  const h = auto ? new Date(au.next_window * 1000).getHours() : 0, hh = x => String(x % 24).padStart(2, "0") + ":00";
+  const ver = need.version, t0 = hh(h), t1 = hh(h + 3);
+  const now = async () => {
+    let u = null;
+    try { u = await L.api("/api/updates"); } catch (e) {}
+    const v = u && u.auto && u.auto.supported && !u.auto.pending && u.easy_latest;
+    if (v) await easyInstall(v);
+    L.bridge.show("updates");
+  };
   return (
     <div className="secbar" role="alert"><div style={{ flex: 1 }}>
       <b>{"Required update: EasyServer " + need.version}</b>
       {need.why && <div className="small">{need.why}</div>}
-      <div className="small">{"You have " + S().SESSION.version + ". Please update as soon as you can."}</div>
-    </div><button className="btn sm" onClick={() => L.bridge.show("updates")}>How to update</button></div>
+      <div className="small">{auto ? `Required update ${ver}: installs automatically tonight between ${t0} and ${t1}.`
+        : "You have " + S().SESSION.version + ". Please update as soon as you can."}</div>
+    </div>{auto && owner ? <button className="btn sm" onClick={now}>Install now</button>
+      : <button className="btn sm" onClick={() => L.bridge.show("updates")}>How to update</button>}</div>
   );
 }
 

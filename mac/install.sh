@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.17.0"
+EASY_VERSION="1.18.0"
 BRANCH="main"            # the stable branch sets this to "stable"
 REPO_RAW="https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/$BRANCH"
 VM="easyserver"
@@ -68,7 +68,9 @@ mac_ip() {  # this Mac's address on the home network (Ethernet or Wi-Fi, whichev
 vm_status() { limactl list --format '{{.Status}}' "$VM" 2>/dev/null || true; }
 game_port() {  # the port from the server's config inside the VM (falls back to 30814)
   local p
-  p=$(limactl shell --workdir / "$VM" -- sudo cat /opt/beammp-server/ServerConfig.toml 2>/dev/null </dev/null \
+  # (read as the game server's own user, with a time limit: that user owns the file and could put a link or a pipe there)
+  p=$(limactl shell --workdir / "$VM" -- sudo setpriv --reuid=beammp --regid=beammp --init-groups -- \
+        timeout 10 head -c 262144 /opt/beammp-server/ServerConfig.toml 2>/dev/null </dev/null \
       | sed -n 's/^[[:space:]]*Port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1 || true)
   echo "${p:-30814}"
 }
@@ -200,7 +202,9 @@ ok "Linux VM \"$VM\" is running"
 step "Installing the BeamMP server inside the VM"
 LARGS=(--laptop-mode no); [ "$MODE" = "update" ] && LARGS+=(--update)
 q=""; for a in ${LARGS[@]+"${LARGS[@]}"} ${PASS[@]+"${PASS[@]}"}; do q="$q $(printf '%q' "$a")"; done
-INNER="set -e; curl -fsSL '$REPO_RAW/linux/install.sh' -o /tmp/es-install.sh; sudo env EASY_HOST=mac EASY_MAC_PORTS='$PORTS' EASY_HOST_LAN_IP='$IP' bash /tmp/es-install.sh$q"
+# The installer is saved in a fresh folder only this user can open - never under a fixed name in
+# /tmp, where another account in the VM could put its own file (or a link) there first and have it run as root.
+INNER="set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; curl -fsSL '$REPO_RAW/linux/install.sh' -o \"\$d/install.sh\"; sudo env EASY_HOST=mac EASY_MAC_PORTS='$PORTS' EASY_HOST_LAN_IP='$IP' bash \"\$d/install.sh\"$q"
 if has_tty; then limactl shell --workdir / "$VM" -- bash -c "$INNER" </dev/tty
 else limactl shell --workdir / "$VM" -- bash -c "$INNER" </dev/null; fi
 PORT=$(game_port)
@@ -231,9 +235,12 @@ if [ "$PORTS_CHOICE" = "auto" ] && [ -n "$IP" ] && command -v upnpc >/dev/null; 
   else upnp="failed"; err=$(printf '%s\n' "$out" | grep -iE 'no igd|fail|error|conflict' | head -1 | tr -d '"\\' | cut -c1-160)
        [ -n "$err" ] || err="The router didn't answer - UPnP is off or not supported."; fi
 fi
+# Written as the dashboard's own user, not as root: the folder belongs to that user, and a link
+# planted in it would otherwise make root overwrite any file in the VM.
 printf '{"platform": "mac", "lan_ip": "%s", "ports": "%s", "upnp": "%s", "upnp_error": "%s", "upnp_at": %s, "t": %s}\n' \
   "$IP" "$PORTS_CHOICE" "$upnp" "$err" "$(date +%s)" "$(date +%s)" \
-  | limactl shell --workdir / "$VM" -- sudo tee /opt/beammp-server/.easyserver/host.json >/dev/null 2>&1
+  | limactl shell --workdir / "$VM" -- sudo setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
+      tee /opt/beammp-server/.easyserver/host.json >/dev/null 2>&1
 exit 0
 AGENT
 chmod +x "$ES_HOME/agent.sh"
@@ -272,7 +279,9 @@ fi
 
 # ---- 7. done -------------------------------------------------------------------
 PUB=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || echo "unknown")
-UP=$(limactl shell --workdir / "$VM" -- cat /opt/beammp-server/.easyserver/host.json 2>/dev/null </dev/null | sed -n 's/.*"upnp": "\([a-z]*\)".*/\1/p')
+# (read as the dashboard's user: only that user may open its folder)
+UP=$(limactl shell --workdir / "$VM" -- sudo setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
+       cat /opt/beammp-server/.easyserver/host.json 2>/dev/null </dev/null | sed -n 's/.*"upnp": "\([a-z]*\)".*/\1/p' || true)
 GW=$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2; exit}')
 cat <<EOF
 

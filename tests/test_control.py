@@ -1,7 +1,14 @@
-"""The Linux root helper (linux/control.py) must refuse bad requests before it runs any command as root.
-Runs without root: every command it would run is caught by a fake."""
+"""The Linux root side: the helper (linux/control.py) must refuse bad requests before it runs any command
+as root, and "install.sh --self-update" must renew EasyServer's own files and nothing else.
+Runs without root: every command that would be run is caught by a fake."""
+import json
 import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -9,12 +16,24 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "linux"))
 
 try:
+    import pwd  # noqa: F401
+    FAKE_PWD = None
+except ImportError:          # Windows has no accounts like that: a stand-in, none of these tests needs a real one
+    FAKE_PWD = types.ModuleType("pwd")
+    FAKE_PWD.getpwnam = lambda name: types.SimpleNamespace(pw_uid=998, pw_gid=998)
+    sys.modules["pwd"] = FAKE_PWD
+try:
     import control as C
-except ImportError:          # Windows: no pwd module - this helper is Linux-only anyway
-    C = None
+finally:
+    if FAKE_PWD is not None:
+        del sys.modules["pwd"]
+
+with open(os.path.join(HERE, "..", "linux", "control.py"), encoding="utf-8") as _f:
+    PY = _f.read()
+with open(os.path.join(HERE, "..", "linux", "install.sh"), encoding="utf-8") as _f:
+    SH = _f.read()
 
 
-@unittest.skipUnless(C, "Linux only")
 class RootHelper(unittest.TestCase):
     def setUp(self):
         self.ran = []
@@ -72,6 +91,499 @@ class RootHelper(unittest.TestCase):
         with mock.patch.object(C.shutil, "which", return_value="/usr/sbin/rtcwake"):
             for bad in ("x", 1, 10 ** 12):
                 self.refused({"action": "rtc-wake", "at": bad})
+
+
+# ----------------------------------------------------------------------------- "self-update" in the root helper
+UPDATER = C.SELFUPDATE          # as shipped (the tests point it at a temp file)
+T0 = 1800000000.0
+
+
+class SelfUpdate(unittest.TestCase):
+    """The dashboard may name a version and nothing else. The helper starts the root updater, at most
+    once an hour, and never takes an address or a file name from the request."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.ran = []
+        self.active = "inactive"
+        self.start_rc = 0
+        self.now = T0
+        env = os.path.join(self.tmp, "install.env")
+        with open(env, "w") as f:
+            f.write("ASSET=BeamMP-Server.ubuntu.22.04.x86_64\nEASY_VERSION=1.17.0\nSELF_UPDATE=1\n")
+        self.updater = os.path.join(self.tmp, "selfupdate.py")
+        with open(self.updater, "w") as f:
+            f.write("# the updater\n")
+        self.state = os.path.join(self.tmp, "selfupdate", "state.json")
+
+        def run(cmd, **kw):
+            self.ran.append(cmd)
+            if cmd[:2] == ["systemctl", "is-active"]:
+                return mock.Mock(returncode=0 if self.active == "active" else 3, stdout=self.active + "\n", stderr="")
+            return mock.Mock(returncode=self.start_rc, stdout="", stderr="Failed to start transient service unit" if self.start_rc else "")
+        for name, val in (("run", run), ("INSTALL_ENV", env), ("SELFUPDATE", self.updater), ("SELFUPDATE_STATE", self.state),
+                          ("time", mock.Mock(time=lambda: self.now))):
+            p = mock.patch.object(C, name, val)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def argv(self, version="1.18.0"):
+        return ["systemd-run", "--no-block", "--collect", "--unit=beammp-selfupdate",
+                "-p", "TimeoutStartSec=20min", "-p", "RuntimeMaxSec=20min",
+                "/usr/bin/python3", "-I", self.updater, "linux-root", "--version", version]
+
+    def ask(self, version="1.18.0", **more):
+        return C.handle(dict({"action": "self-update", "version": version}, **more))
+
+    def started(self):
+        return [c for c in self.ran if c[0] == "systemd-run"]
+
+    def test_starts_the_updater_with_exactly_this_command(self):
+        self.assertEqual(UPDATER, "/usr/local/lib/beammp-easyserver/selfupdate.py")
+        self.assertEqual(self.ask(), {"ok": True, "msg": "started"})
+        self.assertEqual(self.ran, [["systemctl", "is-active", "beammp-selfupdate"], self.argv()])
+        with open(self.state) as f:
+            self.assertEqual(json.load(f), {"last": int(T0), "tried": {"1.18.0": int(T0)}})
+        if os.name != "nt":
+            self.assertEqual(os.stat(self.state).st_mode & 0o777, 0o600)
+            self.assertEqual(os.stat(os.path.dirname(self.state)).st_mode & 0o777, 0o700)
+
+    def test_the_updater_and_its_paths_are_the_ones_selfupdate_py_uses(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "dashboard"))
+        import selfupdate as S
+        self.assertEqual(UPDATER, S.LINUX_PATHS["es"] + "/selfupdate.py")
+        self.assertEqual(os.path.dirname(re.search(r'(?m)^SELFUPDATE_STATE = "([^"]+)"', PY).group(1)), S.LINUX_PATHS["state"])
+        self.assertEqual(re.search(r'(?m)^INSTALL_ENV = "([^"]+)"', PY).group(1), S.LINUX_PATHS["etc"] + "/install.env")
+        # the same command line selfupdate.py understands
+        with mock.patch.object(S, "linux_root", return_value={"result": "ok"}) as lr:
+            self.assertEqual(S.main(self.argv("1.18.0")[-3:]), 0)
+        lr.assert_called_once_with("1.18.0")
+
+    def test_only_a_plain_version_is_accepted(self):
+        for bad in (None, 5, 1.18, "", "1.18", "1.18.0.1", "v1.18.0", "1.18.0-rc1", "1.18.0 ", " 1.18.0", "1.18.0\n",
+                    "1.18.0; reboot", "../1.18.0", "1.1800.0", "1.18.x", "\u0661.\u0661\u0668.\u0660", "--help",
+                    ["1.18.0"], {"v": "1.18.0"}, True):
+            r = self.ask(bad)
+            self.assertEqual((r["ok"], r["code"]), (False, "bad_version"), bad)
+        self.assertEqual(self.ran, [], "ran a command for a bad version")
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_nothing_else_in_the_request_is_used(self):
+        r = self.ask(url="https://evil.example/x.zip", path="/tmp/x.py", file="/tmp/install.sh", tag="v9.9.9",
+                     asset="evil.zip", unit="sshd", args=["--version", "9.9.9"], python="/tmp/python3", sha256="0" * 64)
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.started(), [self.argv()])
+        body = PY.split('if a == "self-update":', 1)[1].split("\n    if a ==", 1)[0]
+        self.assertEqual(re.findall(r'req\.get\("(\w+)"', body), ["version", "retry"])
+        fn = PY.split("def start_self_update(", 1)[1].split("\ndef ", 1)[0]
+        for word in ("req", "urlopen", "http"):
+            self.assertNotIn(word, fn)
+
+    def test_not_newer_is_refused(self):
+        for v in ("1.17.0", "1.16.9", "1.9.9", "0.0.1", "1.2.30"):      # (compared as numbers, not as text)
+            r = self.ask(v)
+            self.assertEqual((r["ok"], r["code"]), (False, "not_newer"), v)
+        self.assertEqual(self.ran, [])
+        self.assertFalse(os.path.exists(self.state))
+        self.assertTrue(self.ask("1.17.1")["ok"])
+
+    def test_unknown_installed_version_is_refused(self):
+        for text in ("ASSET=x\n", "EASY_VERSION=\n", "EASY_VERSION=1.17\n", "EASY_VERSION=1.17.0-beta\n", ""):
+            with open(C.INSTALL_ENV, "w") as f:
+                f.write(text)
+            r = self.ask()
+            self.assertEqual((r["ok"], r["code"]), (False, "not_installed"), text)
+        os.remove(C.INSTALL_ENV)
+        self.assertEqual(self.ask()["code"], "not_installed")
+        self.assertEqual(self.ran, [])
+
+    def test_without_the_root_updater_nothing_starts(self):
+        os.remove(self.updater)
+        r = self.ask()
+        self.assertEqual((r["ok"], r["code"]), (False, "old_installer"))
+        self.assertEqual(self.ran, [])
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_busy_while_an_update_runs(self):
+        for state in ("active", "activating", "deactivating"):
+            self.active = state
+            r = self.ask()
+            self.assertEqual((r["ok"], r["code"]), (False, "busy"), state)
+        self.assertEqual(self.started(), [])
+        self.assertFalse(os.path.exists(self.state), "a refused start must not count as a try")
+        self.active = "failed"
+        self.assertTrue(self.ask()["ok"])
+
+    def test_one_start_an_hour(self):
+        self.assertTrue(self.ask()["ok"])
+        for later, version, retry in ((1, "1.18.0", False), (60, "1.18.1", False), (3599, "1.19.0", True), (3599, "1.18.0", True)):
+            self.now = T0 + later
+            r = self.ask(version, retry=retry)
+            self.assertEqual((r["ok"], r["code"]), (False, "too_soon"), (later, version))
+            self.assertEqual(r["wait"], 3600 - later)
+        self.assertEqual(len(self.started()), 1)
+        self.now = T0 + 3600
+        self.assertTrue(self.ask("1.18.1")["ok"], "another version, an hour later")
+        self.assertEqual(self.started(), [self.argv(), self.argv("1.18.1")])
+
+    def test_a_version_that_was_tried_waits_a_day_unless_the_owner_asks(self):
+        self.assertTrue(self.ask()["ok"])
+        self.now += 2 * 3600
+        r = self.ask()
+        self.assertEqual((r["ok"], r["code"], r["wait"]), (False, "tried", 22 * 3600))
+        for not_true in ("true", 1, "yes", [1], None):
+            self.assertEqual(self.ask(retry=not_true)["code"], "tried", not_true)
+        self.assertEqual(len(self.started()), 1)
+        self.assertTrue(self.ask(retry=True)["ok"])
+        self.assertEqual(self.started(), [self.argv(), self.argv()])
+        self.now += 86400                      # a day after the second try
+        self.assertTrue(self.ask()["ok"])
+        self.assertEqual(len(self.started()), 3)
+
+    def test_the_start_is_written_down_first(self):
+        # the note can't be written (something else sits where its folder should be): no start
+        with open(os.path.join(self.tmp, "selfupdate"), "w") as f:
+            f.write("not a folder")
+        r = self.ask()
+        self.assertEqual((r["ok"], r["code"]), (False, "error"))
+        self.assertEqual(self.started(), [])
+        os.remove(os.path.join(self.tmp, "selfupdate"))
+        # systemd says no: the dashboard hears it, and it still counts as this hour's start
+        self.start_rc = 1
+        r = self.ask()
+        self.assertEqual((r["ok"], r["code"]), (False, "error"))
+        self.assertIn("transient", r["msg"])
+        self.start_rc = 0
+        self.assertEqual(self.ask()["code"], "too_soon")
+
+    def test_a_broken_note_does_not_block_or_crash(self):
+        os.makedirs(os.path.dirname(self.state))
+        for text in ("", "{", "[]", '"x"', '{"last": "soon", "tried": [1, 2]}', '{"last": null, "tried": {"1.18.0": "x"}}'):
+            with open(self.state, "w") as f:
+                f.write(text)
+            self.assertTrue(self.ask()["ok"], text)
+        # a clock that was set back does not lock updates out for ever
+        with open(self.state, "w") as f:
+            json.dump({"last": self.now + 10 * 86400, "tried": {"1.18.0": self.now + 10 * 86400}}, f)
+        self.assertTrue(self.ask()["ok"])
+
+
+# ----------------------------------------------------------------------------- install.sh --self-update
+def find_bash():
+    """A real bash (Linux, or Git Bash on Windows - not the WSL launcher in System32)."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    cands = [os.path.join(os.environ.get(v, ""), "Git", "bin", "bash.exe") for v in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")]
+    git = shutil.which("git")
+    if git:
+        cands.append(os.path.join(os.path.dirname(os.path.dirname(git)), "bin", "bash.exe"))
+    w = shutil.which("bash")
+    if w and "system32" not in w.lower():
+        cands.insert(0, w)
+    return next((c for c in cands if c and os.path.isfile(c)), None)
+
+
+BASH = find_bash()
+LANGS = ("cs", "de", "es", "fr", "hu", "it", "pl", "pt-br", "ru", "tr")
+STEPS = ("write_launchers", "write_server_unit", "write_apply_units", "install_es_files", "lock_es_files", "write_dash_units")
+# Sourced by the installer's bash before anything else: whatever would touch the system only writes down that it was called.
+STUBS = r'''
+log() { printf '%s\n' "$*" >> "$ES_TEST_LOG"; }
+systemctl() { log "systemctl $*"; }
+chown() { :; }
+id() { [[ -z "${NO_USERS:-}" ]]; }
+stat() { echo "${FAKE_STAT:-0 0 755}"; }       # every file and folder: root's, 755
+setpriv() { while [[ "$1" != -- ]]; do shift; done; shift; "$@"; }
+for _c in curl wget useradd usermod userdel ufw firewall-cmd apt-get dnf pacman zypper openssl pkill crontab ln ldconfig; do
+  eval "$_c() { log \"$_c \$*\"; return 1; }"
+done
+'''
+
+
+def body_of(name):
+    a = SH.index("\n%s() {" % name)
+    return SH[a:SH.index("\n}\n", a)]
+
+
+class InstallerMode(unittest.TestCase):
+    """install.sh --self-update, read as text."""
+
+    def test_the_updater_can_tell_that_this_installer_knows_the_mode(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "dashboard"))
+        import selfupdate as S
+        self.assertEqual(sum(1 for line in SH.splitlines() if line.strip() == S.SELFUPDATE_MARK), 1)
+        self.assertIn('--self-update) MODE="selfupdate"; OPT_UNATTENDED=1; shift;;', SH)
+        # what the root updater backs up, runs and reads is where the installer puts it
+        for name, key in (("ES_DIR", "es"), ("SECRETS_KEY_DIR", "etc"), ("INSTALL_DIR", "install"), ("DASH_USER", "dash_user")):
+            self.assertRegex(SH, r'(?m)^%s="%s"' % (name, re.escape(S.LINUX_PATHS[key])))
+        self.assertIn("cat >/etc/systemd/system/%s.service <<EOF" % S.LINUX_PATHS["unit"], SH)
+        self.assertIn('"$es/selfupdate.py"', body_of("lock_es_files"))
+
+    def test_it_does_only_the_narrow_list(self):
+        fn = body_of("self_update")
+        steps = [l.strip() for l in fn[fn.index('echo "BeamMP EasyServer: updating itself'):].splitlines()[1:]]
+        self.assertEqual(steps, list(STEPS[:5]) + ["write_dash_units", "systemctl daemon-reload", 'write_install_env "$asset"',
+                                                   "systemctl try-restart beammp-dashboard",
+                                                   'echo "BeamMP EasyServer: files of $EASY_VERSION are in place"'])
+        # it runs, and ends, before anything of the normal install can
+        tail = SH[SH.index("# ---- uninstall / update shortcuts"):]
+        self.assertLess(tail.index('if [[ "$MODE" == "selfupdate" ]]; then\n  self_update\n  exit 0\nfi'), tail.index("# ---- main install"))
+        # what those steps are made of: no questions, users, server download, keys, firewall, nothing switched on or off
+        for name in STEPS + ("write_install_env", "put_script"):
+            body = re.sub(r"<<'?(\w+)'?\n.*?\n\1\n", "\n", body_of(name), flags=re.S)       # text written into files is not run here
+            for bad in ("ask", "ask_yn", "ask_secret", "useradd", "usermod", "ufw", "firewall-cmd", "systemctl", "curl", "download_server",
+                        "secret_set", "master.key", "$DATA_DIR", "$HELPER", "apt-get", "quiesce_users", "configure", "prep_machine"):
+                self.assertNotRegex(body, r"(?<![\w-])%s(?![\w-])" % re.escape(bad), "%s in %s" % (bad, name))
+
+    def test_a_self_update_never_downloads(self):
+        for fn, line in (("fetch_file", '[[ "$MODE" != selfupdate ]] || die '), ("fetch_optional", '[[ "$MODE" != selfupdate ]] || return 0')):
+            body = body_of(fn)
+            self.assertIn(line, body)
+            self.assertLess(body.index(line), body.index("curl"))
+        self.assertIn('[[ "$MODE" != selfupdate ]] || exit 3', SH[SH.index("# ---- become root"):SH.index("exec sudo bash")])
+
+    def test_install_env_says_that_the_updater_is_there(self):
+        self.assertIn("printf 'ASSET=%s\\nEASY_VERSION=%s\\nSELF_UPDATE=1\\n' \"$1\" \"$EASY_VERSION\" >\"$f.new\"", body_of("write_install_env"))
+        self.assertIn('write_install_env "$ASSET"', body_of("install_service"))
+        self.assertNotRegex(SH, r'>\s*"\$SECRETS_KEY_DIR/install\.env"', "written in one place only")
+
+    def test_all_languages(self):
+        have = sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "..", "dashboard", "lang")) if f.endswith(".json"))
+        m = re.search(r'\n    for f in ([a-z -]+); do\n      fetch_optional "dashboard/lang/\$f\.json"', body_of("install_es_files"))
+        self.assertTrue(m)
+        self.assertEqual(sorted(m.group(1).split()), have)
+        self.assertEqual(have, sorted(LANGS))
+
+    def test_mod_check_has_a_time_limit(self):
+        hits = [l for l in SH.splitlines() if "modscan.py" in l and "--sweep" in l]
+        self.assertEqual(len(hits), 2)
+        self.assertIn('"${AS_DASH[@]}" timeout -k 10 3600 python3 "$ES/dashboard/modscan.py" --sweep', hits[0])
+        self.assertIn("--init-groups -- timeout -k 10 3600 \\\n    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep", SH)
+
+
+class MacInstaller(unittest.TestCase):
+    """mac/install.sh: the two things the Linux installer was already cured of."""
+
+    def setUp(self):
+        with open(os.path.join(HERE, "..", "mac", "install.sh"), encoding="utf-8") as f:
+            self.sh = f.read()
+
+    def test_installer_is_not_saved_under_a_fixed_name_in_tmp(self):
+        self.assertNotIn("/tmp/", self.sh.replace("never under a fixed name in\n# /tmp,", ""))
+        inner = re.search(r'(?m)^INNER="(.*)"$', self.sh).group(1)
+        self.assertIn("d=\\$(mktemp -d); trap 'rm -rf \\\"\\$d\\\"' EXIT;", inner)
+        self.assertIn("-o \\\"\\$d/install.sh\\\"; sudo env ", inner)
+        self.assertTrue(inner.endswith("bash \\\"\\$d/install.sh\\\"$q"))
+
+    def test_root_does_not_read_the_game_servers_config(self):
+        fn = self.sh[self.sh.index("game_port() {"):]
+        fn = fn[:fn.index("\n}\n")]
+        self.assertNotIn("sudo cat", self.sh)
+        self.assertIn('-- sudo setpriv --reuid=beammp --regid=beammp --init-groups -- \\\n'
+                      "        timeout 10 head -c 262144 /opt/beammp-server/ServerConfig.toml 2>/dev/null </dev/null", fn)
+        self.assertIn('echo "${p:-30814}"', fn)
+
+    def test_root_does_not_write_into_the_dashboards_folder(self):
+        lines = [l for i, l in enumerate(self.sh.splitlines()) if ".easyserver/" in l]
+        self.assertEqual(len(lines), 2)
+        self.assertNotRegex(self.sh, r"sudo (tee|cat)\b[^\n]*\.easyserver")
+        self.assertIn('| limactl shell --workdir / "$VM" -- sudo setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \\\n'
+                      "      tee /opt/beammp-server/.easyserver/host.json >/dev/null 2>&1\n", self.sh)
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_scripts_parse_and_the_inner_command_is_what_it_should_be(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        r = subprocess.run([BASH, "-n", os.path.join(HERE, "..", "mac", "install.sh").replace("\\", "/")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        agent = re.search(r"<<'AGENT'\n(.*?)\nAGENT\n", self.sh, re.S).group(1)
+        p = os.path.join(d, "agent.sh")
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(agent + "\n")
+        r = subprocess.run([BASH, "-n", p.replace("\\", "/")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # the command the VM gets, run here with curl and sudo replaced: the file lies in a fresh private folder
+        # and the folder is gone afterwards, also when the installer fails
+        line = re.search(r'(?m)^INNER=.*$', self.sh).group(0)
+        for rc in (0, 7):
+            script = ("REPO_RAW=https://example.invalid/x; PORTS=auto; IP=192.168.1.5; q=' --port 30814'\n" + line + "\n"
+                      'curl() { echo "echo ran \\$0 \\$*; exit %d" > "${@: -1}"; }\n'
+                      'sudo() { shift 4; "$@"; }\nexport -f curl sudo\n'
+                      'out=$(bash -c "$INNER") && rc=0 || rc=$?\necho "$out"; echo "rc=$rc"\n'
+                      'f=${out#ran }; f=${f%%%% *}; [ -e "$(dirname "$f")" ] && echo left || echo gone\n' % rc)
+            r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+            out = r.stdout.strip().splitlines()
+            self.assertEqual(len(out), 3, r.stdout + r.stderr)
+            self.assertRegex(out[0], r"^ran \S+/tmp\.\w+/install\.sh --port 30814$")
+            self.assertEqual(out[1:], ["rc=%d" % rc, "gone"])
+
+
+@unittest.skipUnless(BASH, "needs bash")
+class InstallerRun(unittest.TestCase):
+    """install.sh --self-update, run for real against a throw-away folder: its paths are pointed there, the
+    "are you root" question is taken out, and the commands that would touch the system are the stubs above."""
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp().replace("\\", "/")
+        self.addCleanup(shutil.rmtree, self.t, True)
+        self.rel, self.es, self.etc, self.opt, self.units = (self.t + "/" + x for x in ("rel", "es", "etc", "opt", "units"))
+        sh = SH
+        for old, new in (('ES_DIR="/usr/local/lib/beammp-easyserver"', 'ES_DIR="%s"' % self.es),
+                         ('SECRETS_KEY_DIR="/etc/beammp-easyserver"', 'SECRETS_KEY_DIR="%s"' % self.etc),
+                         ('INSTALL_DIR="/opt/beammp-server"', 'INSTALL_DIR="%s"' % self.opt),
+                         ("if [[ $EUID -ne 0 ]]; then", "if false; then")):
+            self.assertEqual(sh.count(old), 1, old)
+            sh = sh.replace(old, new)
+        sh = sh.replace("/etc/systemd/system/", self.units + "/")
+        # the release, unpacked the way the ZIP is: install.sh and control.py next to dashboard/
+        self.put(self.rel + "/install.sh", sh)
+        self.put(self.rel + "/control.py", "# new helper\n")
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json"):
+            self.put(self.rel + "/dashboard/" + f, "new " + f + "\n")
+        for lang in LANGS:
+            self.put(self.rel + "/dashboard/lang/%s.json" % lang, "{}\n")
+        self.put(self.rel + "/dashboard/lang/README.md", "not a language\n")
+        self.put(self.rel + "/dashboard/lang/x;y.json", "{}\n")
+        self.put(self.rel + "/dashboard/EasyServerStats/main.lua", "-- new plugin\n")
+        # what is installed now
+        self.put(self.etc + "/install.env", "ASSET=BeamMP-Server.debian.12.arm64\nEASY_VERSION=1.0.0\n")
+        self.put(self.es + "/launch.sh", "#!/usr/bin/env bash\necho old\n")
+        os.chmod(self.es + "/launch.sh", 0o700)
+        self.put(self.es + "/dashboard/dashboard.py", "old\n")
+        self.put(self.es + "/dashboard/lang/de.json", "old\n")
+        self.put(self.opt + "/Resources/Server/EasyServerStats/main.lua", "-- old plugin\n")
+        self.put(self.opt + "/servers/s1/ServerConfig.toml", "x\n")
+        self.put(self.opt + "/.easyserver/dashboard.json", '{"keep": 1}\n')
+        self.put(self.opt + "/ServerConfig.toml", "keep\n")
+        os.makedirs(self.units)
+        self.put(self.t + "/stubs.sh", STUBS)
+        self.log = self.t + "/log.txt"
+
+    def put(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def run_it(self, piped=False, **env):
+        e = {k: v for k, v in os.environ.items() if k not in ("SUDO_UID", "PKEXEC_UID", "EASY_HOST")}
+        e.update(BASH_ENV=self.t + "/stubs.sh", ES_TEST_LOG=self.log, **env)
+        if piped:
+            with open(self.rel + "/install.sh", encoding="utf-8") as f:
+                r = subprocess.run([BASH, "-s", "--", "--self-update"], stdin=f, capture_output=True, text=True, timeout=300, env=e, cwd=self.rel)
+        else:
+            r = subprocess.run([BASH, self.rel + "/install.sh", "--self-update"], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=300, env=e)
+        return r, (self.read(self.log).splitlines() if os.path.exists(self.log) else [])
+
+    def tree(self):
+        out = {}
+        for top in (self.es, self.etc, self.opt, self.units):
+            for root, _dirs, files in os.walk(top):
+                for f in files:
+                    p = os.path.join(root, f)
+                    with open(p, "rb") as fh:
+                        out[os.path.relpath(p, self.t).replace(os.sep, "/")] = fh.read()
+        return out
+
+    def test_renews_easyservers_own_files_and_nothing_else(self):
+        r, calls = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        # all that is asked of the system: read the unit files again, restart the dashboard if it runs
+        self.assertEqual(calls, ["systemctl daemon-reload", "systemctl try-restart beammp-dashboard"])
+        es = self.es
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json"):
+            self.assertEqual(self.read(es + "/dashboard/" + f), "new " + f + "\n")
+        self.assertEqual(self.read(es + "/control.py"), "# new helper\n")
+        self.assertEqual(self.read(es + "/selfupdate.py"), "new selfupdate.py\n", "root's own copy of the updater")
+        self.assertEqual(sorted(os.listdir(es + "/dashboard/lang")), sorted(lang + ".json" for lang in LANGS))
+        self.assertEqual(self.read(es + "/dashboard/lang/de.json"), "{}\n")
+        self.assertIn("\nexport PYTHONNOUSERSITE=1\n", self.read(es + "/launch.sh"))
+        for f in ("secrets.sh", "apply.sh"):
+            self.assertTrue(self.read(es + "/" + f).startswith("#!/usr/bin/env bash\n"), f)
+        self.assertEqual(sorted(os.listdir(es)), ["apply.sh", "control.py", "dashboard", "launch.sh", "secrets.sh", "selfupdate.py"])
+        self.assertEqual(sorted(os.listdir(self.units)), [
+            "beammp-control.path", "beammp-control.service", "beammp-dashboard.service", "beammp-mods-apply.path",
+            "beammp-mods-apply.service", "beammp-mods-apply@.path", "beammp-mods-apply@.service", "beammp-server.service",
+            "beammp-server@.service"])
+        self.assertIn("\nExecStart=%s/launch.sh dashboard\n" % es, self.read(self.units + "/beammp-dashboard.service"))
+        version = re.search(r'(?m)^EASY_VERSION="([0-9.]+)"$', SH).group(1)
+        self.assertEqual(self.read(self.etc + "/install.env"), "ASSET=BeamMP-Server.debian.12.arm64\nEASY_VERSION=%s\nSELF_UPDATE=1\n" % version)
+        self.assertEqual(os.listdir(self.etc), ["install.env"], "no key, no settings file made")
+        # the plugin, for the main server and for the extra one
+        self.assertEqual(self.read(self.opt + "/Resources/Server/EasyServerStats/main.lua"), "-- new plugin\n")
+        self.assertEqual(self.read(self.opt + "/servers/s1/Resources/Server/EasyServerStats/main.lua"), "-- new plugin\n")
+        # the server's and the dashboard's own things are as they were
+        self.assertEqual(os.listdir(self.opt + "/.easyserver"), ["dashboard.json"])
+        self.assertEqual(self.read(self.opt + "/.easyserver/dashboard.json"), '{"keep": 1}\n')
+        self.assertEqual(self.read(self.opt + "/ServerConfig.toml"), "keep\n")
+        self.assertEqual(sorted(os.listdir(self.opt)), [".easyserver", "Resources", "ServerConfig.toml", "servers"])
+        if os.name != "nt":
+            def mode(p):
+                return os.stat(p).st_mode & 0o777
+            self.assertEqual([mode(es + "/" + f) for f in ("selfupdate.py", "control.py", "launch.sh", "secrets.sh", "apply.sh")],
+                             [0o700, 0o700, 0o700, 0o700, 0o755])
+            self.assertEqual([mode(es + "/dashboard/" + f) for f in ("selfupdate.py", "dashboard.py", "lang", "lang/de.json")],
+                             [0o644, 0o644, 0o755, 0o644])
+            self.assertEqual(mode(self.etc + "/install.env"), 0o644)
+
+    def refused(self, got, before):
+        r, calls = got
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertEqual(calls, [])
+        self.assertEqual(self.tree(), before, "a refused self-update must change nothing")
+
+    def test_refuses_a_release_that_is_not_complete(self):
+        for gone in ("control.py", "dashboard/selfupdate.py", "dashboard/webui.html", "dashboard/EasyServerStats/main.lua", "dashboard/dashboard.py"):
+            keep = self.read(self.rel + "/" + gone)
+            os.remove(self.rel + "/" + gone)
+            self.refused(self.run_it(), self.tree())
+            self.put(self.rel + "/" + gone, keep)
+
+    def test_refuses_when_easyserver_is_not_installed(self):
+        for gone in (self.etc + "/install.env", self.es + "/launch.sh", self.es + "/dashboard/dashboard.py"):
+            keep = self.read(gone)
+            os.remove(gone)
+            self.refused(self.run_it(), self.tree())
+            self.put(gone, keep)
+            os.chmod(gone, 0o700)
+        self.refused(self.run_it(NO_USERS="1"), self.tree())
+        self.put(self.etc + "/install.env", "ASSET=$(reboot)\nEASY_VERSION=1.0.0\n")
+        self.refused(self.run_it(), self.tree())
+
+    def test_refuses_when_it_is_not_run_from_a_file(self):
+        # piped into bash (curl ... | bash -s -- --self-update): no release folder to take the files from
+        self.refused(self.run_it(piped=True), self.tree())
+
+    def test_refuses_a_folder_that_somebody_else_could_change(self):
+        before = self.tree()
+        self.refused(self.run_it(FAKE_STAT="0 0 777"), before)
+        self.refused(self.run_it(FAKE_STAT="54321 54321 755"), before)     # not root's, and not the account that started it
+        self.refused(self.run_it(FAKE_STAT="0 50 775"), before)            # a shared group may write
+        # the account that ran sudo counts for a normal install - never here: the updater is root, in root's own folder
+        self.refused(self.run_it(FAKE_STAT="54321 54321 755", SUDO_UID="54321"), before)
+        self.refused(self.run_it(FAKE_STAT="54321 54321 755", PKEXEC_UID="54321"), before)
+
+    def test_the_game_server_user_cannot_stop_the_update(self):
+        # the plugin folder is that user's. Here it has put a file where the folder should be.
+        shutil.rmtree(self.opt + "/Resources/Server/EasyServerStats")
+        self.put(self.opt + "/Resources/Server/EasyServerStats", "in the way\n")
+        r, calls = self.run_it()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Couldn't update the player statistics plugin", r.stdout)
+        self.assertEqual(calls, ["systemctl daemon-reload", "systemctl try-restart beammp-dashboard"])
+        self.assertEqual(self.read(self.es + "/dashboard/dashboard.py"), "new dashboard.py\n")
+        self.assertEqual(self.read(self.es + "/selfupdate.py"), "new selfupdate.py\n")
+        self.assertIn("SELF_UPDATE=1", self.read(self.etc + "/install.env"))
+        self.assertEqual(self.read(self.opt + "/Resources/Server/EasyServerStats"), "in the way\n")
+        self.assertEqual(self.read(self.opt + "/servers/s1/Resources/Server/EasyServerStats/main.lua"), "-- new plugin\n")
+        # a normal install still stops there (it has just made that folder the server user's own)
+        self.assertIn('[[ "$MODE" == selfupdate ]] || { rm -f "$luatmp"; die "Could not install the player statistics plugin."; }',
+                      body_of("install_es_files"))
 
 
 if __name__ == "__main__":

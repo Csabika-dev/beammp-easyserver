@@ -9,6 +9,8 @@
 # the task never runs anything you (or a program running as you) could edit.
 # Everything read from guard-block.txt is checked: only plain IP addresses and
 # port numbers get through, and the rules only ever BLOCK, only the game ports.
+# "Game port" is not taken from the file's word for it: a port only counts while
+# a BeamMP server is listening on it and no other program is (see Test-GamePort).
 param([Parameter(Mandatory = $true)][string]$DataDir)
 
 $ErrorActionPreference = 'Stop'
@@ -17,6 +19,38 @@ $ListFile  = Join-Path $DataDir 'guard-block.txt'
 # the "I ran" note goes next to this script (only admins can write there), never into the data folder:
 # SYSTEM writing into a folder you control could be tricked into overwriting other files
 $StatusFile = Join-Path $PSScriptRoot 'guard-status.txt'
+
+# guard-block.txt is written by the dashboard, which runs without admin rights. If a port from
+# it were simply trusted, a program running as you could have SYSTEM block chosen addresses
+# from Remote Desktop (3389) or any other service. So a port is only used while every program
+# listening on it (TCP and UDP) is BeamMP-Server.exe. A port in use by another service can't
+# pass, and blocking a port nothing else uses takes nothing away from anybody.
+# (Servers made later in the dashboard need no admin step this way: their port counts as soon as they run.)
+$script:Listeners = $null
+function Test-GamePort([int]$Port) {
+    try {
+        if ($null -eq $script:Listeners) {
+            $script:Listeners = @{}     # stays empty (= no port passes) when Windows can't give BOTH lists below
+            $found = @{}
+            # "Stop": with only one of the two lists, a port another program uses on the other protocol would pass
+            $tcp = @(Get-NetTCPConnection -State Listen -ErrorAction Stop)
+            $udp = @(Get-NetUDPEndpoint -ErrorAction Stop)
+            foreach ($r in $tcp + $udp) {
+                $k = [int]$r.LocalPort
+                if (-not $found.ContainsKey($k)) { $found[$k] = @{ Tcp = $false; Pids = @{} } }
+                $found[$k].Pids[[int]$r.OwningProcess] = $true
+            }
+            foreach ($r in $tcp) { $found[[int]$r.LocalPort].Tcp = $true }
+            $script:Listeners = $found
+        }
+        $l = $script:Listeners[$Port]
+        if (-not $l -or -not $l.Tcp) { return $false }
+        foreach ($id in $l.Pids.Keys) {
+            if ((Get-Process -Id $id -ErrorAction Stop).ProcessName -ne 'BeamMP-Server') { return $false }
+        }
+        return $true
+    } catch { return $false }      # can't tell = not a game port (no rule is safer than a wrong one)
+}
 
 $ports = @()
 $ips = New-Object System.Collections.Generic.List[string]
@@ -42,7 +76,7 @@ if (Test-Path -LiteralPath $ListFile -PathType Leaf) {
         }
     }
 }
-$ports = @($ports | Sort-Object -Unique | Select-Object -First 64)
+$ports = @($ports | Sort-Object -Unique | Select-Object -First 64 | Where-Object { Test-GamePort $_ })
 $want = ''
 if ($ports.Count -and $ips.Count) {
     $text = ($ports -join ',') + '|' + (($ips | Sort-Object -Unique) -join ',')

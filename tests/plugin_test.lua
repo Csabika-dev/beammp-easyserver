@@ -704,23 +704,34 @@ test("drift scores: records, personal bests, and scores no drift could give are 
   clock = clock + 20
   tick()
   eq(sent(2, "esDriftCfg"), "1", "the mod wasn't told to score drifts")
+  -- Bob and Boss really drive: 35 m every second (126 km/h), which is what their games report too.
+  -- Fully sideways at that speed the mod gives 504 points a second.
+  local x, t = 0, 500
+  local function drive(sec)
+    for _ = 1, sec do
+      clock, x, t = clock + 1, x + 35, t + 1
+      car[2] = { x, -3000, v = 35, tim = t } car[3] = { x, -3050, v = 35, tim = t }
+      tick(4)
+    end
+  end
+  drive(13)
   chats = {}
   esDrift(2, '{"s":5000,"t":10.5}')
   assert(all():find("Bob set a new drift record: 5000 points!", 1, true), "record not announced: " .. all())
   assert(read("drift.tsv"):find("\tBob\t5000\tpickup\t", 1, true), "not saved: " .. read("drift.tsv"))
   esDrift(2, '{"s":9000,"t":10}')                  -- 2 seconds haven't passed
-  clock = clock + 3
+  drive(3)
   esDrift(2, '{"s":99999,"t":10}')                 -- 10 000 a second: no car does that
   esDrift(3, '{"s":5000,"t":0.5}')                 -- too short
   esDrift(3, "garbage")
-  clock = clock + 3
+  drive(3)
   esDrift(3, '{"s":1200,"t":4}')
-  clock = clock + 3
+  drive(3)
   chats = {}
   esDrift(3, '{"s":3000,"t":6}')
   eq(to(3)[1], "New personal best drift: 3000 points.")
   eq(#to(-1), 0, "a personal best isn't for everyone")
-  clock = clock + 3
+  drive(3)
   esDrift(3, '{"s":2000,"t":6}')                   -- worse than his best: nothing changes
   local t = read("drift.tsv")
   assert(t:find("\tBob\t5000\t", 1, true) and t:find("\tBoss\t3000\t", 1, true) and not t:find("9000") and not t:find("99999"), t)
@@ -731,6 +742,24 @@ test("drift scores: records, personal bests, and scores no drift could give are 
   clock = clock + 20
   tick()
   eq(sent(2, "esDriftCfg"), "0", "the mod wasn't told to stop")
+  car[2], car[3] = nil, nil
+end)
+
+test("a mod that has just loaded gets the screen settings again, but can't ask for them in a loop", function()
+  local function count(ev) local n = 0 for _, c in ipairs(client) do if c.id == 2 and c.ev == ev then n = n + 1 end end return n end
+  clock = clock + 20
+  tick()
+  client = {}
+  tick()
+  eq(count("esDriftCfg"), 0, "sent again though nothing changed")
+  for _ = 1, 50 do esToolsHello(2) tick() end
+  eq(count("esDriftCfg"), 1, "drift setting after 50 hellos")
+  clock = clock + 6                                -- a map reload a little later is answered again
+  esToolsHello(2) tick()
+  eq(count("esDriftCfg"), 2, "a later hello wasn't answered")
+  client = {}
+  esToolsHello(99, "x") tick()                     -- nobody with that id
+  eq(#client, 0, "an answer for a player who isn't there")
 end)
 
 -- ------------------------------------------------------------------ party games

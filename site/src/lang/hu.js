@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.18": [
+      ["Automatikus frissítések", "Az EasyServer mostantól magától is frissülhet éjszaka, amikor senki sem játszik. Ki van kapcsolva, amíg a tulajdonos be nem kapcsolja, és a régi verzió visszajön, ha az új nem indul el."],
+      ["Biztonsági javítások", "Egy teljes biztonsági átvizsgálás 27 hibát talált, kettő közülük súlyos. Mindet kijavítottuk, ezért kérjük, frissíts."],
+      ["Biztonságosabb párosítás", "Mielőtt a jelszavad egy másik számítógépre menne, a vezérlőpult megmutatja annak ujjlenyomatát, hogy ellenőrizhesd: tényleg a tiéd."],
+    ],
     "1.17": [
       ["Partijátékok", "Fertőzés, demolition derby, a domb ura és bújócska chates játékként, eredményekkel, szezongyőzelmekkel és új jelvényekkel."],
       ["Eredmények és stream overlay", "Minden játék után eredménykártya megy a Discordodra, egy link pedig élőben mutatja a versenyeket és játékokat OBS-ben vagy Streamlabsben."],

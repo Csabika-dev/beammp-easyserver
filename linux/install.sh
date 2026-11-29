@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.17.0"
+EASY_VERSION="1.18.0"
 INSTALL_DIR="/opt/beammp-server"
 SERVICE_USER="beammp"
 DASH_USER="beammp-dash"
@@ -30,8 +30,11 @@ REPO_RAW="https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main"
 ES_DIR="/usr/local/lib/beammp-easyserver"     # scripts
 SECRETS_KEY_DIR="/etc/beammp-easyserver"       # unlock key + settings
 STATE_DIR="/var/lib/beammp-easyserver"         # encrypted keys
-DATA_DIR="$INSTALL_DIR/.easyserver"            # scan cache (written by beammp)
+DATA_DIR="$INSTALL_DIR/.easyserver"            # dashboard data (owned by beammp-dash)
 KEYMASTER_URL="https://keymaster.beammp.com"
+# The dashboard's updater only runs an installer that knows "--self-update" (see self_update
+# below), and it finds that out by looking for the next line. Keep it exactly like this.
+# selfupdate-mode: 1
 
 # ---- defaults (can be overridden by flags) ----------------------------------
 OPT_KEY=""
@@ -123,6 +126,7 @@ while [[ $# -gt 0 ]]; do
     --unattended|-y) OPT_UNATTENDED=1; shift;;
     --update) MODE="update"; shift;;
     --uninstall) MODE="uninstall"; shift;;
+    --self-update) MODE="selfupdate"; OPT_UNATTENDED=1; shift;;   # not for people: see self_update
     -h|--help) usage; exit 0;;
     *) echo "Unknown option: $1"; usage; exit 1;;
   esac
@@ -130,6 +134,7 @@ done
 
 # ---- become root -------------------------------------------------------------
 if [[ $EUID -ne 0 ]]; then
+  [[ "$MODE" != selfupdate ]] || exit 3     # only the updater starts that, and it is root already
   if [[ -f "${BASH_SOURCE[0]:-}" ]]; then
     echo "Administrator rights are needed. Enter your password:"
     exec sudo bash "$(readlink -f "${BASH_SOURCE[0]}")" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
@@ -272,13 +277,85 @@ SCRIPT_DIR=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
+
+# Files lying next to this script end up running as root (control.py) or as the
+# dashboard, so they are only used when this really is the downloaded ZIP / git
+# folder AND nobody but root or the person who ran sudo could have put them
+# there. Anything else (for example a copy of this script saved in /tmp, where
+# every account on the machine can drop a "control.py") is ignored and the
+# files are downloaded instead.
+# "The person who ran sudo": sudo/pkexec say so; after "su -" it is the account
+# that logged in (the kernel keeps that, a service account never has one).
+TRUST_UID="${SUDO_UID:-${PKEXEC_UID:-}}"
+[[ -n "$TRUST_UID" ]] || TRUST_UID=$(cat /proc/self/loginuid 2>/dev/null || true)
+[[ "$TRUST_UID" =~ ^[0-9]+$ && "$TRUST_UID" != 4294967295 ]] || TRUST_UID=0
+# A self-update is started by root's own updater from a folder it made itself: there, only root counts.
+[[ "$MODE" != selfupdate ]] || TRUST_UID=0
+own_group() { # own_group GID UID - is it that user's personal group, with nobody else in it?
+  local name members
+  name=$(id -nu "$2" 2>/dev/null) || return 1
+  [[ "$(id -g "$2" 2>/dev/null)" == "$1" ]] || return 1
+  members=$(getent group "$1" | cut -d: -f4)
+  [[ -z "$members" || "$members" == "$name" ]] || return 1
+  # accounts that have it as their MAIN group are not in that list
+  [[ "$(getent passwd | awk -F: -v g="$1" '$4 == g' | wc -l)" -le 1 ]]
+}
+safe_owner() { # safe_owner PATH [sticky-ok] - only root / the sudo user can change or replace it
+  local u g m
+  read -r u g m < <(stat -c '%u %g %a' -- "$1" 2>/dev/null) || return 1
+  [[ "$u" =~ ^[0-9]+$ && "$m" =~ ^[0-7]+$ ]] || return 1
+  [[ "$u" == 0 || "$u" == "$TRUST_UID" ]] || return 1
+  m=$((8#$m))
+  if (( m & 8#022 )); then
+    # A folder ABOVE the files may be shared if it has the sticky bit (like
+    # /tmp): there nobody can swap or remove somebody else's entry.
+    if [[ "${2:-}" == sticky-ok && -d "$1" && ! -L "$1" ]] && (( m & 8#1000 )); then return 0; fi
+    if (( m & 8#002 )); then return 1; fi          # writable by everyone
+    own_group "$g" "$u" || return 1                # writable by a group: only the owner's personal one
+  fi
+  return 0
+}
+local_root() { # prints the folder that holds dashboard/ and linux/, if it can be trusted
+  local root p
+  [[ -n "$SCRIPT_DIR" ]] || return 1
+  # the git folder (linux/install.sh, with dashboard/ beside linux/), or the release ZIP
+  # (install.sh and control.py with dashboard/ right next to them)
+  for root in "$SCRIPT_DIR/.." "$SCRIPT_DIR"; do
+    [[ -f "$root/dashboard/dashboard.py" ]] || continue
+    [[ -f "$root/linux/control.py" || ( "$root" == "$SCRIPT_DIR" && -f "$root/control.py" ) ]] || continue
+    root=$(cd "$root" && pwd -P) || return 1
+    safe_owner "$root" || return 1
+    p=$(dirname "$root")                 # every folder above it, up to /
+    while :; do
+      safe_owner "$p" sticky-ok || return 1
+      [[ "$p" == / ]] && break
+      p=$(dirname "$p")
+    done
+    printf '%s\n' "$root"; return 0
+  done
+  return 1
+}
+LOCAL_ROOT=$(local_root) || LOCAL_ROOT=""
+# In the release ZIP the files of linux/ lie next to install.sh, not in a linux/ folder.
+LOCAL_FLAT=""
+if [[ -n "$LOCAL_ROOT" && ! -f "$LOCAL_ROOT/linux/control.py" ]]; then LOCAL_FLAT=1; fi
+local_file() { # local_file REPO/PATH - prints the trusted local copy, if there is one
+  local rel="$1" p="$LOCAL_ROOT" part parts
+  [[ -n "$LOCAL_ROOT" && "$rel" != *..* && "$rel" != /* ]] || return 1
+  [[ -z "$LOCAL_FLAT" ]] || rel="${rel#linux/}"
+  IFS=/ read -ra parts <<<"$rel"
+  for part in "${parts[@]}"; do
+    p="$p/$part"
+    [[ ! -L "$p" ]] && safe_owner "$p" || return 1
+  done
+  [[ -f "$p" ]] || return 1
+  printf '%s\n' "$p"
+}
 fetch_file() { # fetch_file REPO/PATH DEST - from the downloaded ZIP, or from GitHub
   local rel="$1" c t
-  if [[ -n "$SCRIPT_DIR" ]]; then
-    for c in "$SCRIPT_DIR/$rel" "$SCRIPT_DIR/../$rel" "$SCRIPT_DIR/$(basename "$rel")"; do
-      if [[ -f "$c" ]]; then install -m 0644 "$c" "$2"; return 0; fi
-    done
-  fi
+  if c=$(local_file "$rel"); then install -m 0644 "$c" "$2"; return 0; fi
+  # a self-update installs the release it was started from (the updater checked that one) - nothing else
+  [[ "$MODE" != selfupdate ]] || die "$rel is not in this release - a self-update downloads nothing"
   # download to a private temp file; "install" replaces a link instead of following it
   t=$(mktemp)
   curl -fsSL --retry 3 -o "$t" "$REPO_RAW/$rel" || { rm -f "$t"; die "Could not download $rel from $REPO_RAW"; }
@@ -287,11 +364,8 @@ fetch_file() { # fetch_file REPO/PATH DEST - from the downloaded ZIP, or from Gi
 
 fetch_optional() { # like fetch_file, but a missing file is skipped instead of stopping the install
   local rel="$1" c t
-  if [[ -n "$SCRIPT_DIR" ]]; then
-    for c in "$SCRIPT_DIR/$rel" "$SCRIPT_DIR/../$rel"; do
-      if [[ -f "$c" ]]; then install -m 0644 "$c" "$2"; return 0; fi
-    done
-  fi
+  if c=$(local_file "$rel"); then install -m 0644 "$c" "$2"; return 0; fi
+  [[ "$MODE" != selfupdate ]] || return 0      # (see fetch_file)
   t=$(mktemp)
   if curl -fsSL --retry 2 -o "$t" "$REPO_RAW/$rel"; then install -m 0644 "$t" "$2"; fi
   rm -f "$t"
@@ -311,6 +385,22 @@ drop_links() { # paths root writes to inside the server folder must be real file
   done
 }
 
+quiesce_users() { # nothing may run as the two service users while root works in their folders
+  # "systemctl stop" ends the services, but a hacked dashboard or game server
+  # could have left a timed job (cron / at) or a stray process behind that
+  # swaps a folder for a link in the middle of the install. Neither account is
+  # a login account, so they have no jobs of their own to lose.
+  local u
+  for u in "$SERVICE_USER" "$DASH_USER"; do
+    id "$u" >/dev/null 2>&1 || continue
+    if command -v crontab >/dev/null; then crontab -r -u "$u" 2>/dev/null || true; fi
+    if command -v atq >/dev/null && command -v atrm >/dev/null; then
+      atq 2>/dev/null | awk -v u="$u" '$NF == u {print $1}' | xargs -r atrm 2>/dev/null || true
+    fi
+    if command -v pkill >/dev/null; then pkill -KILL -u "$u" 2>/dev/null || true; fi
+  done
+}
+
 # ---- encrypted key storage -----------------------------------------------------
 # Your BeamMP AuthKey, VirusTotal key and mod page password are stored
 # AES-256 encrypted in $STATE_DIR/secrets.enc. The unlock key is a separate
@@ -320,13 +410,25 @@ setup_secrets() {
   mkdir -p "$ES_DIR" "$SECRETS_KEY_DIR" "$STATE_DIR" "$DATA_DIR"
   chown root:root "$ES_DIR" "$SECRETS_KEY_DIR" "$STATE_DIR"
   chmod 755 "$ES_DIR" "$SECRETS_KEY_DIR"; chmod 700 "$STATE_DIR"
-  chown "$DASH_USER:$DASH_USER" "$DATA_DIR"; chmod 750 "$DATA_DIR"
+  # (with what is in it: the installer edits dashboard.json as that user, see AS_DASH_USER)
+  chown -R "$DASH_USER:$DASH_USER" "$DATA_DIR"; chmod 750 "$DATA_DIR"
   if [[ ! -s "$SECRETS_KEY_DIR/master.key" ]]; then
     ( umask 077; openssl rand -hex 32 >"$SECRETS_KEY_DIR/master.key" )
   fi
   chmod 600 "$SECRETS_KEY_DIR/master.key"
+  write_launchers
+}
 
-  cat >"$ES_DIR/secrets.sh" <<'SECRETS_EOF'
+put_script() { # put_script FILE MODE <text - a root-owned script, moved into place in one step
+  # (a self-update runs while the servers do: a launch.sh that is just starting a server keeps
+  # reading the old file instead of a half-written new one)
+  cat >"$1.new"
+  chown root:root "$1.new"; chmod "$2" "$1.new"
+  mv -f "$1.new" "$1"
+}
+
+write_launchers() { # the key store, and the script that starts the server and the dashboard
+  put_script "$ES_DIR/secrets.sh" 700 <<'SECRETS_EOF'
 #!/usr/bin/env bash
 # BeamMP EasyServer encrypted key store (root only).
 #   secrets.sh get NAME          print a value
@@ -352,10 +454,9 @@ case "${1:-}" in
   *)     echo "usage: secrets.sh get|set|unset|has NAME" >&2; exit 1;;
 esac
 SECRETS_EOF
-  chown root:root "$ES_DIR/secrets.sh"; chmod 700 "$ES_DIR/secrets.sh"
 
   # Starts the server / mod page as the beammp user with the keys in memory only
-  cat >"$ES_DIR/launch.sh" <<'LAUNCH_EOF'
+  put_script "$ES_DIR/launch.sh" 700 <<'LAUNCH_EOF'
 #!/usr/bin/env bash
 # Started by systemd as root: decrypts keys into memory, then drops to an
 # unprivileged user ("beammp" for the game server, "beammp-dash" for the
@@ -366,6 +467,11 @@ SEC() { "$ES/secrets.sh" get "$1" 2>/dev/null || true; }
 AS_SERVER=(setpriv --reuid=beammp --regid=beammp --init-groups --)
 AS_DASH=(setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups --)
 export HOME=$DIR PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 BEAMMP_DIR=$DIR
+# HOME is the game server's folder. Python would load extra code from
+# $HOME/.local/lib/python*/site-packages (usercustomize.py, *.pth) - a folder
+# the game server user can make. Nothing started here may do that: not the
+# dashboard, not the mod check, and least of all the helper that runs as root.
+export PYTHONNOUSERSITE=1
 export MODSCAN_CACHE=$DIR/.easyserver/scancache.json
 case "${1:-}" in
   server)
@@ -378,10 +484,13 @@ case "${1:-}" in
     fi
     export HOME=$DIR
     # upload (mod download) speed limits - re-applied because the port may have changed
-    python3 "$ES/control.py" --shape >/dev/null 2>&1 || true
+    # (runs as root: -I = nothing from the game server's folder on Python's search path, see above)
+    python3 -I "$ES/control.py" --shape >/dev/null 2>&1 || true
     # safety check of all mods before players can download them
     v=$(SEC VT_API_KEY); [[ -n "$v" ]] && export VT_API_KEY="$v"
-    "${AS_DASH[@]}" python3 "$ES/dashboard/modscan.py" --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" || true
+    # (with a time limit: a mod made to keep the check busy for ever must not keep the server off for ever)
+    "${AS_DASH[@]}" timeout -k 10 3600 python3 "$ES/dashboard/modscan.py" --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" \
+      || { [[ $? -ne 124 ]] || echo "The mod check took more than an hour and was stopped." >&2; }
     unset VT_API_KEY
     # The BeamMP server rewrites its config file (including the AuthKey) when
     # it starts. So it gets a copy in /run, which is RAM only and vanishes on
@@ -414,6 +523,16 @@ case "${1:-}" in
       v=$(SEC "$n"); [[ -n "$v" ]] && export "$n=$v"
     done
     unset v
+    # The dashboard believes what is in its data folder (settings, plugin list,
+    # backups, its HTTPS key). The folder above it belongs to the game server
+    # user, who could move the real folder away and put its own there - so the
+    # dashboard only starts on a real folder that belongs to "beammp-dash" and
+    # that nobody else can write to (the game server user can't make one).
+    DATA="$DIR/.easyserver"
+    if [[ -L "$DATA" || ! -d "$DATA" || "$(stat -c %U "$DATA")" != beammp-dash || $(( 8#$(stat -c %a "$DATA") & 8#022 )) -ne 0 ]]; then
+      echo "The dashboard's data folder $DATA was replaced or has the wrong owner/permissions - not starting. Check it, then run the installer again." >&2
+      exit 1
+    fi
     if "$ES/secrets.sh" has BEAMMP_AUTH_KEY; then export HAS_AUTH_KEY=1; fi
     # request/answer folders for the root helper (RAM only)
     mkdir -p /run/beammp-easyserver-ctl /run/beammp-easyserver-ctl-out
@@ -425,7 +544,6 @@ case "${1:-}" in
   *) echo "usage: launch.sh server|dashboard" >&2; exit 1 ;;
 esac
 LAUNCH_EOF
-  chown root:root "$ES_DIR/launch.sh"; chmod 700 "$ES_DIR/launch.sh"
 }
 
 secret_set() { printf '%s\n' "$2" | "$ES_DIR/secrets.sh" set "$1"; }
@@ -595,8 +713,7 @@ EOF
 }
 
 # ---- service + helper --------------------------------------------------------
-install_service() {
-  step "Setting up auto-start"
+write_server_unit() {
   cat >"/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
 Description=BeamMP Server (BeamMP EasyServer)
@@ -618,15 +735,24 @@ TimeoutStartSec=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
+}
+
+write_install_env() { # write_install_env ASSET - remember what is installed here
+  # ASSET: the server build "beammp update" downloads. EASY_VERSION: what the updater compares with.
+  # SELF_UPDATE=1: this install has the root part of the updater, so the dashboard may offer it.
+  local f="$SECRETS_KEY_DIR/install.env"
+  printf 'ASSET=%s\nEASY_VERSION=%s\nSELF_UPDATE=1\n' "$1" "$EASY_VERSION" >"$f.new"
+  chmod 644 "$f.new"; mv -f "$f.new" "$f"
+}
+
+install_service() {
+  step "Setting up auto-start"
+  write_server_unit
   systemctl daemon-reload
   systemctl enable "$SERVICE_NAME" >/dev/null 2>&1
   ok "Server will start automatically when the computer boots"
 
-  # remember what we installed (used by "beammp update")
-  cat >"$SECRETS_KEY_DIR/install.env" <<EOF
-ASSET=$ASSET
-EASY_VERSION=$EASY_VERSION
-EOF
+  write_install_env "$ASSET"
 
   cat >"$HELPER" <<'HELPER_EOF'
 #!/usr/bin/env bash
@@ -644,7 +770,15 @@ case "${1:-help}" in
   restart) need_root "$@"; systemctl restart "$SVC"; echo "Restarted.";;
   status)  systemctl status "$SVC" --no-pager || true;;
   logs)    need_root "$@"; journalctl -u "$SVC" -f -n 100;;
-  config)  need_root "$@"; "${AS_SERVER[@]}" env HOME=/tmp "${EDITOR:-nano}" "$DIR/ServerConfig.toml"
+  config)  need_root "$@"
+           # The editor runs as the game server user. Editors read their settings
+           # from the home folder (~/.nanorc can bind a key to any command), so the
+           # home must be a fresh private folder - never /tmp, where every account
+           # on this computer could leave such a file.
+           eh=$(mktemp -d); chown beammp:beammp "$eh"; rc=0
+           "${AS_SERVER[@]}" env HOME="$eh" XDG_CONFIG_HOME="$eh/.config" "${EDITOR:-nano}" "$DIR/ServerConfig.toml" || rc=$?
+           rm -rf --one-file-system "$eh"
+           [[ $rc -eq 0 ]] || exit "$rc"
            systemctl restart "$SVC"; echo "Saved and restarted.";;
   mods)    echo "Installed mods:"
            found=0
@@ -676,7 +810,7 @@ case "${1:-help}" in
              "${AS_DASH[@]}" sh -c 'umask 002; rm -f "$1"; cat > "$1"' sh "$tmp" < "$f"
              echo "Checking $(basename "$f") for viruses..."
              vt=$(/usr/local/lib/beammp-easyserver/secrets.sh get VT_API_KEY 2>/dev/null || true)
-             if ! VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
+             if ! VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" PYTHONNOUSERSITE=1 setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
                   python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py "$tmp"; then
                rm -f "$tmp"; echo "NOT added: $(basename "$f") failed the safety check."; continue
              fi
@@ -756,7 +890,7 @@ PYEOF
            shift || true
            targets=("$@"); [[ ${#targets[@]} -gt 0 ]] || targets=("$DIR"/Resources/Client/*.zip)
            [[ -e "${targets[0]}" ]] || { echo "No mods to check."; exit 0; }
-           VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
+           VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" PYTHONNOUSERSITE=1 setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
              python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py "${targets[@]}" || true
            echo; echo "Blocked mods are kept in $DIR/Resources/Quarantine";;
   ip)      echo "LAN address:    $(hostname -I | awk '{print $1}')"
@@ -828,14 +962,16 @@ desktop_user() { # the normal user who ran sudo
 install_mods() {
   step "Setting up the dashboard and easy mod uploading"
   local es="$ES_DIR"
-  mkdir -p "$INSTALL_DIR/Resources/Client-disabled" "$INSTALL_DIR/Resources/Quarantine" \
-           "$INSTALL_DIR/Resources/Server/EasyServerStats" "$es/dashboard"
+  mkdir -p "$INSTALL_DIR/Resources/Client-disabled" "$INSTALL_DIR/Resources/Quarantine" "$es/dashboard"
 
+  # chmod follows links, so check once more right before root touches these
+  # folders (the questions before this may have taken minutes); chgrp -h never follows one
+  drop_links
   # Mods folder: group-writable so your own user can drop files in it
-  chgrp "$SERVICE_USER" "$INSTALL_DIR/Resources/Client" "$INSTALL_DIR/Resources/Client-disabled"
+  chgrp -h "$SERVICE_USER" "$INSTALL_DIR/Resources/Client" "$INSTALL_DIR/Resources/Client-disabled"
   chmod 2775 "$INSTALL_DIR/Resources/Client" "$INSTALL_DIR/Resources/Client-disabled"
   # Server plugins: the dashboard (owner only) installs, turns off and removes them here
-  chgrp "$SERVICE_USER" "$INSTALL_DIR/Resources/Server"
+  chgrp -h "$SERVICE_USER" "$INSTALL_DIR/Resources/Server"
   chmod 2775 "$INSTALL_DIR/Resources/Server"
   local du; du=$(desktop_user)
   if [[ -n "$du" ]]; then
@@ -854,93 +990,10 @@ install_mods() {
     fi
   fi
 
-  # Auto-apply: restart the server ~15 s after the mods (or map) change
-  cat >"$es/apply.sh" <<'APPLY_EOF'
-#!/usr/bin/env bash
-# Restarts the BeamMP server when mods or settings really changed.
-# "apply.sh --record" only saves the current state (used by the installer).
-# "apply.sh [--record] [<id>]": <id> = extra server in /opt/beammp-server/servers/<id>
-REC=""; [[ "${1:-}" == "--record" ]] && { REC=1; shift; }
-ID="${1:-main}"
-[[ -n "$REC" ]] || sleep 15
-DIR=/opt/beammp-server; UNIT=beammp-server; STATE=/var/lib/beammp-easyserver/applied
-if [[ "$ID" != "main" ]]; then
-  [[ "$ID" =~ ^[a-z0-9]{1,12}$ && -d "$DIR/servers/$ID" && ! -L "$DIR/servers/$ID" ]] || exit 0
-  DIR="$DIR/servers/$ID"; UNIT="beammp-server@$ID"; STATE="$STATE-$ID"
-fi
-if [[ -z "$REC" ]]; then
-  # virus-check new mods first; bad ones go to Resources/Quarantine
-  VT=$(/usr/local/lib/beammp-easyserver/secrets.sh get VT_API_KEY 2>/dev/null || true)
-  [[ -n "$VT" ]] && export VT_API_KEY="$VT"
-  export MODSCAN_CACHE=/opt/beammp-server/.easyserver/scancache.json HOME=$DIR
-  setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
-    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" || true
-  unset VT_API_KEY VT
-fi
-# only the mod zips and the config count (the server writes its own mods.json)
-# (read as the dashboard user, never as root: these folders belong to the server)
-NOW=$(setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- timeout 20 sh -c \
-  'ls -l --time-style=+%s "$1"/Resources/Client/*.zip 2>/dev/null; head -c 262144 "$1/ServerConfig.toml" 2>/dev/null' sh "$DIR" \
-  | md5sum | cut -d' ' -f1)
-[[ -n "$REC" ]] && { echo "$NOW" > "$STATE"; exit 0; }
-[[ -f "$STATE" && "$(cat "$STATE")" == "$NOW" ]] && exit 0
-echo "$NOW" > "$STATE"
-systemctl try-restart "$UNIT"
-echo "Mods/map changed - server restarted"
-APPLY_EOF
-  chmod 0755 "$es/apply.sh"
-  cat >/etc/systemd/system/beammp-mods-apply.service <<EOF
-[Unit]
-Description=Apply BeamMP mod changes (BeamMP EasyServer)
-[Service]
-Type=oneshot
-ExecStart=$es/apply.sh
-EOF
-  cat >/etc/systemd/system/beammp-mods-apply.path <<EOF
-[Unit]
-Description=Watch BeamMP mods folder (BeamMP EasyServer)
-[Path]
-PathChanged=$INSTALL_DIR/Resources/Client
-PathChanged=$INSTALL_DIR/ServerConfig.toml
-[Install]
-WantedBy=multi-user.target
-EOF
-  # extra servers (created from the dashboard): beammp-server@<id> + its mod watcher
+  write_apply_units
+  # extra servers (created from the dashboard) live in servers/<id>
   mkdir -p "$INSTALL_DIR/servers" /etc/beammp-easyserver/limits
   chown root:root "$INSTALL_DIR/servers"; chmod 755 "$INSTALL_DIR/servers"
-  cat >/etc/systemd/system/beammp-server@.service <<EOF
-[Unit]
-Description=BeamMP Server %i (BeamMP EasyServer)
-After=network-online.target
-Wants=network-online.target
-[Service]
-Type=simple
-WorkingDirectory=$INSTALL_DIR/servers/%i
-ExecStart=$es/launch.sh server %i
-Restart=on-failure
-RestartSec=5
-StandardInput=null
-NoNewPrivileges=true
-TimeoutStartSec=infinity
-[Install]
-WantedBy=multi-user.target
-EOF
-  cat >/etc/systemd/system/beammp-mods-apply@.service <<EOF
-[Unit]
-Description=Apply BeamMP mod changes for server %i (BeamMP EasyServer)
-[Service]
-Type=oneshot
-ExecStart=$es/apply.sh %i
-EOF
-  cat >/etc/systemd/system/beammp-mods-apply@.path <<EOF
-[Unit]
-Description=Watch BeamMP mods folder of server %i (BeamMP EasyServer)
-[Path]
-PathChanged=$INSTALL_DIR/servers/%i/Resources/Client
-PathChanged=$INSTALL_DIR/servers/%i/ServerConfig.toml
-[Install]
-WantedBy=multi-user.target
-EOF
 
   # Web dashboard
   local page="$OPT_MODPAGE"
@@ -949,11 +1002,20 @@ EOF
     if ask_yn "Turn on the web dashboard?" Y; then page="yes"; else page="no"; fi
   fi
 
+  # The dashboard's settings files live in a folder the dashboard user owns (and
+  # the game server user owns the folder above it). Root must never write
+  # there: a planted link (dashboard.json.tmp -> a root script) would turn the
+  # write into "run this as root". So these edits are done AS the dashboard
+  # user, who can't reach anything it couldn't already change. The folder
+  # itself was made by setup_secrets.
+  # (If that fails - a planted link it may not write through - the install goes on.)
+  local AS_DASH_USER=(setpriv --reuid="$DASH_USER" --regid="$DASH_USER" --init-groups --) SNIP_RC
+
   # Inside the small Linux VM that the Mac installer makes: the Mac asks about ports and opens them itself
   if [[ "${EASY_HOST:-}" == mac ]]; then
     PORTS_CHOICE="${EASY_MAC_PORTS:-manual}"
-    mkdir -p "$DATA_DIR"
-    python3 - "$DATA_DIR" "$PORTS_CHOICE" "${EASY_HOST_LAN_IP:-}" <<'PY'
+    SNIP_RC=0
+    "${AS_DASH_USER[@]}" python3 - "$DATA_DIR" "$PORTS_CHOICE" "${EASY_HOST_LAN_IP:-}" <<'PY' || SNIP_RC=$?
 import json, os, sys, time
 d, ports, ip = sys.argv[1], sys.argv[2], sys.argv[3]
 def merge(name, upd):
@@ -970,6 +1032,7 @@ def merge(name, upd):
 merge("dashboard.json", {"upnp_on": False, "guard_on": False})   # the Mac does the port; the guard can't see real IPs
 merge("host.json", {"platform": "mac", "lan_ip": ip, "ports": ports, "t": int(time.time())})
 PY
+    [[ $SNIP_RC -eq 0 ]] || warn "Couldn't save the Mac's network settings for the dashboard."
   fi
 
   # How friends outside the home get in, in plain words
@@ -990,8 +1053,8 @@ PY
     echo "    3) Not now - only people on your Wi-Fi can join. Nothing changes on your router."
     local pick; pick=$(ask "Choose 1, 2 or 3" "$cur")
     case "$pick" in 2) PORTS_CHOICE=manual;; 3) PORTS_CHOICE=later;; *) PORTS_CHOICE=auto;; esac
-    mkdir -p "$DATA_DIR"
-    python3 - "$dj" "$PORTS_CHOICE" <<'PY'
+    SNIP_RC=0
+    "${AS_DASH_USER[@]}" python3 - "$dj" "$PORTS_CHOICE" <<'PY' || SNIP_RC=$?
 import json, os, sys
 path, choice = sys.argv[1], sys.argv[2]
 try:
@@ -1007,37 +1070,10 @@ with open(tmp, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2)
 os.replace(tmp, path)
 PY
+    [[ $SNIP_RC -eq 0 ]] || warn "Couldn't save your choice - set it later on the dashboard's Health page."
   fi
 
-  local f
-  for f in dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py; do
-    fetch_file "dashboard/$f" "$es/dashboard/$f"
-  done
-  # dashboard translations (a missing one just means that language shows English)
-  mkdir -p "$es/dashboard/lang"
-  for f in de es hu pl; do
-    fetch_optional "dashboard/lang/$f.json" "$es/dashboard/lang/$f.json"
-  done
-  # the "New in" cards on the Overview after an update
-  fetch_optional "dashboard/whatsnew.json" "$es/dashboard/whatsnew.json"
-  fetch_file "linux/control.py" "$es/control.py"
-  rm -f "$es/modmanager.py" "$es/modscan.py"
-  # player statistics plugin (runs inside the BeamMP server)
-  fetch_file "dashboard/EasyServerStats/main.lua" "$INSTALL_DIR/Resources/Server/EasyServerStats/main.lua"
-  chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR/Resources/Server/EasyServerStats"
-  chmod 2775 "$INSTALL_DIR/Resources/Server/EasyServerStats"
-  # extra servers made in the dashboard get the same plugin. Written as the game
-  # server user from a private copy, so a planted link can't make root read or
-  # write anything else.
-  local luatmp sd; luatmp=$(mktemp)
-  fetch_file "dashboard/EasyServerStats/main.lua" "$luatmp"
-  for sd in "$INSTALL_DIR"/servers/*/; do
-    [[ -d "$sd" && ! -L "${sd%/}" ]] || continue
-    setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_USER" --init-groups -- \
-      sh -c 'mkdir -p "$1" && cat > "$1/main.lua.tmp" && mv -f "$1/main.lua.tmp" "$1/main.lua"' _ \
-      "${sd}Resources/Server/EasyServerStats" < "$luatmp" || warn "Couldn't update the plugin in $sd"
-  done
-  rm -f "$luatmp"
+  install_es_files
 
   local conf="$SECRETS_KEY_DIR/modmanager.conf"
   [[ -f "$conf" ]] || printf 'port = %s\nuser = admin\n' "$MODS_PORT" >"$conf"
@@ -1049,13 +1085,12 @@ PY
   fi
   MODS_PORT=$(sed -n 's/^port *= *//p' "$conf"); MODS_PORT=${MODS_PORT:-30815}
   MODS_PASS=$("$ES_DIR/secrets.sh" get MODS_PASSWORD)
-  chown "$DASH_USER:$SERVICE_USER" "$INSTALL_DIR/Resources/Quarantine"
+  drop_links      # again right before use: chmod would follow a link
+  chown -h "$DASH_USER:$SERVICE_USER" "$INSTALL_DIR/Resources/Quarantine"
   chmod 2775 "$INSTALL_DIR/Resources/Quarantine"
   chown -R "$DASH_USER:$DASH_USER" "$DATA_DIR"; chmod 750 "$DATA_DIR"
   [[ -f "$INSTALL_DIR/ServerConfig.toml" && ! -L "$INSTALL_DIR/ServerConfig.toml" ]] && chmod 660 "$INSTALL_DIR/ServerConfig.toml"
-  chown -R root:root "$es"
-  chmod 755 "$es/dashboard"; chmod 644 "$es/dashboard"/*
-  chmod 755 "$es/apply.sh"; chmod 700 "$es/secrets.sh" "$es/launch.sh" "$es/control.py"
+  lock_es_files
   chmod 644 "$conf"
 
   # Virus check: VirusTotal (optional, free account)
@@ -1082,6 +1117,189 @@ PY
     systemctl disable --now beammp-mods >/dev/null 2>&1 || true
     rm -f /etc/systemd/system/beammp-mods.service
   fi
+  write_dash_units
+  systemctl daemon-reload
+  systemctl enable --now beammp-control.path >/dev/null 2>&1
+  "$es/apply.sh" --record || true
+  systemctl enable --now beammp-mods-apply.path >/dev/null 2>&1
+  ok "Server restarts automatically ~15 seconds after mods change"
+
+  if [[ "$page" == "yes" ]]; then
+    systemctl enable beammp-dashboard >/dev/null 2>&1
+    systemctl restart beammp-dashboard
+    # Never forward this port on the router! ufw: only home-network addresses are
+    # let in. firewalld: the port is opened for the whole zone (it has no simple
+    # per-address rule) - there the dashboard's own login and its home-network
+    # check are what keep everybody else out.
+    local ufw_state=""
+    command -v ufw >/dev/null && ufw_state=$(ufw status 2>/dev/null || true)
+    if [[ "$ufw_state" == *"Status: active"* ]]; then
+      for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+        ufw allow from "$net" to any port "$MODS_PORT" proto tcp >/dev/null
+      done
+    elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+      firewall-cmd --permanent --add-port="$MODS_PORT"/tcp >/dev/null; firewall-cmd --reload >/dev/null
+    fi
+    MODPAGE_ON=1
+    ok "Dashboard is on (port $MODS_PORT, home network only unless you allow more)"
+  else
+    systemctl disable --now beammp-dashboard >/dev/null 2>&1 || true
+    MODPAGE_ON=0
+  fi
+}
+
+# The next four are also what a self-update runs (see self_update), so they only write
+# EasyServer's own files: no questions, no users, no firewall, nothing switched on or off.
+write_apply_units() {
+  # Auto-apply: restart the server ~15 s after the mods (or map) change
+  put_script "$ES_DIR/apply.sh" 755 <<'APPLY_EOF'
+#!/usr/bin/env bash
+# Restarts the BeamMP server when mods or settings really changed.
+# "apply.sh --record" only saves the current state (used by the installer).
+# "apply.sh [--record] [<id>]": <id> = extra server in /opt/beammp-server/servers/<id>
+REC=""; [[ "${1:-}" == "--record" ]] && { REC=1; shift; }
+ID="${1:-main}"
+[[ -n "$REC" ]] || sleep 15
+DIR=/opt/beammp-server; UNIT=beammp-server; STATE=/var/lib/beammp-easyserver/applied
+if [[ "$ID" != "main" ]]; then
+  [[ "$ID" =~ ^[a-z0-9]{1,12}$ && -d "$DIR/servers/$ID" && ! -L "$DIR/servers/$ID" ]] || exit 0
+  DIR="$DIR/servers/$ID"; UNIT="beammp-server@$ID"; STATE="$STATE-$ID"
+fi
+if [[ -z "$REC" ]]; then
+  # virus-check new mods first; bad ones go to Resources/Quarantine
+  VT=$(/usr/local/lib/beammp-easyserver/secrets.sh get VT_API_KEY 2>/dev/null || true)
+  [[ -n "$VT" ]] && export VT_API_KEY="$VT"
+  # PYTHONNOUSERSITE: HOME belongs to the game server user - no Python code from there
+  export MODSCAN_CACHE=/opt/beammp-server/.easyserver/scancache.json HOME=$DIR PYTHONNOUSERSITE=1
+  setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- timeout -k 10 3600 \
+    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" || true
+  unset VT_API_KEY VT
+fi
+# only the mod zips and the config count (the server writes its own mods.json)
+# (read as the dashboard user, never as root: these folders belong to the server)
+NOW=$(setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- timeout 20 sh -c \
+  'ls -l --time-style=+%s "$1"/Resources/Client/*.zip 2>/dev/null; head -c 262144 "$1/ServerConfig.toml" 2>/dev/null' sh "$DIR" \
+  | md5sum | cut -d' ' -f1)
+[[ -n "$REC" ]] && { echo "$NOW" > "$STATE"; exit 0; }
+[[ -f "$STATE" && "$(cat "$STATE")" == "$NOW" ]] && exit 0
+echo "$NOW" > "$STATE"
+systemctl try-restart "$UNIT"
+echo "Mods/map changed - server restarted"
+APPLY_EOF
+  cat >/etc/systemd/system/beammp-mods-apply.service <<EOF
+[Unit]
+Description=Apply BeamMP mod changes (BeamMP EasyServer)
+[Service]
+Type=oneshot
+ExecStart=$ES_DIR/apply.sh
+EOF
+  cat >/etc/systemd/system/beammp-mods-apply.path <<EOF
+[Unit]
+Description=Watch BeamMP mods folder (BeamMP EasyServer)
+[Path]
+PathChanged=$INSTALL_DIR/Resources/Client
+PathChanged=$INSTALL_DIR/ServerConfig.toml
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/beammp-server@.service <<EOF
+[Unit]
+Description=BeamMP Server %i (BeamMP EasyServer)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+WorkingDirectory=$INSTALL_DIR/servers/%i
+ExecStart=$ES_DIR/launch.sh server %i
+Restart=on-failure
+RestartSec=5
+StandardInput=null
+NoNewPrivileges=true
+TimeoutStartSec=infinity
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/beammp-mods-apply@.service <<EOF
+[Unit]
+Description=Apply BeamMP mod changes for server %i (BeamMP EasyServer)
+[Service]
+Type=oneshot
+ExecStart=$ES_DIR/apply.sh %i
+EOF
+  cat >/etc/systemd/system/beammp-mods-apply@.path <<EOF
+[Unit]
+Description=Watch BeamMP mods folder of server %i (BeamMP EasyServer)
+[Path]
+PathChanged=$INSTALL_DIR/servers/%i/Resources/Client
+PathChanged=$INSTALL_DIR/servers/%i/ServerConfig.toml
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# the dashboard's own program files (selfupdate.py is the updater)
+ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py)
+install_es_files() { # the dashboard, the root helper, the updater and the statistics plugin
+  local es="$ES_DIR" f
+  mkdir -p "$es/dashboard/lang"
+  for f in "${ES_FILES[@]}"; do
+    fetch_file "dashboard/$f" "$es/dashboard/$f"
+  done
+  # dashboard translations (a missing one just means that language shows English):
+  # every language in the downloaded ZIP, or - straight from GitHub - the ones this version knows
+  if [[ -n "$LOCAL_ROOT" ]]; then
+    for f in "$LOCAL_ROOT"/dashboard/lang/*.json; do
+      f=$(basename "$f" .json)
+      if [[ "$f" =~ ^[a-z]{2}(-[a-z]{2})?$ ]]; then fetch_optional "dashboard/lang/$f.json" "$es/dashboard/lang/$f.json"; fi
+    done
+  else
+    for f in cs de es fr hu it pl pt-br ru tr; do
+      fetch_optional "dashboard/lang/$f.json" "$es/dashboard/lang/$f.json"
+    done
+  fi
+  # the "New in" cards on the Overview after an update
+  fetch_optional "dashboard/whatsnew.json" "$es/dashboard/whatsnew.json"
+  fetch_file "linux/control.py" "$es/control.py"
+  # The updater twice: the dashboard uses the copy in dashboard/ to look for a new release. The
+  # one here is what root runs to install it, so it lies where only root can change anything
+  # (lock_es_files makes it root-only).
+  install -m 0644 "$es/dashboard/selfupdate.py" "$es/selfupdate.py"
+  rm -f "$es/modmanager.py" "$es/modscan.py"
+  # player statistics plugin (runs inside the BeamMP server). Written as the game
+  # server user from a private copy - for the main server and for the extra
+  # servers made in the dashboard - so a planted link can't make root write,
+  # chown or chmod anything outside the server folder.
+  local luatmp sd; luatmp=$(mktemp)
+  fetch_file "dashboard/EasyServerStats/main.lua" "$luatmp"
+  put_plugin() { # put_plugin FOLDER
+    # (with a time limit, and a leftover main.lua.tmp is removed first: the folder belongs to the
+    # game server user, and a pipe left there under that name would make this wait for ever)
+    setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_USER" --init-groups -- timeout -k 5 60 \
+      sh -c 'umask 022; [ ! -L "$1" ] && mkdir -p "$1" && chmod 2775 "$1" && rm -f "$1/main.lua.tmp" && cat > "$1/main.lua.tmp" && mv -f "$1/main.lua.tmp" "$1/main.lua"' _ \
+      "$1" < "$luatmp"
+  }
+  if ! put_plugin "$INSTALL_DIR/Resources/Server/EasyServerStats"; then
+    # In a self-update this is no reason to stop: the game server user owns that folder, and it
+    # must not be able to keep EasyServer from updating by blocking it.
+    [[ "$MODE" == selfupdate ]] || { rm -f "$luatmp"; die "Could not install the player statistics plugin."; }
+    warn "Couldn't update the player statistics plugin in $INSTALL_DIR"
+  fi
+  for sd in "$INSTALL_DIR"/servers/*/; do
+    [[ -d "$sd" && ! -L "${sd%/}" ]] || continue
+    put_plugin "${sd}Resources/Server/EasyServerStats" || warn "Couldn't update the plugin in $sd"
+  done
+  rm -f "$luatmp"
+}
+
+lock_es_files() { # only root can change the scripts; the dashboard user can read its own
+  local es="$ES_DIR"
+  chown -R root:root "$es"
+  chmod 755 "$es/dashboard" "$es/dashboard/lang"
+  find "$es/dashboard" -type f -exec chmod 644 {} +
+  chmod 755 "$es/apply.sh"; chmod 700 "$es/secrets.sh" "$es/launch.sh" "$es/control.py" "$es/selfupdate.py"
+}
+
+write_dash_units() {
   cat >/etc/systemd/system/beammp-dashboard.service <<EOF
 [Unit]
 Description=BeamMP dashboard (BeamMP EasyServer)
@@ -1091,6 +1309,9 @@ Wants=network-online.target
 ExecStart=$ES_DIR/launch.sh dashboard
 Restart=on-failure
 RestartSec=5
+# like the game server: no setuid programs (crontab, at ...), so a hacked
+# dashboard can't leave a job behind that runs while the installer works as root
+NoNewPrivileges=true
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -1110,31 +1331,6 @@ PathExistsGlob=/run/beammp-easyserver-ctl/*.req
 [Install]
 WantedBy=multi-user.target
 EOF
-  systemctl daemon-reload
-  systemctl enable --now beammp-control.path >/dev/null 2>&1
-  "$es/apply.sh" --record || true
-  systemctl enable --now beammp-mods-apply.path >/dev/null 2>&1
-  ok "Server restarts automatically ~15 seconds after mods change"
-
-  if [[ "$page" == "yes" ]]; then
-    systemctl enable beammp-dashboard >/dev/null 2>&1
-    systemctl restart beammp-dashboard
-    # open the port for the home network only (never forward this one!)
-    local ufw_state=""
-    command -v ufw >/dev/null && ufw_state=$(ufw status 2>/dev/null || true)
-    if [[ "$ufw_state" == *"Status: active"* ]]; then
-      for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
-        ufw allow from "$net" to any port "$MODS_PORT" proto tcp >/dev/null
-      done
-    elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-      firewall-cmd --permanent --add-port="$MODS_PORT"/tcp >/dev/null; firewall-cmd --reload >/dev/null
-    fi
-    MODPAGE_ON=1
-    ok "Dashboard is on (port $MODS_PORT, home network only unless you allow more)"
-  else
-    systemctl disable --now beammp-dashboard >/dev/null 2>&1 || true
-    MODPAGE_ON=0
-  fi
 }
 
 # ---- uninstall / update shortcuts -------------------------------------------
@@ -1145,6 +1341,43 @@ fi
 if [[ "$MODE" == "update" ]]; then
   [[ -x "$HELPER" ]] || die "BeamMP EasyServer is not installed yet - run without --update first."
   exec "$HELPER" update
+fi
+
+# ---- self-update -------------------------------------------------------------
+# "--self-update" is started by the dashboard's updater (selfupdate.py, as root in a systemd
+# unit of its own) from a release ZIP that it downloaded, checked and unpacked. It renews
+# EasyServer's own files and nothing else: the scripts in $ES_DIR, the systemd unit files, the
+# statistics plugin and install.env. It asks nothing and downloads nothing. It makes no users,
+# does not touch the firewall, your settings, your keys, the "beammp" command or the game
+# server program, turns no service on or off, and restarts only the dashboard (if it runs).
+# The updater made a backup of exactly these files first and puts it back if this script
+# fails or the new dashboard does not start. Exit code 3 = refused, nothing was changed.
+self_update() {
+  local env="$SECRETS_KEY_DIR/install.env" asset f
+  refuse() { echo "self-update: $*" >&2; exit 3; }
+  [[ -n "$SCRIPT_DIR" && -n "$LOCAL_ROOT" ]] || refuse "not started from an unpacked release that only root can change"
+  [[ -f "$env" && -x "$ES_DIR/launch.sh" && -f "$ES_DIR/dashboard/dashboard.py" ]] || refuse "EasyServer is not installed here"
+  id "$SERVICE_USER" >/dev/null 2>&1 && id "$DASH_USER" >/dev/null 2>&1 || refuse "the server users are missing"
+  asset=$(sed -n 's/^ASSET=//p' "$env" | head -n1)
+  [[ "$asset" =~ ^BeamMP-Server\.[a-z]+\.[0-9]+(\.[0-9]+)?\.(x86_64|arm64)$ ]] || refuse "unknown server build in $env"
+  for f in "${ES_FILES[@]/#/dashboard/}" linux/control.py dashboard/EasyServerStats/main.lua; do
+    local_file "$f" >/dev/null || refuse "$f is not in this release"
+  done
+  echo "BeamMP EasyServer: updating itself to $EASY_VERSION"
+  write_launchers
+  write_server_unit
+  write_apply_units
+  install_es_files
+  lock_es_files
+  write_dash_units
+  systemctl daemon-reload
+  write_install_env "$asset"
+  systemctl try-restart beammp-dashboard
+  echo "BeamMP EasyServer: files of $EASY_VERSION are in place"
+}
+if [[ "$MODE" == "selfupdate" ]]; then
+  self_update
+  exit 0
 fi
 
 # ---- main install ------------------------------------------------------------
@@ -1175,7 +1408,9 @@ usermod -aG "$SERVICE_USER" "$DASH_USER"
 # folder, and remove links they could have planted (so a hacked game server
 # can't trick the installer into writing or chown-ing system files).
 EXTRA_ACTIVE=$(systemctl list-units --plain --no-legend --state=active 'beammp-server@*.service' 2>/dev/null | awk '{print $1}' || true)
-systemctl stop "$SERVICE_NAME" beammp-dashboard 'beammp-server@*.service' 2>/dev/null || true
+systemctl stop "$SERVICE_NAME" beammp-dashboard 'beammp-server@*.service' \
+               beammp-mods-apply.service 'beammp-mods-apply@*.service' 2>/dev/null || true
+quiesce_users
 drop_links
 mkdir -p "$INSTALL_DIR/Resources/Client" "$INSTALL_DIR/Resources/Server"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"

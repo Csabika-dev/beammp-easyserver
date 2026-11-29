@@ -29,8 +29,15 @@ SERVER_DIR = "/opt/beammp-server"
 INSTALL_ENV = "/etc/beammp-easyserver/install.env"
 SERVERS = SERVER_DIR + "/servers"              # extra servers: servers/<id>/
 LIMITS_DIR = "/etc/beammp-easyserver/limits"   # upload limits, re-applied when a server starts
+DATA_DIR = SERVER_DIR + "/.easyserver"         # the dashboard's own folder
+DASH_CONF = "/etc/beammp-easyserver/modmanager.conf"       # the installer writes the dashboard port here
+FW_PORTS = "/var/lib/beammp-easyserver/fw-ports.json"      # game ports this helper may close again (root only)
 SECRET_NAMES = {"MODS_PASSWORD", "VT_API_KEY", "DISCORD_WEBHOOK", "SMTP_PASSWORD", "TOTP_SECRET", "BEAMMP_AUTH_KEY", "DISCORD_BOT_TOKEN", "DUCKDNS_TOKEN", "NTFY_TOPIC", "WAKE_TOPIC", "USERS_KEY", "TELEGRAM_TOKEN", "CUSTOM_WEBHOOK", "SUPPORTER_KEY", "GDRIVE_SECRET", "GDRIVE_REFRESH"}
+SELFUPDATE = LIB + "/selfupdate.py"                         # the updater: root's own copy, root runs only this one
+SELFUPDATE_UNIT = "beammp-selfupdate"
+SELFUPDATE_STATE = "/var/lib/beammp-easyserver/selfupdate/state.json"   # when updates were started (root only)
 ID_RE = re.compile(r"[a-z0-9]{1,12}")
+VERSION_RE = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 RELEASE_BASE = "https://github.com/BeamMP/BeamMP-Server/releases/latest/download/"
 
 
@@ -72,6 +79,137 @@ def server_port(server):
         return port if port and 1 <= port <= 65535 else None
     except (OSError, ValueError):
         return None
+
+
+def server_ids():
+    ids = ["main"]
+    try:
+        ids += sorted(x for x in os.listdir(SERVERS) if ID_RE.fullmatch(x) and x != "main")
+    except OSError:
+        pass
+    return ids
+
+
+def game_ports():
+    """The game ports of all servers, as their ServerConfig.toml says right now."""
+    return {p for p in (server_port(s) for s in server_ids()) if p and p >= 1024}
+
+
+# ---------------------------------------------------------------- which ports are ours
+# The dashboard asks for firewall changes, and a hacked dashboard could ask for
+# any port: open the one a database on this computer listens on, or delete a
+# rule the owner made for something else. So the helper only ever touches
+#   * the dashboard's own port ("internet access" on/off), and
+#   * game ports of servers that exist; and it only closes a game port that it
+#     (or the installer) opened before and that no server uses any more.
+# And never a port that a program which is not ours is waiting on.
+def fw_ports_save(ports):
+    try:
+        with open(FW_PORTS + ".tmp", "w") as f:
+            json.dump(sorted(ports), f)
+        os.replace(FW_PORTS + ".tmp", FW_PORTS)
+    except OSError:
+        pass
+
+
+def fw_ports():
+    """Game ports this helper may close again. The first time (fresh install, or
+    just updated from a version without this list) it starts with the ports the
+    servers use now - the installer or the older helper opened exactly those."""
+    try:
+        with open(FW_PORTS) as f:
+            return {p for p in json.load(f) if isinstance(p, int) and 1024 <= p <= 65535}
+    except (OSError, ValueError, TypeError):
+        ports = game_ports()
+        fw_ports_save(ports)
+        return ports
+
+
+def open_ports():
+    """(port, uid) of everything that waits for connections on this computer
+    right now: listening TCP sockets and bound, unconnected UDP sockets."""
+    found = set()
+    for name in ("tcp", "tcp6", "udp", "udp6"):
+        try:
+            with open("/proc/net/" + name) as f:
+                rows = f.read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            c = row.split()
+            try:
+                if len(c) <= 7:
+                    continue
+                if name.startswith("tcp"):
+                    waiting = c[3] == "0A"                                   # 0A = listening
+                else:
+                    waiting = int(c[2].rsplit(":", 1)[1], 16) == 0           # no partner = a service, not a client
+                if waiting:
+                    found.add((int(c[1].rsplit(":", 1)[1], 16), int(c[7])))
+            except (ValueError, IndexError):
+                continue
+    return found
+
+
+def our_uids():
+    uids = set()
+    for name in ("beammp", "beammp-dash"):
+        try:
+            uids.add(pwd.getpwnam(name).pw_uid)
+        except KeyError:
+            pass
+    return uids
+
+
+def used_by_others(port):
+    """Is a program that is not ours waiting on this port? Then opening it would
+    show THAT program to the network (and a hacked dashboard could ask for
+    exactly that: listen on the IPv6 side of a database's port, or write the
+    port into a server's config). Such a port is never touched."""
+    ours = our_uids()
+    return any(p == port and uid not in ours for p, uid in open_ports())
+
+
+def dashboard_ports():
+    """The dashboard's port: the one the installer wrote down, plus any TCP port
+    the dashboard user itself is listening on right now (somebody who changed the
+    port by hand). Never a port another program on this computer uses."""
+    ports = set()
+    try:
+        with open(DASH_CONF, encoding="utf-8") as f:
+            m = re.search(r"(?m)^\s*port\s*=\s*(\d+)\s*$", f.read())
+        if m:
+            ports.add(int(m.group(1)))
+    except OSError:
+        pass
+    try:
+        uid = pwd.getpwnam("beammp-dash").pw_uid
+        for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+            try:
+                with open(name) as f:
+                    rows = f.read().splitlines()[1:]
+            except OSError:
+                continue
+            for row in rows:
+                c = row.split()
+                if len(c) > 7 and c[3] == "0A" and c[7] == str(uid):      # 0A = listening
+                    ports.add(int(c[1].rsplit(":", 1)[1], 16))
+    except (KeyError, ValueError, IndexError):
+        pass
+    return ports
+
+
+def data_dir_ok(dash_uid):
+    """The dashboard's folder sits in a folder the game server user owns, so that
+    user could move it away and put its own there (with its own settings in it).
+    A real one belongs to the dashboard user and nobody else can write to it -
+    the game server user can't make such a folder. launch.sh checks the same
+    thing before it starts the dashboard."""
+    try:
+        st = os.lstat(DATA_DIR)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == dash_uid and not st.st_mode & 0o022
 
 
 # ---------------------------------------------------------------- extra servers
@@ -180,9 +318,9 @@ def _delete_server(server, base):
         os.remove("/var/lib/beammp-easyserver/applied-%s" % server)
     except OSError:
         pass
-    if port:
-        firewall_game(port, None, close_only=True)
     shutil.rmtree(d)
+    if port:
+        firewall_game(port, None, close_only=True)   # after the folder is gone: "no server uses it any more"
     return {"ok": True, "msg": "deleted"}
 
 
@@ -329,6 +467,73 @@ def update_server():
             os.remove(tmp)
 
 
+# ---------------------------------------------------------------- EasyServer updates itself
+# The dashboard may only say "install version x.y.z". Where that comes from and
+# whether it is genuine is decided by the updater, which runs as root from a
+# file only root can change: it asks GitHub for the newest official release
+# itself and installs it only if it is exactly this version. So the worst a
+# hacked dashboard can do here is start the official update - and not over and
+# over: one start an hour, and a version that was tried is not tried again for a
+# day unless the owner asks for it ("retry").
+def _version(v):
+    return tuple(int(x) for x in v.split("."))
+
+
+def _update_state():
+    try:
+        with open(SELFUPDATE_STATE) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = None
+    if not isinstance(st, dict):
+        st = {}
+    tried = st.get("tried")
+    return {"last": st.get("last") if isinstance(st.get("last"), (int, float)) else 0,
+            "tried": {k: t for k, t in tried.items() if isinstance(t, (int, float))} if isinstance(tried, dict) else {}}
+
+
+def start_self_update(version, retry=False):
+    def no(code, msg, **more):
+        return dict({"ok": False, "code": code, "msg": msg}, **more)
+    if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
+        return no("bad_version", "bad version")
+    installed = read_env().get("EASY_VERSION", "")
+    if not VERSION_RE.fullmatch(installed):
+        return no("not_installed", "can't tell which version is installed - run the installer again")
+    if _version(version) <= _version(installed):
+        return no("not_newer", "version %s is not newer than the installed %s" % (version, installed))
+    if not os.path.isfile(SELFUPDATE):
+        return no("old_installer", "the updater is not installed - run the installer once more")
+    if run(["systemctl", "is-active", SELFUPDATE_UNIT]).stdout.strip() in ("active", "activating", "deactivating", "reloading"):
+        return no("busy", "an update is running already")
+    now = time.time()
+    st = _update_state()
+    wait = 3600 - (now - st["last"])
+    if 0 < wait <= 3600:
+        return no("too_soon", "an update was started less than an hour ago - try again later", wait=int(wait))
+    wait = 86400 - (now - st["tried"].get(version, 0))
+    if 0 < wait <= 86400 and not retry:
+        return no("tried", "version %s was tried less than a day ago" % version, wait=int(wait))
+    # written down before the start: a start that is not on record must never happen
+    st["tried"] = {k: t for k, t in st["tried"].items() if 0 <= now - t < 86400 and VERSION_RE.fullmatch(k)}
+    st["tried"][version] = st["last"] = int(now)
+    try:
+        os.makedirs(os.path.dirname(SELFUPDATE_STATE), mode=0o700, exist_ok=True)
+        fd = os.open(SELFUPDATE_STATE + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(st, f)
+        os.replace(SELFUPDATE_STATE + ".tmp", SELFUPDATE_STATE)
+    except OSError:
+        return no("error", "could not write down the update - nothing started")
+    # its own unit: it outlives this helper and the dashboard it restarts. Never longer than 20 minutes.
+    r = run(["systemd-run", "--no-block", "--collect", "--unit=" + SELFUPDATE_UNIT,
+             "-p", "TimeoutStartSec=20min", "-p", "RuntimeMaxSec=20min",
+             "/usr/bin/python3", "-I", SELFUPDATE, "linux-root", "--version", version])
+    if r.returncode != 0:
+        return no("error", "could not start the update: " + (r.stderr.strip()[-200:] or "systemd-run failed"))
+    return {"ok": True, "msg": "started"}
+
+
 def set_secret(name, value):
     if name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", str(name)):
         return {"ok": False, "msg": "unknown key name"}
@@ -347,6 +552,10 @@ def firewall(state, port):
         assert 1024 <= port <= 65535
     except (TypeError, ValueError, AssertionError):
         return {"ok": False, "msg": "bad port"}
+    if port not in dashboard_ports():      # see "which ports are ours"
+        return {"ok": False, "msg": "port %d is not the dashboard's port - left the firewall alone" % port}
+    if used_by_others(port):
+        return {"ok": False, "msg": "port %d is used by another program on this computer - left the firewall alone" % port}
     msgs = []
     if shutil.which("ufw") and "Status: active" in run(["ufw", "status"]).stdout:
         if state == "on":
@@ -363,13 +572,21 @@ def firewall(state, port):
 
 
 def firewall_game(old, new, close_only=False):
-    """The game server port changed: open the new one (TCP + UDP), close the old one."""
+    """The game server port changed: open the new one (TCP + UDP), close the old one.
+
+    Only ports that are ours (see "which ports are ours"): the new one must be
+    the port of a server that exists; the old one is closed only if this helper
+    opened it and no server uses it any more - otherwise it is left alone."""
     if close_only:
         try:
             old = int(old)
             assert 1024 <= old <= 65535
         except (TypeError, ValueError, AssertionError):
             return {"ok": False, "msg": "bad port"}
+        known = fw_ports()
+        if old not in known or old in game_ports():
+            return {"ok": True, "msg": "left port %d alone" % old}
+        fw_ports_save(known - {old})
         if shutil.which("ufw") and "Status: active" in run(["ufw", "status"]).stdout:
             for proto in ("tcp", "udp"):
                 run(["ufw", "delete", "allow", "%d/%s" % (old, proto)])
@@ -387,6 +604,15 @@ def firewall_game(old, new, close_only=False):
         return {"ok": False, "msg": "bad port"}
     if old == new:
         return {"ok": True, "msg": "port unchanged"}
+    ours = game_ports()
+    if new not in ours:
+        return {"ok": False, "msg": "port %d is not the port of one of your servers - left the firewall alone" % new}
+    if used_by_others(new):
+        return {"ok": False, "msg": "port %d is used by another program on this computer - left the firewall alone" % new}
+    known = fw_ports()
+    if old is not None and (old not in known or old in ours):
+        old = None                         # not opened by us, or another server still uses it
+    fw_ports_save((known | {new}) - ({old} if old else set()))
     if shutil.which("ufw") and "Status: active" in run(["ufw", "status"]).stdout:
         for proto in ("tcp", "udp"):
             run(["ufw", "allow", "%d/%s" % (new, proto)])
@@ -707,6 +933,8 @@ def handle(req):
         run(["systemd-run", "--no-block", "--on-active=2", "--unit=beammp-dashboard-restart-%d" % int(time.time()),
              "/bin/systemctl", "restart", "beammp-dashboard.service"])
         return {"ok": True, "msg": "restarting"}
+    if a == "self-update":         # nothing but the version is read: no address, no file name
+        return start_self_update(req.get("version"), req.get("retry") is True)
     if a == "firewall-remote":
         return firewall(req.get("state"), req.get("port"))
     if a == "firewall-game":
@@ -735,6 +963,13 @@ def main():
     st = os.lstat(IN)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != dash_uid or st.st_mode & 0o077:
         sys.exit("unsafe request folder")
+    blocked = None
+    if not data_dir_ok(dash_uid):
+        # a dashboard that runs on a swapped data folder gets nothing done as root
+        blocked = {"ok": False, "msg": "The dashboard's data folder was replaced or has the wrong owner - "
+                                       "check %s and run the installer again" % DATA_DIR}
+    else:
+        fw_ports()                # makes the list of our game ports on the first run
     for _ in range(200):          # handle everything that is waiting
         names = sorted(n for n in os.listdir(IN) if n.endswith(".req"))
         if not names:
@@ -766,7 +1001,7 @@ def main():
                 req = json.loads(raw)
                 if not isinstance(req, dict) or req.get("id") != rid:
                     raise ValueError
-                res = handle(req)
+                res = blocked or handle(req)
             except Exception as e:
                 res = {"ok": False, "msg": "bad request (%s)" % e.__class__.__name__}
             out = os.path.join(OUT, rid + ".json")
@@ -787,6 +1022,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--shape"]:
         if os.geteuid() == 0:
+            fw_ports()            # a server is starting: remember the ports in use (first run only)
             print(shape() or "no upload limits")
         sys.exit(0)
     main()
