@@ -116,8 +116,12 @@ class Packs(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def clear(self):
-        for b in list(D.MODB_BATCHES.values()):     # let a fake that still waits end quickly
+        batches = list(D.MODB_BATCHES.values())
+        for b in batches:                           # let a fake that still waits end quickly
             b["cancel"] = True
+        end = time.time() + 5                       # a batch a test left running still moves files: let it end first
+        while time.time() < end and not all(b.get("finished") for b in batches):
+            time.sleep(0.02)
         with D.LOCK:
             D.MODB_BATCHES.clear()
             D.MODB_JOBS.clear()
@@ -126,7 +130,10 @@ class Packs(unittest.TestCase):
         for folder in (D.I().CLIENT_DIR, D.I().DISABLED_DIR):
             for n in os.listdir(folder):
                 if n.startswith("pk_"):
-                    os.remove(os.path.join(folder, n))
+                    try:
+                        os.remove(os.path.join(folder, n))
+                    except FileNotFoundError:       # moved or removed by a batch that was just ending
+                        pass
 
     def fake(self, plan=None):
         f = FakeInstall(plan)
@@ -362,7 +369,9 @@ class Packs(unittest.TestCase):
         self.assertEqual(self.where(1003), "on")
         for it in b["items"]:
             self.assertTrue(D.MODB_JOBS[it["job"]]["finished"])
-        self.assertEqual(self.add([1006])[0], 200)                            # the queue is free again
+        st, d, _ = self.add([1006])                                           # the queue is free again
+        self.assertEqual(st, 200)
+        self.wait(d["batch"])                                                 # don't leave it running into the next test
 
     def test_stop(self):
         self.assertEqual(self.owner.call("/api/mods/packs/cancel", {})[:2],
