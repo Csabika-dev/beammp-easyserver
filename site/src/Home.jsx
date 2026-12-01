@@ -5,6 +5,7 @@ import { Command, DownloadButton, Fold, Footer, GH, LATEST, Nav, Words, useLates
 
 const LINUX_STABLE = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash";
 const LINUX_ROLLING = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main/linux/install.sh | sudo bash";
+const MAC_STABLE = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/mac/install.sh | bash";
 const MAC_ROLLING = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main/mac/install.sh | bash";
 
 export const HOME_SPY = [
@@ -275,12 +276,13 @@ export function Home() {
             <div className="dl" data-reveal="stagger">
               <div><h3>{h.stable}</h3><p className="what">{h.stableWhat}</p>
                 <ul><li><Md s={h.stableWin} /></li>
-                  <li><Md s={h.linuxLabel} /><Command>{LINUX_STABLE}</Command></li></ul>
+                  <li><Md s={h.linuxLabel} /><Command>{LINUX_STABLE}</Command></li>
+                  <li><Md s={h.mac} /><Command>{MAC_STABLE}</Command></li></ul>
                 <StableButton /></div>
               <div><h3>{h.rolling}</h3><p className="what">{h.rollingWhat}</p>
                 <ul><li><Md s={h.rollingWin} /></li>
                   <li><Md s={h.linuxLabel} /><Command>{LINUX_ROLLING}</Command></li>
-                  <li><Md s={h.mac} /><Command>{MAC_ROLLING}</Command></li>
+                  <li><Md s={h.macLabel} /><Command>{MAC_ROLLING}</Command></li>
                   <li>{h.broken}</li></ul>
                 <a className="btn" href={GH + "/archive/refs/heads/main.zip"} data-goatcounter-click="download-rolling">{h.rollingButton}</a></div>
             </div>

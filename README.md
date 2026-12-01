@@ -19,12 +19,15 @@ No config files and no command line needed. The installer downloads the newest o
 
 ## What you get (30-second version)
 
-- **⚡ Set up in about 5 minutes** - one installer for Windows or Linux (Mac is experimental). No config files, no command line.
+- **⚡ Set up in about 5 minutes** - one installer for Windows, Linux or Mac. No config files, no command line.
 - **📱 Dashboard on your PC or phone** - start / stop / restart, switch the map in one click, see who's online.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click updates.
 - **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
 - **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands.
 - **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
+- **🏆 Tournaments** - players sign up with `/champ join`, it runs for the number of rounds you set, and the winner gets a badge. Races, demolition derby and king of the hill can give points.
+- **💰 Credits and garage** (off by default) - players earn credits for driving and for games, and spend them to unlock the cars you put a price on.
+- **🌐 Public player pages** (off by default) - each player can turn on their own page with stats, badges and best times, and share the link.
 - **🚗 Vehicle rules** - block props, big physics props, trailers or any car; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
 - **🔌 Server plugins** - install community plugins (CareerMP, freeRoamMP, BeamJoy …) from their authors' GitHub pages in a few clicks, turn them off and on, see their errors.
 - **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`.
@@ -39,7 +42,7 @@ Details for every item are further down - or watch the [setup video](https://you
 2. **Install:**
    - **Windows:** download `BeamMP-EasyServer-Windows.zip` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), extract it, double-click `Install-BeamMP-Server.bat`.
    - **Linux:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash`
-   - **Mac (experimental, Rolling release only - not in Stable):** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main/mac/install.sh | bash` - see [Mac](#mac-experimental).
+   - **Mac:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/mac/install.sh | bash` - see [Mac](#mac).
 
    **Which version?** Everyone gets **Stable** - the tested version (the release marked *Latest*, and the commands above).
 3. **Open the dashboard** at `http://localhost:30815` on the server computer (Windows: the **BeamMP Dashboard** shortcut), create your password, and you're running. From other devices at home use `http://<server-ip>:30815`.
@@ -50,9 +53,9 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 
 - [What you get (30-second version)](#what-you-get-30-second-version)
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
-- [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac-experimental)
+- [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, privacy
+- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, tournaments, credits, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -67,7 +70,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, events, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **mod sets** (switch between saved groups of mods), disk space, **light mode** for map mods, one-click mod updates, **modpacks** |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
-| **Games** | Live map, races and championships, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
@@ -186,16 +189,16 @@ Run `bash install.sh --help` for all options.
 
 ---
 
-### Mac (experimental)
+### Mac
 
-> **Experimental:** Mac support is only in the Rolling release for now - it isn't part of Stable yet and hasn't been tested on many Macs. Expect rough edges.
+> **New in Stable (1.19.0):** tested only on an M1 Max MacBook Pro with 32 GB of memory. It hasn't been tried on other Macs yet (Intel Macs least of all), so [tell us](https://github.com/Csabika-dev/beammp-easyserver/discussions) if something doesn't work.
 
 BeamMP doesn't make a server for macOS, so EasyServer runs the **official Linux server in a small Linux VM** ([Lima](https://lima-vm.io), free and open source) that starts with your Mac. Players and the dashboard connect to your Mac as usual - the Mac passes the game port on to the VM. Good for a Mac mini that's on all day anyway.
 
 Needs macOS 13 or newer (Apple Silicon or Intel). [Homebrew](https://brew.sh) is used if you have it; without it the installer downloads Lima itself (checksum-verified) and automatic port opening isn't offered. Open **Terminal** and paste - as your normal user, not with sudo:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main/mac/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/mac/install.sh | bash
 ```
 
 It installs Lima and miniupnpc with Homebrew, makes the VM (2 CPU cores, 2 GB of memory, up to 20 GB of disk; it can't see your Mac's files), runs the normal Linux installer inside it, and asks:
@@ -209,7 +212,7 @@ Update: run the same command again. Remove everything (the VM, with its mods and
 
 **Security on a Mac:** every connection reaches the VM through the Mac, so players and dashboard visitors all look like the same local address. That means: **never forward the dashboard port (30815) on your router** (the "home network only" rules can't tell the internet from your Wi-Fi there, and "Internet access" is switched off on a Mac), bans by IP address and the per-connection player limit don't work (bans by name do), and wrong-password lockouts apply to everyone at once.
 
-Good to know: the BeamMP-only guard isn't available on a Mac (every player reaches the VM through the Mac, so they all look like the same address), and "Only open the port when needed" is replaced by "keep it open while the Mac is on". The Mac version is experimental - [tell us](https://github.com/Csabika-dev/beammp-easyserver/discussions) how it goes.
+Good to know: the BeamMP-only guard isn't available on a Mac (every player reaches the VM through the Mac, so they all look like the same address), and "Only open the port when needed" is replaced by "keep it open while the Mac is on".
 
 ## 📖 Guides
 
@@ -367,6 +370,46 @@ Moderators can do this too.
 <summary><b>Scheduled restarts and automatic updates</b></summary>
 
 **Config → Restarts & updates**: restart once a day at a set time or every 1-12 hours, with a countdown in the game chat - or only when nobody is online. Tick **install BeamMP updates** to update at that restart. EasyServer updates itself from the **Updates** page.
+</details>
+
+### Games for your players
+
+<details>
+<summary><b>Run a tournament</b></summary>
+
+1. **Games → Championship → Start a championship**.
+2. Give it a name, pick **Tournament** as the type and choose the **number of rounds** (2 to 20).
+3. Tick **which games give points**: races, demolition derby and king of the hill. If you like, count **only games started by an admin**, and set how many **players a round needs** (3 is a good start). Press **Start**.
+4. Sign-up is now open. Tell your players to type `/champ join` in the game chat.
+5. When everyone is in, press **Start the tournament**. From now on every game you ticked is a round, and the chat says when a game counts.
+6. After the last round it ends by itself. The winner is announced in the chat and gets the **Trophy winner** badge, and the final standings go to Discord if results cards are on. Players see the standings any time with `/champ`.
+
+Something wrong? On the same card you can **Add a player**, or press **Manage** to remove one or **Correct points**. **End it** stops it early, and old ones stay under **Past championships**.
+
+Just want points all season? Pick **League** instead: everyone can score, and it runs until you end it.
+</details>
+
+<details>
+<summary><b>Set up credits and car prices</b></summary>
+
+1. **Games → Money and garage** → turn on **Players earn credits and unlock cars**.
+2. Under **How players earn**, choose how many credits driving, races, cops and robbers, party games and badges give. Keep the **daily limits** (240 for driving, 500 for games): players with a modified game can fake driving. Press **Save**.
+3. Open **Car prices**, type a price next to each car players should unlock, and press **Save prices**. A car without a price stays free. Keep at least one car free, or new players can't drive.
+4. In the game, players type `/money` (their credits), `/shop` (cars for sale), `/buy pickup` (type it again within 30 seconds to buy) and `/garage` (their cars). Only they see the answers.
+
+On the same card you can give or take credits, give or remove a car, move a player's credits to another name, delete one player's money data or reset everyone. Changes made while the server is off apply when it starts.
+
+Good to know: guests never earn credits and can only drive free cars. A locked car is a game rule, not a security wall. Turning it off locks no car and keeps everyone's credits.
+</details>
+
+<details>
+<summary><b>Let players get a public page</b></summary>
+
+1. **Games → Public player pages** → turn on **Public player pages** (only the owner can). If you like, also turn on the **Public leaderboard page** (the top players, with links to their pages) and **Show time played**.
+2. A player who wants a page types `/profile on` in the game chat and gets the link there. `/profile off` takes it down again. Guests can't have one.
+3. The links open from outside your home network only when internet access to the dashboard is on (see *Manage the server from outside your home* below). Until then players are told to ask you, and you can copy each link from the list on the card.
+
+A page shows stats, badges, best lap times, speed traps, drift scores and championship place. It never shows addresses, Discord names, bans, reports, notes or chat. You or a moderator can **Hide** a page, even if the player turned it on. A page also disappears while the player is banned and after 180 days without playing.
 </details>
 
 ### Your team
@@ -570,6 +613,13 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **From a .zip file:** possible after ticking that you trust the author.
 - Only the owner can install plugins: a plugin can do anything the server can. Restart the server after a change.
 - **Mod pack code** (Mods → Share code): a short `ES1-…` code with your BeamNG repository mods - paste it into another EasyServer to get the same mods.
+
+### Tournaments, credits and player pages (Games page)
+
+- **Championship types:** a **league** runs until you end it and everyone can score. A **tournament** has a sign-up (`/champ join`) and 2 to 20 rounds, and ends by itself. You pick which games give points (races, demolition derby, king of the hill), whether only games started by an admin count, and how many players a round needs. Tied players get the points of the lower place. The winner gets the **Trophy winner** badge.
+- **Fairer races:** `/race leave` counts as "didn't finish". A driver who is more than 150 m from the start line at GO, drives a lap in under 3 seconds, or whose game clock runs much slower than real time gets no points and no credits for that race.
+- **Credits and garage** (off by default): credits for driving (1 a minute), finishing and winning races, cops and robbers, party games and badges, with a daily limit for driving (240) and for games (500). You set every amount. Drift scores, speed traps and solo laps never pay. A player who spawns a car they haven't unlocked gets a private message with the price. Positions come from each player's game, so a modified game can still earn up to the daily limits.
+- **Public player pages** (off by default): one page per player, only after they type `/profile on`. The optional **public leaderboard page** lists only players who have a page. Pages are shown in the visitor's language. Like the status page, they open from outside your home network only when internet access to the dashboard is on.
 
 ### Privacy
 

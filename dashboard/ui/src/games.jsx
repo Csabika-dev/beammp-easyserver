@@ -4,8 +4,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { useApi } from "./pages.jsx";
-import { CardWait, Empty, PageWait, Toggle, chk, useLoad } from "./ui.jsx";
+import { CardWait, Empty, Head, PageWait, Toggle, Warn, chk, useLoad } from "./ui.jsx";
 import { LapTimes, ProfileHost, Who } from "./extras.jsx";
+import { canModerate } from "./players.jsx";
 
 const S = () => L.state();
 export function canEditGames() {
@@ -208,38 +209,130 @@ function Races({ d }) {
   </div>);
 }
 
-function Championship({ d, canEdit, again }) {
-  const [start, setStart] = useState(false);
-  const act = async body => { try { const r = await L.api("/api/games", { json: body }); L.toast(r.note, 6000); setStart(false); again(); } catch (e) { L.toast(e.message, 6000); } };
+// The games that can give championship points (the plugin's champ_games), and how each is called here
+const CHAMP_GAMES = [["race", "Races"], ["derby", "Demolition derby"], ["koth", "King of the hill"]];
+const CHAMP_GAME_LABEL = Object.fromEntries(CHAMP_GAMES);
+const roundsText = n => `${n === 1 ? "1 round" : `${n} rounds`}`;
+
+// The form that starts a championship: a league (as before 1.19) or a tournament with a sign-up
+function ChampStart({ d, act, cancel }) {
+  const [f, setF] = useState({ name: "", format: "league", total: 5, games: ["race"], count: "all", min: 3, guests: false });
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const flip = (g, on) => set("games", CHAMP_GAMES.map(x => x[0]).filter(x => x === g ? on : f.games.includes(x)));
   const begin = () => {
-    const name = document.getElementById("ch_name").value.trim();
-    if (d.champ && d.champ_rounds > 0 && !confirm(`Start ${name || "a new championship"}? ${d.champ_name || "The current one"} ends now and its leader is kept as the winner.`)) return;
-    act({ action: "champ_new", name });
+    const name = f.name.trim();
+    if (!name) { L.toast("Give the championship a name", 5000); return; }
+    if (!f.games.length) { L.toast("Pick at least one game", 5000); return; }
+    if (d.champ && d.champ_rounds > 0 && !confirm(`Start ${name}? ${d.champ_name || "The current one"} ends now and its leader is kept as the winner.`)) return;
+    // no round yet, but players signed up or were added: starting another one drops that list
+    if (d.champ && !d.champ_rounds && d.champ_table.length > 0 && !confirm(`Start ${name}? ${d.champ_name || "The current one"} ends now and the players on its list are removed.`)) return;
+    const body = { action: "champ_new", name, format: f.format, games: f.games, min: f.min, count: f.count, guests: f.guests };
+    if (f.format === "cup") body.total = f.total;
+    act(body);
   };
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  return (<div className="card tight" style={{ padding: 14, marginTop: 10 }}>
+    <div className="grid g2" style={{ gap: 10 }}>
+      <input type="text" id="ch_name" placeholder="Name, like Winter Cup" maxLength={60} autoFocus value={f.name} style={{ gridColumn: "1 / -1" }}
+        onChange={e => set("name", e.target.value)} onKeyDown={e => e.key === "Enter" && begin()} />
+      <label className="small">{"Type"}
+        <select id="ch_type" value={f.format} onChange={e => set("format", e.target.value)}>
+          <option value="league">{"League - everyone can score, runs until you end it"}</option>
+          <option value="cup">{"Tournament - players sign up, fixed number of rounds"}</option></select></label>
+      {f.format === "cup" && <label className="small">{"Number of rounds"}
+        <select id="ch_total" value={f.total} onChange={e => set("total", Number(e.target.value))}>{range(2, 20).map(n => <option key={n} value={n}>{n}</option>)}</select></label>}
+      <label className="small">{"Who can make a round count"}
+        <select id="ch_count" value={f.count} onChange={e => set("count", e.target.value)}>
+          <option value="all">{"Every game"}</option><option value="admins">{"Only games started by an admin"}</option></select></label>
+      <label className="small">{"Players needed for a round to count"}
+        <select id="ch_min" value={f.min} onChange={e => set("min", Number(e.target.value))}>{range(2, 8).map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+    </div>
+    <div className="small" style={{ margin: "10px 0 4px" }}>{"Which games give points"}</div>
+    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{CHAMP_GAMES.map(([g, label]) => <label key={g} className="badge" style={{ cursor: "pointer" }}>
+      <input type="checkbox" id={"ch_g_" + g} checked={f.games.includes(g)} onChange={e => flip(g, e.target.checked)} /> {label}</label>)}</div>
+    <label className="small row" style={{ gap: 6, marginTop: 10, cursor: "pointer" }}>
+      <input type="checkbox" id="ch_guests" checked={f.guests} onChange={e => set("guests", e.target.checked)} />{"Guests can score"}</label>
+    <div className="row" style={{ gap: 8, marginTop: 10 }}><span className="spacer" />
+      <button className="btn sm ghost" onClick={cancel}>Cancel</button><button className="btn primary sm" onClick={begin}>Start</button></div>
+  </div>);
+}
+
+function Championship({ d, canEdit, again }) {
+  const [start, setStart] = useState(false), [manage, setManage] = useState(false), [gone, setGone] = useState([]);
+  const act = async body => { try { const r = await L.api("/api/games", { json: body }); L.toast(r.note, 6000); setStart(false); again(); } catch (e) { L.toast(e.message, 6000); } };
   const points = async e => { try { const r = await L.api("/api/games", { json: { champ_points: e.target.value } }); L.toast(r.note, 6000); again(); } catch (x) { L.toast(x.message, 6000); } };
   const scale = d.champ_scales[d.champ_points] || [];
+  const cup = d.champ_format === "cup", signup = cup && d.champ_state === "signup";
+  const ending = d.champ && !d.champ_done && d.champ_finish > 0;
+  const live = d.champ && !d.champ_done;                     // standings the owner can still change
+  const pill = !d.champ ? "Off" : d.champ_done ? "Final standings" : signup ? "Sign-up open"
+    : cup && d.champ_total > 0 ? `Round ${Math.min(d.champ_rounds + 1, d.champ_total)} of ${d.champ_total}` : roundsText(d.champ_rounds);
+  // a removed player is hidden at once; the name is forgotten once the standings no longer have it
+  useEffect(() => { setGone(x => x.filter(n => d.champ_table.some(r => r.name === n))); }, [d.champ_table]);
+  const rows = d.champ_table.filter(r => !gone.includes(r.name));
+  const add = () => { const n = (prompt("Which player should be added?") || "").trim(); if (n) act({ action: "champ_add", name: n }); };
+  const fix = r => {
+    const v = prompt(`New points for ${r.name}`, String(r.points));
+    if (v === null || !v.trim()) return;
+    act({ action: "champ_fix", name: r.name, points: /^\d+$/.test(v.trim()) ? Number(v.trim()) : -1 });
+  };
+  const remove = r => {
+    setGone(x => [...x, r.name]);
+    const back = () => setGone(x => x.filter(n => n !== r.name));
+    L.undoable(`${r.name} removed.`, "/api/games", { action: "champ_remove", name: r.name },
+      { onUndo: back, after: res => { if (res && res.note) L.toast(res.note, 4000); again(); } });
+  };
+  const forget = h => { if (confirm("Delete this championship from the list? This can't be undone.")) act({ action: "champ_delete", id: h.id }); };
+  const games = (d.champ_games || ["race"]).filter(g => CHAMP_GAME_LABEL[g]);
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>{d.champ && d.champ_name ? d.champ_name : "Championship"}</h2><span className="spacer" />
-      <span className={"pill " + (d.champ ? "good" : "")}><span className="dot" />{d.champ ? (d.champ_rounds === 1 ? "1 race" : `${d.champ_rounds} races`) : "Off"}</span></div>
-    <p className="small muted">{`While a championship is on, every race with 2 or more drivers gives points by finishing place (${scale.join("-")}). The points are announced after each race, and players see the standings with /champ.`}</p>
-    {d.champ && (d.champ_table.length ? <div className="card tight"><table><thead><tr><th colSpan={2}>{"Standings"}</th><th className="num">{"Races"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th></tr></thead>
-      <tbody>{d.champ_table.map((r, i) => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td>
-        <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num"><b>{r.points}</b></td></tr>)}</tbody></table></div>
-      : <Empty title="No points yet">{"The first race with 2 or more drivers gives the first points."}</Empty>)}
+    <div className="row"><h2 style={{ margin: 0 }}>{d.champ && d.champ_name ? <span data-notr>{d.champ_name}</span> : "Championship"}</h2><span className="spacer" />
+      <span className={"pill " + (d.champ ? "good" : "")}><span className="dot" />{pill}</span></div>
+    <p className="small muted">{`While a championship is on, the games you pick give points by finishing place (${scale.join("-")}). Ties get the points of the lowest place in the tie. The points are announced after each round, and players see the standings with /champ.`}</p>
+    {d.champ && <div className="small" style={{ display: "grid", gridTemplateColumns: "minmax(0,max-content) minmax(0,1fr)", gap: "3px 14px", margin: "0 0 12px" }}>
+      <span className="muted">{"Type"}</span><span>{cup ? "Tournament - players sign up, fixed number of rounds" : "League - everyone can score, runs until you end it"}</span>
+      {cup && d.champ_total > 0 && <><span className="muted">{"Number of rounds"}</span><span>{d.champ_total}</span></>}
+      <span className="muted">{"Which games give points"}</span><span>{games.map((g, i) => <span key={g}>{i > 0 && ", "}{CHAMP_GAME_LABEL[g]}</span>)}</span>
+      <span className="muted">{"Who can make a round count"}</span><span>{d.champ_count === "admins" ? "Only games started by an admin" : "Every game"}</span>
+      <span className="muted">{"Players needed for a round to count"}</span><span>{d.champ_min}</span>
+      <span className="muted">{"Guests can score"}</span><span>{d.champ_guests ? "On" : "Off"}</span></div>}
+    {ending && <p className="small">{"Ending - the winner is announced in the game within 15 seconds."}</p>}
+    {d.champ && (rows.length ? <div className="card tight"><table><thead><tr><th colSpan={2}>{d.champ_done ? "Final standings" : "Standings"}</th><th className="num">{"Rounds"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th>
+      {manage && live && <th />}</tr></thead>
+      <tbody>{rows.map((r, i) => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td>
+        <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num"><b>{r.points}</b></td>
+        {manage && live && <td className="num" style={{ whiteSpace: "nowrap" }}><button className="btn sm ghost" onClick={() => fix(r)}>{"Correct points"}</button>
+          <button className="btn sm ghost" onClick={() => remove(r)}>{"Remove"}</button></td>}</tr>)}</tbody></table></div>
+      : signup ? <Empty title="Nobody has signed up yet">{"Players sign up in the game with /champ join."}</Empty>
+        : <Empty title="No points yet">{`The first round with ${d.champ_min} or more players gives the first points.`}</Empty>)}
+    {d.champ && d.champ_round_list.length > 0 && <details className="small" style={{ marginTop: 10 }}><summary>{"Rounds"}</summary>
+      {d.champ_round_list.map((x, i) => <div key={i} style={{ marginTop: 8 }}>
+        <div><b>{x.of > 0 ? `Round ${x.round} of ${x.of}` : `Round ${x.round}`}</b>{" · "}
+          {x.kind === "race" && x.what ? <span data-notr>{x.what}</span> : <span>{CHAMP_GAME_LABEL[x.kind] || "Races"}</span>}
+          <span className="muted">{" · " + L.ago(x.t)}</span></div>
+        <div className="muted">{x.rows.map((r, j) => <span key={j} data-notr>{(j ? " · " : "") + `${r.place}. ${r.name} +${r.pts}`}</span>)}</div></div>)}</details>}
     {!d.champ && !canEdit && <p className="small muted">{"No championship is running right now."}</p>}
+    {canEdit && d.champ && <p className="small muted" style={{ margin: "10px 0 0" }}>{"Positions come from each player's game, so a modified game can cheat. Remove a player or correct the points here if that happens."}</p>}
     {canEdit && <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-      {start ? <>
-        <input id="ch_name" placeholder="Name, like Winter Cup" maxLength={60} style={{ width: 220 }} autoFocus onKeyDown={e => e.key === "Enter" && begin()} />
-        <button className="btn primary sm" onClick={begin}>Start</button><button className="btn sm ghost" onClick={() => setStart(false)}>Cancel</button></>
-        : <button className={"btn sm" + (d.champ ? "" : " primary")} onClick={() => setStart(true)}>{d.champ ? "Start a new championship" : "Start a championship"}</button>}
-      {d.champ && !start && <button className="btn sm ghost" onClick={() => { if (confirm(`End ${d.champ_name || "the championship"}? Its leader is kept as the winner.`)) act({ action: "champ_end" }); }}>End it</button>}
+      {!start && <button className={"btn sm" + (d.champ ? "" : " primary")} onClick={() => setStart(true)}>{d.champ ? "Start a new championship" : "Start a championship"}</button>}
+      {signup && !start && <button className="btn sm primary" onClick={() => act({ action: "champ_state", state: "running" })}>{"Start the tournament"}</button>}
+      {live && !start && <button className="btn sm ghost" onClick={add}>{"Add a player"}</button>}
+      {live && !start && rows.length > 0 && <button className="btn sm ghost" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? "Done" : "Manage"}</button>}
+      {d.champ && !ending && !start && <button className="btn sm ghost" onClick={() => { if (confirm(`End ${d.champ_name || "the championship"}? Its leader is kept as the winner.`)) act({ action: "champ_end" }); }}>End it</button>}
       <span className="spacer" />
       <label className="small" htmlFor="ch_pts">{"Points"}</label>
       <select id="ch_pts" defaultValue={d.champ_points} onChange={points} style={{ width: "auto" }}>
         <option value="f1">{"25-18-15-12-10-8-6-4-2-1 (top 10)"}</option><option value="simple">{"10-8-6-5-4-3-2-1 (top 8)"}</option></select></div>}
+    {canEdit && start && <ChampStart d={d} act={act} cancel={() => setStart(false)} />}
     {d.champ_history.length > 0 && <details className="small" style={{ marginTop: 12 }}><summary>{"Past championships"}</summary>
-      <table style={{ marginTop: 6 }}><tbody>{d.champ_history.map((h, i) => <tr key={i}><td><b>{h.name}</b><div className="muted">{`${h.races === 1 ? "1 race" : h.races + " races"} · ended ${L.ago(h.ended)}`}</div></td>
-        <td>{"🏆 "}<Who name={h.winner} /></td><td className="num">{`${h.points} pts`}</td></tr>)}</tbody></table></details>}
+      {d.champ_history.map((h, i) => <div key={h.id + ":" + i} style={{ marginTop: 8 }}>
+        <div className="row" style={{ gap: 8, alignItems: "start" }}><div><b data-notr>{h.name}</b><div className="muted">{`${roundsText(h.races)} · ended ${L.ago(h.ended)}`}</div></div>
+          <span className="spacer" /><span>{"🏆 "}<Who name={h.winner} /></span><span className="num">{`${h.points} pts`}</span>
+          {canEdit && <button className="btn sm ghost" onClick={() => forget(h)}>{"Delete"}</button>}</div>
+        {h.rows.length > 0 && <details style={{ margin: "4px 0 0 12px" }}><summary>{"Final standings"}</summary>
+          <table style={{ marginTop: 4 }}><thead><tr><th colSpan={2} /><th className="num">{"Rounds"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th></tr></thead>
+            <tbody>{h.rows.map((r, j) => <tr key={j}><td className="num muted" style={{ width: 34 }}>{j + 1}</td><td><Who name={r.name} bold={false} /></td>
+              <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num">{r.points}</td></tr>)}</tbody></table></details>}
+      </div>)}</details>}
   </div>);
 }
 
@@ -264,7 +357,7 @@ function CopsAndRobbers({ d }) {
 
 /* ================================================================== results cards: a picture to share */
 const MEDAL = ["🥇", "🥈", "🥉"];
-const CARD_COLORS = { race: "#f5a524", cnr: "#3b82f6", tag: "#22c55e", derby: "#ef4444", koth: "#a855f7", hide: "#14b8a6" };
+const CARD_COLORS = { race: "#f5a524", cnr: "#3b82f6", tag: "#22c55e", derby: "#ef4444", koth: "#a855f7", hide: "#14b8a6", champ: "#eab308" };
 function fitText(g, text, max) {
   let t = String(text);
   if (g.measureText(t).width <= max) return t;
@@ -418,7 +511,7 @@ function Traps({ d, canEdit, again }) {
 
 const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win: "🥇", race_5: "🏆", sheriff: "⭐", getaway: "💨", speed_demon: "📸",
   flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑",
-  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈" };
+  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖" };
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
@@ -433,6 +526,204 @@ function Badges({ d }) {
       <div className="card tight"><table><thead><tr><th>{"Earned lately"}</th><th /><th className="num" /></tr></thead><tbody>
         {d.recent_badges.map((r, i) => <tr key={i}><td><Who name={r.name} /></td><td className="small">{`${BADGE_ICON[r.badge] || "🏅"} ${title(r.badge)}`}</td><td className="num small muted">{L.ago(r.t)}</td></tr>)}</tbody></table></div>
     </div>}
+  </div>);
+}
+
+/* ================================================================== credits and garage */
+// The settings in money.txt (the plugin's G.eco.readCfg), as [key, label]. Each key's range comes from the server.
+const MONEY_EARN = [["minute", "Credits per minute of driving"], ["race_finish", "Race finished"], ["race_win", "Race won (extra)"],
+  ["race_podium", "2nd or 3rd place (extra, 4 or more drivers)"], ["cnr_play", "Cops and robbers played"], ["cnr_bust", "Each bust"],
+  ["cnr_escape", "Got away"], ["party_play", "Party game played"], ["party_win", "Party game won"], ["badge", "Badge earned"],
+  ["start", "Starting credits for a new player"]];
+const MONEY_CAPS = [["cap_play", "Most credits from driving per day"], ["cap_games", "Most credits from games per day"]];
+const waitingText = n => n === 1 ? "1 change is waiting - it applies when the server is running." : `${n} changes are waiting - they apply when the server is running.`;
+const priceText = p => p ? String(p) : "";
+
+// Car prices: one box per car, one Save for the whole list. Only the prices that changed are sent.
+function MoneyPrices({ d, again }) {
+  const [draft, setDraft] = useState(() => Object.fromEntries(d.catalog.map(x => [x.jbm, priceText(x.price)])));
+  const [q, setQ] = useState("");
+  const max = d.limits.price[1];
+  const changed = d.catalog.filter(x => (draft[x.jbm] || "").trim() !== priceText(x.price));
+  const word = q.trim().toLowerCase();
+  // cars first (the base game's and the server's car mods), then trailers, props and other models
+  const list = d.catalog.filter(x => !word || x.label.toLowerCase().includes(word) || x.jbm.includes(word))
+    .sort((a, b) => (a.kind === "car" ? 0 : 1) - (b.kind === "car" ? 0 : 1));
+  const save = async () => {
+    const prices = {};
+    for (const x of changed) {
+      const t = (draft[x.jbm] || "").trim();
+      if (!t || /^0+$/.test(t)) { prices[x.jbm] = null; continue; }        // empty: free again
+      if (!/^\d{1,7}$/.test(t) || Number(t) < 1 || Number(t) > max) {
+        L.toast("The price must be a number from 1 to 1000000", 6000);
+        const el = document.getElementById("mo_p_" + x.jbm); if (el) el.focus();
+        return;
+      }
+      prices[x.jbm] = Number(t);
+    }
+    try { const r = await L.api("/api/money", { json: { prices } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  return (<>
+    <p className="small muted" style={{ margin: "8px 0" }}>{"Leave the price empty to keep a car free for everyone."}</p>
+    <input type="text" id="mo_find" placeholder="Search by name" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 320 }} />
+    <div className="card tight" style={{ marginTop: 8, maxHeight: 420, overflowY: "auto" }}><table><tbody>
+      {list.map(x => <tr key={x.jbm}>
+        <td><span data-notr>{x.label}</span>{x.label !== x.jbm && <span className="small muted mono" data-notr>{" " + x.jbm}</span>}
+          {x.blocked && <div className="small" style={{ color: "var(--warn-ink)" }}>{"Blocked by vehicle rules"}</div>}</td>
+        <td style={{ width: 130 }}><input type="number" id={"mo_p_" + x.jbm} min={1} max={max} inputMode="numeric" placeholder="Free"
+          aria-label={`Price of ${x.label}`} value={draft[x.jbm] || ""} disabled={x.blocked && !x.price}
+          onChange={e => { const t = e.target.value; setDraft(o => ({ ...o, [x.jbm]: t })); }} /></td></tr>)}
+      {!list.length && <tr><td className="small muted">{"Nothing found. Try another word."}</td></tr>}</tbody></table></div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"A locked car is a game rule, not a security wall - a modified game may get around it."}</p>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" />
+      <button className="btn primary sm" disabled={!changed.length} onClick={save}>{"Save prices"}</button></div>
+  </>);
+}
+
+// Who has credits or cars, for moderators; admins also give, take, move and delete from here.
+function MoneyPlayers({ canEdit, changed }) {
+  const [q, setQ] = useState(""), [find, setFind] = useState(""), [open, setOpen] = useState(null);
+  useEffect(() => { const t = setTimeout(() => setFind(q.trim()), 300); return () => clearTimeout(t); }, [q]);
+  const [d, again, , err] = useLoad("/api/money/players?q=" + encodeURIComponent(find), [find]);
+  const op = async body => {
+    try { const r = await L.api("/api/money/op", { json: body }); L.toast(r.note, 6000); setOpen(null); again(); changed(); }
+    catch (e) { L.toast(e.message, 6000); }
+  };
+  // what the admin typed: a whole number, or -1 so the server answers with its own message
+  const num = s => /^\d{1,7}$/.test(s) ? Number(s) : -1;
+  const ask = (question, then) => { const v = prompt(question); if (v !== null && v.trim()) then(v.trim()); };
+  const give = p => ask(`How many credits should ${p.name} get?`, v => op({ action: "give", name: p.name, amount: num(v) }));
+  const take = p => ask(`How many credits should ${p.name} lose?`, v => op({ action: "take", name: p.name, amount: num(v) }));
+  const car = p => ask(`Which car should ${p.name} get?`, v => op({ action: "car", name: p.name, model: v }));
+  const uncar = p => ask(`Which car should ${p.name} lose?`, v => op({ action: "uncar", name: p.name, model: v }));
+  const move = p => ask(`Move the credits and cars of ${p.name} to which name?`, v => op({ action: "move", name: p.name, to: v }));
+  const forget = p => { if (confirm(`Delete the credits and unlocked cars of ${p.name}? This cannot be undone.`)) op({ action: "forget", name: p.name }); };
+  const reset = (what, question) => { if (confirm(question)) op({ action: "reset", what }); };
+  return (<>
+    <h3 className="ph">{"Players"}</h3>
+    <input type="text" id="mo_q" placeholder="Search by name" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 320 }} />
+    {!d ? <CardWait err={err} retry={again} lines={3} style={{ marginTop: 8 }} /> : <>
+      {d.players.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table>
+        <thead><tr><th>{"Name"}</th><th className="num">{"Credits"}</th><th className="num">{"Cars"}</th><th>{"Last seen"}</th>{canEdit && <th />}</tr></thead>
+        <tbody>{d.players.map(p => [<tr key={p.name}><td><Who name={p.name} /></td><td className="num">{p.balance.toLocaleString()}</td>
+          <td className="num">{p.cars}</td><td className="small muted">{p.last_seen ? L.ago(p.last_seen) : "-"}</td>
+          {canEdit && <td className="num"><button className="btn sm ghost" aria-expanded={open === p.name} onClick={() => setOpen(open === p.name ? null : p.name)}>{"Manage"}</button></td>}</tr>,
+          canEdit && open === p.name && <tr key={p.name + "/do"}><td colSpan={5}><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            <button className="btn sm" onClick={() => give(p)}>{"Give"}</button>
+            <button className="btn sm" onClick={() => take(p)}>{"Take"}</button>
+            <button className="btn sm" onClick={() => car(p)}>{"Give a car"}</button>
+            <button className="btn sm" onClick={() => uncar(p)}>{"Remove a car"}</button>
+            <button className="btn sm" onClick={() => move(p)}>{"Move to another name"}</button>
+            <button className="btn sm danger" onClick={() => forget(p)}>{"Delete money data"}</button></div></td></tr>])}</tbody></table></div>
+        : find ? <p className="small muted">{"Nothing found. Try another word."}</p> : <p className="small muted">{"Nobody has credits yet"}</p>}
+      {d.total > d.players.length && <p className="small muted" style={{ margin: "6px 0 0" }}>{`Showing ${d.players.length} of ${d.total} players. Search by name to find the others.`}</p>}
+    </>}
+    {canEdit && <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+      {/* a player who isn't in the list yet (nothing earned) can still be given credits or a car */}
+      <button className="btn sm ghost" onClick={() => ask("Which player?", n => give({ name: n }))}>{"Give"}</button>
+      <button className="btn sm ghost" onClick={() => ask("Which player?", n => car({ name: n }))}>{"Give a car"}</button>
+      <span className="spacer" />
+      <button className="btn sm ghost" onClick={() => reset("credits", "Reset the credits of every player to zero? This cannot be undone.")}>{"Reset everyone's credits"}</button>
+      <button className="btn sm ghost" onClick={() => reset("cars", "Remove the unlocked cars of every player? This cannot be undone.")}>{"Remove everyone's unlocked cars"}</button>
+      <button className="btn sm danger" onClick={() => reset("all", "Reset the credits and remove the unlocked cars of every player? This cannot be undone.")}>{"Reset both"}</button></div>}
+  </>);
+}
+
+function Money({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/money");
+  const mod = canModerate();
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on && !d.top.length) return null;     // a viewer: nothing to see while it was never used
+  const keys = [...MONEY_EARN, ...MONEY_CAPS];
+  const save = async () => {
+    const body = { on: chk("mo_on"), admins_free: chk("mo_free") };
+    for (const [k] of keys) {
+      const el = document.getElementById("mo_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
+      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(t);
+    }
+    try { const r = await L.api("/api/money", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const num = ([k, label]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"mo_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} /></label>;
+  const priced = d.catalog.filter(x => x.price > 0).length;
+  // the boxes are drawn again only when the saved settings (or prices) change, so a change to a player
+  // (which reloads this card) doesn't throw away what is being typed; saving the prices leaves the settings boxes alone
+  const { prices: _p, ...settings } = d.cfg;
+  const cfgKey = JSON.stringify(settings), priceKey = JSON.stringify(d.catalog.map(x => [x.jbm, x.price, x.blocked]));
+  return (<div className="card">
+    <Head title="Money and garage" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept."}</p>
+    {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup or reset."}</Warn>}
+    {mod && d.no_free_car && <Warn>{"Every car has a price. Leave at least one free, or new players can't drive."}</Warn>}
+    {mod && d.pending > 0 && <p className="small">{waitingText(d.pending)}</p>}
+    {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit && <div key={cfgKey}>
+      <Toggle id="mo_on" on={d.on} title="Players earn credits and unlock cars">{"Guests never earn credits and can only drive free cars."}</Toggle>
+      <h3 className="ph">{"How players earn"}</h3>
+      <div className="grid g3" style={{ gap: 10 }}>{MONEY_EARN.map(num)}</div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>{"Drift scores, speed traps and solo laps never pay credits, because they are easy to fake or repeat."}</p>
+      <h3 className="ph">{"Daily limits"}</h3>
+      <div className="grid g2" style={{ gap: 10 }}>{MONEY_CAPS.map(num)}</div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>{"0 means no limit. A limit is safer - players with a modified game can fake driving."}</p>
+      <Toggle id="mo_free" on={d.cfg.admins_free} title="Admins can drive every car" />
+      <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" onClick={save}>{"Save"}</button></div>
+    </div>}
+    {canEdit && <details className="small" style={{ marginTop: 10 }}><summary>{"Car prices"}<span className="muted">{" · "}{priced === 1 ? "1 car has a price" : `${priced} cars have a price`}</span></summary>
+      <MoneyPrices key={priceKey} d={d} again={again} /></details>}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+      <Board title="Most credits" rows={d.top.map(r => ({ name: r.name, n: r.balance.toLocaleString() }))} unit="Credits" empty="Nobody has credits yet" /></div>
+    {mod && <MoneyPlayers canEdit={canEdit} changed={again} />}
+  </div>);
+}
+
+/* ================================================================== public player pages */
+// Only the owner account switches the pages on (the server refuses everyone else), so check the role on the
+// server that is selected: an extra account has its own role there, whatever SESSION.role says.
+export function isOwnerHere() {
+  return !L.myRole() && (S().SESSION.role || "owner") === "owner";
+}
+
+function PublicPages() {
+  const [d, again, v, err] = useLoad("/api/profiles");
+  const [busy, setBusy] = useState(false);
+  if (!d) return <CardWait err={err} retry={again} />;
+  const owner = isOwnerHere();
+  const send = async (url, body) => {
+    setBusy(true);
+    try { const r = await L.api(url, { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const set = (key, on) => {
+    if (key === "on" && on && !confirm("Turn on public player pages? Anyone with a link can see that player's stats.")) return;
+    send("/api/profiles", { [key]: on });
+  };
+  const hide = (p, hidden) => send("/api/profiles/hide", { name: p.name, state: hidden ? "hidden" : "shown" });
+  const copy = async link => { if (await L.copyText(link)) L.toast("Link copied.", 3000); else L.toast("Copy it from the box.", 4000); };
+  const board = d.base + "/leaderboard";
+  return (<div className="card" key={v}>
+    <Head title="Public player pages" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"A page for each player with their stats, badges and best times. Players turn it on themselves with /profile on, and share it with a link. No addresses or Discord names are shown."}</p>
+    {owner && <>
+      <label className="toggle"><input type="checkbox" id="pp_on" checked={d.on} disabled={busy} onChange={e => set("on", e.target.checked)} />
+        <span><b>{"Public player pages"}</b></span></label>
+      <label className="toggle"><input type="checkbox" id="pp_board" checked={d.board} disabled={busy} onChange={e => set("board", e.target.checked)} />
+        <span><b>{"Public leaderboard page"}</b><small>{"One page with the top players and links to their pages."}</small></span></label>
+      <label className="toggle"><input type="checkbox" id="pp_time" checked={d.time} disabled={busy} onChange={e => set("time", e.target.checked)} />
+        <span><b>{"Show time played"}</b></span></label></>}
+    {!d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
+    {d.on && d.board && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "nowrap" }}>
+      <input type="text" id="pp_link" readOnly value={board} onFocus={e => e.target.select()} className="mono" style={{ flex: 1, minWidth: 0 }} aria-label="Public leaderboard page" />
+      <button className="btn sm primary" onClick={() => copy(board)}>{"Copy link"}</button>
+      <a className="btn sm" href="/leaderboard" target="_blank" rel="noopener noreferrer">{"Open page"}</a></div>}
+    <div className="row" style={{ marginTop: 12 }}><h3 className="ph" style={{ margin: 0 }}>{"Players with a public page"}</h3><span className="spacer" />
+      <span className="small muted">{`${d.total === 1 ? "1 page" : `${d.total} pages`}`}</span></div>
+    {d.players.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
+      {d.players.map(p => <tr key={p.slug}><td><Who name={p.name} />{p.hidden && <>{" "}<span className="pill bad"><span className="dot" />{"Hidden"}</span></>}</td>
+        <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+          {p.visible && <a className="btn sm ghost" href={"/player/" + p.slug} target="_blank" rel="noopener noreferrer">{"Open page"}</a>}
+          <button className="btn sm ghost" onClick={() => copy(d.base + "/player/" + p.slug)}>{"Copy link"}</button>
+          <button className="btn sm" disabled={busy} onClick={() => hide(p, !p.hidden)}>{p.hidden ? "Show" : "Hide"}</button></div></td></tr>)}
+    </tbody></table></div> : <p className="small muted">{"Nobody has a public page yet."}</p>}
   </div>);
 }
 
@@ -481,9 +772,11 @@ const HOWTO = [
   ["/race Canyon run 3", "start a race on a track, 3 laps"], ["/race join", "take part in the race that's starting"],
   ["/cnr start", "start cops and robbers"], ["/cnr join cop", "join, and ask to be a cop (or robber)"],
   ["/laps", "best lap times"], ["/trap", "speed trap records"], ["/badges", "your badges"], ["/season", "this season and last season's winners"],
-  ["/champ", "championship standings"], ["/drift", "best drift scores on this map"],
+  ["/champ", "championship standings"], ["/champ join", "sign up for the tournament that's open"], ["/drift", "best drift scores on this map"],
   ["/tag start", "start infection"], ["/derby start", "start a demolition derby"], ["/koth start", "start king of the hill where you are"],
   ["/hide start", "start hide and seek"], ["/derby join", "join the party game that's starting (any of the four)"],
+  ["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
+  ["/profile on", "get a public page with your stats and a link to share"],
 ];
 
 export function Games({ reload }) {
@@ -507,8 +800,10 @@ export function Games({ reload }) {
     <Traps d={d} canEdit={canEdit} again={retry} />
     {(d.drift || d.drift_boards.length > 0) && <Drift d={d} canEdit={canEdit} again={retry} />}
     <Badges d={d} />
+    <Money key={"m" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
+    {canModerate() && <PublicPages key={"p" + reload} />}
     {canEdit && <Recap />}
     <ProfileHost />
   </>);

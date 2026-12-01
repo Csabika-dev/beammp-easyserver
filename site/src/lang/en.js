@@ -45,7 +45,6 @@ export default {
     downloadFor: "Download for {os}",
     downloadVFor: "Download {v} for {os}",
     setupFor: "Set up on {os}",
-    macRolling: "Mac: Rolling version (experimental)",
     onPhone: "Download for your PC",
     otherSystems: "Other systems and versions",
     themeDark: "Switch to dark mode",
@@ -159,7 +158,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "New features as soon as they're made. May have bugs.",
     rollingWin: "**Windows:** download the ZIP, extract it, open the **windows** folder and double-click **Install-BeamMP-Server.bat**",
-    mac: "**Mac (experimental, Rolling only):** paste this into Terminal. It runs the server in a small Linux VM that starts with your Mac ([how it works]({GH}#mac-experimental)).",
+    mac: "**Mac:** paste this into Terminal. It runs the server in a small Linux VM that starts with your Mac ([how it works]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Something broken? Install Stable over it. Your settings and mods stay.",
     rollingButton: "Download Rolling (ZIP)",
     changes: "What changed in each version: [changelog]({GH}/blob/main/CHANGELOG.md), [all releases]({GH}/releases)",
@@ -203,7 +203,7 @@ export default {
       ["Backups and alerts", ["Back up and restore your config. Get a message on Discord, email, Telegram or your phone when the server crashes."]],
     ],
     closing: "Download it, run it and follow the steps. Most people are online in about five minutes. If you get stuck, the Help page and the community can help.",
-    footnote: "The Mac version is experimental and only in Rolling.",
+    footnote: "Tested on an Apple Silicon Mac; Intel Macs are less tested.",
   },
 
   help: {
@@ -343,7 +343,7 @@ export default {
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 28 November 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 1 December 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
@@ -371,6 +371,7 @@ export default {
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
           "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, badges, map votes and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
           "**IP addresses**: players' addresses are kept only in memory while they're online, for the join limit. The BeamMP-only protection blocks scanning addresses for up to a day and remembers them for 30 days after that, and remembers known players' addresses for 30 days. The dashboard's own logs record which address logged in or used it: the activity log is trimmed at 2 MB, and on Windows the access log starts over every 30 days or at 5 MB, keeping one older file.",
           "**Dashboard accounts**: names, password hashes (never the passwords), two-factor keys, linked Discord IDs and remembered devices (forgotten after 30 days unused, 90 days at most).",
@@ -390,6 +391,7 @@ export default {
           "**DuckDNS**: your chosen domain name and your public IP address, so the name keeps pointing at your server.",
           "**Port forwarding (UPnP)**: talks only to your own router.",
           "**Public status page**: shows the public what you pick: server status, map, mods, events and leaderboards. Online player names, a map with where the cars are, and your join address are only shown if you turn them on.",
+          "**Public player pages**: a player's page with their stats, badges and best times is shown only after that player types `/profile on` in the game (`/profile off` takes it down), and the owner or a moderator can hide any page. Pages never show addresses, Discord names, bans or chat.",
           "**Raspberry Pi setup**: downloads the system image from raspberrypi.com. The Wi-Fi details you enter are written only to the SD card for the Pi.",
         ] },
       ]],

@@ -37,7 +37,6 @@ export default {
     downloadFor: "Descargar para {os}",
     downloadVFor: "Descargar {v} para {os}",
     setupFor: "Instalar en {os}",
-    macRolling: "Mac: versión Rolling (experimental)",
     onPhone: "Descargar para tu PC",
     otherSystems: "Otros sistemas y versiones",
     themeDark: "Cambiar a modo oscuro",
@@ -151,7 +150,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "Funciones nuevas en cuanto están hechas. Puede tener errores.",
     rollingWin: "**Windows:** descarga el ZIP, descomprímelo, abre la carpeta **windows** y haz doble clic en **Install-BeamMP-Server.bat**",
-    mac: "**Mac (experimental, solo Rolling):** pega esto en Terminal. Ejecuta el servidor en una pequeña máquina virtual Linux que arranca con tu Mac ([cómo funciona]({GH}#mac-experimental)).",
+    mac: "**Mac:** pega esto en Terminal. Ejecuta el servidor en una pequeña máquina virtual Linux que arranca con tu Mac ([cómo funciona]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "¿Algo roto? Instala Stable encima. Tus ajustes y mods se conservan.",
     rollingButton: "Descargar Rolling (ZIP)",
     changes: "Qué cambió en cada versión: [registro de cambios]({GH}/blob/main/CHANGELOG.md), [todas las versiones]({GH}/releases)",
@@ -195,7 +195,7 @@ export default {
       ["Copias y avisos", ["Haz copia de tu configuración y restáurala. Recibe un mensaje en Discord, por correo, Telegram o en el móvil cuando el servidor se cierra."]],
     ],
     closing: "Descárgalo, ejecútalo y sigue los pasos. La mayoría está en línea en unos cinco minutos. Si te atascas, la página de ayuda y la comunidad te echan una mano.",
-    footnote: "La versión para Mac es experimental y solo está en Rolling.",
+    footnote: "Probado en un Mac con Apple Silicon; los Mac con Intel están menos probados.",
   },
 
   help: {
@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.19": [
+      ["Torneos", "El campeonato ahora puede ser un torneo con inscripción y un número fijo de rondas. El derbi de demolición y el rey de la colina también pueden dar puntos, y el ganador recibe una insignia."],
+      ["Créditos y garaje", "Los jugadores ganan créditos conduciendo y en los juegos, y los gastan para desbloquear los coches a los que pongas precio. Está apagado hasta que lo actives."],
+      ["Páginas de jugadores", "Los jugadores pueden tener una página pública con sus estadísticas, insignias y mejores tiempos, y un enlace para compartirla. Está apagado hasta que lo actives, y cada jugador decide por sí mismo."],
+    ],
     "1.18": [
       ["Actualizaciones automáticas", "EasyServer ahora puede actualizarse solo por la noche, cuando nadie juega. Está apagado hasta que el dueño lo activa, y la versión anterior vuelve si la nueva no arranca."],
       ["Correcciones de seguridad", "Una revisión de seguridad completa encontró 27 problemas, dos de ellos graves. Todos están corregidos, así que actualiza."],

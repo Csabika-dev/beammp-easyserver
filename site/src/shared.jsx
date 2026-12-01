@@ -102,7 +102,7 @@ export function useLatestVersion() {
 export const WIN_ZIP = GH + "/releases/latest/download/BeamMP-EasyServer-Windows.zip";
 
 // The main download button. Windows gets the ZIP straight away (with the version on the button),
-// Linux goes to the one-line install, Mac to the Rolling version (it's experimental, never Stable),
+// Linux goes to the one-line install, Mac to the versions section (its one-line install is there),
 // and a phone is told it's for a PC. Before the page knows the computer it's a plain "Download".
 export function DownloadButton({ home = "" }) {
   const versions = home + "#versions", start = home + "#start";
@@ -112,7 +112,7 @@ export function DownloadButton({ home = "" }) {
   const pick = {
     win: [WIN_ZIP, v ? fill(c.downloadVFor, "Windows") : fill(c.downloadFor, "Windows")],
     linux: [start, fill(c.setupFor, "Linux")],
-    mac: [versions, c.macRolling],
+    mac: [versions, fill(c.setupFor, "Mac")],
     phone: [start, c.onPhone],
   }[os] || [LATEST, c.download];
   return (

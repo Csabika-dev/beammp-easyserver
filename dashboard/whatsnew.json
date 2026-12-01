@@ -1,95 +1,95 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.18",
+ "version": "1.19",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.18",
+   "title": "New in 1.19",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Automatic updates",
-     "EasyServer can now update itself at night when nobody is playing. It is off until the owner turns it on, and the old version comes back if the new one doesn't start."
+     "Tournaments",
+     "The championship can now be a tournament with sign-up and a fixed number of rounds. Demolition derby and king of the hill can give points too, and the winner gets a badge."
     ],
     [
-     "Security fixes",
-     "A full security review found 27 problems, two of them serious. All are fixed, so please update."
+     "Credits and garage",
+     "Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. It is off until you turn it on."
     ],
     [
-     "Safer pairing",
-     "Before your password goes to another computer, the dashboard shows that computer's fingerprint so you can check it is really yours."
+     "Player pages",
+     "Players can get a public page with their stats, badges and best times, and a link to share. It is off until you turn it on, and every player chooses for themselves."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.18",
+   "title": "Neu in 1.19",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Automatische Updates",
-     "EasyServer kann sich jetzt nachts selbst aktualisieren, wenn niemand spielt. Das ist aus, bis der Besitzer es einschaltet, und die alte Version kommt zurück, wenn die neue nicht startet."
+     "Turniere",
+     "Die Meisterschaft kann jetzt ein Turnier mit Anmeldung und einer festen Anzahl an Runden sein. Auch Demolition Derby und King of the Hill können Punkte geben, und der Sieger bekommt ein Abzeichen."
     ],
     [
-     "Sicherheitskorrekturen",
-     "Eine vollständige Sicherheitsprüfung hat 27 Probleme gefunden, zwei davon ernst. Alle sind behoben, bitte aktualisiere."
+     "Credits und Garage",
+     "Spieler verdienen Credits fürs Fahren und für Spiele und geben sie aus, um die Autos freizuschalten, denen du einen Preis gibst. Das ist aus, bis du es einschaltest."
     ],
     [
-     "Sichereres Koppeln",
-     "Bevor dein Passwort an einen anderen Computer geht, zeigt das Dashboard dessen Fingerabdruck, damit du prüfen kannst, dass es wirklich deiner ist."
+     "Spielerseiten",
+     "Spieler können eine öffentliche Seite mit ihren Statistiken, Abzeichen und Bestzeiten bekommen, dazu einen Link zum Teilen. Das ist aus, bis du es einschaltest, und jeder Spieler entscheidet selbst."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.18",
+   "title": "Novedades de 1.19",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Actualizaciones automáticas",
-     "EasyServer ahora puede actualizarse solo por la noche, cuando nadie juega. Está apagado hasta que el dueño lo activa, y la versión anterior vuelve si la nueva no arranca."
+     "Torneos",
+     "El campeonato ahora puede ser un torneo con inscripción y un número fijo de rondas. El derbi de demolición y el rey de la colina también pueden dar puntos, y el ganador recibe una insignia."
     ],
     [
-     "Correcciones de seguridad",
-     "Una revisión de seguridad completa encontró 27 problemas, dos de ellos graves. Todos están corregidos, así que actualiza."
+     "Créditos y garaje",
+     "Los jugadores ganan créditos conduciendo y en los juegos, y los gastan para desbloquear los coches a los que pongas precio. Está apagado hasta que lo actives."
     ],
     [
-     "Emparejamiento más seguro",
-     "Antes de que tu contraseña vaya a otro ordenador, el panel muestra su huella para que compruebes que de verdad es el tuyo."
+     "Páginas de jugadores",
+     "Los jugadores pueden tener una página pública con sus estadísticas, insignias y mejores tiempos, y un enlace para compartirla. Está apagado hasta que lo actives, y cada jugador decide por sí mismo."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.18 újdonságai",
+   "title": "Az 1.19 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Automatikus frissítések",
-     "Az EasyServer mostantól magától is frissülhet éjszaka, amikor senki sem játszik. Ki van kapcsolva, amíg a tulajdonos be nem kapcsolja, és a régi verzió visszajön, ha az új nem indul el."
+     "Tornák",
+     "A bajnokság mostantól lehet torna is, jelentkezéssel és rögzített számú fordulóval. A demolition derby és a domb ura is adhat pontot, a győztes pedig jelvényt kap."
     ],
     [
-     "Biztonsági javítások",
-     "Egy teljes biztonsági átvizsgálás 27 hibát talált, kettő közülük súlyos. Mindet kijavítottuk, ezért kérjük, frissíts."
+     "Kredit és garázs",
+     "A játékosok vezetésért és játékokért kapnak kreditet, és azokkal oldják fel azokat az autókat, amelyeknek árat adtál. Ki van kapcsolva, amíg be nem kapcsolod."
     ],
     [
-     "Biztonságosabb párosítás",
-     "Mielőtt a jelszavad egy másik számítógépre menne, a vezérlőpult megmutatja annak ujjlenyomatát, hogy ellenőrizhesd: tényleg a tiéd."
+     "Játékosoldalak",
+     "A játékosok nyilvános oldalt kaphatnak a statisztikáikkal, jelvényeikkel és legjobb idejeikkel, és egy megosztható linket. Ki van kapcsolva, amíg be nem kapcsolod, és minden játékos maga dönt róla."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.18",
+   "title": "Nowości w 1.19",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Automatyczne aktualizacje",
-     "EasyServer może teraz sam się aktualizować w nocy, gdy nikt nie gra. Jest to wyłączone, dopóki właściciel tego nie włączy, a stara wersja wraca, jeśli nowa się nie uruchomi."
+     "Turnieje",
+     "Mistrzostwa mogą teraz być turniejem z zapisami i stałą liczbą rund. Derby zniszczenia i król wzgórza też mogą dawać punkty, a zwycięzca dostaje odznakę."
     ],
     [
-     "Poprawki bezpieczeństwa",
-     "Pełny przegląd bezpieczeństwa znalazł 27 problemów, w tym dwa poważne. Wszystkie są naprawione, więc zaktualizuj."
+     "Kredyty i garaż",
+     "Gracze zarabiają kredyty za jazdę i za gry, a potem wydają je na odblokowanie aut, którym nadasz cenę. Jest to wyłączone, dopóki tego nie włączysz."
     ],
     [
-     "Bezpieczniejsze parowanie",
-     "Zanim twoje hasło trafi na inny komputer, panel pokazuje jego odcisk, żebyś mógł sprawdzić, że to naprawdę twój."
+     "Strony graczy",
+     "Gracze mogą mieć publiczną stronę ze swoimi statystykami, odznakami i najlepszymi czasami oraz link do udostępnienia. Jest to wyłączone, dopóki tego nie włączysz, a każdy gracz decyduje sam."
     ]
    ]
   }

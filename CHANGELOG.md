@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.19.0 - Tournaments, credits and garage, public player pages, Mac in Stable
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Tournaments: The championship can now be a tournament with sign-up and a fixed number of rounds. Demolition derby and king of the hill can give points too, and the winner gets a badge.
+Credits and garage: Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. It is off until you turn it on.
+Player pages: Players can get a public page with their stats, badges and best times, and a link to share. It is off until you turn it on, and every player chooses for themselves.
+-->
+
+- **Tournaments** (Games → Championship): when you start a championship you now pick a type.
+  - **League** works as before: everyone can score, and it runs until you end it.
+  - **Tournament**: players sign up with `/champ join`, you press **Start the tournament**, and it finishes by itself after the number of rounds you set (2 to 20).
+  - You choose which games give points: races, demolition derby and king of the hill. You can also count only games started by an admin, and set how many players a round needs (3 for new championships).
+  - Players are told in the chat when a game counts. Tied players get the points of the lower place.
+  - The winner gets the new **Trophy winner** badge, the final standings go to Discord with the results cards, and past championships keep their full standings.
+  - You can add or remove a player and correct points from the dashboard.
+- **Fairer races**: leaving a race with `/race leave` now counts as "didn't finish". A driver who is more than 150 m from the start line at GO, finishes in under 3 seconds a lap, or whose game clock runs much slower than real time gets no championship points and no credits for that race.
+- **Credits and garage** (Games → Money and garage, off by default): players earn credits and spend them on cars.
+  - Credits come from driving (1 a minute), finishing and winning races, cops and robbers, party games and badges. You set every amount, and a daily limit for driving (240) and for games (500).
+  - Put a price on any car. Cars without a price stay free. A player who spawns a car they haven't unlocked gets a message with the price.
+  - Players use `/money`, `/shop`, `/buy pickup` and `/garage`. All answers are private.
+  - Drift scores, speed traps and solo laps never pay. Guests never earn and can only drive free cars.
+  - On the dashboard you can give or take credits, give or remove a car, move a player's credits to another name, delete a player's money data, or reset everyone. Changes made while the server is off apply when it starts.
+  - Positions come from each player's game, so a modified game can still earn up to the daily limits. A locked car is a game rule, not a security wall.
+- **Public player pages** (Games → Public player pages, off by default): a page for each player with stats, badges, best lap times, speed traps, drift scores and championship place.
+  - Each player turns their own page on with `/profile on` and off with `/profile off`. Guests can't have one.
+  - **Public leaderboard page** (off by default) lists the top players and links to their pages. Players without a page are not listed.
+  - Pages never show addresses, Discord names, bans, reports, notes, chat or when someone was last online. Moderators can hide a page.
+  - A page disappears while the player is banned and after 180 days without playing.
+  - Like the status page, these links open from outside your home network only when remote access is on. Until then players are told to ask you for the link.
+  - The pages are shown in the visitor's language (all 10).
+- **Mac is now in Stable.** The Mac installer is no longer experimental. It has been tested on an Apple Silicon Mac (M1 Max); Intel Macs are less tested, so please tell us if something doesn't work.
+- **Installers**: the Linux and Mac installers no longer say "Server is running!" when the server has no AuthKey yet (without one it stops after 10 seconds); they tell you how to add it. The Mac installer no longer asks for the admin password for the sleep setting when it can't show a prompt.
+- **Windows**: the dashboard now retries for a moment when the game plugin is reading a file it wants to replace, so a championship round or setting is no longer lost to that.
+
 ## 1.18.0 - Automatic updates and security fixes
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

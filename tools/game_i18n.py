@@ -24,7 +24,9 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "Infection", "Demolition derby", "King of the hill", "Hide and seek", "A race", "Cops and robbers", "a game",
          "left their car and is out", "stopped moving and is out", "reset and is out",
          "Untouchable", "stay free in a game of infection", "Last one standing", "win a demolition derby",
-         "win king of the hill", "Invisible", "stay hidden in hide and seek"]
+         "win king of the hill", "Invisible", "stay hidden in hide and seek",
+         "Trophy winner", "win a championship or tournament",
+         "race", "party game", "badge"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

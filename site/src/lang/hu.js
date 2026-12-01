@@ -37,7 +37,6 @@ export default {
     downloadFor: "Letöltés {os} rendszerre",
     downloadVFor: "{v} letöltése {os} rendszerre",
     setupFor: "Telepítés {os} rendszerre",
-    macRolling: "Mac: Rolling verzió (kísérleti)",
     onPhone: "Letöltés a gépedre",
     otherSystems: "Más rendszerek és verziók",
     themeDark: "Sötét mód",
@@ -151,7 +150,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "Új funkciók, amint elkészülnek. Lehetnek benne hibák.",
     rollingWin: "**Windows:** töltsd le a ZIP-et, csomagold ki, nyisd meg a **windows** mappát, és kattints duplán az **Install-BeamMP-Server.bat** fájlra",
-    mac: "**Mac (kísérleti, csak Rolling):** illeszd be ezt a Terminálba. A szervert egy kis Linux virtuális gépben futtatja, ami a Mackel együtt indul ([hogyan működik]({GH}#mac-experimental)).",
+    mac: "**Mac:** illeszd be ezt a Terminálba. A szervert egy kis Linux virtuális gépben futtatja, ami a Mackel együtt indul ([hogyan működik]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Valami elromlott? Telepítsd fölé a Stable-t. A beállításaid és a modjaid megmaradnak.",
     rollingButton: "Rolling letöltése (ZIP)",
     changes: "Mi változott az egyes verziókban: [változásnapló]({GH}/blob/main/CHANGELOG.md), [összes kiadás]({GH}/releases)",
@@ -195,7 +195,7 @@ export default {
       ["Mentések és értesítések", ["Mentsd és állítsd vissza a konfigurációt. Kapj üzenetet Discordon, e-mailben, Telegramon vagy telefonon, ha a szerver összeomlik."]],
     ],
     closing: "Töltsd le, indítsd el, és kövesd a lépéseket. A legtöbben kb. öt perc alatt online vannak. Ha elakadsz, a Súgó oldal és a közösség segít.",
-    footnote: "A Mac verzió kísérleti, és csak a Rollingban érhető el.",
+    footnote: "Apple Silicon Macen tesztelve; Intel Maceken kevesebbet teszteltük.",
   },
 
   help: {
@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.19": [
+      ["Tornák", "A bajnokság mostantól lehet torna is, jelentkezéssel és rögzített számú fordulóval. A demolition derby és a domb ura is adhat pontot, a győztes pedig jelvényt kap."],
+      ["Kredit és garázs", "A játékosok vezetésért és játékokért kapnak kreditet, és azokkal oldják fel azokat az autókat, amelyeknek árat adtál. Ki van kapcsolva, amíg be nem kapcsolod."],
+      ["Játékosoldalak", "A játékosok nyilvános oldalt kaphatnak a statisztikáikkal, jelvényeikkel és legjobb idejeikkel, és egy megosztható linket. Ki van kapcsolva, amíg be nem kapcsolod, és minden játékos maga dönt róla."],
+    ],
     "1.18": [
       ["Automatikus frissítések", "Az EasyServer mostantól magától is frissülhet éjszaka, amikor senki sem játszik. Ki van kapcsolva, amíg a tulajdonos be nem kapcsolja, és a régi verzió visszajön, ha az új nem indul el."],
       ["Biztonsági javítások", "Egy teljes biztonsági átvizsgálás 27 hibát talált, kettő közülük súlyos. Mindet kijavítottuk, ezért kérjük, frissíts."],

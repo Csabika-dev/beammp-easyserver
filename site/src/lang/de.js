@@ -37,7 +37,6 @@ export default {
     downloadFor: "Für {os} herunterladen",
     downloadVFor: "{v} für {os} herunterladen",
     setupFor: "Auf {os} einrichten",
-    macRolling: "Mac: Rolling-Version (experimentell)",
     onPhone: "Für deinen PC herunterladen",
     otherSystems: "Andere Systeme und Versionen",
     themeDark: "Zum dunklen Design wechseln",
@@ -151,7 +150,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "Neue Funktionen, sobald sie fertig sind. Kann Fehler haben.",
     rollingWin: "**Windows:** das ZIP herunterladen, entpacken, den Ordner **windows** öffnen und auf **Install-BeamMP-Server.bat** doppelklicken",
-    mac: "**Mac (experimentell, nur Rolling):** füge das ins Terminal ein. Es betreibt den Server in einer kleinen Linux-VM, die mit deinem Mac startet ([so funktioniert's]({GH}#mac-experimental)).",
+    mac: "**Mac:** füge das ins Terminal ein. Es betreibt den Server in einer kleinen Linux-VM, die mit deinem Mac startet ([so funktioniert's]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Etwas kaputt? Installiere Stable darüber. Deine Einstellungen und Mods bleiben.",
     rollingButton: "Rolling herunterladen (ZIP)",
     changes: "Was sich in jeder Version geändert hat: [Changelog]({GH}/blob/main/CHANGELOG.md), [alle Releases]({GH}/releases)",
@@ -195,7 +195,7 @@ export default {
       ["Backups und Benachrichtigungen", ["Sichere deine Konfiguration und stelle sie wieder her. Bekomme eine Nachricht in Discord, per E-Mail, Telegram oder aufs Handy, wenn der Server abstürzt."]],
     ],
     closing: "Herunterladen, starten und den Schritten folgen. Die meisten sind nach etwa fünf Minuten online. Wenn du hängen bleibst, helfen die Hilfe-Seite und die Community.",
-    footnote: "Die Mac-Version ist experimentell und nur in Rolling.",
+    footnote: "Auf einem Mac mit Apple Silicon getestet; Intel-Macs sind weniger getestet.",
   },
 
   help: {
@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.19": [
+      ["Turniere", "Die Meisterschaft kann jetzt ein Turnier mit Anmeldung und einer festen Anzahl an Runden sein. Auch Demolition Derby und King of the Hill können Punkte geben, und der Sieger bekommt ein Abzeichen."],
+      ["Credits und Garage", "Spieler verdienen Credits fürs Fahren und für Spiele und geben sie aus, um die Autos freizuschalten, denen du einen Preis gibst. Das ist aus, bis du es einschaltest."],
+      ["Spielerseiten", "Spieler können eine öffentliche Seite mit ihren Statistiken, Abzeichen und Bestzeiten bekommen, dazu einen Link zum Teilen. Das ist aus, bis du es einschaltest, und jeder Spieler entscheidet selbst."],
+    ],
     "1.18": [
       ["Automatische Updates", "EasyServer kann sich jetzt nachts selbst aktualisieren, wenn niemand spielt. Das ist aus, bis der Besitzer es einschaltet, und die alte Version kommt zurück, wenn die neue nicht startet."],
       ["Sicherheitskorrekturen", "Eine vollständige Sicherheitsprüfung hat 27 Probleme gefunden, zwei davon ernst. Alle sind behoben, bitte aktualisiere."],

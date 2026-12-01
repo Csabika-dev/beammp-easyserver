@@ -94,6 +94,19 @@ const evText = h => {
     case "bust": return h.me === "cop" ? `Busted ${h.robber} (cops and robbers)` : `Busted by ${h.cop} (cops and robbers)`;
     case "badge": return `Earned the badge ${h.title || ""}`;
     case "trap": return `Speed trap record at ${h.trap}: ${Math.round(h.kmh || 0)} km/h`;
+    case "buy": return `Bought ${h.jbm} for ${h.price} credits`;
+    case "moneyop": {
+      const who = h.by || "dashboard";
+      switch (h.op) {
+        case "give": return `${who} gave ${h.amount} credits`;
+        case "take": return `${who} took ${h.amount} credits`;
+        case "car": return `${who} unlocked ${h.text}`;
+        case "uncar": return `${who} removed ${h.text}`;
+        case "move": return `${who} moved the credits and cars to ${h.text}`;
+        case "forget": return `${who} deleted the credits and unlocked cars`;
+        default: return h.ev;
+      }
+    }
     default: return h.ev;
   }
 };
@@ -122,12 +135,19 @@ function Profile({ name, close, onBan }) {
   };
   const delNote = async id => { try { const r = await L.api("/api/players/note", { json: { name: p.name, delete: id } }); setP({ ...p, notes: r.notes }); } catch (e) { L.toast(e.message); } };
   const act = async body => { try { const r = await L.api("/api/players/act", { json: body }); L.toast(r.note); } catch (e) { L.toast(e.message); } };
+  // a moderator's choice wins over the player's: a hidden page doesn't open even while the player has it on
+  const hidePage = async hidden => {
+    try { const r = await L.api("/api/profiles/hide", { json: { name: p.name, state: hidden ? "hidden" : "shown" } }); L.toast(r.note); load(); }
+    catch (e) { L.toast(e.message); }
+  };
   const Stat = ({ label, value }) => <div className="pstat"><div className="small muted">{label}</div><b>{value}</b></div>;
   return (<div className="modalbg" onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div className="card profile" role="dialog" aria-modal="true" aria-label={`${name}'s profile`} tabIndex={-1} ref={box}>
       <div className="row"><h2 style={{ margin: 0, fontSize: 19 }}>{p ? p.name : name}</h2>
         {p && p.online && <span className="pill good"><span className="dot" />Online</span>}
         {p && p.ban && <span className="pill bad"><span className="dot" />{p.ban.until ? `Banned until ${L.fmtTime(p.ban.until)}` : "Banned"}</span>}
+        {p && p.public && (p.public.hidden ? <span className="pill bad"><span className="dot" />{"Hidden"}</span>
+          : p.public.state === "on" && <span className="pill good"><span className="dot" />{"Public page"}</span>)}
         <span className="spacer" /><button className="btn sm" onClick={close}>Close</button></div>
       {!p ? (err ? <p className="small muted">{err}</p> : <div className="skel" style={{ height: 120, marginTop: 14 }} />) : <>
         {!p.seen && <p className="small muted">This name hasn't played on this server in the last year.</p>}
@@ -142,15 +162,23 @@ function Profile({ name, close, onBan }) {
         <div className="row" style={{ gap: 6, marginTop: 12 }}>
           {p.online && <><button className="btn sm" onClick={() => act({ action: "mute", name: p.name, minutes: 10 })}>Mute 10 min</button>
             <button className="btn sm" onClick={() => act({ action: "kick", name: p.name, minutes: 10 })}>Kick</button></>}
+          {p.public && <button className="btn sm" onClick={() => hidePage(!p.public.hidden)}>{p.public.hidden ? "Show public page" : "Hide public page"}</button>}
           {!p.ban && onBan && <button className="btn sm danger" onClick={() => { close(); onBan(p.name); }}>Ban…</button>}</div>
         {(p.laps.length > 0 || p.records) && <><h3 className="ph">Driving</h3>
           <div className="small">{p.laps.map(l => <div key={l.track}>{`${l.track}: `}<span className="mono">{l.time}</span>{` · P${l.pos} of ${l.of}${l.car ? " · " + l.car : ""}`}</div>)}
             {p.records && <div className="muted">{`Top speed ${p.records.speed} km/h · ${p.records.dist} km driven`}</div>}</div></>}
-        {p.games && (p.games.all || p.games.badges.length > 0) && <><h3 className="ph">Games</h3>
-          <div className="small">{p.games.all && <div>{[`${p.games.all.races === 1 ? "1 race" : p.games.all.races + " races"}, ${p.games.all.wins === 1 ? "1 win" : p.games.all.wins + " wins"}`,
+        {((p.games && (p.games.all || p.games.badges.length > 0)) || p.champ) && <><h3 className="ph">Games</h3>
+          <div className="small">{p.champ && <div>{`Championship: place ${p.champ.pos} of ${p.champ.of}, ${p.champ.points} points`}
+            <span className="muted" data-notr>{" · " + p.champ.name}</span></div>}
+            {p.games && p.games.all && <div>{[`${p.games.all.races === 1 ? "1 race" : p.games.all.races + " races"}, ${p.games.all.wins === 1 ? "1 win" : p.games.all.wins + " wins"}`,
             p.games.all.cnr ? `${p.games.all.cnr === 1 ? "1 game" : p.games.all.cnr + " games"} of cops and robbers: ${p.games.all.busts} busts, ${p.games.all.escapes} getaways` : null,
             `${p.games.all.laps === 1 ? "1 timed lap" : p.games.all.laps + " timed laps"}`].filter(Boolean).join(" · ")}</div>}
-            {p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}</div></>}
+            {p.games && p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}</div></>}
+        {p.money && <><h3 className="ph">Money</h3>
+          <div className="small"><div>{`${p.money.balance === 1 ? "1 credit" : `${p.money.balance.toLocaleString()} credits`}`}{" · "}
+            {p.money.cars === 1 ? "1 car unlocked" : `${p.money.cars} cars unlocked`}</div>
+            {/* starting credits count as given by the owner, as in the plugin's wallet */}
+            <div className="muted">{`Earned ${p.money.from_play.toLocaleString()} from driving and ${p.money.from_games.toLocaleString()} from games, got ${p.money.from_owner.toLocaleString()} from admins and starting credits, spent ${p.money.spent.toLocaleString()}.`}</div></div></>}
         <h3 className="ph">Notes <span className="small muted" style={{ fontWeight: 400 }}>only your team sees these</span></h3>
         <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}><input type="text" maxLength={500} placeholder="Warned about ramming at spawn…" value={note}
           onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addNote(); }} /><button className="btn sm primary" onClick={addNote}>Add</button></div>

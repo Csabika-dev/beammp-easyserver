@@ -45,6 +45,7 @@ write("laps.txt", "mode=on\nradius=10\n")
 write("games.txt", "race=on\ncnr=off\ntraps=on\nbadges=on\nseasons=off\ndrift=on\n")
 local src = assert(io.open(MAIN)):read("a")
 src = src:gsub('local DIR = "Resources/Server/EasyServerStats/"', 'local DIR = "' .. DIR .. '"')
+src = src .. "\nesTestG = G\n"     -- the games' table is a local in the plugin; only this test's copy hands it out
 local _print = print
 print = function() end
 assert(load(src))()
@@ -348,6 +349,512 @@ eq(speed("Carol"), 108.0, "a car without a reported speed")
 '''
 
 
+RACE_FLAGS = r'''
+-- A race result is shown as the games report it, but what gives points or credits (G.emit) leaves out a
+-- finisher whose game ran slow, who was faster than any car, or who started far down the track.
+local G = esTestG
+local results = {}
+G.onResult[#G.onResult + 1] = function(res) results[#results + 1] = res end
+local function names(list) local o = {} for _, n in ipairs(list or {}) do o[#o + 1] = n end table.sort(o) return table.concat(o, ",") end
+car[3] = pos(0, 0)
+esOnChat(3, "Boss", "/track new Ring")
+car[3] = pos(300, 0) esOnChat(3, "Boss", "/track cp")
+car[3] = pos(300, 300) esOnChat(3, "Boss", "/track cp")
+esOnChat(3, "Boss", "/track done")
+assert(read("tracks.tsv"):find("Ring", 1, true), "no track: " .. to(3))
+local LAP = { { 20, 0 }, { 150, 0 }, { 290, 0 }, { 310, 0 }, { 300, 150 }, { 300, 290 }, { 300, 310 }, { 150, 150 }, { 60, 60 },
+              { 5, -5 }, { -20, -5 } }
+local function grid()                -- Bob and Boss at the line, Carol 300 m behind it; then join and wait for GO
+  results, chats = {}, {}
+  car[2], car[3], car[4] = pos(-15, 0, 0, 0), pos(-15, 5, 0, 0), pos(-300, 0, 0, 0)
+  esOnChat(3, "Boss", "/race ring 1")
+  esOnChat(2, "Bob", "/race join") esOnChat(4, "Carol", "/race join")
+  for _ = 1, 60 do
+    second()
+    if to(-1):find("GO!", 1, true) then return end
+  end
+  error("the race never started: " .. to(-1) .. to(3), 2)
+end
+
+-- 1. Nothing gives points: nobody is told about the start line. Carol leaves after GO: didn't finish.
+--    Bob's car clock moves 30 seconds while the server's moves 100 (slow motion, or a changed game);
+--    Boss drives the same lap on an honest clock.
+grid()
+assert(not to(4):find("too far", 1, true), "told about points while nothing gives points: " .. to(4))
+esOnChat(4, "Carol", "/race leave")
+for i = 1, 125 do                    -- 11 seconds to each point: over the line after 100
+  local p = LAP[math.min(#LAP, math.ceil(i / 11))]
+  car[2], car[3] = pos(p[1], p[2], 30, i * 0.3), pos(p[1], p[2] + 2, 30, i)
+  second()
+  if #results > 0 then break end
+end
+eq(#results, 1, "the race didn't end, or was told twice")
+local res = results[1]
+assert(to(-1):find("Bob finishes P1", 1, true), "the result on screen changed: " .. to(-1))
+assert(read("events.log"):find('"results":[{"name":"Bob"', 1, true), "the race in events.log changed")
+assert(read("events.log"):find('"dnf":["Carol"]', 1, true), "leaving after GO isn't in the race's dnf")
+eq(res.flags.bob, "clock", "a clock at a third of real time")
+eq(res.flags.boss, nil, "an honest clock was flagged")
+eq(res.flags.carol, nil, "only finishers are flagged")
+eq(names(res.zero), "Bob,Carol", "no place")
+eq(#res.groups, 1, "places") eq(names(res.groups[1]), "Boss", "first place")
+eq(names(res.winners), "Boss", "winner")
+eq(names(res.players), "Bob,Boss,Carol", "players")
+assert(res.secs >= 95 and res.secs <= 105, "seconds on the server's clock: " .. tostring(res.secs))
+
+-- 1b. Where the line is: a clock at 80% of real time is a slow computer and keeps its place,
+--     one at 70% doesn't (G.CLOCK_MIN is 75%).
+eq(G.CLOCK_MIN, 0.75, "the share of real time a car's clock must reach")
+clock = clock + 120
+grid()
+esOnChat(4, "Carol", "/race leave")
+for i = 1, 125 do
+  local p = LAP[math.min(#LAP, math.ceil(i / 11))]
+  car[2], car[3] = pos(p[1], p[2], 30, i * 0.8), pos(p[1], p[2] + 2, 30, i * 0.7)
+  second()
+  if #results > 0 then break end
+end
+eq(#results, 1, "the race didn't end, or was told twice")
+res = results[1]
+eq(res.flags.bob, nil, "a clock at 80% of real time was flagged")
+eq(res.flags.boss, "clock", "a clock at 70% of real time")
+eq(#res.groups, 1, "places") eq(names(res.groups[1]), "Bob", "first place")
+eq(names(res.zero), "Boss,Carol", "no place")
+
+-- 2. A championship is on, so the driver who is 300 m from the line at GO is told - nobody else is.
+--    Carol finishes: far. Bob's clock moves 2.2 seconds for the whole lap: faster than any car.
+write("games.txt", "race=on\ncnr=off\ntraps=on\nbadges=on\nseasons=off\ndrift=on\nchamp=on\nchamp_name=Cup\n")
+clock = clock + 120
+grid()
+assert(to(4):find("You are too far from the start line - this race won't count for you.", 1, true), "not told: " .. to(4))
+assert(not (to(-1) .. to(2) .. to(3)):find("too far", 1, true), "told to somebody else")
+for i, p in ipairs(LAP) do
+  car[2], car[3], car[4] = pos(p[1], p[2], 30, i * 0.2), pos(p[1], p[2] + 2, 30, i * 3), pos(p[1], p[2] - 2, 30, i * 2)
+  second()
+end
+eq(#results, 1, "the race didn't end, or was told twice")
+res = results[1]
+assert(to(-1):find("Carol finishes", 1, true) and to(-1):find("Bob finishes P1", 1, true), "the result on screen changed: " .. to(-1))
+eq(res.flags.carol, "far", "300 m from the start line at GO")
+eq(res.flags.bob, "fast", "a lap in 2.2 seconds")
+eq(res.flags.boss, nil, "an honest driver at the line was flagged")
+eq(names(res.zero), "Bob,Carol", "no place")
+eq(#res.groups, 1, "places") eq(names(res.groups[1]), "Boss", "first place")
+eq(names(res.winners), "Boss", "winner")
+
+-- 3. A player's game can't end a race or make a result: the timer ignores a call that comes from a player
+clock = clock + 120
+grid()
+results = {}
+for _ = 1, 50 do esGameTick(2, "") end
+eq(#results, 0, "a result from a player's fake timer")
+esOnChat(3, "Boss", "/race cancel")
+eq(#results, 0, "a cancelled race has no result")
+'''
+
+CHAMP = r'''
+-- The championship against a player who wants into the standings, wants to flood the file, or wants to make
+-- a game count or end the championship himself. And a champ.tsv that holds anything at all.
+local G = esTestG
+local SET = "race=on\ncnr=off\ntraps=off\nbadges=on\nseasons=off\nchamp=on\n"
+local function settings(extra) write("games.txt", SET .. extra) clock = clock + 11 chats = {} end
+local function rowsOf(text) local n = 0 for line in text:gmatch("[^\n]+") do if line:sub(1, 1) ~= "#" then n = n + 1 end end return n end
+
+-- 1. The file: lines that aren't players, numbers that aren't numbers, the same name twice, thousands of rows
+local junk = { "#rounds\t2", "#id\tABCDEF0123", "#evil\t1\t2\t3\t4", "#\t9999", "#rounds", "Bob\t18\t2\t0\t1", "bob\t999\t9\t9\t9",
+               "Alice\tlots\t-5\t1e999\tnan", "\t50\t1\t1\t1", "Eve\t1.9\t0x10" }
+for i = 1, 6000 do junk[#junk + 1] = "P" .. i .. "\t1\t1\t0\t0" end
+write("champ.tsv", table.concat(junk, "\n") .. "\n")
+settings("champ_name=Cup\nchamp_id=abcdef0123\n")
+local t, rounds, id, done = G.champRead()
+eq(rounds, 0, "the last #rounds line had no number") eq(id, "abcdef0123", "the id") eq(done, nil, "finished")
+eq(#t, 500, "rows kept from a file with 6000")
+local by = {}
+for _, r in ipairs(t) do
+  assert(r.name ~= "" and r.name:sub(1, 1) ~= "#", "a header line became a player: " .. r.name)
+  assert(not by[r.name:lower()], "the same player twice: " .. r.name)
+  by[r.name:lower()] = r
+  for _, k in ipairs({ "pts", "races", "wins", "pod" }) do
+    assert(math.type(r[k]) == "integer" and r[k] >= 0 and r[k] <= 1000000000, r.name .. "." .. k .. " = " .. tostring(r[k]))
+  end
+end
+eq(by.bob.pts, 18, "the first row of a name counts")
+eq(by.alice.pts, 0) eq(by.alice.races, 0) eq(by.alice.wins, 1000000000) eq(by.alice.pod, 0)
+eq(by.eve.pts, 1) eq(by.eve.races, 16)
+esOnChat(2, "Bob", "/champ")
+assert(to(2):find("Cup after 0 races: 1) Bob 18", 1, true), "/champ: " .. to(2))
+assert(not to(2):find("#", 1, true), "a header line in the standings: " .. to(2))
+-- a file cut off in the middle of a row: the half row isn't read as a player with the wrong points
+local long = {}
+for i = 1, 400 do long[i] = string.format("%03d%s\t7\t1\t0\t0", i, string.rep("n", 200)) end
+write("champ.tsv", table.concat(long, "\n") .. "\n")
+t = G.champRead()
+assert(#t > 100 and #t < 400, "rows read from 80 kB: " .. #t)
+for _, r in ipairs(t) do eq(r.pts, 7, "a half row") eq(#r.name, 60, "a name longer than 60") end
+-- an id that isn't one is nobody's: the rows don't count, for a championship with or without an id
+write("champ.tsv", "#rounds\t4\n#id\t../../x\nZed\t99\t4\t4\t4\n")
+eq(select(3, G.champRead()), "?")
+eq(#G.champOpen(), 0, "rows under a made-up id were used")
+settings("champ_name=Cup\n")
+eq(#G.champOpen(), 0, "rows under a made-up id were used by a championship without an id")
+
+-- 2. Signing up. Not before the "are you a bot" check ...
+write("champ.tsv", "")
+write("moderation.txt", "admins=Boss\nfilter=on\nwords=badword\nspam=off\nantibot=on\nverify=on\n")
+settings("champ_name=Cup\nchamp_id=abcdef0123\nchamp_format=cup\nchamp_total=3\nchamp_state=signup\n")
+esOnJoin(2)
+esOnChat(2, "Bob", "/champ join")
+local code = to(2):match("/verify (%d+)")
+assert(code, "an unchecked player wasn't asked for the code: " .. to(2))
+eq(read("champ.tsv"), "", "signed up before the check")
+esOnChat(2, "Bob", "/champ leave")
+eq(read("champ.tsv"), "")
+chats = {}
+esOnChat(2, "Bob", "/champ")
+assert(to(2):find("no rounds played yet", 1, true), "the standings aren't behind the check: " .. to(2))
+esOnChat(2, "Bob", "/verify " .. code)
+esOnChat(2, "Bob", "/champ join")
+eq(read("champ.tsv"), "#rounds\t0\n#id\tabcdef0123\nBob\t0\t0\t0\t0\n", "signed up after the check")
+-- ... not as a guest (the flag from the login), whatever the spelling of the command ...
+esOnAuth("Carol", "", true, { ip = "5.6.7.8" })
+chats = {}
+esOnChat(4, "Carol", "/champ join") esOnChat(4, "Carol", "/CHAMPIONSHIP   JOIN now please")
+assert(to(4):find("Guests can't sign up", 1, true), "a guest wasn't told: " .. to(4))
+eq(rowsOf(read("champ.tsv")), 1, "a guest signed up")
+-- ... not under somebody else's name, and not with a name that would be a line of its own in the file ...
+eq(esOnChat(4, "Alice", "/champ join"), 1)
+players[5], players[6], players[7] = "#done", "Eve\t999\t9\t9\t9", "Mallory\n#done\t1\tasked"
+esOnChat(5, "#done", "/champ join") esOnChat(6, players[6], "/champ join") esOnChat(7, players[7], "/champ join")
+local text = read("champ.tsv")
+assert(not text:find("Alice", 1, true), "signed somebody else up")
+assert(not ("\n" .. text):find("\n#done", 1, true), "a name became a header line: " .. text)
+eq(rowsOf(text), 3, "Bob, and the two names with a tab or a line break in them, each as one row: " .. text)
+t, rounds, id, done = G.champRead()
+eq(done, nil, "a name ended the championship")
+for _, r in ipairs(t) do eq(r.pts + r.races + r.wins + r.pod, 0, "a name brought points along: " .. r.name) end
+eq(rowsOf(text), #t, "a name with a line break became two rows: " .. text)
+players[5], players[6], players[7] = nil, nil, nil
+-- ... and one player can't keep the file busy: in or out once in 10 seconds
+write("champ.tsv", "#rounds\t0\n#id\tabcdef0123\n")
+esOnChat(1, "Alice", "/champ join")
+local after = read("champ.tsv")
+eq(after, "#rounds\t0\n#id\tabcdef0123\nAlice\t0\t0\t0\t0\n")
+for i = 1, 200 do esOnChat(1, "Alice", i % 2 == 0 and "/champ join" or "/champ leave") end
+eq(read("champ.tsv"), after, "the flood changed the file")
+-- the time is kept per connection and dropped when the player leaves, so the table can't grow
+assert(G.champAt[1], "no time kept for the player")
+esOnLeave(1)
+eq(G.champAt[1], nil, "kept for a player who left")
+-- never more than 64, and a full list answers without writing
+local full = { "#rounds\t0", "#id\tabcdef0123" }
+for i = 1, 64 do full[#full + 1] = "P" .. i .. "\t0\t0\t0\t0" end
+write("champ.tsv", table.concat(full, "\n") .. "\n")
+clock = clock + 11
+chats = {}
+esOnChat(3, "Boss", "/champ join")
+assert(to(3):find("Cup is full.", 1, true), "no answer: " .. to(3))
+eq(rowsOf(read("champ.tsv")), 64, "a 65th player")
+
+-- 3. Only games started by an admin count - and a guest who took the admin's name isn't one
+car[3] = pos(0, 0)
+esOnChat(3, "Boss", "/track new Ring")
+car[3] = pos(300, 0) esOnChat(3, "Boss", "/track cp")
+car[3] = pos(300, 300) esOnChat(3, "Boss", "/track cp")
+esOnChat(3, "Boss", "/track done")
+assert(read("tracks.tsv"):find("Ring", 1, true), "no track: " .. to(3))
+local LAP = { { 20, 0 }, { 150, 0 }, { 290, 0 }, { 310, 0 }, { 300, 150 }, { 300, 290 }, { 300, 310 }, { 150, 150 }, { 60, 60 },
+              { 5, -5 }, { -20, -5 } }
+local function race()                -- Boss starts it, Bob joins, both drive the lap
+  clock = clock + 120
+  chats = {}
+  car[2], car[3] = pos(-15, 0, 0, 0), pos(-15, 5, 0, 0)
+  esOnChat(3, "Boss", "/race ring 1")
+  esOnChat(2, "Bob", "/race join")
+  for _ = 1, 60 do
+    second()
+    if to(-1):find("GO!", 1, true) then break end
+  end
+  assert(to(-1):find("GO!", 1, true), "the race never started: " .. to(-1) .. to(3))
+  for i, p in ipairs(LAP) do
+    car[2], car[3] = pos(p[1], p[2], 30, i * 2), pos(p[1], p[2] + 2, 30, i * 3)
+    esGameTick()
+  end
+  assert(to(-1):find("Race results", 1, true), "the race didn't end: " .. to(-1))
+end
+write("champ.tsv", "")
+settings("champ_name=Cup\nchamp_id=abcdef0123\nchamp_count=admins\n")
+esOnAuth("Boss", "", true, { ip = "6.6.6.6" })       -- a guest under the admin's name
+race()
+assert(not to(-1):find("counts for", 1, true) and not to(-1):find("Championship points", 1, true), "it counted: " .. to(-1))
+eq(read("champ.tsv"), "", "a round for a race the admin didn't start")
+esOnAuth("Boss", "", false, { ip = "1.2.3.4" })      -- the admin himself
+race()
+assert(to(-1):find("This race counts for Cup.", 1, true), "the admin's race didn't count: " .. to(-1))
+eq(read("champ.tsv"), "#rounds\t1\n#id\tabcdef0123\nBob\t25\t1\t1\t1\nBoss\t18\t1\t0\t1\n")
+
+-- 4. The end comes from the dashboard and the server's timer: a player's game can't send the timer, and
+--    nothing typed in the chat ends it. The championship's name is the owner's text: it stays text in events.log.
+write("champ.tsv", "#rounds\t2\n#id\tabcdef0123\nBoss\t50\t2\t2\t2\nBob\t36\t2\t0\t2\nAlice\t30\t2\t0\t2\n")
+local before = read("champ.tsv")
+write("games.txt", SET .. 'champ_name=The "Cup" \\ </b>\nchamp_id=abcdef0123\nchamp_finish=' .. clock .. "\n")
+clock = clock + 60
+for _ = 1, 200 do esGameTick(2, "") esGameTick(2) esGameTick("x") end
+for _, m in ipairs({ "/champ end", "/champ finish", "/champ done", "/champ #done", "/champ join", "/champ leave" }) do esOnChat(2, "Bob", m) end
+eq(read("champ.tsv"), before, "a player ended or changed the championship")
+eq(count("events.log", '"ev":"champ"'), 0, "an end in events.log")
+for _ = 1, 16 do second() end
+assert(read("champ.tsv"):find("^#rounds\t2\n#id\tabcdef0123\n#done\t%d+\tasked\nBoss\t50\t2\t2\t2\n"), "the timer didn't end it: " .. read("champ.tsv"))
+eq(count("events.log", '"ev":"champ"'), 1, "the end in events.log")
+assert(read("events.log"):find('"ev":"champ","id":"abcdef0123","name":"The \\"Cup\\" \\\\ </b>","format":"league","rounds":2,"why":"asked","winner":"Boss","badge":true,', 1, true),
+  "the end in events.log: " .. read("events.log"):match('[^\n]*"ev":"champ"[^\n]*'))
+assert(read("badges.tsv"):find("Boss\tchamp_win\t", 1, true), "no trophy badge")
+-- finished is finished: a race now gives nothing, however long the timer runs
+race()
+for _ = 1, 30 do second() end
+assert(not to(-1):find("counts for", 1, true) and not to(-1):find("Championship points", 1, true), "a round after the end: " .. to(-1))
+eq(count("events.log", '"ev":"champ"'), 1, "ended twice")
+eq(count("events.log", '"ev":"champround"'), 1, "a round after the end")
+
+-- 5. Points can't bring a header line into the file either. A driver called "#done" wins a race that counts:
+--    he gets no row (it would be read back as "finished"), and the two behind him move up.
+write("champ.tsv", "")
+settings("champ_name=Cup\nchamp_id=bbbb22220000\n")
+players[5] = "#done"
+clock = clock + 120
+car[2], car[3], car[5] = pos(-15, 0, 0, 0), pos(-15, 5, 0, 0), pos(-15, -5, 0, 0)
+esOnChat(3, "Boss", "/race ring 1")
+esOnChat(2, "Bob", "/race join") esOnChat(5, "#done", "/race join")
+for _ = 1, 60 do
+  second()
+  if to(-1):find("GO!", 1, true) then break end
+end
+assert(to(-1):find("This race counts for Cup.", 1, true), "the race doesn't count: " .. to(-1))
+for i, p in ipairs(LAP) do
+  car[5], car[2], car[3] = pos(p[1], p[2] - 2, 30, i * 1.5), pos(p[1], p[2], 30, i * 2), pos(p[1], p[2] + 2, 30, i * 3)
+  esGameTick()
+end
+assert(to(-1):find("#done finishes P1", 1, true) and to(-1):find("Race results", 1, true), "the race: " .. to(-1))
+assert(to(-1):find("Championship points: Bob +25, Boss +18. Leader: Bob 25.", 1, true), "points: " .. to(-1))
+eq(read("champ.tsv"), "#rounds\t1\n#id\tbbbb22220000\nBob\t25\t1\t1\t1\nBoss\t18\t1\t0\t1\n", "the standings")
+-- and whatever a result holds - a name that is a header, no name, the same name again - the file stays a list of players
+G.champRound({ tag = "bbbb22220000", kind = "race", what = "Ring",
+               groups = { { "#rounds", "#id" }, { "Boss" }, { "#done", "Bob" }, { "" }, { "boss" } }, zero = { "#", "BOB", 7 } })
+t, rounds, id, done = G.champRead()
+eq(rounds, 2, "rounds") eq(id, "bbbb22220000", "the id") eq(done, nil, "a name ended the championship")
+eq(read("champ.tsv"), "#rounds\t2\n#id\tbbbb22220000\nBob\t43\t2\t1\t2\nBoss\t43\t2\t1\t2\n", "the standings")
+players[5], car[5] = nil, nil
+'''
+
+
+MONEY = r'''
+-- credits and garage: what a player's game sends decides nothing it shouldn't
+local E = esTestG.eco
+local function money(text) write("money.txt", text) E.cfgAt = -1e9 chats = {} end
+money("on=on\nminute=5\ncap_play=0\nprice=pickup\t50\nprice=etk800\t100\n")
+eq(E.on(), true, "credits on")
+
+-- the car lock looks at every model the game names, not just the first one
+eq(esVehSpawn(2, 0, '2-0:{"jbm":"covet","vcf":{"model":"covet"},"jbm":"pickup"}'), 1, "a free car first, the priced one after it")
+eq(esVehSpawn(2, 1, '2-1:{"jbm":"covet","vcf":{"parts":{"jbm":"ETK800"}}}'), 1, "the priced one inside the config")
+eq(esVehSpawn(2, 2, '2-2:{"vcf":{"model":"pickup"}}'), 1, "no model on a spawn")
+eq(esVehSpawn(2, 3, "not json at all"), 1, "text that isn't a car")
+eq(esVehSpawn(2, 4, nil), 1, "nothing at all")
+eq(esVehSpawn(2, 5, 12345), 1, "a number")
+eq(esVehSpawn(2, 6, string.rep('"jbm":"', 20000)), 1, "a long broken payload")
+eq(esVehEdited(2, 6, '{"jbm":"pickup"'), 1, "half a payload naming a priced car")
+eq(esVehSpawn(2, 7, '2-7:{"jbm":"covet"}'), 0, "a free car")
+-- BeamMP's JSON reader: an answer that isn't a model is ignored, a failing reader changes nothing
+Util = { JsonDecode = function() return { jbm = { "pickup" } } end }
+eq(esVehSpawn(2, 8, '2-8:{"jbm":"covet"}'), 0, "a model that isn't text")
+Util = { JsonDecode = function() error("boom") end }
+eq(esVehSpawn(2, 9, '2-9:{"jbm":"pickup"}'), 1, "a failing reader let a priced car through")
+Util = { JsonDecode = function() return "pickup" end }
+eq(esVehSpawn(2, 10, '2-10:{"jbm":"covet"}'), 0, "an answer that isn't a table")
+Util = nil
+assert(to(2):find('"pickup" is locked here.', 1, true), "no reason given: " .. to(2))
+
+-- the game timer sent by a player pays nothing; the server's own does
+write("walletops.tsv", "1\t1\tgive\tBob\t100\t\tBoss\n")
+local seq = E.seq
+for s = 1, 200 do clock = clock + 1 car[1] = pos(s * 4, 0, 4, s) esGameTick(1) esGameTick(1, "") esGameTick("x") end
+eq(E.w.alice, nil, "a player's timer paid") eq(next(E.win), nil, "a player's timer looked at the cars")
+eq(E.seq, seq, "a player's timer applied the owner's changes")
+os.remove(DIR .. "walletops.tsv")
+for s = 1, 70 do car[1] = pos(2000 + s * 4, 0, 4, 500 + s) second() end
+eq(E.w.alice and E.w.alice.bal, 5, "a minute of driving on the server's timer")
+
+-- a muted player's commands do nothing
+esOnChat(3, "Boss", "/mute Bob 5")
+E.wallet("Bob", true).bal = 500
+clock = clock + 3
+esOnChat(2, "Bob", "/buy pickup") clock = clock + 3 esOnChat(2, "Bob", "/buy pickup")
+eq(E.w.bob.bal, 500, "a muted player bought") eq(E.quote[2], nil, "a muted player got a quote")
+esOnChat(3, "Boss", "/unmute Bob")
+-- pattern characters and long text in a command
+clock = clock + 3
+eq(esOnChat(2, "Bob", "/buy %"), 1) clock = clock + 3
+eq(esOnChat(2, "Bob", "/shop [(.-%"), 1) clock = clock + 3
+eq(esOnChat(2, "Bob", "/buy " .. string.rep("a(", 200)), 1)
+assert(not to(2):find(string.rep("a(", 30), 1, true), "the whole text was said back")
+
+-- the owner's changes: a name or text can't break events.log, tabs and line breaks can't make rows
+write("walletops.tsv", '1\t1\tgive\tAl"ice\\\t5\t\tBo"ss\\n","ev":"ban\n' ..
+                       "2\t1\tgive\tAlice\r\t5\t\tBoss\n" ..
+                       "3\t1\tcar\tAlice\t0\tpick\"up\tBoss\n" ..
+                       "4\t1\tgive\tAlice\t1e999\t\tBoss\n" ..
+                       "5\t1\tgive\tAlice\t-5\t\tBoss\n" ..
+                       "6\t1\tmove\tAlice\t0\t#rounds\tBoss\n")
+E.opsT = -1e9
+second() second()
+for line in read("events.log"):gmatch("[^\n]+") do
+  assert(not line:find('"ev":"ban"', 1, true), "injected a fake event: " .. line)
+end
+eq(E.seq, 6, "the cursor") eq(E.w.alice.bal, 5, "only the good lines (a carriage return ends a line)")
+eq(E.w['al"ice\\'].bal, 5, "an odd name")
+eq(E.g.alice, nil, "a model with a quote in it")
+local wallet = read("wallet.tsv")
+for line in wallet:gmatch("[^\n]*\n") do
+  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 8, "a broken row in wallet.tsv: " .. line)
+end
+assert(wallet:find('\nAl"ice\\\t5\t', 1, true), "the name as given: " .. wallet)
+
+-- hostile money.txt: everything clamped to its range or ignored, never an error or a fraction
+local prices = {}
+for i = 1, 400 do prices[#prices + 1] = "price=car" .. i .. "\t" .. i end
+money("on=on\nminute=99999999999999999999\nrace_win=-1e999\nbadge=nan\nstart=inf\ncap_play=1e999\ncap_games=-0\nrace_finish=0x7fffffff\n" ..
+      "party_win=7.9\nprice=pickup\t1e999\nprice=x y\t5\nprice=" .. string.rep("a", 81) .. "\t5\nprice=pickup2\t0.5\n" ..
+      "price=" .. string.rep("b", 80) .. "\tnan\n" .. table.concat(prices, "\n") .. "\n")
+eq(E.on(), true)
+eq(E.c.minute, 20) eq(E.c.race_win, 0) eq(E.c.badge, 20) eq(E.c.start, 0) eq(E.c.cap_play, 100000) eq(E.c.cap_games, 0)
+eq(E.c.race_finish, 1000) eq(E.c.party_win, 7)
+eq(E.c.price.pickup, 1000000) eq(E.c.price["x y"], nil) eq(E.c.price[string.rep("a", 81)], nil) eq(E.c.price.pickup2, nil)
+eq(E.c.price[string.rep("b", 80)], nil)
+eq(E.c.nprice, 300, "the most prices")
+for k, d in pairs(E.KEYS) do eq(math.type(E.c[k]), "integer", k) end
+for m, p in pairs(E.c.price) do eq(math.type(p), "integer", m) end
+'''
+
+PROFILES = r'''
+-- public player pages: a player decides only about their own page, privately, and nothing reaches events.log
+local P = esTestG.prof
+local function cfg(text) write("profiles.txt", text) P.cfgAt = -1e9 end
+local function cmd(id, text) clock = clock + 3 chats = {} return esOnChat(id, players[id], text) end
+local lines0 = count("events.log", "\n")
+
+-- off (no file, then mode=off): the answer says so and nothing is written
+eq(cmd(2, "/profile on"), 1)
+assert(to(2):find("Public pages are turned off on this server.", 1, true), "no file: " .. to(2))
+cfg("mode=off\nurl=https://example.org:30815\n")
+eq(cmd(2, "/profile on"), 1)
+assert(to(2):find("Public pages are turned off on this server.", 1, true), to(2))
+eq(read("profiles.tsv"), "", "written while off")
+
+-- on, with a url the plugin must not trust: one row, a private answer, and the url is never said
+cfg('mode=on\nurl=https://evil.example/"><script>alert(1)</script>\n')
+eq(cmd(2, "/profile on"), 1)
+local row = read("profiles.tsv")
+local slug = row:match("^bob\tBob\t([a-z2-9]+)\ton\t%d+\n$")
+assert(slug and #slug == 10 and not slug:find("[lo01]"), "one row with a 10-character slug: " .. row)
+eq(to(2), "Your public page is on. Ask the server owner for the link.")
+eq(to(-1), "", "said to everyone")
+for _, c in ipairs(chats) do eq(c.id, 2, "an answer to someone else") end
+for _, bad in ipairs({ "url=javascript:alert(1)", "url=https://a.b/c", "url=https://" .. string.rep("a", 120), "url=ftp://a.b",
+                       "url=https://a.b:1 x", "url=https://a.b\tx" }) do
+  cfg("mode=on\n" .. bad .. "\n")
+  eq(cmd(2, "/profile link"), 1)
+  eq(to(2), "Your public page is on. Ask the server owner for the link.", bad)
+end
+cfg("mode=on\nurl=https://my-server.duckdns.org:30815\n")
+eq(cmd(2, "/profile"), 1)
+eq(to(2), "Your public page is on: https://my-server.duckdns.org:30815/player/" .. slug)
+
+-- a second change within 30 seconds is refused; the slug stays through off and on
+eq(cmd(2, "/profile off"), 1)
+eq(to(2), "Wait a moment before changing this again.")
+assert(read("profiles.tsv"):find("\ton\t", 1, true), "changed anyway")
+clock = clock + 30
+eq(cmd(2, "/profile off"), 1)
+eq(to(2), "Your public page is off now.")
+assert(read("profiles.tsv"):match("^bob\tBob\t" .. slug .. "\toff\t%d+\n$"), "off: " .. read("profiles.tsv"))
+eq(cmd(2, "/profile on"), 1)
+eq(to(2), "Wait a moment before changing this again.")
+clock = clock + 30
+eq(cmd(2, "/profile on"), 1)
+assert(read("profiles.tsv"):match("^bob\tBob\t" .. slug .. "\ton\t%d+\n$"), "a new slug: " .. read("profiles.tsv"))
+-- asking for what is already so is no change and starts no wait
+eq(cmd(1, "/profile off"), 1)
+eq(to(1), "Your public page is off now.")
+eq(read("profiles.tsv"):find("alice", 1, true), nil, "a row for nothing")
+
+-- guests, and BeamMP saying so per connection
+MP.IsPlayerGuest = function(pid) return pid == 4 end
+eq(cmd(4, "/profile on"), 1)
+eq(to(4), "Log in with a BeamMP account to get a public page.")
+eq(cmd(4, "/profile off"), 1)
+eq(to(4), "Log in with a BeamMP account to get a public page.")
+MP.IsPlayerGuest = nil
+eq(read("profiles.tsv"):find("carol", 1, true), nil, "a guest got a page")
+
+-- anything else, and pattern characters, are answered with the help line
+eq(cmd(1, "/profile %[(.-"), 1)
+eq(to(1), "/profile on, /profile off, /profile link")
+-- the same command again within 2 seconds is not even read
+chats = {}
+eq(esOnChat(1, "Alice", "/profile link"), 1)
+eq(#chats, 0, "answered twice in a row")
+eq(count("events.log", "\n"), lines0, "something went to events.log")
+
+-- a damaged or hostile profiles.tsv: bad rows are skipped, never another player's page
+write("profiles.tsv", "alice\tAlice\tABCDEFGHIJ\ton\t1\n" .. "alice\tAlice\tabcdefgh10\ton\t1\n" .. "alice\tAlice\tabcdefghij\tmaybe\t1\n" ..
+                      "alice\tBob\tabcdefghij\ton\t1\n" .. "alice\tAlice\tabcdefghij\ton\tsoon\n" .. "alice\tAlice\tabcdefghij\ton\n" ..
+                      "bob\tBob\t" .. slug .. "\ton\t5\n" .. "carol\tCarol\t" .. slug .. "\ton\t5\n")
+local rows, n = P.read()
+eq(n, 1, "rows kept") eq(rows.bob.slug, slug) eq(rows.alice, nil) eq(rows.carol, nil, "a second row with the same slug")
+
+-- a muted player's command does nothing
+cmd(3, "/mute Alice 5")
+eq(cmd(1, "/profile on"), 1)
+eq(P.read().alice, nil, "a muted player changed the page")
+cmd(3, "/unmute Alice")
+
+-- at most 5000 rows: full while every page is on, then the page turned off longest ago makes room
+local C = P.CHARS
+local function code(i) local s = {} for k = 1, 10 do local d = i % 32 s[k] = C:sub(d + 1, d + 1) i = i // 32 end return table.concat(s) end
+local big = {}
+for i = 1, 5000 do big[i] = string.format("p%d\tP%d\t%s\ton\t%d\n", i, i, code(i + 1000), 1000 + i) end
+write("profiles.tsv", table.concat(big))
+eq(cmd(1, "/profile on"), 1)
+eq(to(1), "The list of public pages is full.")
+big[7] = string.format("p7\tP7\t%s\toff\t%d\n", code(1007), 500)
+big[9] = string.format("p9\tP9\t%s\toff\t%d\n", code(1009), 400)
+write("profiles.tsv", table.concat(big))
+eq(cmd(1, "/profile on"), 1)
+rows, n = P.read()
+eq(n, 5000, "still 5000") assert(rows.alice and rows.alice.on, "no room made") eq(rows.p9, nil, "the oldest off row goes")
+assert(rows.p7, "only one row goes")
+
+-- a new slug is never one another row already has; with no free one left the list counts as full
+clock = clock + 31
+write("profiles.tsv", "zed\tZed\taaaaaaaaaa\ton\t1\n")
+local realRandom, calls = math.random, 0
+math.random = function(...) local _, b = ... if b then calls = calls + 1 return calls <= 10 and 1 or 2 end return realRandom(...) end
+eq(cmd(2, "/profile on"), 1)
+math.random = realRandom
+rows = P.read()
+eq(rows.bob.slug, "bbbbbbbbbb", "a slug another player has") eq(rows.zed.slug, "aaaaaaaaaa")
+math.random = function(...) local _, b = ... if b then return 1 end return realRandom(...) end
+eq(cmd(1, "/profile on"), 1)
+math.random = realRandom
+eq(to(1), "The list of public pages is full.")
+eq(P.read().alice, nil, "a page without a free slug")
+
+-- set() itself refuses while the owner has the pages off, whatever asks it
+cfg("mode=off\nurl=\n")
+eq(P.set(2, "off"), "off")
+assert(P.read().bob.on, "changed while off")
+'''
+
+
 @unittest.skipUnless(LUA, "no Lua interpreter installed (sudo apt install lua5.3)")
 class PluginSecurity(unittest.TestCase):
     def lua(self, body):
@@ -372,6 +879,18 @@ class PluginSecurity(unittest.TestCase):
 
     def test_drift_scores_and_trap_speeds_need_a_car_that_moved(self):
         self.lua(FAKE_SCORES)
+
+    def test_a_slow_clock_a_head_start_or_an_impossible_time_gives_no_place(self):
+        self.lua(RACE_FLAGS)
+
+    def test_the_championship_file_and_signing_up_hold_against_players(self):
+        self.lua(CHAMP)
+
+    def test_credits_and_the_car_lock_hold_against_players(self):
+        self.lua(MONEY)
+
+    def test_public_pages_are_only_the_players_own_choice(self):
+        self.lua(PROFILES)
 
 
 class PluginSource(unittest.TestCase):
@@ -398,6 +917,12 @@ class PluginSource(unittest.TestCase):
         self.assertNotRegex(self.src, r"raw\.vel\[")
         self.assertNotRegex(self.src, r"tonumber\(raw\.tim\)")
         self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 4)
+
+    def test_no_new_local_in_the_main_chunk(self):
+        # Lua allows 200 local variables in one function, and the file's main part has 196 (luac -l -p main.lua).
+        # New state and functions go on the G table (G.prev for a handler that gets wrapped), never a new "local".
+        self.assertLessEqual(len(re.findall(r"^local ", self.src, re.M)), 178,
+                             "the main chunk is at Lua's limit of 200 local variables")
 
     def test_the_timers_still_ignore_players(self):
         for fn in ("esTick", "esMinute", "esHalfMinute", "esToolsTick", "esLapTick", "esGameTick"):

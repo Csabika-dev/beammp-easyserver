@@ -37,7 +37,6 @@ export default {
     downloadFor: "Pobierz na {os}",
     downloadVFor: "Pobierz {v} na {os}",
     setupFor: "Zainstaluj na {os}",
-    macRolling: "Mac: wersja Rolling (eksperymentalna)",
     onPhone: "Pobierz na komputer",
     otherSystems: "Inne systemy i wersje",
     themeDark: "Włącz tryb ciemny",
@@ -151,7 +150,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "Nowe funkcje od razu, gdy są gotowe. Może mieć błędy.",
     rollingWin: "**Windows:** pobierz ZIP, rozpakuj, otwórz folder **windows** i kliknij dwukrotnie **Install-BeamMP-Server.bat**",
-    mac: "**Mac (eksperymentalnie, tylko Rolling):** wklej to do Terminala. Uruchamia serwer w małej maszynie wirtualnej z Linuksem, która startuje razem z Makiem ([jak to działa]({GH}#mac-experimental)).",
+    mac: "**Mac:** wklej to do Terminala. Uruchamia serwer w małej maszynie wirtualnej z Linuksem, która startuje razem z Makiem ([jak to działa]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Coś nie działa? Zainstaluj na to Stable. Ustawienia i mody zostaną.",
     rollingButton: "Pobierz Rolling (ZIP)",
     changes: "Co się zmieniło w każdej wersji: [lista zmian]({GH}/blob/main/CHANGELOG.md), [wszystkie wydania]({GH}/releases)",
@@ -195,7 +195,7 @@ export default {
       ["Kopie zapasowe i powiadomienia", ["Twórz kopię konfiguracji i przywracaj ją. Dostań wiadomość na Discordzie, e-mailem, na Telegramie albo na telefon, gdy serwer padnie."]],
     ],
     closing: "Pobierz, uruchom i idź za krokami. Większość osób jest online po około pięciu minutach. Jeśli utkniesz, pomoże strona Pomoc i społeczność.",
-    footnote: "Wersja na Maca jest eksperymentalna i dostępna tylko w Rolling.",
+    footnote: "Przetestowano na Macu z Apple Silicon; Maki z Intelem są mniej przetestowane.",
   },
 
   help: {
@@ -334,6 +334,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.19": [
+      ["Turnieje", "Mistrzostwa mogą teraz być turniejem z zapisami i stałą liczbą rund. Derby zniszczenia i król wzgórza też mogą dawać punkty, a zwycięzca dostaje odznakę."],
+      ["Kredyty i garaż", "Gracze zarabiają kredyty za jazdę i za gry, a potem wydają je na odblokowanie aut, którym nadasz cenę. Jest to wyłączone, dopóki tego nie włączysz."],
+      ["Strony graczy", "Gracze mogą mieć publiczną stronę ze swoimi statystykami, odznakami i najlepszymi czasami oraz link do udostępnienia. Jest to wyłączone, dopóki tego nie włączysz, a każdy gracz decyduje sam."],
+    ],
     "1.18": [
       ["Automatyczne aktualizacje", "EasyServer może teraz sam się aktualizować w nocy, gdy nikt nie gra. Jest to wyłączone, dopóki właściciel tego nie włączy, a stara wersja wraca, jeśli nowa się nie uruchomi."],
       ["Poprawki bezpieczeństwa", "Pełny przegląd bezpieczeństwa znalazł 27 problemów, w tym dwa poważne. Wszystkie są naprawione, więc zaktualizuj."],

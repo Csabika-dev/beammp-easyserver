@@ -41,7 +41,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.18.0"
+EASY_VERSION = "1.19.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -3738,6 +3738,15 @@ GAME_SWITCHES = ("race", "cnr", "traps", "badges", "seasons", "champ", "drift", 
 PARTY_MODES = {"tag": "Infection", "derby": "Demolition derby", "koth": "King of the hill", "hide": "Hide and seek"}
 PARTY_MINUTES = (3, 5, 10, 15, 20, 30)
 CHAMP_POINTS = {"f1": (25, 18, 15, 12, 10, 8, 6, 4, 2, 1), "simple": (10, 8, 6, 5, 4, 3, 2, 1)}
+CHAMP_FORMATS = ("league", "cup")             # cup = a tournament: sign-up, then a fixed number of rounds
+CHAMP_GAMES = ("race", "derby", "koth")       # the games that can give championship points
+CHAMP_COUNT = ("all", "admins")               # who can make a round count: every game, or only games an admin started
+CHAMP_ROWS = {"league": 500, "cup": 64}       # the most players in the standings (the plugin has the same limits)
+CHAMP_ID_RE = re.compile(r"[0-9a-f]{8,12}")
+CHAMP_FILE_MAX = 64 * 1024                    # the plugin reads no more of champ.tsv than this
+CHAMP_FINAL_ROWS, CHAMP_FINAL_KEEP = 200, 20  # final standings kept: rows per championship, championships
+CHAMP_FINISH_WAIT = 90                        # "End it" with the server on: how long the plugin has to finish it
+GAMES_LOCK = threading.RLock()                # games.txt and champ.tsv: the page and the monitor change them both
 CNR_MINUTES = (3, 5, 10, 15, 20, 30)
 CNR_CATCH = (6, 8, 10, 15, 20)
 CNR_HOLD = (2, 3, 5)
@@ -3751,6 +3760,7 @@ BADGES = [
     ("night_owl", "Night owl", "Drive between 2 and 5 in the morning"), ("season_champ", "Season champion", "Win a season leaderboard"),
     ("tag_survivor", "Untouchable", "Stay free in a game of infection"), ("derby_win", "Last one standing", "Win a demolition derby"),
     ("koth_win", "King of the hill", "Win king of the hill"), ("hide_win", "Invisible", "Stay hidden in hide and seek"),
+    ("champ_win", "Trophy winner", "Win a championship or tournament"),
 ]
 TRAP_RE = re.compile(r"^([\w\-]+)\t([^\t]+)\t([^\t]*)\t(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$")
 LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after the last look
@@ -3760,8 +3770,11 @@ def read_games_cfg():
     d = {"race": True, "race_who": "everyone", "cnr": True, "cnr_who": "everyone", "cnr_minutes": 10, "cnr_catch": 10,
          "cnr_hold": 3, "cnr_busted": "out", "traps": True, "badges": True, "seasons": False,
          "champ": False, "champ_name": "", "champ_points": "f1", "champ_started": 0, "drift": False,
-         "tag": True, "derby": True, "koth": True, "hide": True, "party_who": "everyone", "party_minutes": 5}
-    for line in shared_read(laps_file("games.txt"), 4096).splitlines():
+         "tag": True, "derby": True, "koth": True, "hide": True, "party_who": "everyone", "party_minutes": 5,
+         # a games.txt from before tournaments has none of these: a league that every race with 2 drivers counts for
+         "champ_id": "", "champ_format": "league", "champ_total": 0, "champ_games": ["race"], "champ_min": 2,
+         "champ_count": "all", "champ_guests": True, "champ_state": "running", "champ_finish": 0}
+    for line in shared_read(laps_file("games.txt"), 8192).splitlines():
         k, _, v = line.partition("=")
         v = v.strip()
         if k in GAME_SWITCHES:
@@ -3778,6 +3791,28 @@ def read_games_cfg():
             d[k] = v[:60]
         elif k == "champ_points":
             d[k] = "simple" if v == "simple" else "f1"
+        elif k == "champ_id":
+            d[k] = v.lower() if CHAMP_ID_RE.fullmatch(v.lower()) else ""
+        elif k == "champ_format":
+            d[k] = "cup" if v == "cup" else "league"
+        elif k == "champ_total" and re.fullmatch(r"[0-9]+", v):
+            n = min(20, int(v[:3]))
+            d[k] = n if n >= 2 else 0
+        elif k == "champ_games":
+            got = {x.strip() for x in v.split(",")}
+            d[k] = [g for g in CHAMP_GAMES if g in got] or ["race"]
+        elif k == "champ_min" and re.fullmatch(r"[0-9]+", v):
+            d[k] = max(2, min(8, int(v[:3])))
+        elif k == "champ_count":
+            d[k] = "admins" if v == "admins" else "all"
+        elif k == "champ_guests":
+            d[k] = v != "off"
+        elif k == "champ_state":
+            d[k] = "signup" if v == "signup" else "running"
+        elif k == "champ_finish" and re.fullmatch(r"[0-9]+", v):
+            d[k] = min(10 ** 11, int(v[:12]))
+    if d["champ_format"] != "cup":
+        d["champ_state"] = "running"         # only a tournament has a sign-up; a league always scores
     return d
 
 
@@ -3787,41 +3822,217 @@ def write_games_cfg(d):
               "cnr_minutes=%d" % d["cnr_minutes"], "cnr_catch=%d" % d["cnr_catch"], "cnr_hold=%d" % d["cnr_hold"],
               "champ_name=%s" % re.sub(r"[\x00-\x1f]", "", d["champ_name"])[:60], "champ_points=%s" % d["champ_points"],
               "champ_started=%d" % d["champ_started"], "party_who=%s" % d["party_who"], "party_minutes=%d" % d["party_minutes"]]
+    cid = str(d.get("champ_id") or "")
+    games = [g for g in CHAMP_GAMES if g in (d.get("champ_games") or ())] or ["race"]
+    lines += ["champ_id=%s" % (cid if CHAMP_ID_RE.fullmatch(cid) else ""),
+              "champ_format=%s" % ("cup" if d.get("champ_format") == "cup" else "league"),
+              "champ_total=%d" % int(d.get("champ_total") or 0), "champ_games=%s" % ",".join(games),
+              "champ_min=%d" % int(d.get("champ_min") or 2), "champ_count=%s" % ("admins" if d.get("champ_count") == "admins" else "all"),
+              "champ_guests=%s" % ("off" if d.get("champ_guests") is False else "on"),
+              "champ_state=%s" % ("signup" if d.get("champ_state") == "signup" else "running"),
+              "champ_finish=%d" % int(d.get("champ_finish") or 0)]
     shared_write(laps_file("games.txt"), "# Managed by the dashboard (Games page)\n" + "\n".join(lines) + "\n")
 
 
-def read_champ():
-    """The championship standings the plugin keeps (champ.tsv), best first, and how many races counted."""
-    rows, rounds = [], 0
-    for line in shared_read(laps_file("champ.tsv"), 512 * 1024).splitlines():
+def champ_switched_on(cfg):
+    """The championship was switched on without "Start a championship" (a server template, or the on/off switch of
+    POST /api/games) after the last one ended: that is a league every race counts for, as before 1.19. Without this
+    it would take over the settings the last one ended with - a tournament with nobody signed up and its sign-up
+    already closed, where no round could ever count."""
+    if cfg["champ"] and not cfg["champ_started"]:
+        cfg.update(champ_started=now(), champ_format="league", champ_total=0, champ_games=["race"], champ_min=2,
+                   champ_count="all", champ_guests=True, champ_state="running", champ_finish=0)
+
+
+def read_champ_file():
+    """champ.tsv as the plugin keeps it: {"rows": best first, "rounds": rounds played, "id": the championship's id
+    ("" in a file from before 1.19, "?" when it is no id at all), "done": unix time it finished (0 while it runs),
+    "why": "rounds" or "asked"}. Every line that starts with # is a header, never a player. Like the plugin,
+    only the first 64 kB count and each name only once."""
+    path = laps_file("champ.tsv")
+    for _ in range(10):
+        # On Windows the plugin deletes champ.tsv just before it renames champ.tsv.tmp into its place. Read in
+        # that moment, the standings would look empty, and a change made from them would wipe them out.
+        if os.path.exists(path) or not os.path.exists(path + ".tmp"):
+            break
+        time.sleep(0.05)
+    text = shared_read(path, CHAMP_FILE_MAX)
+    if len(text) >= CHAMP_FILE_MAX:
+        text = text[:text.rfind("\n") + 1]           # cut off: the last line may be half a row
+    out = {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+    seen = set()
+    num = lambda x: min(10 ** 9, int(x)) if re.fullmatch(r"[0-9]{1,12}", x or "") else None
+    for line in text.splitlines():
         p = line.split("\t")
-        if len(p) == 2 and p[0] == "#rounds" and p[1].isdigit():
-            rounds = int(p[1])
-        elif len(p) == 5 and p[0] and not p[0].startswith("#") and all(x.isdigit() for x in p[1:]):
-            rows.append({"name": p[0][:64], "points": int(p[1]), "races": int(p[2]), "wins": int(p[3]), "podiums": int(p[4])})
-    rows.sort(key=lambda r: (-r["points"], -r["wins"], r["name"].lower()))
-    return rows, rounds
+        if p[0].startswith("#"):
+            if p[0] == "#rounds" and len(p) >= 2 and num(p[1]) is not None:
+                out["rounds"] = num(p[1])
+            elif p[0] == "#id" and len(p) >= 2:
+                out["id"] = "" if p[1] == "" else p[1].lower() if CHAMP_ID_RE.fullmatch(p[1].lower()) else "?"
+            elif p[0] == "#done" and len(p) >= 2 and re.fullmatch(r"[0-9]{1,12}", p[1]) and int(p[1]):
+                out["done"], out["why"] = int(p[1]), "asked" if len(p) > 2 and p[2] == "asked" else "rounds"
+            continue
+        name = re.sub(r"[\x00-\x1f\x7f]", "", p[0])[:60]
+        if len(p) != 5 or not name or name.lower() in seen or len(out["rows"]) >= CHAMP_ROWS["league"]:
+            continue
+        vals = [num(x) for x in p[1:]]
+        if None in vals:
+            continue
+        seen.add(name.lower())
+        out["rows"].append({"name": name, "points": vals[0], "races": vals[1], "wins": vals[2], "podiums": vals[3]})
+    out["rows"].sort(key=champ_sort_key)
+    return out
 
 
-def read_champ_history():
-    """Finished championships, newest first: name <TAB> winner <TAB> points <TAB> races <TAB> started <TAB> ended."""
+def champ_sort_key(r):
+    return -r["points"], -r["wins"], -r["podiums"], r["name"].lower()
+
+
+def champ_open(cfg):
+    """The standings of the championship that's on now, by the plugin's rule: a file with another
+    championship's id counts as empty; one without an id (from before 1.19, or just emptied) is this one's."""
+    f = read_champ_file()
+    if f["id"] and f["id"] != cfg.get("champ_id"):
+        return {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+    return f
+
+
+def read_champ():
+    """The standings of the championship that's on now (champ.tsv), best first, and how many rounds counted.
+    A file the plugin still wrote for the one before (another id) counts as empty, as in champ_open."""
+    f = champ_open(read_games_cfg())
+    return f["rows"], f["rounds"]
+
+
+def write_champ_text(text):
+    # Not through shared_write: the plugin writes its own champ.tsv.tmp, so ours needs another name.
+    path = laps_file("champ.tsv")
+    tmp = path + ".dash.tmp"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    with open_shared(tmp, "w") as f:
+        f.write(text)
+    shared_replace(tmp, path)
+
+
+def write_champ_file(rows, rounds, cid, done=0, why="rounds"):
+    """champ.tsv with the header lines the plugin reads (see read_champ_file)."""
+    clean = lambda x: re.sub(r"[\x00-\x1f\x7f]", "", str(x))[:60]
+    out = ["#rounds\t%d" % rounds]
+    if cid:
+        out.append("#id\t%s" % cid)
+    if done:
+        out.append("#done\t%d\t%s" % (done, "asked" if why == "asked" else "rounds"))
+    out += ["%s\t%d\t%d\t%d\t%d" % (clean(r["name"]), r["points"], r["races"], r["wins"], r["podiums"])
+            for r in sorted(rows, key=champ_sort_key)]
+    write_champ_text("\n".join(out) + "\n")
+
+
+def new_champ_id():
+    return secrets.token_hex(5)
+
+
+def _int_in(v, lo, hi):
+    """A whole number from a request body (a number, or digits in a string) when it is from lo to hi, else None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}", v.strip()):
+        v = int(v.strip())
+    return v if isinstance(v, int) and lo <= v <= hi else None
+
+
+def _champ_line_id(p):
+    """A finished championship's id. One kept before 1.19 has none, so it gets one made from its line."""
+    if len(p) > 6 and CHAMP_ID_RE.fullmatch(p[6]):
+        return p[6]
+    return hashlib.sha1("\t".join(p[:6]).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _champ_hist_lines():
+    """(line, its fields, id) for every finished championship in champs.tsv, oldest first."""
     out = []
     for line in shared_read(laps_file("champs.tsv"), 256 * 1024).splitlines():
         p = line.split("\t")
-        if len(p) == 6 and all(x.isdigit() for x in p[2:]):
-            out.append({"name": p[0][:60], "winner": p[1][:64], "points": int(p[2]), "races": int(p[3]), "started": int(p[4]), "ended": int(p[5])})
+        if 6 <= len(p) <= 8 and all(re.fullmatch(r"[0-9]{1,12}", x) for x in p[2:6]):
+            out.append((line, p, _champ_line_id(p)))
+    return out
+
+
+def read_champ_final():
+    """The final standings of past championships (champfinal.tsv): {id: [rows, best first]}, oldest first."""
+    out = {}
+    for line in shared_read(laps_file("champfinal.tsv"), 1024 * 1024).splitlines():
+        p = line.split("\t")
+        if len(p) == 6 and CHAMP_ID_RE.fullmatch(p[0]) and p[1] and all(re.fullmatch(r"[0-9]{1,10}", x) for x in p[2:]):
+            rows = out.setdefault(p[0], [])
+            if len(rows) < CHAMP_FINAL_ROWS:
+                rows.append({"name": p[1][:64], "points": int(p[2]), "races": int(p[3]), "wins": int(p[4]), "podiums": int(p[5])})
+    for rows in out.values():
+        rows.sort(key=champ_sort_key)
+    return out
+
+
+def write_champ_final(final):
+    clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))[:64]
+    shared_write(laps_file("champfinal.tsv"), "".join(
+        "%s\t%s\t%d\t%d\t%d\t%d\n" % (k, clean(r["name"]), r["points"], r["races"], r["wins"], r["podiums"])
+        for k, rows in final.items() for r in rows[:CHAMP_FINAL_ROWS]))
+
+
+def read_champ_history():
+    """Finished championships, newest first: name <TAB> winner <TAB> points <TAB> races <TAB> started <TAB> ended
+    [<TAB> id [<TAB> league|cup]], each with its final standings when they were kept."""
+    final = read_champ_final()
+    out = []
+    for _line, p, cid in _champ_hist_lines():
+        out.append({"name": p[0][:60], "winner": p[1][:64], "points": int(p[2]), "races": int(p[3]), "started": int(p[4]),
+                    "ended": int(p[5]), "id": cid, "format": p[7] if len(p) > 7 and p[7] in CHAMP_FORMATS else "league",
+                    "rows": final.get(cid, [])})
     return out[::-1][:20]
 
 
+def read_champ_rounds(evs, cid):
+    """The newest 20 rounds (events.log "champround" lines) of the championship with this id, newest first."""
+    out = []
+    if not cid:
+        return out
+    as_int = lambda v, hi: max(0, min(hi, v)) if isinstance(v, int) and not isinstance(v, bool) else 0
+    for e in reversed(evs):
+        if e.get("ev") != "champround" or e.get("id") != cid:
+            continue
+        rows = [{"name": r["name"][:64], "place": as_int(r.get("place"), 999), "pts": as_int(r.get("pts"), 9999)}
+                for r in (e.get("rows") if isinstance(e.get("rows"), list) else [])[:20]
+                if isinstance(r, dict) and isinstance(r.get("name"), str)]
+        out.append({"t": e["t"], "round": as_int(e.get("round"), 10 ** 6), "of": as_int(e.get("of"), 20),
+                    "kind": e.get("kind") if e.get("kind") in CHAMP_GAMES else "race", "what": str(e.get("what") or "")[:40],
+                    "rows": rows})
+        if len(out) >= 20:
+            break
+    return out
+
+
 def end_champ(cfg):
-    """Keep the finished championship's winner (if it had a race) and empty the standings."""
-    rows, rounds = read_champ()
+    """Keep the finished championship (if it had a round): its winner in champs.tsv and its full standings in
+    champfinal.tsv (for the newest 20). Then empty the standings. Returns the winner's name, or None."""
+    f = champ_open(cfg)
+    rows, rounds = f["rows"], f["rounds"]
     if rows and rounds:
         clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
-        old = shared_read(laps_file("champs.tsv"), 256 * 1024)
-        shared_write(laps_file("champs.tsv"), old + "%s\t%s\t%d\t%d\t%d\t%d\n" % (
-            clean(cfg["champ_name"] or "Championship"), clean(rows[0]["name"]), rows[0]["points"], rounds, cfg["champ_started"], now()))
-    shared_write(laps_file("champ.tsv"), "")
+        cid = cfg.get("champ_id") or new_champ_id()
+        hist = _champ_hist_lines()
+        if cid not in {h[2] for h in hist}:         # never the same championship twice
+            old = "".join(h[0] + "\n" for h in hist)
+            shared_write(laps_file("champs.tsv"), old + "%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n" % (
+                clean(cfg["champ_name"] or "Championship"), clean(rows[0]["name"]), rows[0]["points"], rounds,
+                cfg["champ_started"], now(), cid, "cup" if cfg.get("champ_format") == "cup" else "league"))
+            final = read_champ_final()
+            final.pop(cid, None)
+            final[cid] = rows
+            write_champ_final({k: final[k] for k in list(final)[-CHAMP_FINAL_KEEP:]})
+    write_champ_text("")
     return rows[0]["name"] if rows and rounds else None
 
 
@@ -3916,6 +4127,8 @@ def read_seasons():
             v = float(p[4])
         except ValueError:
             continue
+        if not abs(v) < 1e12:       # inf or nan would stop the Seasons card and the public pages with an error
+            continue
         shown = fmt_lap(int(v)) if p[1] == "lap" else ("%d km/h" % v) if p[1] == "trap" else str(int(v))
         by.setdefault(p[0], []).append({"cat": p[1], "label": SEASON_CATS[p[1]], "what": p[2][:40], "name": p[3][:64], "shown": shown})
     return [{"season": s, "winners": by[s]} for s in sorted(by, reverse=True)]
@@ -3950,7 +4163,7 @@ def track_shapes(only_map):
 def games_summary():
     cfg = read_games_cfg()
     t_now = now()
-    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season", "party")]
+    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season", "party", "champround")]
     races, cnr, recent_badges, party = [], [], [], []
     party_wins = {}
     for e in reversed(evs):
@@ -3994,11 +4207,13 @@ def games_summary():
              for t in read_traps()]
     for t in traps:
         t.pop("raw_map", None)
+    champ = champ_open(cfg)
     return dict(cfg, minutes=list(CNR_MINUTES), catches=list(CNR_CATCH), holds=list(CNR_HOLD), map=here,
                 plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")), races=races, cnr_games=cnr,
                 wins=board("wins"), busts=board("busts"), escapes=board("escapes"), trap_boards=traps, badge_list=badge_list,
                 badge_leaders=top_owners, recent_badges=recent_badges, season_archive=read_seasons(), season=season_info(),
-                players_with_badges=len(owners), champ_table=read_champ()[0][:50], champ_rounds=read_champ()[1],
+                players_with_badges=len(owners), champ_table=champ["rows"][:CHAMP_ROWS["cup"]], champ_rounds=champ["rounds"],
+                champ_done=bool(champ["done"]), champ_round_list=read_champ_rounds(evs, cfg["champ_id"]) if cfg["champ"] else [],
                 champ_history=read_champ_history(), champ_scales={k: list(v) for k, v in CHAMP_POINTS.items()},
                 drift_boards=drift_boards(), party_games=party, party_modes=PARTY_MODES, party_minutes_list=list(PARTY_MINUTES),
                 party_board=[{"name": n, "n": c} for n, c in sorted(party_wins.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:10]],
@@ -4025,10 +4240,12 @@ def party_result(e):
 
 
 # ----------------------------------------------------------------------------- results cards
-# One card per finished race, cops and robbers game or party game: the same card is posted to Discord
+# One card per finished race, cops and robbers game or party game (and one with the final standings of a
+# championship or tournament): the same card is posted to Discord
 # (Games page -> Results cards), drawn as a picture to share (the Share button on the Games page) and
 # shown on the stream overlay.
-RESULT_COLORS = {"race": 0xF5A524, "cnr": 0x3B82F6, "tag": 0x22C55E, "derby": 0xEF4444, "koth": 0xA855F7, "hide": 0x14B8A6}
+RESULT_COLORS = {"race": 0xF5A524, "cnr": 0x3B82F6, "tag": 0x22C55E, "derby": 0xEF4444, "koth": 0xA855F7, "hide": 0x14B8A6,
+                 "champ": 0xEAB308}
 
 
 def _plural(n, one, many):
@@ -4036,7 +4253,7 @@ def _plural(n, one, many):
 
 
 def result_card(e):
-    """{kind, t, title, headline, rows: [{place, name, value}], note} for a race / cnr / party line of events.log."""
+    """{kind, t, title, headline, rows: [{place, name, value}], note} for a race / cnr / party / champ line of events.log."""
     ev = e.get("ev")
     rows, note, headline = [], "", ""
     if ev == "race" and isinstance(e.get("results"), list):
@@ -4089,6 +4306,15 @@ def result_card(e):
                 headline = ("Never found: " + ", ".join(w)) if g["side"] == "hiders" else "The seekers found everyone!"
         return {"kind": m, "t": e["t"], "title": "%s · %s" % (g["title"], _plural(len(g["players"]), "player", "players")),
                 "headline": headline[:200], "rows": rows, "note": ""}
+    if ev == "champ":                    # a championship or tournament is over: the final standings
+        top = [r for r in (e.get("top") if isinstance(e.get("top"), list) else [])[:20] if isinstance(r, dict) and isinstance(r.get("name"), str)]
+        pts = lambda r: max(0, r["pts"]) if isinstance(r.get("pts"), int) and not isinstance(r.get("pts"), bool) else 0
+        rows = [{"place": i + 1, "name": r["name"][:64], "value": _plural(pts(r), "point", "points")} for i, r in enumerate(top[:10])]
+        winner = e.get("winner")[:64] if isinstance(e.get("winner"), str) else ""
+        rounds = e.get("rounds") if isinstance(e.get("rounds"), int) and not isinstance(e.get("rounds"), bool) else 0
+        return {"kind": "champ", "t": e["t"], "title": (e.get("name")[:60] if isinstance(e.get("name"), str) else "") or "Championship",
+                "headline": ("%s wins!" % winner) if winner else "Final standings", "rows": rows,
+                "note": _plural(rounds, "round", "rounds") if rounds > 0 else ""}
     return None
 
 
@@ -4100,7 +4326,7 @@ def fmt_clock(sec):
 def recent_result_cards(since, limit=10):
     out = []
     for e in read_events(since):
-        if e.get("ev") in ("race", "cnr", "party"):
+        if e.get("ev") in ("race", "cnr", "party", "champ"):
             c = result_card(e)
             if c:
                 out.append(c)
@@ -4109,7 +4335,7 @@ def recent_result_cards(since, limit=10):
 
 def result_embed(card, server_name=""):
     medal = lambda p: MEDALS[p - 1] if p <= 3 else "%d." % p
-    icon = {"race": "🏁", "cnr": "🚓", "tag": "🦠", "derby": "💥", "koth": "👑", "hide": "🙈"}.get(card["kind"], "🏁")
+    icon = {"race": "🏁", "cnr": "🚓", "tag": "🦠", "derby": "💥", "koth": "👑", "hide": "🙈", "champ": "🏆"}.get(card["kind"], "🏁")
     lines = ["**%s**" % discord_escape(card["headline"])]
     lines += ["%s **%s** - %s" % (medal(r["place"]), discord_escape(r["name"]), discord_escape(r["value"])) for r in card["rows"][:10]]
     if card["note"]:
@@ -4410,7 +4636,7 @@ def recap_channels():
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
-                  "racepos", "bust", "badge", "trap")
+                  "racepos", "bust", "badge", "trap", "buy", "moneyop")
 
 
 def player_profile(name):
@@ -4446,6 +4672,10 @@ def player_profile(name):
                 item[k] = e[k]
         if ev == "report":
             item["by"] = who
+        if ev in ("buy", "moneyop"):              # a purchase; an owner's change (credits and garage)
+            for k in ("price", "op", "amount", "text"):
+                if k in e:
+                    item[k] = e[k]
         if ev in ("lap", "racepos") and isinstance(e.get("ms"), int):
             item["time"] = fmt_lap(e["ms"])
         hist.append(item)
@@ -4475,8 +4705,21 @@ def player_profile(name):
         "sessions": len(mine), "seconds": int(sum(b - a for a, b in mine)),
         "seconds_30d": int(sum(b - max(a, d30) for a, b in mine if b >= d30)),
         "ban": ban, "history": hist[:100], "reports_by": reports_by, "laps": laps, "records": rec,
-        "notes": player_notes().get(lname, []), "games": game_counts_for(real),
+        "notes": player_notes().get(lname, []), "games": game_counts_for(real), "champ": champ_place(lname),
+        "money": money_profile(lname), "public": profile_public(lname),
     }
+
+
+def champ_place(lname):
+    """Where this player is in the championship that's on now: {"pos", "of", "points", "name"}, or None."""
+    cfg = read_games_cfg()
+    if not cfg["champ"]:
+        return None
+    f = champ_open(cfg)
+    pos = next((i + 1 for i, r in enumerate(f["rows"]) if r["name"].lower() == lname), None)
+    if not pos or not f["rounds"]:
+        return None
+    return {"pos": pos, "of": len(f["rows"]), "points": f["rows"][pos - 1]["points"], "name": cfg["champ_name"] or "Championship"}
 
 
 def player_card(name):
@@ -4631,7 +4874,20 @@ def shared_write(path, text):
         pass
     with open_shared(tmp, "w") as f:
         f.write(text)
-    os.replace(tmp, path)
+    shared_replace(tmp, path)
+
+
+def shared_replace(tmp, path):
+    """os.replace for a file the game server's plugin reads. On Windows a file that another program has open can't
+    be replaced ("Access is denied"), and the plugin opens some of these for a moment every 2 seconds
+    (walletops.tsv, games.txt): so try again for up to half a second before giving up."""
+    for i in range(20):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if not IS_WIN or i == 19:
+                raise
+            time.sleep(0.025)
 
 
 def shared_read(path, limit=1024 * 1024):
@@ -7952,6 +8208,347 @@ def veh_preset_match(d):
     return None
 
 
+# ----------------------------------------------------------------------------- credits and garage (Games -> Money and garage)
+# Players earn credits in the game and spend them on the cars the owner put a price on. The plugin keeps the
+# wallets and the garage (wallet.tsv, garage.tsv) and is the only one that writes them. It reads two files
+# written here: money.txt (on/off, the rewards, the daily limits, the car prices) and walletops.tsv (the owner's
+# changes: give, take, a car, move, forget, reset). Each change has a number (seq); the plugin applies those
+# above the number it keeps in wallet.tsv (#ops) once each, in order, also when the server was stopped meanwhile.
+# Every rule here mirrors the plugin's (G.eco in main.lua), so both read the files the same way.
+MONEY_KEYS = {"minute": (1, 0, 20), "race_finish": (10, 0, 1000), "race_win": (25, 0, 1000), "race_podium": (10, 0, 1000),
+              "cnr_play": (10, 0, 1000), "cnr_bust": (15, 0, 1000), "cnr_escape": (25, 0, 1000), "party_play": (5, 0, 1000),
+              "party_win": (20, 0, 1000), "badge": (20, 0, 1000), "start": (0, 0, 10000), "cap_play": (240, 0, 100000),
+              "cap_games": (500, 0, 100000)}          # key: (default, lowest, highest)
+MONEY_PRICE_MAX, MONEY_PRICES_MAX = 1000000, 300    # the most a car can cost; how many cars can have a price
+MONEY_AMOUNT_MAX = 1000000                          # the most credits one owner's change gives or takes
+MONEY_FILE_MAX = 4 * 1024 * 1024                    # a bigger wallet.tsv / garage.tsv counts as damaged (as in the plugin)
+MONEY_CFG_MAX = 65536                               # the plugin reads no more of money.txt than this
+MONEY_OPS_MAX = 262144                              # ... nor of walletops.tsv
+MONEY_WALLETS_MAX, MONEY_CARS_MAX, MONEY_BAL_MAX = 5000, 200, 10 ** 9
+MONEY_WAITING_MAX = 500                             # owner's changes the plugin hasn't applied yet
+MONEY_OPS = ("give", "take", "car", "uncar", "move", "forget", "reset")
+MONEY_RESET = ("credits", "cars", "all")
+_MONEY_LOCK = threading.RLock()                     # money.txt and walletops.tsv: one change at a time
+_MONEY_NUM_RE = re.compile(r"\s*[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\s*")
+_MONEY_WS = " \t\n\r\f\v"                          # what Lua's %s is: no other spaces
+
+
+class MoneyRefused(Exception):
+    """An owner's change that can't be queued now (too many are waiting, or nothing could ever apply it)."""
+
+
+def _eco_int(x, lo, hi):
+    """A number from the files as the plugin reads it (G.eco.int): limited to lo..hi and rounded down, None for text."""
+    x = "" if x is None else str(x)
+    if not _MONEY_NUM_RE.fullmatch(x):
+        return None
+    try:
+        v = float(x)
+    except (ValueError, OverflowError):
+        return None
+    if v != v:
+        return None
+    return int(max(lo, min(hi, v)))         # lo is never below 0, so int() rounds down
+
+
+def _money_int(v, lo, hi):
+    """A whole number from a request body (a number, or digits in a string) when it is from lo to hi, else None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,7}", v.strip()):
+        v = int(v.strip())
+    return v if isinstance(v, int) and lo <= v <= hi else None
+
+
+def money_name(s):
+    """A player's name as the wallet and the garage keep it (G.eco.name), or None: no tabs or control characters,
+    at most 60 bytes, and never starting with # (that would be a header line)."""
+    s = re.sub(r"[\x00-\x1f\x7f]", "", str(s if s is not None else "")).strip(_MONEY_WS)
+    if not s or len(s.encode("utf-8")) > 60 or s.startswith("#"):
+        return None
+    return s
+
+
+def money_model(m):
+    """A car's model as the prices and the garage keep it (G.eco.model): lower case, or None."""
+    m = clean_jbm(str(m if m is not None else "").strip(_MONEY_WS))
+    return m.lower() if m else None
+
+
+def _money_path(name, inst=None):
+    return os.path.join((inst or I()).STATS_DIR, name)
+
+
+def _money_bytes(path, limit):
+    """Up to limit+1 bytes of a file: None when it isn't there (or is being swapped in), False when it can't be read."""
+    try:
+        with open_shared(path, "rb") as f:
+            return f.read(limit + 1)
+    except (FileNotFoundError, PermissionError):
+        # PermissionError: on Windows a file being deleted can't be opened for a moment
+        return None
+    except OSError:
+        return False
+
+
+def read_money_cfg(inst=None):
+    """money.txt: {"on", "admins_free", every key of MONEY_KEYS, "prices": {model: credits}}, clamped like the plugin."""
+    d = {"on": False, "admins_free": True, "prices": {}}
+    d.update({k: v[0] for k, v in MONEY_KEYS.items()})
+    raw = _money_bytes(_money_path("money.txt", inst), MONEY_CFG_MAX) or b""
+    if len(raw) >= MONEY_CFG_MAX:
+        raw = raw[:MONEY_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a price
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.lower() == "on"
+        elif k == "admins_free":
+            d["admins_free"] = v.lower() != "off"
+        elif k == "price":
+            p = re.fullmatch(r"([^\t]+)\t\s*(\S+)", v)
+            model = p and money_model(p.group(1))
+            n = _eco_int(p.group(2), 0, MONEY_PRICE_MAX) if p else None
+            if model and n is not None and float(p.group(2)) >= 1 and model not in d["prices"] and len(d["prices"]) < MONEY_PRICES_MAX:
+                d["prices"][model] = n
+        elif k in MONEY_KEYS:
+            dflt, lo, hi = MONEY_KEYS[k]
+            n = _eco_int(v, lo, hi)
+            d[k] = dflt if n is None else n
+    return d
+
+
+def write_money_cfg(d, inst=None):
+    lines = ["# Managed by the dashboard (Games -> Money and garage)", "on=%s" % ("on" if d.get("on") else "off")]
+    for k, (dflt, lo, hi) in MONEY_KEYS.items():
+        v = _money_int(d.get(k, dflt), lo, hi)
+        lines.append("%s=%d" % (k, dflt if v is None else v))
+    lines.append("admins_free=%s" % ("off" if d.get("admins_free") is False else "on"))
+    prices = []
+    for m, p in (d.get("prices") or {}).items():
+        m, p = money_model(m), _money_int(p, 1, MONEY_PRICE_MAX)
+        if m and p:
+            prices.append((m, p))
+    lines += ["price=%s\t%d" % mp for mp in sorted(set(prices))[:MONEY_PRICES_MAX]]
+    shared_write(_money_path("money.txt", inst), "\n".join(lines) + "\n")
+
+
+def _money_slurp(path):
+    """One of the plugin's files when it is complete: its text; None when it isn't there; False when it is damaged
+    (no #end line, or bigger than the plugin reads)."""
+    raw = _money_bytes(path, MONEY_FILE_MAX)
+    if raw is None or raw is False:
+        return raw
+    text = raw.decode("utf-8", "replace")
+    if len(raw) > MONEY_FILE_MAX or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
+        return False
+    return text
+
+
+def _money_open(path):
+    """Like the plugin's G.eco.open: the file, or its complete .tmp while the plugin swaps the new one in
+    (on Windows it removes the old file first). None when there is neither, False when it is damaged."""
+    for _ in range(10):
+        text = _money_slurp(path)
+        if text is not None:
+            return text
+        tmp = _money_slurp(path + ".tmp")
+        if tmp:
+            return tmp
+        if not os.path.exists(path + ".tmp"):
+            return None
+        time.sleep(0.05)
+    return None
+
+
+def _money_lines(text):
+    return [line.split("\t") for line in re.split(r"[\r\n]+", text or "") if line]
+
+
+def read_wallets(inst=None):
+    """wallet.tsv: (rows, {"ops": the last owner's change the plugin applied, "day", "missing": no file yet}).
+    rows is None when the file is damaged - then the plugin pauses credits. Each row:
+    {name, balance, from_play, from_games, from_owner, spent, day_play, day_games, last_seen}."""
+    text = _money_open(_money_path("wallet.tsv", inst))
+    meta = {"ops": 0, "day": "", "missing": text is None}
+    if text is False:
+        return None, meta
+    rows, seen = [], set()
+    for p in _money_lines(text):
+        if p[0] == "#ops":
+            meta["ops"] = _eco_int(p[1] if len(p) > 1 else "", 0, 2 ** 53) or 0
+        elif p[0] == "#day":
+            meta["day"] = p[1] if len(p) > 1 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", p[1]) else ""
+        elif not p[0].startswith("#"):
+            name = money_name(p[0])
+            if not name or name.lower() in seen or len(rows) >= MONEY_WALLETS_MAX:
+                continue
+            seen.add(name.lower())
+            n = [(_eco_int(p[i], 0, MONEY_BAL_MAX) or 0) if len(p) > i else 0 for i in range(1, 8)]
+            rows.append({"name": name, "balance": n[0], "from_play": n[1], "from_games": n[2], "from_owner": n[3], "spent": n[4],
+                         "day_play": n[5], "day_games": n[6],
+                         "last_seen": (_eco_int(p[8], 0, 10 ** 11) or 0) if len(p) > 8 else 0})
+    return rows, meta
+
+
+def read_garage(inst=None):
+    """garage.tsv: [{name, model, t, price, how}], or None when the file is damaged. No file: []."""
+    text = _money_open(_money_path("garage.tsv", inst))
+    if text is False:
+        return None
+    out, names, cars = [], {}, {}
+    for p in _money_lines(text):
+        name = money_name(p[0])
+        model = money_model(p[1]) if len(p) > 1 else None
+        if not name or not model:
+            continue
+        name = names.setdefault(name.lower(), name)   # the plugin keeps the first spelling of a name
+        mine = cars.setdefault(name.lower(), set())
+        if model in mine or len(mine) >= MONEY_CARS_MAX:
+            continue
+        mine.add(model)
+        out.append({"name": name, "model": model, "t": (_eco_int(p[2], 0, 10 ** 11) or 0) if len(p) > 2 else 0,
+                    "price": (_eco_int(p[3], 0, MONEY_PRICE_MAX) or 0) if len(p) > 3 else 0,
+                    "how": "buy" if len(p) > 4 and p[4] == "buy" else "gift"})
+    return out
+
+
+def _money_ops(inst=None, strict=False):
+    """walletops.tsv: [(seq, line)] for every line the plugin would apply (all seven columns, a whole seq).
+    strict: raise OSError when the file is there but can't be read, instead of seeing no lines (a change
+    queued then would rewrite the file without the waiting ones)."""
+    path = _money_path("walletops.tsv", inst)
+    raw = _money_bytes(path, MONEY_OPS_MAX)
+    if strict:
+        for _ in range(10):
+            if raw is not None or not os.path.lexists(path):
+                break
+            time.sleep(0.05)                    # Windows: a file can't be opened for a moment
+            raw = _money_bytes(path, MONEY_OPS_MAX)
+        if raw is False or (raw is None and os.path.lexists(path)):
+            raise OSError("walletops.tsv can't be read")
+    raw = raw or b""
+    if len(raw) >= MONEY_OPS_MAX:               # as the plugin: no more than this, and the last line may be half a line
+        raw = raw[:MONEY_OPS_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]
+    out = []
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        p = line.split("\t")
+        if len(p) >= 7 and re.fullmatch(r"[0-9]{1,15}", p[0]) and int(p[0]) >= 1:
+            out.append((int(p[0]), line))
+    return sorted(out)
+
+
+def _money_cursor(inst=None):
+    """The last owner's change the plugin applied (0 when it can't be read: then nothing counts as applied)."""
+    rows, meta = read_wallets(inst)
+    return meta["ops"] if rows is not None else 0
+
+
+def money_pending(inst=None):
+    """How many owner's changes are waiting for the plugin."""
+    cur = _money_cursor(inst)
+    return sum(1 for s, _ in _money_ops(inst) if s > cur)
+
+
+def queue_money_op(op, name, amount, text, by, inst=None):
+    """Add one owner's change to walletops.tsv and drop the ones the plugin already applied. Returns how many
+    are waiting now. Raises MoneyRefused when MONEY_WAITING_MAX are waiting already."""
+    inst = inst or I()
+    clean = lambda s, n: re.sub(r"[\x00-\x1f\x7f]", "", str(s if s is not None else ""))[:n]
+    with _MONEY_LOCK:
+        cur = _money_cursor(inst)
+        ops = _money_ops(inst, strict=True)
+        keep = [(s, l) for s, l in ops if s > cur]
+        if len(keep) >= MONEY_WAITING_MAX:
+            raise MoneyRefused("Too many changes are waiting - start the server first")
+        try:
+            seen = int(inst.meta.get("money_seq") or 0)
+        except (TypeError, ValueError):
+            seen = 0
+        # never a number the plugin may have passed: not even when the file was emptied or the wallet can't be read
+        seq = max([cur, seen] + [s for s, _ in ops]) + 1
+        line = "\t".join((str(seq), str(now()), op, clean(name, 60), str(amount) if amount else "", clean(text, 80),
+                          clean(by, 60) or "dashboard"))
+        keep.append((seq, line))
+        shared_write(_money_path("walletops.tsv", inst), "".join(l + "\n" for _, l in keep))
+        set_server_meta(inst.id, money_seq=seq)
+        return len(keep)
+
+
+def money_blocked(inst=None):
+    """A test for "the vehicle rules refuse this model", as the plugin's G.eco.blocked: only while the rules are on."""
+    d = read_veh(inst)
+    if not d["on"]:
+        return lambda m: False
+    block = {j.lower() for j, _ in veh_blocklist(d, inst)}
+    allow = {j.lower() for j in d["allow"]}
+    return lambda m: m in block or (d["only"] and m not in allow)
+
+
+def money_catalog(cfg, inst=None):
+    """Every car the owner can put a price on: [{jbm, label, kind, price (0 = free), blocked}], by label.
+    The base game's cars, the server's vehicle mods, and any model that already has a price."""
+    blocked = money_blocked(inst)
+    out = {j: {"jbm": j, "label": j, "kind": "car"} for j in BASE_CARS}
+    for k, v in server_mod_vehicles(inst).items():
+        if money_model(k):
+            out.setdefault(money_model(k), {"jbm": money_model(k), "label": str(v.get("name") or v["jbm"])[:80], "kind": v["kind"]})
+    for m in cfg["prices"]:
+        out.setdefault(m, {"jbm": m, "label": m, "kind": "other"})
+    for m, x in out.items():
+        x.update(price=cfg["prices"].get(m, 0), blocked=bool(blocked(m)))
+    return sorted(out.values(), key=lambda x: (x["label"].lower(), x["jbm"]))
+
+
+def money_profile(lname, inst=None):
+    """One player's credits for the profile: {balance, cars, from_play, from_games, from_owner, spent}, or None."""
+    wallets, _ = read_wallets(inst)
+    garage = read_garage(inst)
+    if wallets is None or garage is None:
+        return None
+    w = next((r for r in wallets if r["name"].lower() == lname), None)
+    cars = sum(1 for g in garage if g["name"].lower() == lname)
+    if not w and not cars:
+        return None
+    w = w or {}
+    return {"balance": w.get("balance", 0), "cars": cars, "from_play": w.get("from_play", 0), "from_games": w.get("from_games", 0),
+            "from_owner": w.get("from_owner", 0), "spent": w.get("spent", 0)}
+
+
+def money_set_aside(what, inst=None):
+    """A reset while a money file is damaged: the plugin can't apply it (credits are paused), so the damaged file
+    is moved aside (as wallet.damaged.tsv / garage.damaged.tsv) and the plugin starts that part empty.
+    Returns the files moved."""
+    wallets, _ = read_wallets(inst)
+    garage = read_garage(inst)
+    files = []
+    if wallets is None and what in ("credits", "all"):
+        files.append("wallet")
+        if what == "all":
+            files.append("garage")     # with no wallet the plugin skips the waiting changes: this reset too
+    if garage is None and what in ("cars", "all") and "garage" not in files:
+        files.append("garage")
+    moved = []
+    for f in files:
+        path = _money_path(f + ".tsv", inst)
+        for p in (path + ".tmp", path):
+            try:
+                if p == path:
+                    os.replace(p, _money_path(f + ".damaged.tsv", inst))
+                    moved.append(f + ".tsv")
+                else:
+                    os.unlink(p)
+            except OSError:
+                pass
+    return moved
+
+
 def mod_advice(inst, days=30):
     """Mods players download but don't use: vehicle mods nobody spawned lately, map mods for maps that aren't
     played, and the same vehicle in two mods. With the size and joining time each one costs."""
@@ -9070,6 +9667,576 @@ def render_status_page(d):
         "__UPDATED__", e(time.strftime("%H:%M", time.localtime(d["updated"])))).replace(
         "__CREDIT__", ('Hosted with <a href="%s" rel="noopener" style="color:inherit">BeamMP EasyServer</a>' % e(SITE_URL))
         if APP.settings.get("credit_link") else "BeamMP EasyServer")
+
+
+# ----------------------------------------------------------------------------- public player pages
+# A page for each player who asked for one in the game (/profile on: the plugin keeps the answer in
+# profiles.tsv), while the owner has the pages on (server meta "profiles", which only the dashboard writes,
+# so the game server can't switch them on or show a hidden page). Like the status page they pass gate():
+# from outside the home network they only open once remote access is on. Only what _profile_card copies is
+# on a page - never an address, an id, Discord, bans, reports, notes, chat, when the player was last on,
+# the top speed or anything about credits.
+PROFILE_SLUG_RE = re.compile(r"[a-z2-9]{10}")
+PROFILE_URL_RE = re.compile(r"https?://[A-Za-z0-9.\-:\[\]]+")       # what the plugin accepts as url= (and 120 at most)
+PROFILE_TTL = 60            # seconds a snapshot of a server's pages is used
+PROFILE_DAYS = 180          # a player who hasn't played for this long has no page
+PROFILE_CARDS = 2000        # pages per server
+PROFILE_ROWS = 5000         # rows of profiles.tsv read
+PROFILE_HIDDEN_MAX = 2000
+PUBLIC_RATE_WINDOW, PUBLIC_RATE_PER, PUBLIC_RATE_ALL, PUBLIC_RATE_KEYS = 60, 40, 600, 2000
+PUBLIC_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+# C0 and C1 control characters and the ones that turn text around (bidi): never on a public page
+PUBLIC_CTRL_RE = re.compile("[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]")
+_PROFILE_CACHE = {}         # server id -> {"t", "on", "by_slug": {slug: card}, "board", "html": {(slug, lang): page}}
+_PROFILE_LOCK = threading.Lock()        # one snapshot is built at a time
+_PROFILE_CFG_LOCK = threading.Lock()    # the read-change-write of the server meta
+_PROFILE_TXT_LOCK = threading.Lock()    # one writer of profiles.txt at a time (it shares one .tmp name)
+_PUBLIC_RATE = {"t": 0.0, "keys": {}, "all": 0}
+_PUBLIC_RATE_LOCK = threading.Lock()
+# The English texts of the public pages (pt() looks them up; the languages come with the "public" section).
+PUBLIC_KEYS = (
+    "Playing here since {}", "{} hours played", "Badges", "Best lap times", "Speed traps", "Drift", "Games", "This season",
+    "All time", "Championship", "Season titles", "Track", "Time", "Place", "Car", "Map", "Points", "Races", "Wins", "Chases",
+    "Busts", "Escapes", "Timed laps", "Distance driven", "Party game wins", "{} of {}", "Place {} of {}", "Championships won",
+    "Nothing here yet.", "Leaderboard", "Most race wins", "Most busts", "Most escapes", "Most badges",
+    "Party game wins this season", "This page does not exist.", "Too many requests. Try again in a moment.", "Player page on {}",
+    "Language", "{} race wins", "{} badges", "{} lap records",
+    # the names of the badges (BADGES) and of the season titles (SEASON_CATS) shown on a player's page
+    "First lap", "Lap regular", "Record breaker", "Race winner", "Champion", "Sheriff", "Getaway driver", "Speed demon",
+    "Flat out", "100 km club", "Road tripper", "Night owl", "Season champion", "Untouchable", "Last one standing",
+    "King of the hill", "Invisible", "Trophy winner", "Fastest lap", "Speed trap",
+)
+PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
+                  ("party", "Party game wins this season"))
+PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
+                     "champ_wins", "titles")
+
+
+def profiles_cfg(inst=None):
+    """The owner's switches for this server: {"on", "board", "time", "hidden": [lower-case names]}."""
+    v = (inst or I()).meta.get("profiles")
+    v = v if isinstance(v, dict) else {}
+    hidden = v.get("hidden") if isinstance(v.get("hidden"), list) else []
+    return {"on": v.get("on") is True, "board": v.get("board") is True, "time": v.get("time") is True,
+            "hidden": [h[:64].lower() for h in hidden if isinstance(h, str) and h][:PROFILE_HIDDEN_MAX]}
+
+
+def public_base_url():
+    """Where the pages open from the internet ("https://host:port"), or "" while remote access is off: then
+    the pages only open at home and the plugin gives players no link."""
+    if not APP or not APP.settings.get("remote_enabled"):
+        return ""
+    host = duck_host() or public_ip() or ""
+    if not host:
+        return ""
+    if ":" in host:
+        host = "[%s]" % host
+    url = "https://%s:%s" % (host, APP.settings.get("port"))
+    return url if len(url) <= 120 and PROFILE_URL_RE.fullmatch(url) else ""
+
+
+def write_profiles_txt(inst=None):
+    """profiles.txt for the plugin: on or off, and the address the links start with. Written only when it
+    changes (the monitor checks it every pass), and not created for a server that never had the pages on."""
+    inst = inst or I()
+    cfg = profiles_cfg(inst)
+    url = public_base_url() if cfg["on"] else ""
+    text = ("# Managed by the BeamMP EasyServer dashboard (Games -> Public player pages).\nmode=%s\nurl=%s\n"
+            % ("on" if cfg["on"] else "off", url))
+    path = os.path.join(inst.STATS_DIR, "profiles.txt")
+    with _PROFILE_TXT_LOCK:         # the monitor and a click in the dashboard can both get here at once
+        if shared_read(path, 4096) == text or (not cfg["on"] and not os.path.exists(path)):
+            return False
+        shared_write(path, text)
+    return True
+
+
+def read_profiles(inst=None):
+    """profiles.tsv (written by the plugin): {lower-case name: {"name", "slug", "on", "t"}}. Bad rows, a second
+    row for a name or for a slug, and everything after the 5000th row are skipped."""
+    inst = inst or I()
+    out, slugs = {}, set()
+    for line in shared_read(os.path.join(inst.STATS_DIR, "profiles.tsv"), 2 * 1024 * 1024).splitlines():
+        if len(out) >= PROFILE_ROWS:
+            break
+        p = line.split("\t")
+        if len(p) != 5 or p[3] not in ("on", "off") or not PROFILE_SLUG_RE.fullmatch(p[2]) or p[2] in slugs \
+                or not re.fullmatch(r"[0-9]{1,12}", p[4]):
+            continue
+        name = PUBLIC_CTRL_RE.sub("", p[1]).strip()
+        k = name.lower()
+        if not name or len(name) > 64 or k in out or p[0].lower() != k:
+            continue
+        # a letter that .lower() turns into a plain one (the Kelvin sign U+212A: "Kevin" with it -> "kevin") is another
+        # player for the plugin, but here it would get that player's stats on its page
+        if any(ord(c) > 127 and c.lower().isascii() for c in name):
+            continue
+        out[k] = {"name": name, "slug": p[2], "on": p[3] == "on", "t": int(p[4])}
+        slugs.add(p[2])
+    return out
+
+
+def profile_public(lname, inst=None):
+    """For the profile dialog: {"state": "on"|"off", "hidden", "slug"}, or None when the player never asked for a page."""
+    inst = inst or I()
+    r = read_profiles(inst).get(lname)
+    hidden = lname in profiles_cfg(inst)["hidden"]
+    if not r and not hidden:
+        return None
+    return {"state": "on" if r and r["on"] else "off", "hidden": hidden, "slug": r["slug"] if r else ""}
+
+
+def profile_visible(row, cfg, hidden, banned, last_seen, t_now):
+    """A page shows only while the pages are on, the player wants it, it isn't hidden, the player isn't banned
+    and played here in the last 180 days. Everything else gets the same "does not exist"."""
+    k = row["name"].lower()
+    return bool(cfg["on"] and row["on"] and k not in hidden and k not in banned
+                and last_seen.get(k, 0) >= t_now - PROFILE_DAYS * 86400)
+
+
+def profiles_reset(iid):
+    with _PROFILE_LOCK:
+        _PROFILE_CACHE.pop(iid, None)
+
+
+def public_profiles(inst):
+    """This server's pages: a snapshot built at most once a minute (one read of events.log and of each file).
+    Runs as that server and puts back the server the caller was on."""
+    c = _PROFILE_CACHE.get(inst.id)
+    if c and 0 <= now() - c["t"] < PROFILE_TTL:
+        return c
+    # before the lock: finding the public address can mean asking the internet (up to 12 s, once an hour)
+    base = public_base_url() if profiles_cfg(inst)["on"] else ""
+    with _PROFILE_LOCK:
+        c = _PROFILE_CACHE.get(inst.id)
+        if c and 0 <= now() - c["t"] < PROFILE_TTL:
+            return c
+        prev = getattr(_TL, "inst", None)
+        try:
+            use_server(inst.id)
+            c = _profile_snapshot(inst, base)
+        finally:
+            _TL.inst = prev
+        _PROFILE_CACHE[inst.id] = c
+        return c
+
+
+def _finite(v, hi=1e9):
+    return isinstance(v, (int, float)) and v == v and abs(v) < hi
+
+
+def _profile_snapshot(inst, base=""):
+    t_now = now()
+    cfg = profiles_cfg(inst)
+    snap = {"t": t_now, "on": cfg["on"], "by_slug": {}, "board": None, "html": {}, "base": base}
+    if not cfg["on"]:
+        return snap
+    rows = read_profiles(inst)
+    evs = read_events(t_now - 365 * 86400)
+    sessions, _ = event_sessions(evs, t_now)
+    first, last, secs = {}, {}, {}
+    for n, a, b in sessions:
+        k = n.lower()
+        first[k] = min(first.get(k, a), a)
+        last[k] = max(last.get(k, 0), b)
+        secs[k] = secs.get(k, 0) + max(0, b - a)
+    banned = {b["name"].lower() for b in read_bans()}
+    hidden = set(cfg["hidden"])
+    vis = sorted((r for r in rows.values() if profile_visible(r, cfg, hidden, banned, last, t_now)),
+                 key=lambda r: (-last.get(r["name"].lower(), 0), r["name"].lower()))[:PROFILE_CARDS]
+    slug_of = {r["name"].lower(): r["slug"] for r in vis}
+    want = set(slug_of)
+    # everything a page shows, read once and sorted by player
+    s0 = season_start()
+    party_all, party_season = {}, {}
+    for e in evs:
+        if e.get("ev") == "party" and e.get("mode") in PARTY_MODES:
+            for n in set(x.lower() for x in party_result(e)["winners"]):
+                party_all[n] = party_all.get(n, 0) + 1
+                if e["t"] >= s0:
+                    party_season[n] = party_season.get(n, 0) + 1
+    titles = dict((b[0], b[1]) for b in BADGES)
+    owners = read_badges()
+    laps, traps, drift = {}, {}, {}
+    times = read_laptimes()
+    for t in read_tracks():
+        tr = times.get(t["id"], [])
+        for i, r in enumerate(tr):
+            if r["name"].lower() in want:
+                laps.setdefault(r["name"].lower(), []).append({"track": t["name"], "time": fmt_lap(r["ms"]), "pos": i + 1,
+                                                                "of": len(tr), "car": r["car"]})
+    speeds = read_trap_speeds()
+    for t in read_traps():
+        tr = speeds.get(t["id"], [])
+        for i, r in enumerate(tr):
+            if r["name"].lower() in want and _finite(r["kmh"]):
+                traps.setdefault(r["name"].lower(), []).append({"trap": t["name"], "map": t["map"], "kmh": int(r["kmh"]),
+                                                                 "pos": i + 1, "of": len(tr), "car": r["car"]})
+    for r in read_drift():
+        k = r["name"].lower()
+        if k in want and r["score"] > drift.setdefault(k, {}).get(r["raw_map"], {"score": -1})["score"]:
+            drift[k][r["raw_map"]] = r
+    counts = {"all": {}, "season": {}}
+    season_rows = read_game_counts(True)
+    for key, src in (("all", read_game_counts(False)), ("season", season_rows)):
+        for r in src:
+            counts[key].setdefault(r["name"].lower(), r)
+    km = {}
+    for line in shared_read(os.path.join(inst.STATS_DIR, "records.tsv"), 2 * 1024 * 1024).splitlines():
+        p = line.split("\t")
+        if len(p) == 4 and p[0].lower() in want:
+            try:
+                v = float(p[2])
+            except ValueError:
+                continue
+            if _finite(v) and v >= 0:
+                km.setdefault(p[0].lower(), round(v, 1))
+    gcfg = read_games_cfg()
+    place = {}
+    if gcfg["champ"]:
+        f = champ_open(gcfg)
+        if f["rounds"]:
+            for i, r in enumerate(f["rows"]):
+                if r["name"].lower() in want and r["name"].lower() not in place:
+                    place[r["name"].lower()] = {"pos": i + 1, "of": len(f["rows"]), "points": r["points"],
+                                                "name": gcfg["champ_name"] or "Championship"}
+    champ_wins = {}
+    for h in read_champ_history():
+        champ_wins[h["winner"].lower()] = champ_wins.get(h["winner"].lower(), 0) + 1
+    season_titles = {}
+    for s in read_seasons():
+        for w in s["winners"]:
+            season_titles.setdefault(w["name"].lower(), []).append({"season": s["season"], "title": w["label"], "what": w["what"],
+                                                                    "shown": w["shown"]})
+    for r in vis:
+        k = r["name"].lower()
+        b = (owners.get(k) or {}).get("badges") or {}
+        got = sorted(((bid, t) for bid, t in b.items() if bid in titles), key=lambda x: x[1])
+        games = {}
+        for key, party in (("all", party_all), ("season", party_season)):
+            c = counts[key].get(k)
+            games[key] = dict({g: (c[g] if c else 0) for g in GAME_COUNTS}, party=party.get(k, 0))
+        card = {
+            "slug": r["slug"], "name": r["name"], "server": inst.name,
+            "since": min([first[k]] + [t for _, t in got]) if k in first else None,
+            "hours": round(secs.get(k, 0) / 3600.0, 1) if cfg["time"] else None,
+            "badges": [{"id": bid, "title": titles[bid], "t": t} for bid, t in got],
+            "laps": sorted(laps.get(k, []), key=lambda x: (x["pos"], x["track"].lower()))[:10],
+            "traps": sorted(traps.get(k, []), key=lambda x: (x["pos"], -x["kmh"]))[:10],
+            "drift": [{"map": map_name(m) if m else "", "score": d["score"], "car": d["car"]}
+                      for m, d in sorted(drift.get(k, {}).items(), key=lambda kv: -kv[1]["score"])][:10],
+            "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
+            "titles": season_titles.get(k, [])[:24],
+        }
+        snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
+    if cfg["board"]:
+        vals = {"wins": {}, "busts": {}, "escapes": {}, "badges": {}, "party": {}}
+        names = {}
+        for r in season_rows:
+            for x in ("wins", "busts", "escapes"):
+                vals[x][r["name"].lower()] = r[x]
+            names.setdefault(r["name"].lower(), r["name"])
+        for k, o in owners.items():         # a season board: the badges earned since the season began
+            vals["badges"][k] = sum(1 for bid, t in o["badges"].items() if bid in titles and t >= s0)
+            names.setdefault(k, o["name"])
+        vals["party"] = dict(party_season)
+        for r in vis:
+            names[r["name"].lower()] = r["name"]
+        board = []
+        for bid, _title in PROFILE_BOARDS:
+            top = sorted(((k, n) for k, n in vals[bid].items() if n > 0), key=lambda kv: (-kv[1], kv[0]))[:10]
+            # places are counted over everyone; a name without a page is left out, the others keep their place
+            board.append({"id": bid, "rows": [{"place": i + 1, "name": names.get(k, k), "n": n, "slug": slug_of[k]}
+                                              for i, (k, n) in enumerate(top) if k in slug_of]})
+        snap["board"] = board
+    return snap
+
+
+def find_public_profile(slug):
+    """(server, snapshot, card) for a page address, or None. Servers with the pages off are not even looked at."""
+    if not PROFILE_SLUG_RE.fullmatch(slug or ""):
+        return None
+    with LOCK:
+        insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+    for inst in insts:
+        if not profiles_cfg(inst)["on"]:
+            continue
+        snap = public_profiles(inst)
+        card = snap["by_slug"].get(slug)
+        if card:
+            return inst, snap, card
+    return None
+
+
+def public_rate_ok(ip):
+    """At most 40 public pages a minute per address (an IPv6 /64 is one) and 600 for everyone together. The
+    table holds at most 2000 addresses a minute. The server computer itself is never held back."""
+    if at_server(ip):
+        return True
+    k, t = fail_key(ip), time.time()
+    with _PUBLIC_RATE_LOCK:
+        R = _PUBLIC_RATE
+        if not 0 <= t - R["t"] < PUBLIC_RATE_WINDOW:
+            R.update(t=t, keys={}, all=0)
+        n = R["keys"].get(k)
+        if n is None and len(R["keys"]) >= PUBLIC_RATE_KEYS:
+            return False
+        if (n or 0) >= PUBLIC_RATE_PER or R["all"] >= PUBLIC_RATE_ALL:
+            return False
+        R["keys"][k] = (n or 0) + 1
+        R["all"] += 1
+        return True
+
+
+_PUBLIC_LANG = {}          # path of lang/xx.json -> ((mtime, size), {English: translation}, language name)
+_PUBLIC_LANGS = {"t": -1e9, "dir": None, "v": []}    # the languages the pages offer, looked at every 10 s
+PUBLIC_TAG_RE = re.compile(r"[a-z]{2,3}(?:-[a-z0-9]{1,8}){0,3}")
+
+
+def _public_ok(key, text):
+    """A translation of a page text that may be used: same {} as the English (or numbered {1} {2}), no markup."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 300 or "<" in text or ">" in text:
+        return False
+    n = key.count("{}")
+    nums = [int(x) for x in re.findall(r"\{(\d+)\}", text)]
+    if nums:
+        return all(1 <= x <= n for x in nums) and "{}" not in text
+    return text.count("{}") == n
+
+
+def public_lang(code):
+    """The "public" section of dashboard/lang/<code>.json: {English text: translation}, only the texts the pages
+    use and only translations that keep their {}. {} for English, an unknown code or a file without the section.
+    A file is read again only when it changes."""
+    if not isinstance(code, str) or code == "en" or not LANG_PATH_RE.fullmatch("/lang/%s.json" % code):
+        return {}
+    path = os.path.join(LANG_DIR, code + ".json")
+    try:
+        st = os.stat(path)
+    except OSError:
+        _PUBLIC_LANG.pop(path, None)
+        return {}
+    sig = (st.st_mtime_ns, st.st_size)
+    c = _PUBLIC_LANG.get(path)
+    if c and c[0] == sig:
+        return c[1]
+    texts, name = {}, ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.loads(f.read(2 * 1024 * 1024))
+    except (OSError, ValueError):
+        d = None
+    if isinstance(d, dict):
+        sec = d.get("public")
+        if isinstance(sec, dict):
+            keys = set(PUBLIC_KEYS)
+            texts = {k: v.strip() for k, v in sec.items() if k in keys and _public_ok(k, v)}
+        if isinstance(d.get("language"), str):
+            name = PUBLIC_CTRL_RE.sub("", d["language"]).strip()[:40]
+    _PUBLIC_LANG[path] = (sig, texts, name or code)
+    return texts
+
+
+def public_langs():
+    """[(code, name)] of the languages the public pages are translated into (English not counted). Adding a
+    language is adding a "public" section to its file; dropping the sections leaves English pages."""
+    t = time.time()
+    L = _PUBLIC_LANGS
+    if L["dir"] == LANG_DIR and 0 <= t - L["t"] < 10:
+        return L["v"]
+    out = []
+    try:
+        names = sorted(os.listdir(LANG_DIR))
+    except OSError:
+        names = []
+    for n in names:
+        m = LANG_PATH_RE.fullmatch("/lang/" + n)
+        if m and public_lang(m.group(1)):
+            # .get: another request may have dropped the entry in between (the file was just removed)
+            out.append((m.group(1), (_PUBLIC_LANG.get(os.path.join(LANG_DIR, n)) or (0, 0, m.group(1)))[2]))
+    L.update(t=t, dir=LANG_DIR, v=out)
+    return out
+
+
+def pick_public_lang(header, q=None):
+    """The language of a public page: ?lang=xx when the pages are translated into it, else the first language
+    of the browser's Accept-Language that they are (only its first 200 characters and 8 entries are looked at),
+    else English. "pt" finds "pt-br" and "de-AT" finds "de"."""
+    have = [c for c, _ in public_langs()]
+
+    def match(tag):
+        tag = str(tag).strip().lower().replace("_", "-")
+        if not PUBLIC_TAG_RE.fullmatch(tag):
+            return None
+        parts = tag.split("-")
+        if parts[0] == "en":
+            return "en"
+        for c in (tag, "-".join(parts[:2]), parts[0]):
+            if c in have:
+                return c
+        return next((c for c in have if c.split("-")[0] == parts[0]), None)
+
+    want = (q or {}).get("lang")
+    if isinstance(want, str) and len(want) <= 16:
+        m = match(want)
+        if m:
+            return m
+    for part in str(header or "")[:200].split(",")[:8]:
+        tag, _, params = part.partition(";")
+        if re.fullmatch(r"\s*q\s*=\s*0(?:\.0*)?\s*", params):       # q=0: "not this one"
+            continue
+        m = match(tag)
+        if m:
+            return m
+    return "en"
+
+
+def pt(lang, key, *args):
+    """A text of the public pages in the page's language (English when it has no translation), with each {}
+    filled in order, or {1} {2} by number. Not escaped: the caller escapes the whole text (pub_text)."""
+    tr = public_lang(lang).get(key)
+    tpl = tr or key
+    i = [0]
+
+    def fill(m):
+        if m.group(1):
+            n = int(m.group(1)) - 1
+        else:
+            n = i[0]
+            i[0] += 1
+        return str(args[n]) if 0 <= n < len(args) else ""
+    # one pass: a value put in is never looked at again for {}
+    return re.sub(r"\{(\d{1,2})?\}" if tr else r"\{()\}", fill, tpl)
+
+
+def pub_text(s):
+    """Text for a public page: control and direction characters taken out, then escaped (quotes too)."""
+    return html_escape(PUBLIC_CTRL_RE.sub("", str(s if s is not None else "")))
+
+
+PROFILE_HTML = r"""<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title><meta name="robots" content="noindex">__META__<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#5d6470;--line:#e3e6ea;--acc:#1f5fd6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--ink:#eceff3;--mute:#9aa3ae;--line:#272b33;--acc:#7aa7ff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 16px}h1{font-size:24px;margin:0 0 4px;overflow-wrap:anywhere}
+h2{font-size:16px;margin:0 0 6px}.mute{color:var(--mute)}.small{font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:14px;overflow-x:auto}
+table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;padding:3px 8px 3px 0}
+td{padding:3px 8px 3px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.tags li{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px}
+a{color:var(--acc)}
+</style></head><body><main>__BODY__<p class="small mute" style="margin-top:22px">__FOOT__</p></main></body></html>"""
+BOARD_HTML = PROFILE_HTML
+
+
+def _public_html(tpl, lang, title, meta, body, foot):
+    # one pass over the template only: text put in is never looked at again for __PLACEHOLDERS__
+    vals = {"LANG": pub_text(lang), "TITLE": title, "META": meta, "BODY": body, "FOOT": foot}
+    return re.sub(r"__([A-Z]+)__", lambda m: vals.get(m.group(1), m.group(0)), tpl)
+
+
+def _public_foot(lang, server=None):
+    e = pub_text
+    credit = ('<a href="%s" rel="noopener">BeamMP EasyServer</a>' % e(SITE_URL)) if APP and APP.settings.get("credit_link") \
+        else "BeamMP EasyServer"
+    out = (e(pt(lang, "Player page on {}", server)) + " · " if server else "") + credit
+    langs = public_langs()
+    if langs:       # the other languages of this page: plain links that keep the address and change ?lang=
+        links = []
+        for code, name in [("en", "English")] + langs:
+            links.append('<b lang="%s">%s</b>' % (e(code), e(name)) if code == lang else
+                         '<a href="?lang=%s" hreflang="%s" lang="%s">%s</a>' % (e(code), e(code), e(code), e(name)))
+        out += "<br>%s: %s" % (e(pt(lang, "Language")), " · ".join(links))
+    return out
+
+
+def render_public_message(text, lang="en"):
+    """The page for "does not exist" and "too many requests"."""
+    return _public_html(PROFILE_HTML, lang, pub_text(text), "", '<h1>%s</h1>' % pub_text(text), _public_foot(lang))
+
+
+def render_player_page(card, inst, lang="en", base=""):
+    e = pub_text
+    T = lambda key, *a: e(pt(lang, key, *a))
+    def table(heads, rows):
+        return '<table><tr>%s</tr>%s</table>' % ("".join("<th>%s</th>" % T(h) if h else "<th></th>" for h in heads),
+                                                  "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in r) for r in rows))
+    def section(key, html_):
+        return '<section class="card"><h2>%s</h2>%s</section>' % (T(key), html_)
+    out = ['<h1><bdi>%s</bdi></h1>' % e(card["name"])]
+    sub = [T("Player page on {}", card["server"])]
+    if card["since"]:
+        sub.append(T("Playing here since {}", time.strftime("%Y-%m-%d", time.localtime(card["since"]))))
+    if card["hours"] is not None:
+        sub.append(T("{} hours played", "%g" % card["hours"]))
+    out.append('<p class="mute" style="margin:0">%s</p>' % " · ".join(sub))
+    parts = []
+    if card["badges"]:
+        parts.append(section("Badges", '<ul class="tags">%s</ul>' % "".join("<li>%s</li>" % T(b["title"]) for b in card["badges"])))
+    if card["laps"]:
+        parts.append(section("Best lap times", table(("Track", "Time", "Place", "Car"), [
+            ("<bdi>%s</bdi>" % e(x["track"]), '<span class="num">%s</span>' % e(x["time"]), T("{} of {}", x["pos"], x["of"]), e(x["car"]))
+            for x in card["laps"]])))
+    if card["traps"]:
+        parts.append(section("Speed traps", table(("Track", "", "Place", "Car"), [
+            ("<bdi>%s</bdi>" % e(x["trap"]) + ((' <span class="mute small">%s</span>' % e(x["map"])) if x["map"] else ""),
+             '<span class="num">%d km/h</span>' % x["kmh"], T("{} of {}", x["pos"], x["of"]), e(x["car"])) for x in card["traps"]])))
+    if card["drift"]:
+        parts.append(section("Drift", table(("Map", "Points", "Car"), [
+            (e(x["map"]), '<span class="num">%d</span>' % x["score"], e(x["car"])) for x in card["drift"]])))
+    g = card["games"]
+    rows = [(key, k) for key, k in (("Races", "races"), ("Wins", "wins"), ("Chases", "cnr"), ("Busts", "busts"), ("Escapes", "escapes"),
+                                    ("Timed laps", "laps"), ("Party game wins", "party")) if g["all"][k] or g["season"][k]]
+    km = card["km"] if card["km"] else None
+    if rows or km:
+        trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
+        if km:
+            trs.append((T("Distance driven"), "", '<span class="num">%s km</span>' % e("%g" % km)))
+        parts.append(section("Games", table(("", "This season", "All time"), trs)))
+    if card["champ"] or card["champ_wins"]:
+        bits = []
+        c = card["champ"]
+        if c:
+            bits.append('<p style="margin:0"><b><bdi>%s</bdi></b> · %s · %s %d</p>' % (e(c["name"]), T("Place {} of {}", c["pos"], c["of"]),
+                                                                                   T("Points"), c["points"]))
+        if card["champ_wins"]:
+            bits.append('<p style="margin:4px 0 0">%s: <b class="num">%d</b></p>' % (T("Championships won"), card["champ_wins"]))
+        parts.append(section("Championship", "".join(bits)))
+    if card["titles"]:
+        parts.append(section("Season titles", table(("", "", "", ""), [
+            (e(x["season"]), T(x["title"]), "<bdi>%s</bdi>" % e(x["what"]) if x["what"] else "", '<span class="num">%s</span>' % e(x["shown"]))
+            for x in card["titles"]])))
+    out += parts or ['<p class="card mute">%s</p>' % T("Nothing here yet.")]
+    wins, records = card["games"]["all"]["wins"], sum(1 for x in card["laps"] if x["pos"] == 1)
+    desc = " · ".join((pt(lang, "{} race wins", wins), pt(lang, "{} badges", len(card["badges"])), pt(lang, "{} lap records", records)))
+    meta = ['<meta property="og:type" content="profile">', '<meta property="og:site_name" content="%s">' % e(card["server"]),
+            '<meta property="og:title" content="%s">' % e(card["name"]), '<meta property="og:description" content="%s">' % e(desc),
+            '<meta name="description" content="%s">' % e(desc), '<meta name="twitter:card" content="summary">']
+    if base:
+        meta += ['<meta property="og:url" content="%s">' % e(base + "/player/" + card["slug"]),
+                 '<meta property="og:image" content="%s">' % e(base + "/icon-512.png")]
+    title = "%s · %s" % (e(card["name"]), T("Player page on {}", card["server"]))
+    return _public_html(PROFILE_HTML, lang, title, "".join(meta), "".join(out), _public_foot(lang))
+
+
+def render_board_page(boards, lang="en", pinned=False):
+    """boards: [{"server", "boards": [{"id", "rows": [{"place", "name", "n", "slug"}]}]}]. pinned: the visitor picked
+    the language with ?lang=, so the links to the players' pages keep it."""
+    e = pub_text
+    T = lambda key, *a: e(pt(lang, key, *a))
+    keep = ("?lang=" + e(lang)) if pinned and PUBLIC_TAG_RE.fullmatch(lang) else ""
+    titles = dict(PROFILE_BOARDS)
+    out = ['<h1>%s</h1><p class="mute" style="margin:0">%s</p>' % (T("Leaderboard"), T("This season"))]
+    for s in boards:
+        out.append('<h2 style="margin-top:22px">%s</h2>' % e(s["server"]))
+        for b in s["boards"]:
+            rows = "".join('<tr><td class="mute num">%d</td><td><a href="/player/%s%s"><bdi>%s</bdi></a></td><td class="num">%d</td></tr>'
+                           % (r["place"], r["slug"], keep, e(r["name"]), r["n"]) for r in b["rows"] if PROFILE_SLUG_RE.fullmatch(r["slug"]))
+            out.append('<section class="card"><h2>%s</h2>%s</section>' % (
+                T(titles[b["id"]]), ("<table>%s</table>" % rows) if rows else '<p class="mute" style="margin:0">%s</p>' % T("Nothing here yet.")))
+    meta = '<meta property="og:type" content="website"><meta property="og:title" content="%s"><meta name="twitter:card" content="summary">' % T("Leaderboard")
+    return _public_html(BOARD_HTML, lang, T("Leaderboard"), meta, "".join(out), _public_foot(lang))
 
 
 # ----------------------------------------------------------------------------- timed announcements (fixed times)
@@ -10595,16 +11762,16 @@ USERS_FILE = os.path.join(DATA_DIR, "users.json")
 ROLES = {"viewer": 0, "moderator": 1, "admin": 2, "owner": 3}
 USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
-MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate"}         # what players wrote: not for read-only viewers
+MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles"}         # what players wrote: not for read-only viewers
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
-             "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note"}
+             "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide"}
 VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/api/logs/explain", "/api/devices",
                 "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/2fa/disable",
                 "/api/me/discord/link", "/api/me/discord/unlink"}
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
-               "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall"}
+               "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall", "/api/profiles"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
 
@@ -10735,6 +11902,8 @@ _PG_EXACT = {
     "/api/template": "config", "/api/tools": "config", "/api/vehicles": "config", "/api/vehicles/preset": "config",
     "/api/vehicles/block": "config", "/api/moderation": "config", "/api/messages": "config", "/api/timed": "config",
     "/api/extras": "config", "/api/joinalerts": "config", "/api/invite": "config", "/api/resources": "config",
+    "/api/money": "config", "/api/money/op": "config", "/api/money/players": "players",
+    "/api/profiles": "players", "/api/profiles/hide": "players",
 }
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
@@ -11217,6 +12386,8 @@ ACTION_LABELS = {
     "/api/laps": "Lap times: {action}", "/api/players/note": "Wrote a note about {name}",
     "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap", "/api/overlay": "Changed the stream overlay link",
     "/api/updates/install": "Installed a BeamMP update", "/api/duckdns": "Changed DuckDNS", "/api/integrations": "Changed notification integrations",
+    "/api/money": "Changed money and garage settings", "/api/money/op": "Money and garage: {action} {name}",
+    "/api/profiles": "Changed public player pages", "/api/profiles/hide": "Public page of {name}: {state}",
 }
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
@@ -12499,9 +13670,10 @@ class App:
             for m in act.get("mods") or []:
                 set_mod_enabled(m, False)
             if act.get("game") and act.get("game_prev") is False:
-                cfg = read_games_cfg()
-                cfg[act["game"]] = False
-                write_games_cfg(cfg)
+                with GAMES_LOCK:
+                    cfg = read_games_cfg()
+                    cfg[act["game"]] = False
+                    write_games_cfg(cfg)
             try:
                 res = event_results(act, min(t, act.get("end") or t))
             except Exception as ex:
@@ -12553,11 +13725,12 @@ class App:
                 moved = [m for m in e.get("mods") or [] if set_mod_enabled(m, True)]
                 game, game_prev = e.get("game") or "", None
                 if game in EVENT_GAMES:
-                    cfg = read_games_cfg()
-                    game_prev = bool(cfg.get(game))
-                    if not game_prev:
-                        cfg[game] = True
-                        write_games_cfg(cfg)
+                    with GAMES_LOCK:
+                        cfg = read_games_cfg()
+                        game_prev = bool(cfg.get(game))
+                        if not game_prev:
+                            cfg[game] = True
+                            write_games_cfg(cfg)
                 set_server_meta(inst.id, event_active={"id": e.get("id"), "name": e["name"], "end": st + int(e["minutes"]) * 60,
                                                         "prev_map": prev if prev != e["map"] else None, "mods": moved,
                                                         "start": t, "game": game, "game_prev": game_prev,
@@ -12597,7 +13770,7 @@ class App:
             set_server_meta(inst.id, recap_last=now())
 
     def _results_tick(self, inst):
-        """Post a results card to Discord for every race, chase and party game that finished since the last look."""
+        """Post a results card to Discord for every race, chase, party game and championship that finished since the last look."""
         if not results_post_cfg(inst)["on"] or not webhook_parts()[0]:
             return
         seen = inst.meta.get("results_seen")
@@ -12615,6 +13788,26 @@ class App:
                 webhook_call("POST", body={"username": "BeamMP results", "embeds": [result_embed(c, name)], "allowed_mentions": {"parse": []}})
             except Exception as e:
                 sys.stderr.write("results card: %s\n" % short_err(e))
+
+    def _champ_tick(self, inst):
+        """The championship's side of the hand-over with the plugin: a running one gets an id (one from before 1.19
+        has none), and one the plugin marked as finished (#done in champ.tsv) is put with the past championships and
+        switched off. If the plugin didn't finish it within CHAMP_FINISH_WAIT seconds of "End it" (the server
+        stopped, say), it is ended here, without a badge."""
+        with GAMES_LOCK:
+            cfg = read_games_cfg()
+            if not cfg["champ"]:
+                return
+            if not cfg["champ_id"]:
+                cfg["champ_id"] = new_champ_id()
+                write_games_cfg(cfg)
+            f = champ_open(cfg)
+            late = cfg["champ_finish"] > 0 and now() - cfg["champ_finish"] > CHAMP_FINISH_WAIT
+            if not f["done"] and not late:
+                return
+            end_champ(cfg)
+            cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
+            write_games_cfg(cfg)
 
     def _bridge_flag(self, inst, S):
         want = "on" if (self.settings.get("discord_bridge") and
@@ -12658,6 +13851,15 @@ class App:
             self._results_tick(inst)
         except Exception as e:
             sys.stderr.write("results cards %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            self._champ_tick(inst)
+        except Exception as e:
+            sys.stderr.write("championship %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            if os.path.isdir(inst.STATS_DIR):
+                write_profiles_txt(inst)     # the link the plugin gives players follows the dashboard's address
+        except Exception as e:
+            sys.stderr.write("public player pages %s: %s\n" % (inst.id, short_err(e)))
         try:
             self._rotation_tick(inst, S)
         except Exception as e:
@@ -13372,10 +14574,14 @@ class Handler(BaseHTTPRequestHandler):
     def headers_common(self, ctype, length, extra=None):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "no-store")
+        # Only a public player page may be kept by a browser (it says "public, ..." itself, as one header). Every other
+        # answer stays "no-store" whatever else it adds, as it always was: two headers, and no-store wins.
+        if not str((extra or {}).get("Cache-Control", "")).startswith("public"):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        if "Referrer-Policy" not in (extra or {}):
+            self.send_header("Referrer-Policy", "no-referrer")
         if self.https:
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         for k, v in (extra or {}).items():
@@ -13553,6 +14759,10 @@ class Handler(BaseHTTPRequestHandler):
                 return getattr(self, "api_" + path[5:].replace("/", "_"))(q)
             if method in ("GET", "HEAD") and path in ("/status", "/status.json"):
                 return self.status_page(path)
+            if method in ("GET", "HEAD") and path.startswith("/player/"):
+                return self.player_page(path, q)
+            if method in ("GET", "HEAD") and path == "/leaderboard":
+                return self.board_page(q)
             if method in ("GET", "HEAD") and path.startswith("/overlay/"):
                 return self.overlay_page(path)
             if not path.startswith("/api/"):
@@ -13687,6 +14897,49 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, render_status_page(d).encode(), "text/html",
                   {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
                    "Cache-Control": "max-age=20"})
+
+    def public_page(self, code, html_):
+        extra = {"Content-Security-Policy": PUBLIC_CSP, "Cache-Control": "public, max-age=60" if code == 200 else "no-store",
+                 "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "Vary": "Accept-Language"}
+        if code == 429:
+            extra["Retry-After"] = "30"
+        self.send(code, html_.encode(), "text/html", extra)
+
+    def player_page(self, path, q):
+        """/player/<slug>: a player's public page (Games -> Public player pages). One answer for every page that
+        doesn't show - unknown, hidden, turned off, banned, not played lately - so nothing can be learned from it.
+        In the visitor's language when the pages are translated into it (the page cache is per language)."""
+        lang = pick_public_lang(self.headers.get("Accept-Language"), q)
+        if not public_rate_ok(self.ip):
+            return self.public_page(429, render_public_message(pt(lang, "Too many requests. Try again in a moment."), lang))
+        hit = find_public_profile(path[len("/player/"):])
+        if not hit:
+            return self.public_page(404, render_public_message(pt(lang, "This page does not exist."), lang))
+        inst, snap, card = hit
+        key = (card["slug"], lang)
+        page = snap["html"].get(key)
+        if page is None:
+            page = snap["html"][key] = render_player_page(card, inst, lang, snap["base"])
+        self.public_page(200, page)
+
+    def board_page(self, q):
+        """/leaderboard: the season boards of every server with the pages and the leaderboard on."""
+        lang = pick_public_lang(self.headers.get("Accept-Language"), q)
+        if not public_rate_ok(self.ip):
+            return self.public_page(429, render_public_message(pt(lang, "Too many requests. Try again in a moment."), lang))
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        boards = []
+        for inst in insts:
+            cfg = profiles_cfg(inst)
+            if cfg["on"] and cfg["board"]:
+                snap = public_profiles(inst)
+                if snap["board"] is not None:
+                    boards.append({"server": inst.name, "boards": snap["board"]})
+        if not boards:
+            return self.public_page(404, render_public_message(pt(lang, "This page does not exist."), lang))
+        pinned = bool((q or {}).get("lang")) and pick_public_lang(None, q) == lang
+        self.public_page(200, render_board_page(boards, lang, pinned))
 
     # ---------- public endpoints
     def session_server_roles(self, sess):
@@ -14731,6 +15984,7 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(os.path.join(I().STATS_DIR, n))
             except OSError:
                 pass
+        profiles_reset(I().id)          # the public pages are made from events.log too
         self.send(200, {"ok": True})
 
     # ---------- lap times
@@ -14821,6 +16075,15 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body_json()
         act = b.get("action")
         if not act:
+            return self._games_save(b)
+        if act in ("champ_new", "champ_state", "champ_add", "champ_remove", "champ_fix", "champ_end", "champ_delete"):
+            with GAMES_LOCK:
+                return self._champ_action(act, b)
+        return self._games_action(act, b)
+
+    def _games_save(self, b):
+        """The rules of the games (no "action")."""
+        with GAMES_LOCK:
             cfg = read_games_cfg()
             for k in GAME_SWITCHES:
                 if k in b:
@@ -14831,8 +16094,9 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["champ_points"] = b["champ_points"]
             if "champ_name" in b:
                 cfg["champ_name"] = re.sub(r"[\x00-\x1f]", "", str(b["champ_name"] or "")).strip()[:60]
-            if cfg["champ"] and not cfg["champ_started"]:
-                cfg["champ_started"] = now()
+            champ_switched_on(cfg)
+            if not cfg["champ"]:
+                cfg["champ_finish"] = 0           # an "End it" still waiting must not end it when it's switched on again
             for k in ("race_who", "cnr_who", "party_who"):
                 if k in b:
                     if b[k] not in ("everyone", "admins"):
@@ -14853,7 +16117,105 @@ class Handler(BaseHTTPRequestHandler):
                         return self.fail(400, "Pick a value from the list")
                     cfg[k] = v
             write_games_cfg(cfg)
-            return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." + self._games_mod_note()})
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." + self._games_mod_note()})
+
+    def _champ_action(self, act, b):
+        """The championship: start one, start a tournament, add or remove a player, correct points, end it, delete a
+        past one. Called with GAMES_LOCK held: the monitor changes the same files (App._champ_tick)."""
+        cfg = read_games_cfg()
+        if act == "champ_new":
+            return self._champ_new(cfg, b)
+        if act == "champ_delete":
+            cid = str(b.get("id") or "").lower()
+            hist = _champ_hist_lines()
+            keep = [h for h in hist if h[2] != cid]
+            if not cid or len(keep) == len(hist):
+                return self.fail(404, "That championship doesn't exist any more")
+            shared_write(laps_file("champs.tsv"), "".join(h[0] + "\n" for h in keep))
+            final = read_champ_final()
+            if final.pop(cid, None) is not None:
+                write_champ_final(final)
+            return self.send(200, {"ok": True, "note": "Championship deleted."})
+        f = champ_open(cfg)
+        if not cfg["champ"] or (f["done"] and act != "champ_end"):
+            return self.fail(400, "No championship is running")
+        if act == "champ_end":
+            if I().server.status()["state"] == "running" and f["rounds"] > 0 and not f["done"]:
+                # the plugin finishes it: the winner in the chat and the badge. If it doesn't within
+                # CHAMP_FINISH_WAIT seconds, App._champ_tick ends it here.
+                if not cfg["champ_finish"]:
+                    cfg["champ_finish"] = now()
+                    write_games_cfg(cfg)
+                return self.send(200, {"ok": True, "note": "Ending - the winner is announced in the game within 15 seconds."})
+            winner = end_champ(cfg)
+            note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
+            note += "Ended. The game server is off, so no badge was given." if f["rounds"] > 0 and not f["done"] else "Championship ended."
+            cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
+            write_games_cfg(cfg)
+            return self.send(200, {"ok": True, "note": note})
+        if act == "champ_state":
+            if b.get("state") != "running":
+                return self.fail(400, "Pick a value from the list")
+            if cfg["champ_format"] != "cup" or cfg["champ_state"] != "signup":
+                return self.fail(400, "No tournament is waiting to start")
+            cfg["champ_state"] = "running"
+            write_games_cfg(cfg)
+            return self.send(200, {"ok": True, "note": "The tournament is running - rounds count now."})
+        name = re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("name") or "")).strip()[:60]
+        if not name or name.startswith("#"):        # a name starting with # would be a header line of champ.tsv
+            return self.fail(400, "Which player?")
+        rows = f["rows"]
+        me = next((r for r in rows if r["name"].lower() == name.lower()), None)
+        if act == "champ_add":
+            if me:
+                return self.send(200, {"ok": True, "note": "Player added."})
+            if len(rows) >= CHAMP_ROWS[cfg["champ_format"]]:
+                return self.fail(400, "The tournament is full" if cfg["champ_format"] == "cup" else "The standings are full")
+            rows.append({"name": name, "points": 0, "races": 0, "wins": 0, "podiums": 0})
+            note = "Player added."
+        elif not me:
+            return self.fail(404, "That player isn't in the standings")
+        elif act == "champ_remove":
+            rows.remove(me)
+            note = "Player removed."
+        else:
+            pts = _int_in(b.get("points"), 0, 9999)
+            if pts is None:
+                return self.fail(400, "Pick a value in the allowed range")
+            me["points"] = pts
+            note = "Points corrected."
+        write_champ_file(rows, f["rounds"], f["id"])
+        return self.send(200, {"ok": True, "note": note})
+
+    def _champ_new(self, cfg, b):
+        """Start a championship: a league (everyone scores until it's ended) or a tournament ("cup": sign-up first,
+        then a fixed number of rounds). One that is running ends now, without a badge."""
+        name = re.sub(r"[\x00-\x1f]", "", str(b.get("name") or "")).strip()[:60]
+        if not name:
+            return self.fail(400, "Give the championship a name")
+        fmt = b.get("format", "league")
+        if fmt not in CHAMP_FORMATS:
+            return self.fail(400, "Pick a type from the list")
+        total = _int_in(b.get("total", 5), 2, 20) if fmt == "cup" else 0
+        if total is None:
+            return self.fail(400, "Pick a number of rounds from 2 to 20")
+        games = b.get("games", ["race"])
+        if not isinstance(games, list) or not games or any(not isinstance(g, str) or g not in CHAMP_GAMES for g in games):
+            return self.fail(400, "Pick at least one game")
+        least = _int_in(b.get("min", 3), 2, 8)
+        count, guests = b.get("count", "all"), b.get("guests", False)
+        if least is None or count not in CHAMP_COUNT or not isinstance(guests, bool):
+            return self.fail(400, "Pick a value from the list")
+        winner = end_champ(cfg)
+        note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
+        cfg.update(champ=True, champ_name=name, champ_started=now(), champ_id=new_champ_id(), champ_format=fmt, champ_total=total,
+                   champ_games=[g for g in CHAMP_GAMES if g in games], champ_min=least, champ_count=count, champ_guests=guests,
+                   champ_state="signup" if fmt == "cup" else "running", champ_finish=0)
+        write_games_cfg(cfg)
+        note += ("%s has started - players can sign up with /champ join." if fmt == "cup" else "%s has started - rounds count now.") % name
+        return self.send(200, {"ok": True, "note": note})
+
+    def _games_action(self, act, b):
         if act == "results_post":
             on = bool(b.get("on"))
             set_server_meta(I().id, results_post={"on": on}, results_seen=now())
@@ -14871,21 +16233,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.fail(400, "Discord didn't take it: %s" % short_err(e))
             return self.send(200, {"ok": True, "note": "Posted the latest results card to Discord."})
-        if act in ("champ_new", "champ_end"):
-            cfg = read_games_cfg()
-            winner = end_champ(cfg)
-            note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
-            if act == "champ_new":
-                name = re.sub(r"[\x00-\x1f]", "", str(b.get("name") or "")).strip()[:60]
-                if not name:
-                    return self.fail(400, "Give the championship a name")
-                cfg.update(champ=True, champ_name=name, champ_started=now())
-                note += "%s has started - every race with 2 or more drivers counts." % name
-            else:
-                cfg.update(champ=False, champ_started=0)
-                note += "Championship ended."
-            write_games_cfg(cfg)
-            return self.send(200, {"ok": True, "note": note})
         if act in ("clear_drift", "remove_drift"):
             m, who = str(b.get("map") or ""), str(b.get("name") or "").lower()
             rows = read_drift()
@@ -14915,6 +16262,186 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Unknown action")
         write_trap_speeds(speeds)
         self.send(200, {"ok": True, "note": note})
+
+    # ---------- credits and garage (Games -> Money and garage)
+    def get_money(self, q):
+        """Every dashboard account: the settings, the prices, the 10 richest players and the state of the files."""
+        cfg = read_money_cfg()
+        wallets, meta = read_wallets()
+        garage = read_garage()
+        cat = money_catalog(cfg)
+        cars = [x for x in cat if x["kind"] == "car" and not x["blocked"]]
+        top = sorted((r for r in wallets or [] if r["balance"] > 0), key=lambda r: (-r["balance"], r["name"].lower()))[:10]
+        limits = {k: [lo, hi] for k, (_, lo, hi) in MONEY_KEYS.items()}
+        limits.update(price=[1, MONEY_PRICE_MAX], prices=MONEY_PRICES_MAX, amount=[1, MONEY_AMOUNT_MAX])
+        self.send(200, {"on": cfg["on"], "cfg": cfg, "limits": limits, "catalog": cat,
+                        "top": [{"name": r["name"], "balance": r["balance"]} for r in top],
+                        "wallets": len(wallets or []), "pending": money_pending(), "damaged": wallets is None or garage is None,
+                        "no_wallet": meta["missing"], "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
+                        "no_free_car": bool(cfg["prices"]) and bool(cars) and all(x["price"] for x in cars)})
+
+    def post_money(self, q):
+        """Admins: on/off, the rewards and limits, "Admins can drive every car" and the car prices."""
+        b = self.body_json()
+        with _MONEY_LOCK:
+            cfg = read_money_cfg()
+            for k in ("on", "admins_free"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, (_, lo, hi) in MONEY_KEYS.items():
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "prices" in b:
+                if not isinstance(b["prices"], dict) or len(b["prices"]) > 2000:
+                    return self.fail(400, "Bad request")
+                prices, blocked = dict(cfg["prices"]), None
+                for m, v in b["prices"].items():
+                    model = money_model(m)
+                    if not model:
+                        return self.fail(400, "Which car?")
+                    if v is None or (not isinstance(v, bool) and v in (0, "0", "")):
+                        prices.pop(model, None)           # free again
+                        continue
+                    v = _money_int(v, 1, MONEY_PRICE_MAX)
+                    if v is None:
+                        return self.fail(400, "The price must be a number from 1 to 1000000")
+                    if prices.get(model) != v:
+                        blocked = blocked or money_blocked()
+                        if blocked(model):
+                            return self.fail(400, "That car is blocked by vehicle rules, so it can't have a price")
+                    prices[model] = v
+                if len(prices) > MONEY_PRICES_MAX:
+                    return self.fail(400, "At most 300 cars can have a price")
+                cfg["prices"] = prices
+            write_money_cfg(cfg)
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds."})
+
+    def get_money_players(self, q):
+        """Moderators: who has credits or cars (?q= part of a name), richest first."""
+        word = str(q.get("q") or "").strip().lower()[:60]
+        wallets, _ = read_wallets()
+        garage = read_garage()
+        people = {}
+        for r in wallets or []:
+            people[r["name"].lower()] = {"name": r["name"], "balance": r["balance"], "cars": 0, "last_seen": r["last_seen"]}
+        for g in garage or []:
+            x = people.setdefault(g["name"].lower(), {"name": g["name"], "balance": 0, "cars": 0, "last_seen": 0})
+            x["cars"] += 1
+        found = sorted((x for x in people.values() if word in x["name"].lower()), key=lambda x: (-x["balance"], x["name"].lower()))
+        self.send(200, {"players": found[:200], "total": len(found), "pending": money_pending(),
+                        "damaged": wallets is None or garage is None})
+
+    def post_money_op(self, q):
+        """Admins: give or take credits, give or remove a car, move to another name, delete a player's money data,
+        or reset everyone. Queued in walletops.tsv: the plugin applies it within seconds, or at its next start."""
+        b = self.body_json()
+        act = b.get("action")
+        if act not in MONEY_OPS:
+            return self.fail(400, "Unknown action")
+        name, amount, text = "", 0, ""
+        if act == "reset":
+            text = b.get("what")
+            if text not in MONEY_RESET:
+                return self.fail(400, "Pick a value from the list")
+        else:
+            name = money_name(b.get("name"))
+            if not name:
+                return self.fail(400, "Which player?")
+            if act in ("give", "take"):
+                amount = _money_int(b.get("amount"), 1, MONEY_AMOUNT_MAX)
+                if amount is None:
+                    return self.fail(400, "Pick a value in the allowed range")
+            elif act in ("car", "uncar"):
+                text = money_model(b.get("model"))
+                if not text:
+                    return self.fail(400, "Which car?")
+            elif act == "move":
+                text = money_name(b.get("to"))
+                if not text or text.lower() == name.lower():
+                    return self.fail(400, "Which player?")
+        running = I().server.status()["state"] == "running"
+        with _MONEY_LOCK:
+            wallets, meta = read_wallets()
+            if meta["missing"] and not running:
+                # with no wallet.tsv the plugin starts its count after the changes already in the file, so a change
+                # made now would never apply. Once the server runs, the plugin reads changes as they come.
+                return self.fail(409, "Start the server first - the first change to credits must be made while it is running.")
+            try:
+                waiting = queue_money_op(act, name, amount, text, getattr(_TL, "user", "owner") or "owner")
+            except MoneyRefused as e:
+                return self.fail(409, str(e))
+            if act == "reset":
+                money_set_aside(text)
+        return self.send(200, {"ok": True, "pending": waiting,
+                               "note": "Done - it shows in the game within a few seconds." if running
+                               else "Saved - it applies when the server next starts."})
+
+    # ---------- public player pages (Games -> Public player pages)
+    def get_profiles(self, q):
+        """Moderators: the owner's switches, where the links start, and every player who turned a page on."""
+        inst = I()
+        cfg = profiles_cfg(inst)
+        rows = read_profiles(inst)
+        hidden = set(cfg["hidden"])
+        base = public_base_url()
+        shown = set(public_profiles(inst)["by_slug"]) if cfg["on"] else set()
+        players = sorted(({"name": r["name"], "slug": r["slug"], "t": r["t"], "hidden": k in hidden, "visible": r["slug"] in shown}
+                          for k, r in rows.items() if r["on"]), key=lambda x: (-x["t"], x["name"].lower()))
+        lan = "%s://%s:%s" % ("https" if APP.settings.get("https") else "http", lan_ip(), APP.settings.get("port"))
+        self.send(200, {"on": cfg["on"], "board": cfg["board"], "time": cfg["time"], "hidden": cfg["hidden"],
+                        "remote": bool(base), "base": base or lan, "players": players[:PROFILE_CARDS], "total": len(players),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
+
+    def post_profiles(self, q):
+        """The owner: the pages on or off, the leaderboard page, and whether pages show the time played."""
+        b = self.body_json()
+        inst = I()
+        with _PROFILE_CFG_LOCK:
+            cfg = profiles_cfg(inst)
+            was = cfg["on"]
+            for k in ("on", "board", "time"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            set_server_meta(inst.id, profiles=cfg)
+        profiles_reset(inst.id)
+        write_profiles_txt(inst)
+        if cfg["on"] and not was:
+            note = "Player pages are public now - anyone with a link can see them."
+        elif was and not cfg["on"]:
+            note = "Player pages are off. Nobody can open them now."
+        else:
+            note = "Saved."
+        self.send(200, {"ok": True, "note": note})
+
+    def post_profiles_hide(self, q):
+        """Moderators: hide a player's page (this wins over the player's own choice), or show it again."""
+        b = self.body_json()
+        name = PUBLIC_CTRL_RE.sub("", str(b.get("name") or "")).strip()[:64]
+        if not name:
+            return self.fail(400, "Which player?")
+        state = b.get("state")
+        if state not in ("hidden", "shown"):
+            return self.fail(400, "Pick a value from the list")
+        inst = I()
+        with _PROFILE_CFG_LOCK:
+            cfg = profiles_cfg(inst)
+            hidden = [h for h in cfg["hidden"] if h != name.lower()]
+            if state == "hidden":
+                if len(hidden) >= PROFILE_HIDDEN_MAX:
+                    return self.fail(400, "Too many hidden players")
+                hidden.append(name.lower())
+            cfg["hidden"] = hidden
+            set_server_meta(inst.id, profiles=cfg)
+        profiles_reset(inst.id)
+        write_profiles_txt(inst)
+        self.send(200, {"ok": True, "note": ("%s's page is hidden." if state == "hidden" else "%s's page is visible again.") % name})
 
     def get_overlay(self, q):
         key = overlay_key()
@@ -15509,13 +17036,15 @@ class Handler(BaseHTTPRequestHandler):
                     "every": max(msg["every"], 15)})
         write_messages(msg)
         if tp.get("games"):                      # the games that fit (Games page) and lap times
-            cfg = read_games_cfg()
-            cfg.update(tp["games"])
-            if tp.get("champ_name") and not cfg["champ_name"]:
-                cfg["champ_name"] = tp["champ_name"]
-            if cfg["champ"] and not cfg["champ_started"]:
-                cfg["champ_started"] = now()
-            write_games_cfg(cfg)
+            with GAMES_LOCK:
+                cfg = read_games_cfg()
+                cfg.update(tp["games"])
+                if tp.get("champ_name") and not cfg["champ_name"]:
+                    cfg["champ_name"] = tp["champ_name"]
+                champ_switched_on(cfg)          # a league, as before 1.19 - not the settings of the last tournament
+                if not cfg["champ"]:
+                    cfg["champ_finish"] = 0       # as on the Games page: an old "End it" must not end the next one
+                write_games_cfg(cfg)
             laps = read_laps_cfg()
             laps["on"] = bool(tp.get("laps"))
             write_laps_cfg(laps)

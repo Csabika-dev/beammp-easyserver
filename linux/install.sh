@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.18.0"
+EASY_VERSION="1.19.0"
 INSTALL_DIR="/opt/beammp-server"
 SERVICE_USER="beammp"
 DASH_USER="beammp-dash"
@@ -1429,7 +1429,10 @@ step "Starting the server"
 systemctl restart "$SERVICE_NAME"
 for u in $EXTRA_ACTIVE; do systemctl start "$u" 2>/dev/null || true; done
 sleep 4
-if systemctl is-active --quiet "$SERVICE_NAME"; then
+if ! "$ES_DIR/secrets.sh" has BEAMMP_AUTH_KEY; then
+  # without a key the BeamMP server stops by itself after 10 seconds, so "active" here would be wrong
+  warn "The server can't start yet: it has no AuthKey. Add it on the dashboard (the 'Add AuthKey' button), or with:  sudo beammp key"
+elif systemctl is-active --quiet "$SERVICE_NAME"; then
   ok "Server is running!"
 else
   warn "The server didn't stay running. Last log lines:"
