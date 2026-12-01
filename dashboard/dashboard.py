@@ -44,7 +44,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.21.0"
+EASY_VERSION = "1.21.1"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -355,7 +355,15 @@ INSTANCES = {}
 
 
 def load_servers():
-    data = read_json(SERVERS_FILE, {})
+    n = len(DAMAGED_JSON)
+    data = read_json(SERVERS_FILE, {}, keep=True)
+    if len(DAMAGED_JSON) > n and INSTANCES:
+        save_servers()          # damaged while running: the servers in memory are the last good copy
+        if APP:
+            APP.notifier.add("server", "%s couldn't be read" % DAMAGED_JSON[-1][0],
+                             "It was saved again from the dashboard's own copy. The damaged file was kept as %s." % DAMAGED_JSON[-1][1],
+                             "warning")
+        return
     metas = data.get("servers") if isinstance(data, dict) else None
     metas = metas if isinstance(metas, list) else []
     found = {"main": {}}
@@ -451,11 +459,31 @@ def open_shared(path, mode="r"):
         raise
 
 
-def read_json(path, default):
+DAMAGED_JSON = []      # (file, kept as) moved aside since the start; App turns them into notifications
+
+
+def read_json(path, default, keep=False):
+    """A file saved with a BOM (Notepad) is read as well. keep=True: a file that is there but can't be read as
+    JSON (damaged, cut off, over 4 MB) is moved aside as name.damaged.json (replacing an older one) instead of
+    being overwritten by the next save, and noted in DAMAGED_JSON."""
     try:
         with open_shared(path) as f:
-            return json.loads(f.read(4 * 1024 * 1024))
-    except (OSError, ValueError):
+            text = f.read(4 * 1024 * 1024 + 1)
+    except OSError:
+        return default
+    try:
+        if len(text) > 4 * 1024 * 1024:
+            raise ValueError("over 4 MB")
+        return json.loads(text[1:] if text.startswith("\ufeff") else text)
+    except (ValueError, RecursionError) as e:
+        if keep:
+            kept = os.path.splitext(path)[0] + ".damaged.json"
+            try:
+                os.replace(path, kept)
+                DAMAGED_JSON.append((os.path.basename(path), os.path.basename(kept)))
+                sys.stderr.write("%s can't be read (%s): kept as %s\n" % (os.path.basename(path), short_err(e), os.path.basename(kept)))
+            except OSError as ex:
+                sys.stderr.write("%s can't be read and can't be moved aside: %s\n" % (os.path.basename(path), short_err(ex)))
         return default
 
 
@@ -469,7 +497,7 @@ def write_json(path, data):
 # ----------------------------------------------------------------------------- settings
 class Settings:
     def __init__(self):
-        data = read_json(SETTINGS_FILE, {})
+        data = read_json(SETTINGS_FILE, {}, keep=True)
         if not data and not IS_WIN:
             # first run after upgrading from the older mod page: keep its port
             try:
@@ -2338,7 +2366,14 @@ def classlaps_for_change():
     for _ in range(40):
         text = _class_file("classlaps.tsv", CLASSLAPS_READ, missing=False)
         if isinstance(text, str):
-            return read_classlaps(text)
+            cb = read_classlaps(text)
+            try:
+                huge = not text and os.path.getsize(path) >= CLASSLAPS_READ
+            except OSError:
+                huge = False
+            if not cb and (text.strip() or huge):
+                return None         # 1.21.1: something is there but no row can be read (damaged): never written over
+            return cb
         # the .tmp first, then the file once more: the rename may have happened between the two looks
         if text is False and not os.path.lexists(path + ".tmp") and not os.path.lexists(path):
             return False
@@ -8221,6 +8256,8 @@ def modb_batch_run(batch):
             msg = "%s: %d added, %d already there, %d skipped, %d didn't work." % (
                 batch["name"] if batch["kind"] == "pack" else "Mod pack code", n["installed"], batch["already"],
                 n["skipped"], n["failed"])
+            if n["stopped"]:
+                msg = msg[:-1] + ", %d stopped." % n["stopped"]
             if batch["turned_on"]:
                 msg += " " + batch["note"]
             bad = n["failed"] or n["stopped"] or batch["halted"] or batch["cancel"]
@@ -9336,6 +9373,22 @@ def _money_path(name, inst=None):
     return os.path.join((inst or I()).STATS_DIR, name)
 
 
+def save_errors(files, inst=None):
+    """1.21.1: the plugin's files it couldn't save (a "saveerror" event: read-only, or a folder in its place) and
+    hasn't saved since."""
+    out = []
+    for e in read_events(now() - 7 * 86400):
+        f = e.get("file")
+        if e.get("ev") == "saveerror" and f in files and f not in out:
+            try:
+                saved = os.path.isfile(_money_path(f, inst)) and os.path.getmtime(_money_path(f, inst)) > e["t"]
+            except (OSError, TypeError):
+                saved = False
+            if not saved:
+                out.append(f)
+    return out
+
+
 def _money_bytes(path, limit):
     """Up to limit+1 bytes of a file: None when it isn't there (or is being swapped in), False when it can't be read."""
     try:
@@ -9442,6 +9495,8 @@ def _money_slurp(path):
     if raw is None or raw is False:
         return raw
     text = raw.decode("utf-8", "replace")
+    if text.startswith("\ufeff"):     # saved by an editor with a BOM, as the plugin reads it (1.21.1)
+        text = text[1:]
     if len(raw) > MONEY_FILE_MAX or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
         return False
     return text
@@ -9458,7 +9513,8 @@ def _money_open(path):
         if tmp:
             return tmp
         if not os.path.exists(path + ".tmp"):
-            return None
+            # the .tmp may have just been renamed into place: look at the real file once more (1.21.1)
+            return _money_slurp(path)
         time.sleep(0.05)
     return None
 
@@ -9894,7 +9950,8 @@ def _chal_open(path):
         if tmp:
             return tmp
         if not os.path.exists(path + ".tmp"):
-            return None
+            # the .tmp may have just been renamed into place: look at the real file once more (1.21.1)
+            return _chal_slurp(path)
         time.sleep(0.05)
     return None
 
@@ -11742,7 +11799,8 @@ main{max-width:760px;margin:0 auto;padding:28px 16px}h1{font-size:24px;margin:0 
 h2{font-size:16px;margin:0 0 6px}.mute{color:var(--mute)}.small{font-size:13px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:14px;overflow-x:auto}
 table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;padding:3px 8px 3px 0}
-td{padding:3px 8px 3px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums}
+td{padding:3px 8px 3px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+td:last-child{overflow-wrap:normal}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.tags li{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px}
 a{color:var(--acc)}.ttl{color:var(--mute);font-weight:600}
 .nc-1{color:#0000aa}.nc-2{color:#007a00}.nc-3{color:#007a7a}.nc-4{color:#aa0000}.nc-5{color:#aa00aa}.nc-6{color:#b86e00}
@@ -15234,6 +15292,7 @@ ACTION_LABELS = {
     "/api/profiles": "Changed public player pages", "/api/profiles/hide": "Public page of {name}: {state}",
     "/api/events/signups/remove": "Took a player off an event's sign-up list",
     "/api/migrate": "Server import: {action}", "/api/migrate/upload": "Uploaded a server to import",
+    "/api/pi": "Raspberry Pi: {action}", "/api/notifications/test": "Sent a test notification",
 }
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
@@ -15317,7 +15376,18 @@ class App:
         self.sleep_busy_why = ""
         self.last_use = 0              # last click in the dashboard (keeps the computer awake)
         self.sleeping = False
-        self.state = read_json(STATE_FILE, {})
+        self.state = read_json(STATE_FILE, {}, keep=True)
+        try:
+            for _ in json.JSONEncoder(indent=1).iterencode(self.state):     # as write_json saves it (1.21.1):
+                pass                            # one that can't be saved again (nested 1000 deep) is dropped
+        except (RecursionError, ValueError, TypeError):
+            self.state = {}
+        if not isinstance(self.state, dict):
+            self.state = {}
+        for name, kept in DAMAGED_JSON:
+            self.notifier.add("server", "%s couldn't be read" % name,
+                              "The dashboard started without it, so some settings may be back at their defaults. "
+                              "The damaged file was kept as %s." % kept, "warning")
         self.updates = self.state.get("updates", {})
         modb_hour_load(self.state.get("modb_hour"))     # the hourly cap survives a restart
         self.easy_next = 0             # EasyServer updating itself: the next look (once a minute)
@@ -16583,7 +16653,8 @@ class App:
             if act.get("once"):
                 set_server_meta(inst.id, events=[dict(e, on=False) if e.get("id") == act.get("id") else e for e in events_cfg(inst)])
             if online_names():
-                chat_say("%s is over - thanks for joining! Switching back to %s." % (act.get("name", "The event"), act.get("prev_map")))
+                bye = "%s is over - thanks for joining!" % act.get("name", "The event")
+                chat_say(bye + (" Switching back to %s." % act.get("prev_map") if act.get("prev_map") else ""))
                 time.sleep(2)
             set_server_meta(inst.id, event_active=None)
             ok, note = self.switch_map(act.get("prev_map")) if act.get("prev_map") else (True, "")
@@ -17896,7 +17967,8 @@ class Handler(BaseHTTPRequestHandler):
             use_server(want)
             fn(q)
             if method in ("POST", "PUT") and path not in ("/api/notifications/read", "/api/security/ack", "/api/logout") \
-                    and not path.startswith("/api/2fa/begin") and not (path == "/api/power/helper" and (self._json or {}).get("action") == "test"):
+                    and not path.startswith("/api/2fa/begin") and not (path == "/api/power/helper" and (self._json or {}).get("action") == "test") \
+                    and not (path == "/api/pi" and (self._json or {}).get("action") in ("scan", "disks")):   # only looks (1.21.1)
                 body = self._json or {}
                 if path == "/api/mods/upload":
                     body = {"name": q.get("name", "")}
@@ -17913,6 +17985,17 @@ class Handler(BaseHTTPRequestHandler):
             self.fail(500, str(e))
         except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
             pass
+        except (PermissionError, IsADirectoryError) as e:
+            # 1.21.1: a settings file that is read-only or a folder (Linux: owned by root after a sudo edit)
+            sys.stderr.write("error: %s\n" % short_err(e))
+            name = os.path.basename(str(e.filename2 or e.filename or ""))
+            name = name[:-4] if name.endswith(".tmp") else name
+            try:
+                # no file named (a process, a port): the plain message, as before
+                self.fail(500, "The file %s can't be written - check that it isn't read-only and isn't a folder." % name
+                          if name else "Something went wrong: %s" % e.__class__.__name__)
+            except Exception:
+                pass
         except Exception as e:
             sys.stderr.write("error: %s\n" % short_err(e))
             try:
@@ -18437,6 +18520,7 @@ class Handler(BaseHTTPRequestHandler):
             "has_authkey": I().has_authkey(),
             "mods": sum(1 for m in list_mods() if m["enabled"]), "quarantined": len(list_quarantine()),
             "update_available": bool(up.get("latest") and up.get("installed") and newer(up["latest"], up["installed"])),
+            "update_checked": bool(up.get("latest")),
             "unread": sum(1 for n in app.notifier.items if not n["read"]),
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
@@ -19513,7 +19597,7 @@ class Handler(BaseHTTPRequestHandler):
                         "top": [{"name": r["name"], "balance": r["balance"]} for r in top],
                         "wallets": len(wallets or []), "pending": money_pending(),
                         "damaged": wallets is None or garage is None or looks is None, "damaged_looks": looks is None,
-                        "looks_owned": owned, "colours": LOOK_COLOURS,
+                        "unsaved": save_errors(("wallet.tsv", "garage.tsv", "cosmetics.tsv")), "looks_owned": owned, "colours": LOOK_COLOURS,
                         "no_wallet": meta["missing"], "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
                         "no_free_car": bool(cfg["prices"]) and bool(cars) and all(x["price"] for x in cars)})
 
@@ -19598,6 +19682,9 @@ class Handler(BaseHTTPRequestHandler):
             x["title"], x["colour"] = look_worn((looks or {}).get(k), cfg)
             # titles the player still owns that left the list: "Remove a title" offers them (post_money_op takes them)
             x["old_titles"] = sorted(set(((looks or {}).get(k) or {}).get("titles") or {}) - listed)
+            # 1.21.1: what the player owns, so "Remove a title" and "Remove a colour" offer only those
+            x["owned_titles"] = sorted(((looks or {}).get(k) or {}).get("titles") or {})
+            x["owned_colours"] = sorted(((looks or {}).get(k) or {}).get("colours") or {})
         found = sorted((x for x in people.values() if word in x["name"].lower()), key=lambda x: (-x["balance"], x["name"].lower()))
         self.send(200, {"players": found[:200], "total": len(found), "pending": money_pending(),
                         "damaged": wallets is None or garage is None or looks is None})
@@ -19618,6 +19705,9 @@ class Handler(BaseHTTPRequestHandler):
             name = money_name(b.get("name"))
             if not name:
                 return self.fail(400, "Which player?")
+            if act in ("give", "car", "title", "colour") and CLASS_GUEST_RE.fullmatch(name):
+                # 1.21.1: a guest's name is random and used again by the next guest (as the game's own /money says)
+                return self.fail(400, "Guests can't have credits, cars or titles.")
             if act in ("give", "take"):
                 amount = _money_int(b.get("amount"), 1, MONEY_AMOUNT_MAX)
                 if amount is None:
@@ -19630,18 +19720,25 @@ class Handler(BaseHTTPRequestHandler):
                 text = money_name(b.get("to"))
                 if not text or text.lower() == name.lower():
                     return self.fail(400, "Which player?")
+                if CLASS_GUEST_RE.fullmatch(text):
+                    return self.fail(400, "Guests can't have credits, cars or titles.")
             elif act in ("title", "untitle"):
                 # a title in the list; to remove, also one the player still owns that left the list
                 item = b.get("item")
                 ok = {t["id"] for t in read_money_cfg()["titles"]}
                 if act == "untitle":
-                    ok |= set(((read_looks() or {}).get(name.lower()) or {}).get("titles") or {})
+                    looks = read_looks()
+                    owned = set(((looks or {}).get(name.lower()) or {}).get("titles") or {})
+                    ok = owned if looks is not None else ok | owned    # 1.21.1: only one the player has
                 if not isinstance(item, str) or item not in ok:
                     return self.fail(400, "Which title?")
                 text = item
             elif act in ("colour", "uncolour"):
                 if not isinstance(b.get("item"), str) or b["item"] not in LOOK_COLOURS:
                     return self.fail(400, "Which colour?")
+                looks = read_looks() if act == "uncolour" else None
+                if looks is not None and b["item"] not in ((looks.get(name.lower()) or {}).get("colours") or {}):
+                    return self.fail(400, "Which colour?")                # 1.21.1: only one the player has
                 text = b["item"]
         running = I().server.status()["state"] == "running"
         with _MONEY_LOCK:
@@ -19691,7 +19788,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"on": cfg["on"], "cfg": cfg, "catalog": catalog, "credits": read_money_cfg()["on"],
                         "week_max": chal_week_max(cfg), "day": period("d", state["day"]), "week": period("w", state["week"]),
                         "recent": chal_recent()[:50], "top": [{"name": t["name"], "n": t["n"]} for t in top],
-                        "damaged": damaged, "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua"))})
+                        "damaged": damaged, "unsaved": save_errors(("challenges.tsv",)),
+                        "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua"))})
 
     def post_challenges(self, q):
         """Admins: on/off, how many a day and a week, whether only admins' games count, and each challenge's
@@ -22488,6 +22586,10 @@ class Handler(BaseHTTPRequestHandler):
                     had[e["id"]] = (e, st)
         before = {e.get("id") for e in events_cfg(I())}
         set_server_meta(I().id, **meta)
+        act = I().meta.get("event_active")
+        ended = isinstance(act, dict) and act.get("end") != 0 and act.get("id") not in {e["id"] for e in out}
+        if ended:                                 # 1.21.1: deleting the running event ends it, as Stop does
+            set_server_meta(I().id, event_active=dict(act, end=0))
         try:
             write_signup_txt(I())
         except OSError as e:
@@ -22520,6 +22622,8 @@ class Handler(BaseHTTPRequestHandler):
                         return
             threading.Thread(target=tell, daemon=True).start()
         note = "Saved %d event%s." % (len(out), "" if len(out) == 1 else "s")
+        if ended:
+            note += " The deleted event that was running ends now."
         new = [e for e in out if e["id"] not in before and e["on"]]
         if new and APP.settings.get("event_ads"):
             inst = I()

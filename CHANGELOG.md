@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.21.1 - Fixes from a testing round
+
+We ran everything from 1.19 to 1.21 through a testing round: old data opened by the new version, a simulated week with a dozen players, every page in a browser, damaged files, and the docs against the product. These are the fixes.
+
+- **Chat tags work again.** `/tag drift` and `/tag off` always went to the Infection game since 1.17, so chat tags could not be picked. Now `/tag` with one of your tags (or `off`) picks the tag; `/tag start`, `/tag join` and `/tag leave` are still Infection.
+- **Events**: when an event ends on the map the server already runs, the chat no longer says "Switching back to None." Deleting an event while it is running now ends it, so its remaining steps don't fire.
+- **Credits**:
+  - Taking more credits from a player than they got from admins no longer leaves their profile's numbers not adding up.
+  - Guests can no longer be given credits, cars, titles or colours from the dashboard.
+  - "Remove a title" and "Remove a colour" now list only what the player has.
+  - With credits switched off, the game no longer rewrites the money files at midnight.
+- **Damaged files are kept, not replaced by empty ones.** A damaged servers.json, dashboard.json or state.json is moved aside with a notification instead of being silently overwritten, so extra servers no longer vanish. A file that starts with a hidden byte-order mark no longer creates a phantom player.
+- **"Can't save" is now said out loud.** When the game can't save the money, challenge or sign-up files (read-only file, or a folder in its place), the Money and Challenges cards show a warning instead of losing progress quietly. A settings file that can't be written now says which file, instead of "Something went wrong".
+- **Looks**:
+  - Small status labels (like "on now" or "not checked yet") showed as wide dark blocks; they are small pills again.
+  - In the default look you couldn't see which of two choices was selected (Stable / Rolling, Always open / Only when needed). The selected one is highlighted again.
+  - The Games page and the public player page no longer scroll sideways or break words on a phone.
+  - Labels on the live map are no longer cut off at the right edge.
+- **Read-only viewers** no longer see buttons that only fail for them (Start, Stop, Restart, Clear).
+- **Updates page**: says "Not checked yet" until it has really checked, instead of "Up to date".
+- **Ready-made mod packs**: a pack you stopped now counts the stopped mod in its summary. Pack names and descriptions are translated.
+- **Translations**: Config labels and hints, the Health report and badge names were still English in the other languages. They are translated now.
+- **Docs**: the README and the Discord bot card list every Discord command; the Docker section names the right image tags.
+
 ## 1.21.0 - Ready-made mod packs
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

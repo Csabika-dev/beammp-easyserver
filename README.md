@@ -224,7 +224,7 @@ Good to know: the BeamMP-only guard isn't available on a Mac (every player reach
 
 > **New in 1.20.0:** the Pterodactyl egg hasn't been tried on a real panel yet, so [please report problems](https://github.com/Csabika-dev/beammp-easyserver/discussions).
 
-One container with the BeamMP server and the dashboard, for a Docker host or a game-server panel. The image is `ghcr.io/csabika-dev/beammp-easyserver` (Stable releases only: tags `latest`, `1.20` and `1.20.0`; `amd64` and `arm64`). The BeamMP server (AGPL-3.0, by the BeamMP team) is downloaded from BeamMP's GitHub on first start; it is not part of this image. Everything the server keeps (mods, settings, stats, the dashboard's data) is in one folder, `/home/container`.
+One container with the BeamMP server and the dashboard, for a Docker host or a game-server panel. The image is `ghcr.io/csabika-dev/beammp-easyserver` (Stable releases only: tags `latest`, and `X.Y` and `X.Y.Z` of each Stable version, such as `1.21` and `1.21.0`; `amd64` and `arm64`). The BeamMP server (AGPL-3.0, by the BeamMP team) is downloaded from BeamMP's GitHub on first start; it is not part of this image. Everything the server keeps (mods, settings, stats, the dashboard's data) is in one folder, `/home/container`.
 
 #### Docker Compose
 
@@ -557,7 +557,7 @@ All three are off until you turn them on.
 
 For **Show events in Discord's Events list** (Config → Events) the bot also needs **Create Events**: click **Add the bot to your Discord** again and pick the same server (the link asks for it), or in Discord open **Server Settings → Roles →** the bot's role and turn on **Create Events**.
 
-Commands: `/status` and `/events` and `/top` (everyone), `/link` and `/unlink` (players, for event sign-up pings), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
+Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` and `/join` (everyone), `/link` and `/unlink` (players, for event sign-up pings and **Discord members only**; they are there only while one of those is on), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
 
 **Join alerts:** **Config → Join alerts** posts when chosen players join ("Dani just joined - 3/8 online") and can ping a role.
 </details>

@@ -925,6 +925,33 @@ test("party games can be turned off and stopped", function()
   write("games.txt", "race=on\ncnr=on\ntraps=on\nbadges=on\nseasons=off\n")
 end)
 
+test("/tag picks a chat tag next to Infection (1.21.1)", function()
+  clock = clock + 60
+  write("extras.txt", "tag=on\ntags=VIP,PRO\n")
+  write("games.txt", "race=on\ntag=on\n")
+  esTestG.cfgNow()
+  esOnChat(1, "Alice", "/tag vip")
+  assert(all():find("Alice is now [VIP]", 1, true), "chat tag not set with Infection on: " .. all())
+  chats = {}
+  esOnChat(1, "Alice", "/tag")
+  local t = table.concat(to(1), " ")
+  assert(t:find("Infection: /tag start", 1, true) and t:find("Pick a tag: /tag VIP", 1, true), "both helps expected: " .. t)
+  chats = {}
+  esOnChat(1, "Alice", "/tag off")
+  eq(to(1)[1], "Tag removed.")
+  clock = clock + 60
+  write("games.txt", "race=on\ntag=off\n")
+  esTestG.cfgNow()
+  chats = {}
+  esOnChat(1, "Alice", "/tag PRO")
+  assert(all():find("Alice is now [PRO]", 1, true), "chat tag not set with Infection off: " .. all())
+  esOnChat(1, "Alice", "/tag off")
+  clock = clock + 60
+  os.remove(DIR .. "extras.txt")
+  write("games.txt", "race=on\ncnr=on\ntraps=on\nbadges=on\nseasons=off\n")
+  esTestG.cfgNow()
+end)
+
 -- ------------------------------------------------------------------ one result for every game
 -- Every game tells G.emit() how it ended, once; championship points and credits listen there.
 local G = esTestG
@@ -1942,6 +1969,53 @@ test("the car lock: a car's name written with escapes is not a free car, also wi
   eq(esVehSpawn(2, 8, spawnData(2, 8, "covet")), 0, "a free car")
   money("on=off\n")
   eq(esVehSpawn(2, 9, '2-9:{"jbm":"pick\\u0075p","vcf":{}}'), 0, "credits off: the lock stays out of it")
+end)
+
+test("a file that can't be saved is told once after three failures in a row (1.21.1)", function()
+  local p = DIR .. "no-such-folder/wallet.tsv"
+  local before = select(2, read("events.log"):gsub('"ev":"saveerror"', ""))
+  eq(E.put(p, "x"), false) eq(E.put(p, "x"), false)
+  eq(select(2, read("events.log"):gsub('"ev":"saveerror"', "")), before, "told too early")
+  eq(E.put(p, "x"), false) eq(E.put(p, "x"), false)
+  eq(select(2, read("events.log"):gsub('"ev":"saveerror"', "")), before + 1, "told once")
+  assert(read("events.log"):find('"ev":"saveerror","file":"wallet.tsv"', 1, true), "the file isn't named")
+  eq(E.put(DIR .. "saveerror-probe.tsv", "x"), true)
+  eq(E.fails[DIR .. "saveerror-probe.tsv"], nil)
+  os.remove(DIR .. "saveerror-probe.tsv")
+end)
+
+test("credits switched off: no copies and no rewrite at the day change (1.21.1)", function()
+  fresh()
+  money(MONEY .. PRICES)
+  E.opsT = -1e9
+  tick()
+  E.wallet("Alice", true).bal = 9
+  E.dirty = true
+  E.save(true)
+  eq(exists("wallet.tsv"), true)
+  money("on=off\n")
+  tick()
+  local was = read("wallet.tsv")
+  clock = clock + 86400
+  E.opsT = -1e9
+  tick()
+  E.save(true)
+  eq(exists("wallet.bak.tsv"), false, "a copy while credits are off")
+  eq(read("wallet.tsv"), was, "rewritten while credits are off")
+  money(MONEY .. PRICES)
+  E.opsT = -1e9
+  tick()
+  eq(exists("wallet.bak.tsv"), true, "the day change once credits are on again")
+end)
+
+test("taking more than the admin credits: the columns still add up to the balance (1.21.1)", function()
+  fresh()
+  money(MONEY .. PRICES)
+  local r = E.wallet("Alice", true)
+  r.bal, r.play, r.games, r.owner, r.spent = 60, 10, 0, 50, 0
+  ops("1\t1\ttake\tAlice\t55\t\tBoss\n")
+  eq(r.bal, 5) eq(r.owner, 0) eq(r.spent, 5)
+  eq(r.play + r.games + r.owner - r.spent, r.bal, "breakdown")
 end)
 
 test("the owner's changes: each applied once, bad lines skipped, and the ones from before the first start ignored", function()

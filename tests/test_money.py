@@ -446,7 +446,7 @@ class Http(Base):
         st, d, _ = mod.call("/api/money/players")
         self.assertEqual(st, 200, d)
         # 1.20: what each one wears (titles and name colours), and the titles they own that left the list
-        none = {"title": "", "colour": "", "old_titles": []}
+        none = {"title": "", "colour": "", "old_titles": [], "owned_titles": [], "owned_colours": []}
         self.assertEqual(d["players"], [dict({"name": "Ann", "balance": 50, "cars": 0, "last_seen": 200}, **none),
                                         dict({"name": "Bob", "balance": 9, "cars": 1, "last_seen": 100}, **none),
                                         dict({"name": "Zed", "balance": 0, "cars": 1, "last_seen": 0}, **none)])
@@ -486,7 +486,8 @@ class Http(Base):
                     {"action": "give", "name": "Bob", "amount": 1000001}, {"action": "give", "name": "", "amount": 5},
                     {"action": "give", "name": "#rounds", "amount": 5}, {"action": "car", "name": "Bob", "model": "x y"},
                     {"action": "move", "name": "Bob", "to": "bob"}, {"action": "move", "name": "Bob"}, {"action": "reset", "what": "everything"},
-                    {"action": "give", "name": "Bob", "amount": True}):
+                    {"action": "give", "name": "Bob", "amount": True}, {"action": "give", "name": "guest4821", "amount": 5},
+                    {"action": "car", "name": "Guest12", "model": "pickup"}, {"action": "move", "name": "Bob", "to": "guest77"}):
             self.assertEqual(self.owner.call("/api/money/op", bad)[0], 400, bad)
         self.assertEqual(len(self.ops()), len(want))
         with mock.patch.object(D.ServerManager, "status", lambda self: {"state": "running", "pid": 1, "uptime": 5, "restarts": 0}):
@@ -529,6 +530,8 @@ class Http(Base):
                 ({"action": "colour", "name": "Bob", "item": "6"}, ["colour", "Bob", "", "6"]),
                 ({"action": "uncolour", "name": "Bob", "item": "f"}, ["uncolour", "Bob", "", "f"]),
                 ({"action": "reset", "what": "looks"}, ["reset", "", "", "looks"])]
+        # 1.21.1: a title or colour is only taken from a player who has it
+        self.write("cosmetics.tsv", "#v\t1\no\tBob\ttitle\tchampion\t1\t0\tgift\no\tBob\tcolour\tf\t1\t0\tgift\n#end\n")
         for body, cols in want:
             st, r, _ = self.owner.call("/api/money/op", body)
             self.assertEqual(st, 200, (body, r))
@@ -542,6 +545,8 @@ class Http(Base):
         for bad, err in (({"action": "title", "name": "Bob", "item": "nope"}, "Which title?"),
                          ({"action": "title", "name": "Bob", "item": "old-one"}, "Which title?"),
                          ({"action": "untitle", "name": "Ann", "item": "old-one"}, "Which title?"),
+                         ({"action": "untitle", "name": "Bob", "item": "champion"}, "Which title?"),
+                         ({"action": "uncolour", "name": "Bob", "item": "6"}, "Which colour?"),
                          ({"action": "title", "name": "Bob"}, "Which title?"), ({"action": "title", "name": "Bob", "item": ["racer"]}, "Which title?"),
                          ({"action": "colour", "name": "Bob", "item": "0"}, "Which colour?"),
                          ({"action": "colour", "name": "Bob", "item": {"6": 1}}, "Which colour?"),
@@ -840,8 +845,10 @@ class Looks(Base):
                                                 ("w", "Ann", "drifter", "6", 1)]))
         D.Handler.get_money_players(h, {})
         self.assertEqual(sent["d"]["players"], [
-            {"name": "Bob", "balance": 9, "cars": 0, "last_seen": 1, "title": "", "colour": "", "old_titles": []},
-            {"name": "Ann", "balance": 0, "cars": 0, "last_seen": 0, "title": "Drifter", "colour": "6", "old_titles": []}])
+            {"name": "Bob", "balance": 9, "cars": 0, "last_seen": 1, "title": "", "colour": "", "old_titles": [],
+             "owned_titles": [], "owned_colours": []},
+            {"name": "Ann", "balance": 0, "cars": 0, "last_seen": 0, "title": "Drifter", "colour": "6", "old_titles": [],
+             "owned_titles": ["drifter"], "owned_colours": ["6"]}])
         self.assertFalse(sent["d"]["damaged"])
         # (final pass) a title that left the list is still the player's: the list names it, so it can be removed
         self.write("cosmetics.tsv", looks_text([("o", "Ann", "title", "drifter", 1, 0, "gift"), ("o", "Ann", "title", "zeta", 1, 0, "gift"),
@@ -1313,7 +1320,7 @@ class LooksUi(unittest.TestCase):
         """(final pass) post_money_op takes it; the picker only had the saved list."""
         games = self.src("games.jsx")
         pick = self.part(games, "function LookPick(", "function MoneyPlayers(")
-        self.assertIn('if (act === "untitle") for (const id of p.old_titles || []) items.push([id, `[${id}]`]);', pick)
+        self.assertIn('if (act === "untitle") for (const id of p.old_titles || []) if (!items.some(x => x[0] === id)) items.push([id, `[${id}]`]);', pick)
         self.assertLess(pick.index("p.old_titles"), pick.index("useState(items.length"), "added before the first item is chosen")
         with open(os.path.join(os.path.dirname(self.UI), "dashboard.py"), encoding="utf-8") as f:
             src = f.read()
@@ -1426,7 +1433,7 @@ class LooksUi(unittest.TestCase):
                   "{} players own this title. They keep it, but it won't show until you add it back.",
                   "Credits are off, so nobody sees titles or colours.",
                   "The game chat must show colour codes for name colours to work. Try one on yourself first.",
-                  "Titles are 2 to 16 letters, digits or spaces. Staff words like admin or moderator, and words from your chat filter, aren't allowed.",
+                  "Titles are 2 to 16 characters: letters, digits, spaces and - ' ! & . Staff words like admin or moderator, and words from your chat filter, aren't allowed.",
                   "Hidden: this title has a word from your chat filter.",
                   "The titles file is damaged, so credits are paused. Remove everyone's titles and colours to start it again.",
                   "Give a title", "Remove a title", "Give a colour", "Remove a colour", "Which title?", "Which colour?",

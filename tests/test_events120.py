@@ -360,6 +360,18 @@ class Steps(Base):
         self.assertEqual(self.inst.meta["event_active"]["done"], [])
         self.assertEqual((self.said, self.actions), ([], []))
 
+    def test_end_on_the_same_map_names_no_map(self):               # 1.21.1: it said "Switching back to None."
+        t0 = D.now() - 3600
+        self.active(t0, end=D.now() - 5, done=[0, 1, 2])
+        self.tick(D.now())
+        self.assertIn("Derby night is over - thanks for joining!", self.said)
+        self.assertFalse(any("None" in s for s in self.said), self.said)
+        self.said.clear()
+        self.active(t0, end=D.now() - 5, done=[0, 1, 2], prev_map="/levels/italy/info.json")
+        with mock.patch.object(D.APP, "switch_map", lambda m: (True, "")):
+            self.tick(D.now())
+        self.assertIn("Derby night is over - thanks for joining! Switching back to /levels/italy/info.json.", self.said)
+
     def test_event_active_from_1_19_still_ends(self):
         D.write_games_cfg(dict(D.read_games_cfg(), race=True))
         t0 = D.now() - 3600
@@ -1247,6 +1259,9 @@ for _, id in ipairs({ 6, 7, 8 }) do
   has(out, "Sign-up doesn't work with your name. It can only have letters, numbers, single spaces and . _ -")
   assert(not out:find("Log in", 1, true), "a logged-in player was told to log in: " .. out)
 end
+players[6] = string.rep("Maximilian_", 4) .. "xx"            -- 46 characters: the length is the reason (1.21.1)
+has(cmd(6, "/event join 2"), "Sign-up doesn't work with your name. It can have at most 40 characters.")
+players[6] = "[TAG]Bob"
 assert(not read("signups.tsv"):find("TAG", 1, true), read("signups.tsv"))
 has(cmd(9, "/event join 2"), "You're signed up for Tuesday race")
 esOnAuth("guest77", "", true, { ip = "5.6.7.8" })

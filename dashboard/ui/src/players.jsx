@@ -6,6 +6,8 @@ import { Empty, PageWait } from "./ui.jsx";
 import { ProfileHost, Who } from "./extras.jsx";
 
 const S = () => L.state();
+// 1.21.1: a read-only account (built-in role "viewer") doesn't get buttons the server only refuses
+const isViewer = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
 const pad2 = n => String(n).padStart(2, "0");
 const fmtClock = t => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 export function canModerate() {
@@ -235,11 +237,11 @@ export function Players({ reload }) {
   const onBan = name => { setBan(b => ({ ...b, name })); const i = document.getElementById("ban_name"); if (i) { i.scrollIntoView({ block: "center" }); i.focus(); } };
   const mod = canModerate();
   return (<>
-    <div className="row"><div><h1>Players</h1><p className="sub">Activity over the last 30 days. Recorded by the EasyServerStats plugin on your server.</p></div><span className="spacer" /><button className="btn sm" onClick={clear}>Clear statistics</button></div>
+    <div className="row"><div><h1>Players</h1><p className="sub">Activity over the last 30 days. Recorded by the EasyServerStats plugin on your server.</p></div><span className="spacer" />{!isViewer() && <button className="btn sm" onClick={clear}>Clear statistics</button>}</div>
     {!d.has_data && <div className="card" style={{ marginBottom: 16 }}><Empty title="No players yet"
       actions={<><button className="btn primary" onClick={() => L.openInvite()}>Invite friends</button><button className="btn" onClick={() => L.bridge.show("network")}>Check friends can join</button></>}>
       Statistics start once the server runs and someone plays. Send your friends the join info, or check the network if they can't get in.</Empty></div>}
-    <Maintenance key={"m" + reload} />
+    {!isViewer() && <Maintenance key={"m" + reload} />}
     {mod && <Reports key={"r" + reload} onBan={onBan} />}
     <Moderation d={d} bn={bn} ban={ban} setBan={setBan} reload={again} />
     {mod && <Chat key={"c" + reload} />}

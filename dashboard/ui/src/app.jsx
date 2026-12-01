@@ -20,6 +20,8 @@ const PREFETCH = ["/api/overview", "/api/config", "/api/allowlist", "/api/mapvot
   "/api/phoneapp", "/api/ntfy", "/api/discordbot", "/api/integrations", "/api/statuspage", "/api/users", "/api/devices", "/api/guard", "/api/backups", "/api/resources", "/api/laps", "/api/laps/classes", "/api/checklist", "/api/resources?range=day", "/api/games"];
 
 const S = () => L.state();
+// 1.21.1: a read-only account (built-in role "viewer") doesn't get buttons the server only refuses
+const isViewer = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
 const Icon = ({ n }) => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: L.I[n] }} />;
 const Logo = () => <div className="logo" dangerouslySetInnerHTML={{ __html: L.LOGO_SVG }} />;
 const Ip = ({ children }) => <span className="ipb" title="Hidden - click to show">{children}</span>;
@@ -426,12 +428,12 @@ function Overview({ reload }) {
       <div className="card stat"><div className="label">Players online</div><div className="value">{online.length}<span className="muted small"> / {d.max_players ?? "?"}</span></div><div className="note">{online.length ? online.slice(0, 3).join(", ") + (online.length > 3 ? "…" : "") : "Nobody right now"}</div></div>
       <div className="card stat"><div className="label">Uptime</div><div className="value">{s.state === "running" ? L.fmtDur(s.uptime) : "-"}</div><div className="note">{s.restarts ? s.restarts + " automatic restart(s)" : "No crashes"}</div></div>
       <div className="card stat"><div className="label">Mods</div><div className="value">{d.mods}</div><div className="note">{d.quarantined ? d.quarantined + " blocked" : "All virus-checked"}</div></div>
-      <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "?"}</div><div className="note">{d.update_available ? "Update available" : "Up to date"}</div></div>
+      <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "?"}</div><div className="note">{d.update_available ? "Update available" : d.update_checked === false ? "Not checked yet" : "Up to date"}</div></div>
     </div>
     <div className="grid g3" style={{ marginTop: 16 }}>
       <div className="card"><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
         <div className="row">
-          {s.state === "running" ? <><button className="btn" onClick={act("restart")}>Restart</button><button className="btn danger" onClick={act("stop")}>Stop</button></> : <button className="btn primary" onClick={act("start")}>Start server</button>}
+          {isViewer() ? null : s.state === "running" ? <><button className="btn" onClick={act("restart")}>Restart</button><button className="btn danger" onClick={act("stop")}>Stop</button></> : <button className="btn primary" onClick={act("start")}>Start server</button>}
           {L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container && <><span className="spacer" />
             <button className="btn" disabled={sleeping} title="Put the server computer to sleep - wake it with the phone app's Wake up button or its power button" onClick={async () => { if (await L.sleepComputer()) setSleeping(true); }}>{sleeping ? "Going to sleep…" : "Sleep PC"}</button></>}
         </div></div>
