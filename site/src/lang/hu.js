@@ -236,6 +236,13 @@ export default {
         { ul: ["**Maga az EasyServer:** a vezérlőpult **Frissítések** oldalán. Windowson a régi fölé is futtathatod a legújabb telepítőt; a beállításaid megmaradnak.",
           "**A BeamMP szerver:** a **Konfiguráció → Újraindítások és frissítések → BeamMP frissítések telepítése** automatikusan frissíti az ütemezett újraindításkor. Kézzel: `beammp update` Linuxon, **Update-BeamMP-Server.bat** Windowson."] }]],
 
+      ["import-server", "start", "Már futó szervered átköltöztetése az EasyServerbe", [
+        "Van már egy sima BeamMP szervered? Az EasyServer át tudja venni: a ServerConfig.toml beállításait, az AuthKeyt (titkosítva menti), a modokat (mindegyiket vírusellenőrzi), és csak ha bejelölöd, a szerverpluginjait is. Mindent látsz, ami átjön, mielőtt bármi megváltozna, és a régi szervermappádhoz nem nyúl.",
+        { ul: ["**Windows:** vezérlőpult → **Szerverek → BeamMP szerver importálása**. Írd be a mappát, ahonnan a szervered fut, vagy nyomd meg a **Szerverek keresése ezen a gépen** gombot. Ez az otthoni hálózatodról működik; máshonnan tölts fel egy .zipet a mappáról.",
+          "**Linux:** a szervergépen futtasd a `sudo beammp import /path/to/your/old/server` parancsot, majd nyisd meg a **Szerverek → BeamMP szerver importálása** részt, és nyomd meg a **Megnyitás** gombot. (Vagy telepítéskor add hozzá: `--import /path/to/it`.)",
+          "**Mac:** a Finderben kattints jobb gombbal a szervermappára → **Tömörítés**, majd töltsd fel a .zipet a **Szerverek → BeamMP szerver importálása** résznél."] },
+        "A fő szerveredbe kerül, ha az még üres, különben új szerver lesz belőle; ha meglévő szerverbe importálsz, előbb biztonsági mentés készül róla. Az importált pluginok kikapcsolva érkeznek: a **Modok → Szerverpluginok** alatt kapcsolhatod be őket. Állítsd le a régi szervered, mielőtt elindítod az újat, különben a kettő összeveszik a porton és az AuthKeyen."]],
+
       ["not-in-server-list", "join", "A szerverem nem jelenik meg a BeamMP szerverlistán", [
         { ol: ["A **Konfiguráció → AuthKey** legyen kitöltve.",
           "A **Konfiguráció → Privát** legyen kikapcsolva. A „Legbiztonságosabb” és a „Csak barátok” előbeállítás szándékosan elrejti a szervert.",
@@ -334,6 +341,14 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.20": [
+      ["Események jelentkezéssel", "A játékosok a játékban jelentkeznek az eseményeidre, és kezdéskor értesítést kapnak a Discordon. Az események megjelennek a Discord Események listájában, és egy esemény hetente magától lefuttathat egy derbyt és egy versenyt."],
+      ["Napi és heti kihívások", "A szerver minden nap és minden héten kiválaszt néhány célt, például egy táv levezetését vagy egy verseny megnyerését. Aki teljesíti őket, kreditet kap."],
+      ["Címek és névszínek", "A játékosok kreditért chatcímet vehetnek, például [Drifter], és színt a nevükhöz. A listát te állítod össze, és te szabod meg az árakat."],
+      ["Köridők autókategóriánként", "Minden pálya minden autókategóriához külön ranglistát kap, így egy ferdehátú már nem egy szuperautóval versenyez a rekordért."],
+      ["Docker és Pterodactyl", "Az EasyServer mostantól Docker-image-ként és Pterodactyl eggként is elérhető tárhelypanelekhez."],
+      ["Hozd át a régi szervered", "Hozz át egy már futó BeamMP szervert az EasyServerbe a beállításaival, az AuthKeyjével és a modjaival együtt. A régi mappádhoz nem nyúl."],
+    ],
     "1.19": [
       ["Tornák", "A bajnokság mostantól lehet torna is, jelentkezéssel és rögzített számú fordulóval. A demolition derby és a domb ura is adhat pontot, a győztes pedig jelvényt kap."],
       ["Kredit és garázs", "A játékosok vezetésért és játékokért kapnak kreditet, és azokkal oldják fel azokat az autókat, amelyeknek árat adtál. Ki van kapcsolva, amíg be nem kapcsolod."],

@@ -3,6 +3,7 @@
 export const PLACES = [
   ["overview", "Overview", "start stop restart server status map"],
   ["servers", "Servers", "more servers second server create clone"],
+  ["servers", "Import a BeamMP server", "import existing old server move migrate folder bring in"],
   ["config", "Config", "server name description max players cars private public"],
   ["config", "AuthKey", "auth key server list keymaster find"],
   ["config", "Who can join (allow-list)", "allowlist whitelist invite only"],
@@ -14,7 +15,7 @@ export const PLACES = [
   ["config", "Config history", "undo older version restore"],
   ["config", "Map rotation", "rotation change map automatically"],
   ["config", "Chat messages & announcements", "welcome message announce timed"],
-  ["config", "Events", "event race night calendar"],
+  ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
   ["config", "Moderation", "admins chat filter spam kick words vote kick reports"],
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
   ["config", "Join alerts", "discord announce joined"],
@@ -34,9 +35,12 @@ export const PLACES = [
   ["games", "Races", "race /race countdown grid start"],
   ["games", "Cops and robbers", "cops robbers police chase cnr /cnr bust"],
   ["games", "Lap times", "laps track leaderboard /track"],
+  ["games", "Car classes", "class classes lap board car"],
   ["games", "Speed traps", "speed trap camera /trap km/h"],
   ["games", "Badges", "badges achievements awards /badges"],
   ["games", "Money and garage", "credits coins shop buy unlock cars economy"],
+  ["games", "Titles and name colours", "title tag name colour color chat cosmetic"],
+  ["games", "Daily and weekly challenges", "challenges daily weekly tasks goals quests missions /challenges"],
   ["games", "Seasons", "season monthly reset winners /season"],
   ["games", "Public player pages", "profile link share leaderboard"],
   ["games", "Weekly recap", "recap weekly summary discord post"],
@@ -69,3 +73,9 @@ export const PLACES = [
   ["servers", "All your computers", "other computers start stop move server machines"],
   ["servers", "Other computers at home", "raspberry pi nas mini pc windows ssh sd card install"],
 ];
+
+// Not in the Docker version (the host or the hosting panel does these, or they need the computer itself): left out of
+// the search there. By name, so the list above stays as it is.
+const NOT_IN_CONTAINER = new Set(["Hide your IP (DDoS protection)", "Sleep & wake-up", "Fixed address (DuckDNS)",
+  "All your computers", "Other computers at home"]);
+export const placeShown = (p, container) => !container || !NOT_IN_CONTAINER.has(p[1]);

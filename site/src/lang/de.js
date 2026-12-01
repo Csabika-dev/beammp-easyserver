@@ -235,6 +235,12 @@ export default {
       ["update", "start", "Wie aktualisiere ich EasyServer und den BeamMP-Server?", [
         { ul: ["**EasyServer selbst:** über die Seite **Updates** im Dashboard. Unter Windows kannst du auch den neuesten Installer über den alten laufen lassen; deine Einstellungen bleiben.",
           "**Der BeamMP-Server:** **Konfiguration → Neustarts & Updates → BeamMP-Updates installieren** aktualisiert ihn automatisch beim geplanten Neustart. Von Hand: `beammp update` unter Linux, **Update-BeamMP-Server.bat** unter Windows."] }]],
+      ["import-server", "start", "Einen Server, den du schon betreibst, zu EasyServer umziehen", [
+        "Du betreibst schon einen normalen BeamMP-Server? EasyServer kann ihn übernehmen: die Einstellungen aus der ServerConfig.toml, den AuthKey (verschlüsselt gespeichert), die Mods (jede auf Viren geprüft) und, nur wenn du sie ankreuzt, seine Server-Plugins. Du siehst alles, was importiert wird, bevor sich etwas ändert, und dein alter Serverordner bleibt unverändert.",
+        { ul: ["**Windows:** Dashboard → **Server → Einen BeamMP-Server importieren**. Gib den Ordner ein, aus dem dein Server läuft, oder klicke auf **Server auf diesem Computer suchen**. Das geht innerhalb deines Heimnetzes; von woanders aus lädst du eine .zip des Ordners hoch.",
+          "**Linux:** führe auf dem Server-Computer `sudo beammp import /path/to/your/old/server` aus, öffne dann **Server → Einen BeamMP-Server importieren** und klicke auf **Öffnen**. (Oder hänge beim Installieren `--import /path/to/it` an.)",
+          "**Mac:** klicke im Finder mit der rechten Maustaste auf den Serverordner → **Komprimieren** und lade die .zip dann unter **Server → Einen BeamMP-Server importieren** hoch."] },
+        "Er kommt in deinen Hauptserver, wenn der noch leer ist, sonst wird er ein neuer Server; beim Import in einen bestehenden Server wird von diesem zuerst eine Sicherung angelegt. Importierte Plugins kommen ausgeschaltet an: schalte sie unter **Mods → Server-Plugins** ein. Stoppe deinen alten Server, bevor du den neuen startest, sonst streiten sich die beiden um den Port und den AuthKey."]],
 
       ["not-in-server-list", "join", "Mein Server erscheint nicht in der BeamMP-Serverliste", [
         { ol: ["**Konfiguration → AuthKey** muss ausgefüllt sein.",
@@ -334,6 +340,14 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.20": [
+      ["Events mit Anmeldung", "Spieler melden sich im Spiel für deine Events an und bekommen einen Ping in Discord, wenn es losgeht. Events erscheinen in der Event-Liste von Discord, und ein Event kann jede Woche von selbst ein Derby und ein Rennen starten."],
+      ["Tägliche und wöchentliche Herausforderungen", "Der Server wählt jeden Tag und jede Woche ein paar Ziele, zum Beispiel eine bestimmte Distanz fahren oder ein Rennen gewinnen. Wer sie schafft, bekommt Credits."],
+      ["Titel und Namensfarben", "Spieler geben Credits für einen Chat-Titel wie [Drifter] und eine Farbe für ihren Namen aus. Du stellst die Liste zusammen und legst die Preise fest."],
+      ["Rundenzeiten pro Fahrzeugklasse", "Jede Strecke bekommt eine Bestenliste für jede Fahrzeugklasse, damit ein Kleinwagen nicht mehr gegen einen Supersportwagen um den Rekord fährt."],
+      ["Docker und Pterodactyl", "EasyServer gibt es jetzt als Docker-Image und als Pterodactyl-Egg für Hosting-Panels."],
+      ["Alten Server importieren", "Hol einen BeamMP-Server, den du schon betreibst, mit Einstellungen, AuthKey und Mods in EasyServer. Dein alter Ordner bleibt unverändert."],
+    ],
     "1.19": [
       ["Turniere", "Die Meisterschaft kann jetzt ein Turnier mit Anmeldung und einer festen Anzahl an Runden sein. Auch Demolition Derby und King of the Hill können Punkte geben, und der Sieger bekommt ein Abzeichen."],
       ["Credits und Garage", "Spieler verdienen Credits fürs Fahren und für Spiele und geben sie aus, um die Autos freizuschalten, denen du einen Preis gibst. Das ist aus, bis du es einschaltest."],

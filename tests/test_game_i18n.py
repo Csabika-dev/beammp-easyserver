@@ -36,6 +36,14 @@ class Translations(unittest.TestCase):
             self.assertNotIn(t, ENGLISH)
         self.assertTrue(set(D.GAME_HUD_TEXT) <= set(ENGLISH))
 
+    def test_lap_record_lines_are_whole_templates(self):
+        # car classes (1.20): "new {} record!" would be the longest match for an overall record that isn't
+        # extracted whole, and show it translated as the record of a class called "track"
+        for t in ("{}: {} on {} - new track record!", "{}: {} on {} - personal best, P{}",
+                  "{}: {} on {} - new {} record!", "Lap {} on {} - your best in {}, P{}.", "In {} you're P{}."):
+            self.assertIn(t, ENGLISH)
+        self.assertNotIn("{}, {}: {}", ENGLISH)
+
     def test_languages_cover_the_game(self):
         for code, d in game_i18n.lang_files().items():
             self.assertGreater(game_i18n.coverage(d.get("game", {}), ENGLISH), 0.9, code)

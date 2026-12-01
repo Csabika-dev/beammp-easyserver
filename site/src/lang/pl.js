@@ -235,6 +235,12 @@ export default {
       ["update", "start", "Jak zaktualizować EasyServer i serwer BeamMP?", [
         { ul: ["**Sam EasyServer:** strona **Aktualizacje** w panelu. Na Windows możesz też uruchomić najnowszy instalator na starej wersji; ustawienia zostaną.",
           "**Serwer BeamMP:** **Konfiguracja → Restarty i aktualizacje → instaluj aktualizacje BeamMP** aktualizuje go automatycznie przy zaplanowanym restarcie. Ręcznie: `beammp update` na Linuksie, **Update-BeamMP-Server.bat** na Windows."] }]],
+      ["import-server", "start", "Przenoszenie serwera, który już prowadzisz, do EasyServer", [
+        "Masz już zwykły serwer BeamMP? EasyServer może go przejąć: ustawienia z ServerConfig.toml, AuthKey (zapisany w formie zaszyfrowanej), mody (każdy sprawdzony antywirusem) i, tylko jeśli je zaznaczysz, jego pluginy serwera. Zanim cokolwiek się zmieni, widzisz wszystko, co zostanie zaimportowane, a twój stary folder serwera pozostaje nietknięty.",
+        { ul: ["**Windows:** panel → **Serwery → Importuj serwer BeamMP**. Wpisz folder, z którego uruchamiasz serwer, albo naciśnij **Znajdź serwery na tym komputerze**. To działa z twojej sieci domowej; z innego miejsca prześlij ten folder spakowany do pliku .zip.",
+          "**Linux:** na komputerze z serwerem uruchom `sudo beammp import /path/to/your/old/server`, potem otwórz **Serwery → Importuj serwer BeamMP** i naciśnij **Otwórz**. (Albo dodaj `--import /path/to/it` przy instalacji.)",
+          "**Mac:** w Finderze kliknij prawym przyciskiem folder serwera → **Kompresuj**, a potem prześlij plik .zip w **Serwery → Importuj serwer BeamMP**."] },
+        "Zaimportowany serwer trafia do twojego głównego serwera, jeśli ten jest jeszcze pusty; w przeciwnym razie staje się nowym serwerem. Import do istniejącego serwera najpierw robi jego kopię zapasową. Zaimportowane pluginy są na początku wyłączone: włącz je w **Mody → Pluginy serwera**. Zatrzymaj stary serwer, zanim uruchomisz nowy, inaczej oba będą walczyć o port i AuthKey."]],
 
       ["not-in-server-list", "join", "Mojego serwera nie ma na liście serwerów BeamMP", [
         { ol: ["**Konfiguracja → AuthKey** musi być wypełnione.",
@@ -334,6 +340,14 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.20": [
+      ["Wydarzenia z zapisami", "Gracze zapisują się na twoje wydarzenia w grze i dostają ping na Discordzie, gdy się zaczynają. Wydarzenia pojawiają się na liście Wydarzeń na Discordzie, a wydarzenie może co tydzień samo przeprowadzić derby i wyścig."],
+      ["Wyzwania dzienne i tygodniowe", "Serwer co dzień i co tydzień wybiera kilka celów, na przykład przejechanie określonego dystansu albo wygranie wyścigu. Gracze, którzy je ukończą, dostają kredyty."],
+      ["Tytuły i kolory nazw", "Gracze wydają kredyty na tytuł na czacie, np. [Drifter], i kolor swojej nazwy. Ty tworzysz listę i ustalasz ceny."],
+      ["Czasy okrążeń według klas aut", "Każdy tor ma osobną tabelę wyników dla każdej klasy aut, więc hatchback nie walczy już o rekord z supersamochodem."],
+      ["Docker i Pterodactyl", "EasyServer jest teraz dostępny jako obraz Dockera i jajko (egg) Pterodactyla dla paneli hostingowych."],
+      ["Zaimportuj stary serwer", "Przenieś serwer BeamMP, który już prowadzisz, do EasyServer razem z ustawieniami, AuthKey i modami. Twój stary folder pozostaje nietknięty."],
+    ],
     "1.19": [
       ["Turnieje", "Mistrzostwa mogą teraz być turniejem z zapisami i stałą liczbą rund. Derby zniszczenia i król wzgórza też mogą dawać punkty, a zwycięzca dostaje odznakę."],
       ["Kredyty i garaż", "Gracze zarabiają kredyty za jazdę i za gry, a potem wydają je na odblokowanie aut, którym nadasz cenę. Jest to wyłączone, dopóki tego nie włączysz."],

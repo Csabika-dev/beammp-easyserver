@@ -114,6 +114,7 @@ export function DiscordBot() {
     <Toggle id="bot_on" on={b.enabled} title="Turn on the Discord bot">Off by default. The bot connects out to Discord - no port forwarding needed</Toggle>
     <label className="f" style={{ marginTop: 10 }}><span>Bot token</span><input type="password" id="bot_token" placeholder={b.has_token ? "Saved (encrypted) - paste a new one to replace" : "Paste the bot token"} autoComplete="off" spellCheck={false} /><small>Keep it secret - anyone with the token can control the bot. Stored encrypted.</small></label>
     {b.invite && <p><a className="btn sm" href={b.invite} {...NEW_TAB}>Add the bot to your Discord</a></p>}
+    {b.invite && b.events_perm !== "ok" && <p className="small muted" style={{ marginTop: -4 }}>{`The bot needs "Create Events" to show your events in Discord's Events list.`}</p>}
     {b.guilds.length ? <label className="f"><span>Discord server the bot answers in</span><select id="bot_guild" defaultValue={b.guild || ""}><option value="">- pick one -</option>{b.guilds.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select><small>Commands only appear and only work there. If someone else adds your bot to another Discord, it ignores them.</small></label>
       : b.enabled && b.state === "online" ? <p className="small muted">The bot isn't in any Discord server yet - use the button above.</p> : null}
     {b.guild && !g && b.guilds.length > 0 && <p className="small" style={{ color: "var(--warn-ink)" }}>The bot is no longer in the Discord server it was set up for - pick another one.</p>}
@@ -181,8 +182,8 @@ export function StatusPage() {
     <label className="f"><span>Page title</span><input type="text" id="sp_title" maxLength={80} defaultValue={d.title} placeholder={P.title} /></label>
     <label className="f"><span>About your server (optional)</span><textarea id="sp_about" rows={3} maxLength={500} defaultValue={d.about} placeholder="Friendly drift and racing server. Race night every Friday at 20:00!" /></label>
     <label className="f"><span>Discord invite link (optional)</span><input type="text" id="sp_discord" maxLength={80} defaultValue={d.discord} placeholder="https://discord.gg/abc123" /><small className="muted">Shows a Join our Discord button. Shared links show the title, players and map as a preview.</small></label>
-    {d.on && <p className="small">On your network: <a href={d.lan_url} target="_blank" rel="noopener">{d.lan_url}</a>{d.remote ? <><br />On the internet: <a href={d.url} target="_blank" rel="noopener">{d.url}</a></>
-      : <><br /><span className="muted">Players outside your network can only open it once internet access to the dashboard is on (Network). Or share the Discord status message instead.</span></>}</p>}
+    {d.on && <p className="small">{d.lan_url && <>On your network: <a href={d.lan_url} target="_blank" rel="noopener">{d.lan_url}</a><br /></>}{d.remote ? <>On the internet: <a href={d.url} target="_blank" rel="noopener">{d.url}</a></>
+      : <span className="muted">Players outside your network can only open it once internet access to the dashboard is on (Network). Or share the Discord status message instead.</span>}</p>}
     <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>{P.servers.map((x, i) => <span key={i} className="badge">{`${x.name}: ${x.state}` + (x.history.d30 != null ? ` · ${x.history.d30}% (30 d)` : "")}</span>)}</div>
     <div className="row" style={{ marginTop: 10 }}><button className="btn sm primary" onClick={save}>Save</button></div>
   </div>);
@@ -237,7 +238,7 @@ export function Users() {
   const roleCall = async body => { try { await L.api("/api/roles", { json: body }); again(); L.toast("Saved"); } catch (e) { L.toast(e.message, 7000); } };
   const makeInvite = async () => {
     const srv = $("iv_srv") ? val("iv_srv") : "all", role = val("iv_role");
-    try { setInvite(await L.api("/api/teaminvite", { json: { role, servers: srv === "all" ? "all" : { [srv]: role }, remote: chk("iv_remote") } })); } catch (e) { L.toast(e.message, 6000); }
+    try { setInvite(await L.api("/api/teaminvite", { json: { role, servers: srv === "all" ? "all" : { [srv]: role }, remote: S().SESSION.container ? true : chk("iv_remote") } })); } catch (e) { L.toast(e.message, 6000); }
   };
   const discordLogin = async e => { const on = e.target.checked; try { await L.api("/api/discordlogin", { json: { on } }); L.toast(on ? "Discord sign-in is on" : "Discord sign-in is off"); } catch (x) { L.toast(x.message, 7000); again(); } };
   const saveRole = id => { const c = document.querySelector(`[data-crole="${CSS.escape(id)}"]`); roleCall({ action: "save", id, name: c.querySelector('[data-k="name"]').value, perms: [...c.querySelectorAll("[data-perm]:checked")].map(x => x.dataset.perm) }); };
@@ -249,8 +250,8 @@ export function Users() {
         {u.servers === "all" ? <RoleSel defaultValue={u.role} onChange={e => call({ action: "role", name: u.name, role: e.target.value })} /> : <span className="muted">{svText(u)}</span>}
         <span className="muted">{(u.last_login ? `last login ${L.ago(u.last_login)}` : "never logged in") + (u.invited_by ? " · invited" : "")}</span><span className="spacer" /></div>
       <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>{many && <button className="btn sm" onClick={() => setSrvFor(u)}>Servers…</button>}
-        <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" defaultChecked={!!u.remote} onChange={e => call({ action: "remote", name: u.name, remote: e.target.checked })} /> From the internet</label>
-        {u.totp && <button className="btn sm" onClick={() => { if (confirm("Turn off two-step login for " + u.name + "? They'll be logged out and can set it up again (at home).")) call({ action: "reset_2fa", name: u.name }); }}>Reset two-step</button>}
+        {!S().SESSION.container && <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" defaultChecked={!!u.remote} onChange={e => call({ action: "remote", name: u.name, remote: e.target.checked })} /> From the internet</label>}
+        {u.totp && !S().SESSION.container && <button className="btn sm" onClick={() => { if (confirm("Turn off two-step login for " + u.name + "? They'll be logged out and can set it up again (at home).")) call({ action: "reset_2fa", name: u.name }); }}>Reset two-step</button>}
         {u.discord && <button className="btn sm" onClick={() => { if (confirm("Unlink Discord from " + u.name + "? They'll be logged out.")) call({ action: "discord_unlink", name: u.name }); }}>Unlink Discord</button>}
         <button className="btn sm" onClick={() => { const pw = prompt("New password for " + u.name + " (at least 10 characters):"); if (pw) call({ action: "password", name: u.name, password: pw }); }}>New password</button>
         <button className="btn sm" onClick={() => call({ action: "disable", name: u.name })}>{u.disabled ? "Enable" : "Disable"}</button>
@@ -261,21 +262,22 @@ export function Users() {
     <p className="small muted">{`Easiest: send a link. They pick their own name and password${d.remote_enabled ? " (and set up two-step login if they may log in from the internet)" : ""} - you never handle their password. The link works once and stops working after 1 hour, so send it right away.`}</p>
     <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><label className="small">Role <RoleSel id="iv_role" defaultValue="moderator" /></label>
       {many && <label className="small">Servers <select id="iv_srv" style={{ width: "auto" }}><option value="all">All servers</option>{d.servers.map(s => <option key={s.id} value={s.id}>{`Only ${s.name}`}</option>)}</select></label>}
-      <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" id="iv_remote" disabled={!d.remote_enabled} />{d.remote_enabled ? " May log in from the internet" : " May log in from the internet (turn on Internet access first)"}</label>
+      {!S().SESSION.container && <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" id="iv_remote" disabled={!d.remote_enabled} />{d.remote_enabled ? " May log in from the internet" : " May log in from the internet (turn on Internet access first)"}</label>}
       <button className="btn sm primary" onClick={makeInvite}>Make invite link</button></div>
+    {S().SESSION.container && <p className="small muted">{"In the Docker version everyone logs in over the internet, so every account needs two-step login. They set it up when they open the invite link. If someone loses their phone, delete the account and invite them again."}</p>}
     {invite && <div className="card tight" style={{ padding: "10px 12px", marginTop: 8 }}><div className="small">{invite.note}</div><textarea readOnly rows={2} className="mono" style={{ marginTop: 6 }} value={invite.link} />
       <div className="row" style={{ marginTop: 6 }}><button className="btn sm primary" onClick={async () => L.toast(await L.copyText(invite.link) ? "Link copied" : "Select the link and press Ctrl+C")}>Copy link</button>
         {invite.internet_link && invite.link !== invite.internet_link && <span className="small muted">Home network link. They need to be on your Wi-Fi to use it.</span>}</div></div>}
     {d.invites.length > 0 && <div className="small" style={{ marginTop: 8 }}>{d.invites.map(x => <div key={x.id} className="row" style={{ gap: 8, padding: "4px 0" }}>Open invite: <b>{rname(x.role)}</b>
       {(x.servers ? " · " + Object.keys(x.servers).map(svName).join(", ") : "") + (x.remote ? " · internet" : "")} <span className="muted">{`until ${L.fmtTime(x.expires)}`}</span><span className="spacer" />
       <button className="btn sm" onClick={async () => { try { await L.api("/api/teaminvite", { json: { action: "revoke", id: x.id } }); again(); } catch (e) { L.toast(e.message); } }}>Revoke</button></div>)}</div>}
-    <details style={{ marginTop: 12 }}><summary className="small">Or add an account yourself (you set the password)</summary>
+    {!S().SESSION.container && <details style={{ marginTop: 12 }}><summary className="small">Or add an account yourself (you set the password)</summary>
       <div className="grid g2" style={{ gap: "0 12px", marginTop: 10 }}>
         <label className="f"><span>Name</span><input id="nu_name" maxLength={24} autoComplete="off" spellCheck={false} placeholder="e.g. dani" /></label>
         <label className="f"><span>Role</span><RoleSel id="nu_role" defaultValue="moderator" /></label>
         <label className="f"><span>Password</span><input id="nu_pw" type="password" autoComplete="new-password" placeholder="at least 10 characters" /></label>
         <div className="small muted" style={{ alignSelf: "center" }}>{Object.entries(RL).map(([k, t]) => <div key={k}>{t}</div>)}</div></div>
-      <button className="btn" onClick={() => call({ action: "add", name: val("nu_name").trim(), role: val("nu_role"), password: val("nu_pw") })}>Add account</button></details>
+      <button className="btn" onClick={() => call({ action: "add", name: val("nu_name").trim(), role: val("nu_role"), password: val("nu_pw") })}>Add account</button></details>}
     <h3 style={{ marginTop: 16 }}>Custom roles</h3>
     <p className="small muted">Make your own role by ticking what it may do, e.g. "Map master": maps &amp; events plus mods, but no banning.</p>
     {d.custom_roles.map(r => <div key={r.id} className="card tight" style={{ padding: "10px 12px", marginTop: 8 }} data-crole={r.id}>
@@ -317,7 +319,7 @@ function LoadGraphs({ upMbit }) {
     <Chart title="Players online" k="players" max={1} fmt={v => String(v)} /></div></div>);
 }
 function BackupCopy({ bk, again }) {
-  const [kind, setKind] = useState(bk.copy || "");
+  const [kind, setKind] = useState(bk.copy === "computer" && S().SESSION.container ? "" : bk.copy || "");   // Docker: no other computers
   const [path, setPath] = useState(bk.copy_path || "");
   const [ip, setIp] = useState(bk.copy_ip || (bk.computers[0] || {}).ip || "");
   const [busy, setBusy] = useState(false);
@@ -334,7 +336,7 @@ function BackupCopy({ bk, again }) {
     <label className="f"><span>{"Copy to"}</span><select value={kind} onChange={e => setKind(e.target.value)}>
       <option value="">{"Nowhere - only this computer"}</option>
       <option value="folder">{"A USB drive or folder"}</option>
-      {(bk.computers.length > 0 || kind === "computer") && <option value="computer">{"Another computer at home"}</option>}</select></label>
+      {(bk.computers.length > 0 || kind === "computer") && !S().SESSION.container && <option value="computer">{"Another computer at home"}</option>}</select></label>
     {kind === "folder" && <>
       <label className="f"><span>{"Folder"}</span><input type="text" value={path} onChange={e => setPath(e.target.value)} placeholder={bk.folder.includes("\\") ? "E:\\" : "/media/usb"} spellCheck={false} autoComplete="off" />
         <small>{`A "${bk.copy_dir}" folder is made in it.`}</small></label>
@@ -451,7 +453,7 @@ export function Backups() {
           : <p className="small muted" style={{ marginTop: 8 }}>No backups of this server yet.</p>}
         {owner && <BackupCopy bk={bk} again={again} />}
       </div>
-      <div className="card"><div className="row"><h2 style={{ margin: 0 }}>Fixed address (DuckDNS)</h2><span className="spacer" /><span className={"pill " + (st.duckdns_domain ? (st.duck_err ? "warn" : "good") : "")}><span className="dot" />{st.duckdns_domain ? st.duckdns_domain + ".duckdns.org" : "Off"}</span></div>
+      {!S().SESSION.container && <div className="card"><div className="row"><h2 style={{ margin: 0 }}>Fixed address (DuckDNS)</h2><span className="spacer" /><span className={"pill " + (st.duckdns_domain ? (st.duck_err ? "warn" : "good") : "")}><span className="dot" />{st.duckdns_domain ? st.duckdns_domain + ".duckdns.org" : "Off"}</span></div>
         <p className="small muted">Most home internet gets a new IP address now and then, and your friends' saved address stops working. With a free DuckDNS name they always use <b>yourname.duckdns.org</b> - the dashboard keeps it pointing at your home.</p>
         {st.duck_err && <Warn>{`Last update failed: ${st.duck_err}`}</Warn>}
         <ol className="small" style={{ margin: "6px 0 10px" }}><li>Sign in at <a href="https://www.duckdns.org" {...NEW_TAB}>duckdns.org</a> (free, with Google, GitHub, Reddit...).</li><li>Type a name under "sub domain" and click <b>add domain</b>.</li><li>Copy the <b>token</b> from the top of the page and paste both below.</li></ol>
@@ -459,7 +461,7 @@ export function Backups() {
         <label className="f"><span>Token</span><input type="password" id="dk_tok" placeholder={st.has_duck ? "Saved (encrypted) - paste a new one to replace" : "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"} autoComplete="off" /></label>
         <button className="btn primary" disabled={busy === "duck"} onClick={duck}>Save</button>
         {st.duckdns_domain && <p className="small" style={{ marginTop: 8 }}>Friends join at <span className="mono">{`${st.duckdns_domain}.duckdns.org:${st.port_main || 30814}`}</span> (the game port still has to be forwarded on your router).</p>}
-      </div>
+      </div>}
     </div>
     {owner && <GoogleDrive />}
     <div className="card" style={{ marginTop: 16 }}><h2>Computer load</h2>

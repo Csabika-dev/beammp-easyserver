@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.19.0"
+EASY_VERSION="1.20.0"
 INSTALL_DIR="/opt/beammp-server"
 SERVICE_USER="beammp"
 DASH_USER="beammp-dash"
@@ -47,6 +47,7 @@ OPT_PRIVATE=""
 OPT_LAPTOP=""        # yes / no / "" (= ask)
 OPT_MODPAGE=""       # yes / no / "" (= ask)
 OPT_VTKEY=""         # VirusTotal API key (optional)
+OPT_IMPORT=""        # an old BeamMP server folder to bring in after the install (absolute path)
 MODS_PORT=30815
 OPT_UNATTENDED=0
 MODE="install"
@@ -102,6 +103,7 @@ Options:
   --laptop-mode yes|no   Keep running with the lid closed, never sleep
   --mod-page yes|no      Drag & drop mod upload web page (port $MODS_PORT)
   --virustotal KEY       VirusTotal API key for the mod virus check (optional)
+  --import DIR       Bring in a BeamMP server you already run (see the dashboard after install)
   --unattended       Don't ask any questions, use defaults/flags
   --update           Only download the newest server version
   --uninstall        Remove the server, service and settings
@@ -123,6 +125,8 @@ while [[ $# -gt 0 ]]; do
     --laptop-mode) OPT_LAPTOP="${2:-}"; shift 2;;
     --mod-page) OPT_MODPAGE="${2:-}"; shift 2;;
     --virustotal) OPT_VTKEY="${2:-}"; shift 2;;
+    --import) [[ -n "${2:-}" ]] || { echo "--import needs the folder of your old BeamMP server"; exit 1; }
+              OPT_IMPORT=$(readlink -f -- "$2") || { echo "No such folder: $2"; exit 1; }; shift 2;;   # absolute now, before any cd
     --unattended|-y) OPT_UNATTENDED=1; shift;;
     --update) MODE="update"; shift;;
     --uninstall) MODE="uninstall"; shift;;
@@ -825,6 +829,156 @@ PYEOF
              [[ -n "$maps" ]] && echo "  This mod contains a map: $maps   -> use it with: beammp map ${maps%% *}"
            done
            echo "The server restarts by itself in ~15 seconds.";;
+  import)  shift || true
+           # Packs an old BeamMP server folder into a zip that waits in the dashboard's inbox
+           # (Servers -> Import a BeamMP server). The old folder is only read, never changed.
+           [[ $# -eq 1 ]] || { echo "Usage: sudo beammp import /path/to/your/old/server"; exit 1; }
+           [[ $EUID -eq 0 ]] || exec sudo "$0" import "$@"
+           src=$(readlink -f -- "$1") || { echo "No such folder: $1"; exit 1; }
+           [[ -d "$src" && -f "$src/ServerConfig.toml" ]] || { echo "No ServerConfig.toml in $1 - give the folder your BeamMP server runs from."; exit 1; }
+           case "$src/" in "$DIR"/*) echo "That's the server EasyServer already runs."; exit 1;; esac
+           # read with the rights of the user who typed sudo; as root only when that user can't read it
+           reader=(); u="${SUDO_USER:-}"
+           if [[ -n "$u" && "$u" != root ]]; then
+             ug=(setpriv --reuid="$u" --regid="$(id -g "$u")" --init-groups --)
+             if "${ug[@]}" test -r "$src/ServerConfig.toml" -a -x "$src"; then reader=("${ug[@]}")
+             else echo "Your account ($u) can't read that folder, so it is read as root (links are not followed)."; fi
+           fi
+           "${AS_DASH[@]}" sh -c 'umask 077; mkdir -p "$1/migrate/inbox"' sh "$DIR/.easyserver"
+           stamp=$(date +%Y%m%d-%H%M%S); part="$DIR/.easyserver/migrate/inbox/.import-$stamp.part"
+           echo "Reading $src ..."
+           if ! ( cd / && ${reader[@]+"${reader[@]}"} python3 -I - "$src" <<'PACK_PY'
+# The packer of "beammp import": writes a zip of ServerConfig.toml, <ResourceFolder>/Client/*.zip and
+# <ResourceFolder>/Server/** (not EasyServerStats) to stdout. Every folder and file is opened relative to its
+# parent's open folder with O_NOFOLLOW, so a link (or a folder swapped for one while this runs) is never
+# followed - this can run as root. Only regular files are read; links, devices and FIFOs are skipped.
+# A hard link is a regular file to all of that, so as root one more rule: a file with a second name that the
+# owner of its folder could not read himself (not his, not readable by everyone) is skipped. Somebody who can
+# write in the old folder could otherwise have root pack a file of another account (a kernel with
+# fs.protected_hardlinks=0 lets him make such a link).
+# Python 3.8 compatible. It never prints what is in a file.
+import os, re, stat, sys, time, zipfile
+FILE_CAP, FILES_CAP, TOTAL_CAP, CFG_CAP, DEPTH = 4 * 1024 ** 3, 20000, 20 * 1024 ** 3, 256 * 1024, 12
+NOF = getattr(os, "O_NOFOLLOW", 0)
+DIRF = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOF
+FILEF = os.O_RDONLY | NOF | getattr(os, "O_NONBLOCK", 0)
+ROOT = getattr(os, "geteuid", lambda: 1)() == 0
+def say(t): print(t, file=sys.stderr, flush=True)
+def fail(t): say(t); sys.exit(1)
+class Out:   # stdout as a stream only: zipfile must never seek in it (a pipe on Windows says it can)
+    def __init__(self, f): self.f = f
+    def write(self, b): return self.f.write(b)
+    def flush(self): self.f.flush()
+def opendir(name, parent): return os.open(name, DIRF, dir_fd=parent)
+def openroot(src):   # from "/" one folder at a time, none of them a link (src is readlink -f's answer)
+    fd = os.open("/", DIRF)
+    for p in src.split("/"):
+        if not p: continue
+        try: n = opendir(p, fd)
+        finally: os.close(fd)
+        fd = n
+    return fd
+def openfile(name, parent):   # (fd, stat); (None, None) = not a normal file; (None, stat) = a hard link not for us
+    fd = os.open(name, FILEF, dir_fd=parent)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode): os.close(fd); return None, None
+    if ROOT and st.st_nlink > 1 and not st.st_mode & stat.S_IROTH and st.st_uid != os.fstat(parent).st_uid:
+        os.close(fd); return None, st
+    return fd, st
+def reopen(parts, root):
+    fd = root
+    try:
+        for p in parts[:-1]:
+            n = opendir(p, fd)
+            if fd != root: os.close(fd)
+            fd = n
+        return openfile(parts[-1], fd)
+    finally:
+        if fd != root: os.close(fd)
+def walk(fd, parts, out, depth):
+    with os.scandir(fd) as it:
+        ents = sorted(it, key=lambda e: e.name)
+    for e in ents:
+        if len(out) > FILES_CAP: fail("The server folder has more than %d files." % FILES_CAP)
+        rel = parts + (e.name,)
+        try:
+            ("/".join(rel)).encode("utf-8")
+            st = e.stat(follow_symlinks=False)
+        except (UnicodeError, OSError):
+            say("Skipped (unreadable name): " + "/".join(rel).encode("utf-8", "replace").decode()); continue
+        if stat.S_ISDIR(st.st_mode) and depth < DEPTH:
+            if depth == 0 and e.name.lower() == "easyserverstats": continue
+            try: sub = opendir(e.name, fd)
+            except OSError as x: say("Skipped %s: %s" % ("/".join(rel), x.strerror)); continue
+            try: walk(sub, rel, out, depth + 1)
+            finally: os.close(sub)
+        elif stat.S_ISREG(st.st_mode): out.append((rel, st.st_size))
+        elif stat.S_ISLNK(st.st_mode): say("Skipped (a link): " + "/".join(rel))
+def main(src):
+    root = openroot(src)
+    fd, st = openfile("ServerConfig.toml", root)
+    if fd is None: fail("ServerConfig.toml is a hard link to another account's file." if st else "ServerConfig.toml isn't a normal file.")
+    if st.st_size > CFG_CAP: fail("ServerConfig.toml is too large")
+    with os.fdopen(fd, "rb") as f: cfg = f.read(CFG_CAP).decode("utf-8", "replace")
+    m = re.search(r"""(?m)^\s*ResourceFolder\s*=\s*(["'])([A-Za-z0-9_\-]{1,64})\1""", cfg)   # "x" or 'x', as the dashboard reads it
+    res = m.group(2) if m else "Resources"
+    files, mods, plugins = [(("ServerConfig.toml",), st.st_size)], [], []
+    for kind, out in (("Client", mods), ("Server", plugins)):
+        try:
+            a = opendir(res, root)
+            try: b = opendir(kind, a)
+            finally: os.close(a)
+        except OSError: continue
+        try:
+            if kind == "Client":
+                with os.scandir(b) as it:
+                    for e in sorted(it, key=lambda e: e.name):
+                        if len(out) > FILES_CAP: fail("The server folder has more than %d files." % FILES_CAP)
+                        try:
+                            if not (e.name.lower().endswith(".zip") and e.is_file(follow_symlinks=False)): continue
+                            e.name.encode("utf-8")
+                            out.append(((res, kind, e.name), e.stat(follow_symlinks=False).st_size))
+                        except (UnicodeError, OSError):
+                            say("Skipped (unreadable name): " + (res + "/Client/" + e.name).encode("utf-8", "replace").decode())
+            else: walk(b, (res, kind), out, 0)
+        finally: os.close(b)
+    files += mods + plugins
+    if len(files) > FILES_CAP: fail("The server folder has more than %d files." % FILES_CAP)
+    if sum(s for _, s in files if s <= FILE_CAP) > TOTAL_CAP: fail("The server folder is larger than 20 GB.")
+    say("Packing %d mods, %d plugins..." % (len(mods), len({p[2] for p, _ in plugins if len(p) > 3})))
+    zf = zipfile.ZipFile(Out(sys.stdout.buffer), "w", allowZip64=True)
+    total = 0
+    for parts, _ in files:
+        name = "/".join(parts)
+        try: fd, st = reopen(parts, root)
+        except OSError as x: say("Skipped %s: %s" % (name, x.strerror)); continue
+        if fd is None: say("Skipped (%s): %s" % ("a hard link to another account's file" if st else "not a normal file", name)); continue
+        with os.fdopen(fd, "rb") as f:
+            if st.st_size > FILE_CAP: say("Skipped (larger than 4 GB): " + name); continue
+            total += st.st_size
+            if total > TOTAL_CAP: fail("The server folder is larger than 20 GB.")
+            zi = zipfile.ZipInfo(name, time.localtime(min(max(st.st_mtime, 315619200), 4102444800))[:6])   # zip dates: 1980-2107
+            zi.compress_type = zipfile.ZIP_STORED if name.lower().endswith(".zip") else zipfile.ZIP_DEFLATED
+            zi.file_size, zi.external_attr = st.st_size, 0o644 << 16
+            with zf.open(zi, "w", force_zip64=st.st_size > 2 * 1024 ** 3) as w:
+                left = st.st_size
+                while left > 0:
+                    b = f.read(min(1 << 20, left))
+                    if not b: break
+                    w.write(b); left -= len(b)
+    zf.comment = ("from: " + re.sub(r"[\x00-\x1f\x7f]", "", src)[:200]).encode("utf-8", "replace")
+    zf.close(); sys.stdout.flush()
+try: main(sys.argv[1])
+except SystemExit: raise
+except BrokenPipeError: fail("The zip couldn't be written (more than 20 GB?).")
+except Exception as x: fail("Packing stopped: %s" % (getattr(x, "strerror", None) or type(x).__name__))
+PACK_PY
+              ) | "${AS_DASH[@]}" sh -c 'umask 077; head -c 21474836480 > "$1"' sh "$part"; then
+             "${AS_DASH[@]}" rm -f "$part"; echo "Nothing was imported."; exit 1
+           fi
+           "${AS_DASH[@]}" mv -f "$part" "${part%/*}/import-$stamp.zip"
+           echo "Ready. Open the dashboard -> Servers -> Import a BeamMP server to see what will be imported."
+           echo "Nothing has changed yet, and your old folder was not changed.";;
   map)     shift || true
            [[ -n "${1:-}" ]] || { echo "Current: $(sudo grep -E '^\s*Map' "$DIR/ServerConfig.toml")"; echo "Usage: beammp map west_coast_usa"; exit 0; }
            need_root map "$@"
@@ -934,6 +1088,7 @@ BeamMP EasyServer - commands:
   beammp config     edit settings (name, map, key...) and restart
   beammp mods       list mods + how to add them (web page password)
   beammp addmod F   add mod .zip file(s)
+  beammp import DIR  bring in a BeamMP server you already run
   beammp map NAME   change the map (e.g. beammp map italy)
   beammp scan       virus-check all mods again
   beammp key        change your BeamMP AuthKey (stored encrypted)
@@ -1438,6 +1593,10 @@ else
   warn "The server didn't stay running. Last log lines:"
   journalctl -u "$SERVICE_NAME" -n 15 --no-pager | sed 's/^/      /' || true
 fi
+if [[ -n "$OPT_IMPORT" ]]; then
+  step "Reading your old BeamMP server"
+  "$HELPER" import "$OPT_IMPORT" || warn "The import didn't work - try again later with: sudo beammp import DIR"
+fi
 
 LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 [[ "${EASY_HOST:-}" == mac && -n "${EASY_HOST_LAN_IP:-}" ]] && LAN_IP="$EASY_HOST_LAN_IP"   # players reach the Mac
@@ -1492,6 +1651,7 @@ ${C_BOLD}  Adding mods:${C_RESET}
   Useful commands:
     beammp status    beammp logs    beammp config    beammp mods
     beammp update    beammp ip      beammp uninstall
+    Already run a BeamMP server here? sudo beammp import /path/to/it
 
 EOF
 pause_if_terminal

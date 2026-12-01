@@ -68,7 +68,7 @@ _started = {}
 PASSWORD = "test-owner-password-1"
 
 
-def start():
+def _start_plain():
     """Start the dashboard once (plain HTTP on a free local port). Returns the base URL."""
     if "url" in _started:
         return _started["url"]
@@ -82,6 +82,40 @@ def start():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     _started.update(url="http://127.0.0.1:%d" % port, httpd=httpd)
     return _started["url"]
+
+
+def start(container=False):
+    """container=True: a second listener with HTTPS (a test certificate) for the Docker version's tests. It shares
+    D.APP with the plain one; the tests themselves switch D.CONTAINER on and off. Returns its base URL."""
+    if not container:
+        return _start_plain()
+    if "tls_url" in _started:
+        return _started["tls_url"]
+    _start_plain()
+    import ssl
+    tls_dir = os.path.join(TMP, "tls-container")
+    D.tlsgen.generate(tls_dir)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(os.path.join(tls_dir, "cert.pem"), os.path.join(tls_dir, "key.pem"))
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    httpd = D.Server(("127.0.0.1", port), ctx)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    _started.update(tls_url="https://127.0.0.1:%d" % port, tls_httpd=httpd)
+    return _started["tls_url"]
+
+
+def tls_client(base):
+    """A Client for start(container=True): accepts the self-signed test certificate."""
+    import ssl
+    c = Client(base)
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    c.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(c.jar), urllib.request.HTTPSHandler(context=ctx))
+    return c
 
 
 class Client:

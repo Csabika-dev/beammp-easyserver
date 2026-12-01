@@ -19,7 +19,8 @@ No config files and no command line needed. The installer downloads the newest o
 
 ## What you get (30-second version)
 
-- **⚡ Set up in about 5 minutes** - one installer for Windows, Linux or Mac. No config files, no command line.
+- **⚡ Set up in about 5 minutes** - one installer for Windows, Linux or Mac. No config files, no command line. New: Docker and a Pterodactyl egg for hosting panels.
+- **📦 Bring your old server** - already run a BeamMP server? Import its settings, AuthKey and mods in a few clicks. Your old folder is not changed.
 - **📱 Dashboard on your PC or phone** - start / stop / restart, switch the map in one click, see who's online.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click updates.
 - **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
@@ -27,10 +28,12 @@ No config files and no command line needed. The installer downloads the newest o
 - **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
 - **🏆 Tournaments** - players sign up with `/champ join`, it runs for the number of rounds you set, and the winner gets a badge. Races, demolition derby and king of the hill can give points.
 - **💰 Credits and garage** (off by default) - players earn credits for driving and for games, and spend them to unlock the cars you put a price on.
+- **🎯 Challenges, titles and car classes** (off by default) - daily and weekly challenges that pay credits, chat titles and name colours to buy with credits, and a lap board for each car class.
 - **🌐 Public player pages** (off by default) - each player can turn on their own page with stats, badges and best times, and share the link.
 - **🚗 Vehicle rules** - block props, big physics props, trailers or any car; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
 - **🔌 Server plugins** - install community plugins (CareerMP, freeRoamMP, BeamJoy …) from their authors' GitHub pages in a few clicks, turn them off and on, see their errors.
 - **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`.
+- **📅 Events with sign-up** (off by default) - players sign up in the game with `/event join`, and only they get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself.
 - **💾 Safe by default** - automatic backups, encrypted keys, two-step login, a team with roles (admin / moderator / viewer or your own), invite links, per-server access, Sign in with Discord and internet logins with two-step login.
 - **💸 Free** - open source, no ads, no account.
 
@@ -43,6 +46,7 @@ Details for every item are further down - or watch the [setup video](https://you
    - **Windows:** download `BeamMP-EasyServer-Windows.zip` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), extract it, double-click `Install-BeamMP-Server.bat`.
    - **Linux:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash`
    - **Mac:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/mac/install.sh | bash` - see [Mac](#mac).
+   - **Docker or Pterodactyl:** see [Docker and Pterodactyl](#docker-and-pterodactyl).
 
    **Which version?** Everyone gets **Stable** - the tested version (the release marked *Latest*, and the commands above).
 3. **Open the dashboard** at `http://localhost:30815` on the server computer (Windows: the **BeamMP Dashboard** shortcut), create your password, and you're running. From other devices at home use `http://<server-ip>:30815`.
@@ -53,9 +57,9 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 
 - [What you get (30-second version)](#what-you-get-30-second-version)
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
-- [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac)
+- [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac) · [Docker and Pterodactyl](#docker-and-pterodactyl)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, tournaments, credits, privacy
+- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, events, tournaments, credits, challenges, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -66,11 +70,11 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | Page | What you can do |
 |---|---|
 | **Overview** | Status, who's online, uptime, start / stop / restart, switch the map in one click, **Copy invite** (a ready-to-paste Discord message with the address) |
-| **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server |
-| **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, events, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
+| **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server, **import a BeamMP server you already run** |
+| **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **mod sets** (switch between saved groups of mods), disk space, **light mode** for map mods, one-click mod updates, **modpacks** |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
-| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
@@ -157,6 +161,7 @@ beammp dashboard   dashboard address and password
 beammp reset-login new dashboard password, turns off two-step login (lost phone)
 beammp mods        list mods
 beammp addmod F    add mod .zip file(s)
+beammp import DIR  bring in a BeamMP server you already run
 beammp map NAME    change the map (e.g. beammp map italy)
 beammp scan        virus-check all mods again
 beammp key         change your BeamMP AuthKey (stored encrypted)
@@ -213,6 +218,73 @@ Update: run the same command again. Remove everything (the VM, with its mods and
 **Security on a Mac:** every connection reaches the VM through the Mac, so players and dashboard visitors all look like the same local address. That means: **never forward the dashboard port (30815) on your router** (the "home network only" rules can't tell the internet from your Wi-Fi there, and "Internet access" is switched off on a Mac), bans by IP address and the per-connection player limit don't work (bans by name do), and wrong-password lockouts apply to everyone at once.
 
 Good to know: the BeamMP-only guard isn't available on a Mac (every player reaches the VM through the Mac, so they all look like the same address), and "Only open the port when needed" is replaced by "keep it open while the Mac is on".
+
+### Docker and Pterodactyl
+
+> **New in 1.20.0:** the Pterodactyl egg hasn't been tried on a real panel yet, so [please report problems](https://github.com/Csabika-dev/beammp-easyserver/discussions).
+
+One container with the BeamMP server and the dashboard, for a Docker host or a game-server panel. The image is `ghcr.io/csabika-dev/beammp-easyserver` (Stable releases only: tags `latest`, `1.20` and `1.20.0`; `amd64` and `arm64`). The BeamMP server (AGPL-3.0, by the BeamMP team) is downloaded from BeamMP's GitHub on first start; it is not part of this image. Everything the server keeps (mods, settings, stats, the dashboard's data) is in one folder, `/home/container`.
+
+#### Docker Compose
+
+1. Put [`docker/docker-compose.yml`](docker/docker-compose.yml) in an empty folder.
+2. Next to it, make a file named `.env` with your secrets (never share or commit it):
+   ```
+   BEAMMP_AUTH_KEY=your-authkey-from-keymaster
+   EASY_OWNER_PASSWORD='a-password-of-at-least-12-characters'
+   ```
+   Keep the single quotes around the password: without them Docker Compose changes a password that has a `$` in it.
+3. Run `docker compose up -d`.
+4. Open `https://<this computer>:30815`. Your browser warns about the certificate the first time; that's expected (the dashboard makes its own).
+5. Log in with `EASY_OWNER_PASSWORD`, then set up two-step login (required in the Docker version).
+
+After a change in `.env` or in the compose file, run `docker compose up -d` again: it makes the container again with the new values. `docker compose restart` keeps the old ones.
+
+The game port must be the same number inside and outside the container (BeamMP tells the server list the port from its own settings). Keep the dashboard port the same on both sides too (Discord sign-in checks it). To use other ports, change `SERVER_PORT` / `DASHBOARD_PORT` and both sides of the `ports:` lines.
+
+Using a folder (bind mount, `./data:/home/container`) instead of the named volume: give it to the container's user first with `sudo chown -R 1000:1000 ./data`, or the container says the folder isn't writable and stops.
+
+#### Pterodactyl
+
+1. **Admin → Nests → Import Egg** and pick [`docker/pterodactyl/egg-beammp-easyserver.json`](docker/pterodactyl/egg-beammp-easyserver.json).
+2. Create a server with that egg and **two** allocations: the first (primary) one is the game port (TCP + UDP), the second one is for the dashboard.
+3. On the **Startup** tab fill in **BeamMP AuthKey**, **Dashboard password** (at least 12 characters) and **Dashboard port** (the number of the second allocation).
+4. Start the server. The console says `EasyServer is ready` and shows the dashboard's address: `https://<server address>:<dashboard port>`.
+
+Commands typed in the console go to the BeamMP server; **Stop** shuts it down cleanly. CPU, memory and ports are set by the panel.
+
+#### Updating
+
+Pull the new image: `docker compose pull && docker compose up -d`, or on Pterodactyl pick the image on the **Startup** tab and restart the server (ask your host if a restart doesn't fetch the new one). The dashboard can't update itself in the Docker version. Going back to an older image is not supported (the dashboard may have upgraded its data files).
+
+The BeamMP server itself is updated on the dashboard's **Updates** page. To stay on one BeamMP version, set `BEAMMP_SERVER_VERSION` to it, for example `3.9.3` (Docker Compose: a line in `.env`; Pterodactyl: **BeamMP server version** on the Startup tab). The container downloads that version at its next start, and the dashboard's Update button is off until you set it back to `latest`.
+
+#### Not in the Docker version
+
+Extra servers (run another container instead), UPnP, the firewall and flood protection, the BeamMP-only guard, sleep and wake, other computers and Raspberry Pi, DuckDNS, "Hide my IP", CPU/RAM limits and EasyServer updating itself. Your host or panel does ports and limits.
+
+#### Logging in, and what to know about safety
+
+- Every visitor counts as coming from the internet: the dashboard always uses HTTPS and always needs your password **and** two-step login. There is no "home network" shortcut.
+- Tick **Remember this device** when you log in on your own computer: if someone keeps guessing your password, logins pause, but remembered devices still get in.
+- Forgot the password or lost the two-step phone: set `EASY_RESET_LOGIN=1` and start the container again. Docker Compose: add the line `EASY_RESET_LOGIN=1` to `.env` (and a new `EASY_OWNER_PASSWORD` if you forgot the old one), then run `docker compose up -d`. Pterodactyl: set **Reset dashboard login** to `1` and restart the server. Then log in with `EASY_OWNER_PASSWORD`, set up two-step login again, and set it back to `0` the same way. Every remembered device is logged out. It works once per switch-on; restarting again with it still on does not reset again.
+- Team accounts (**Settings → Users**) are made with an invite link, and every account needs two-step login: they set it up when they open the link. If someone loses their phone, delete the account and invite them again.
+- In Docker the game server and the dashboard run as the same user. Only install server plugins you trust: a plugin could read the dashboard's saved keys.
+- Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl).
+- Anyone who can change files of this server in the panel, or see its Startup settings, can take over its dashboard. Only give that access to people you trust.
+
+#### Moving an existing server into Docker
+
+1. On the old dashboard: **Settings → Export** (with mods if you want them). The AuthKey and the other keys are not in the export.
+2. Start the container with `BEAMMP_AUTH_KEY` and `EASY_OWNER_PASSWORD` set, log in and set up two-step login.
+3. On the new dashboard: **Settings → Backup / move to another computer → Import…** and pick the ZIP. The game port stays the one from Docker or the panel; settings for features the Docker version doesn't have come in but do nothing.
+4. Type in the keys that aren't in the export again (VirusTotal, Discord bot, email password, Telegram...).
+
+Coming from a plain BeamMP server (not EasyServer)? Zip its folder and use **Servers → Import a BeamMP server** instead - see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
+
+The export has the settings, the bans and the lists. It does not have what the game plugin keeps (credits, cars, titles, challenge progress, lap and class times, stats) or your planned events. To keep the plugin's records, stop both servers and copy the files from the old server's `Resources/Server/EasyServerStats` folder into the same folder of the new one. The copied files must belong to the container's user (Docker Compose: `sudo chown -R 1000:1000` on them). Plan the events again.
+
+Extra servers are not imported: run one container per server.
 
 ## 📖 Guides
 
@@ -275,6 +347,20 @@ The card shows which preset your current settings match. You can change every si
 From Discord (with the bot): `/whitelist add name`, `/whitelist remove name`, `/whitelist list`, `/whitelist on|off`.
 </details>
 
+<details>
+<summary id="move-an-existing-beammp-server-into-easyserver"><b>Move an existing BeamMP server into EasyServer</b></summary>
+
+**Servers → Import a BeamMP server** (only the owner):
+1. Show EasyServer your old server:
+   - **Windows:** type the folder that holds `ServerConfig.toml` and press **Look at this folder**, or press **Find servers on this computer**. From outside your home network: **Upload a .zip instead**.
+   - **Linux:** run `sudo beammp import /path/to/your/old/server` on the server computer, then press **Check again**.
+   - **Mac:** right-click the server folder in Finder → **Compress**, then upload the .zip.
+2. You see **what will be imported** before anything changes: the settings, the AuthKey (stored encrypted), the mods (each one virus-checked) and, only if you tick them, its server plugins.
+3. Choose **As a new server**, or **Into the selected server** (its settings are replaced - a backup is made first), and press **Import**.
+
+Your old folder is never changed. Imported plugins arrive turned off: turn them on under **Mods → Server plugins**. Moving to Docker instead? See [Moving an existing server into Docker](#moving-an-existing-server-into-docker).
+</details>
+
 ### Running the server
 
 <details>
@@ -306,7 +392,8 @@ Other ways: Windows - drag zips onto **Drop BeamMP Mods Here** on the desktop. L
 - **Switch now:** **Overview → Map**, pick one, confirm. The server restarts on the new map.
 - **Let players vote:** **Config → Map vote**: tick the maps players may choose. In the game chat they type `/vote`, then `/vote 2` or `/vote utah`. More than half of the players online = the map changes about 30 seconds later (at most once every 5 minutes).
 - **Rotate automatically:** **Config → Map rotation**: tick at least two maps in order, choose how often (1-24 hours) and the countdown. Optionally only change when nobody is online.
-- **Weekly events:** **Config → Events → Add event**: name (e.g. "Friday drift night"), days, start time, how long, the map and any mods to turn on. The event is announced in Discord and the game chat, the server switches over at the start time and switches back afterwards. **End now** stops it early.
+- **Weekly events:** **Config → Events → Add event**: name (e.g. "Friday drift night"), days, start time, how long, the map and any mods to turn on. The event is announced in Discord and the game chat, the server switches over at the start time and switches back afterwards. **End now** stops it early. Repeat it every week, every day or on one date, and add **Steps** (for example a derby 5 minutes in, then a race on a track 20 minutes in); **Skip next** skips one date.
+- **Sign-up and pings (optional):** **Config → Events → Let players sign up in the game** (needs your Discord webhook). Players type `/event` to see what's coming, `/event join 1` to sign up, `/event leave 1` to take their name off and `/event who 1` to see who is in; when the event starts, only the people who signed up get a ping in your Discord (never @everyone, @here or a role), and **Remind them before it starts** can send a reminder too (turning sign-up on switches off **Ping @everyone** on your events; you can turn it on again). To be pinged they link their Discord once: `/event link` in the game gives a code, then `/link` with that code in your Discord (needs the Discord bot). Guests can't sign up. **Show events in Discord's Events list** puts every planned event in your Discord's own Events list (needs the bot with the **Create Events** permission, see below).
 - **Advertise events:** **Settings → Telegram, Slack & other apps → Advertise events automatically** posts new events to Discord / Telegram / your webhook, again the day before, and reminds players in the game every 30 minutes in the last 3 hours.
 
 Built-in maps: `gridmap_v2`, `west_coast_usa`, `east_coast_usa`, `utah`, `italy`, `jungle_rock_island`, `industrial`, `small_island`, `automation_test_track`, `hirochi_raceway`, `johnson_valley`, `derby`, `driver_training`. Without the dashboard: Linux `beammp map italy`, or edit `ServerConfig.toml` → `Map = "/levels/italy/info.json"`.
@@ -412,6 +499,16 @@ Good to know: guests never earn credits and can only drive free cars. A locked c
 A page shows stats, badges, best lap times, speed traps, drift scores and championship place. It never shows addresses, Discord names, bans, reports, notes or chat. You or a moderator can **Hide** a page, even if the player turned it on. A page also disappears while the player is banned and after 180 days without playing.
 </details>
 
+<details>
+<summary><b>Daily challenges, titles and lap times per car class</b></summary>
+
+All three are off until you turn them on.
+
+- **Challenges:** **Games → Daily and weekly challenges** → turn it on. The server picks 1 to 3 goals a day and 1 to 3 a week (you choose) from a list of 12 (6 daily, 6 weekly), such as driving a distance, winning races or busting robbers. You set the target and the reward of each one. Players type `/challenges`, `/daily` or `/weekly`, and everyone is told when someone finishes one. A week starts on Monday, server time.
+- **Titles and name colours** (needs credits): **Games → Money and garage → Sell titles and name colours**. Make the title list and set the prices of the titles and the 15 colours. A title without a price can only be given by an admin, for example as a prize. Players type `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, then `/title` and `/colour` to pick what they show.
+- **Car classes:** **Games → Car classes** → turn it on. Seven classes are built in (Everyday cars, Sports cars, Supercars ...); add up to 5 of your own and move any car, also mod cars, into another class. **Fill classes from old times** puts each player's old best lap into the class of the car it was driven in. Players type `/laps <track> <class>` and `/class`.
+</details>
+
 ### Your team
 
 <details>
@@ -453,7 +550,9 @@ A page shows stats, badges, best lap times, speed traps, drift scores and champi
 4. Dashboard: **Settings → Discord bot** → paste the token, turn the bot on, **Save**. When it says **Online**, click **Add the bot to your Discord**, pick your Discord server, and choose it in **Discord server the bot answers in**.
 5. Type `/status` in Discord. New commands can take a minute - restart Discord if they don't show up.
 
-Commands: `/status` and `/events` and `/top` (everyone), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
+For **Show events in Discord's Events list** (Config → Events) the bot also needs **Create Events**: click **Add the bot to your Discord** again and pick the same server (the link asks for it), or in Discord open **Server Settings → Roles →** the bot's role and turn on **Create Events**.
+
+Commands: `/status` and `/events` and `/top` (everyone), `/link` and `/unlink` (players, for event sign-up pings), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
 
 **Join alerts:** **Config → Join alerts** posts when chosen players join ("Dani just joined - 3/8 online") and can ping a role.
 </details>
@@ -562,6 +661,7 @@ Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Window
 
 - **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, invite list, bans, moderation, messages and rotation at 03:30, optionally with mods. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone).
 - **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **+ mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again.
+- **A plain BeamMP server** (not EasyServer): see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
 </details>
 
 ---
@@ -614,11 +714,20 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - Only the owner can install plugins: a plugin can do anything the server can. Restart the server after a change.
 - **Mod pack code** (Mods → Share code): a short `ES1-…` code with your BeamNG repository mods - paste it into another EasyServer to get the same mods.
 
-### Tournaments, credits and player pages (Games page)
+### Events (Config page)
+
+- **Planned events:** once, every day or every week, with a map and mods. An event can do up to 6 **steps** by itself after it starts, in order: a chat message, a race, a demolition derby, infection or hide and seek. You choose what happens when nobody is online (run it anyway, or skip this time) and when the server is off (leave it off, or start it). The card shows the next three dates and this computer's time zone.
+- **Sign-up** (off by default, needs the Discord webhook): a player can sign up for 5 events at once, and an event has 50 places (you can set 2 to 200). Times are shown as "in 2h 10m", because players live in different time zones. Moderators see the names and can remove a player; viewers see only the count. If the server is off at the start, the post says so and pings nobody. When you skip, pause or delete an event people signed up for, one post tells them.
+- **Discord's Events list** (off by default, needs the Discord bot with **Create Events**): the bot adds the next start of every planned event, moves it when you change the time, marks it live at the start and ended when it's over. Events you make by hand in Discord are left alone. **Also ping people who clicked Interested in Discord** gives them the start ping too, even without a linked BeamMP name.
+
+### Tournaments, credits, challenges and player pages (Games page)
 
 - **Championship types:** a **league** runs until you end it and everyone can score. A **tournament** has a sign-up (`/champ join`) and 2 to 20 rounds, and ends by itself. You pick which games give points (races, demolition derby, king of the hill), whether only games started by an admin count, and how many players a round needs. Tied players get the points of the lower place. The winner gets the **Trophy winner** badge.
 - **Fairer races:** `/race leave` counts as "didn't finish". A driver who is more than 150 m from the start line at GO, drives a lap in under 3 seconds, or whose game clock runs much slower than real time gets no points and no credits for that race.
 - **Credits and garage** (off by default): credits for driving (1 a minute), finishing and winning races, cops and robbers, party games and badges, with a daily limit for driving (240) and for games (500). You set every amount. Drift scores, speed traps and solo laps never pay. A player who spawns a car they haven't unlocked gets a private message with the price. Positions come from each player's game, so a modified game can still earn up to the daily limits.
+- **Daily and weekly challenges** (off by default; Games → Daily and weekly challenges): the server picks a few goals each day and each week, such as driving a distance or winning races. Players see them with `/challenges`, `/daily` and `/weekly`. When credits are on, each challenge pays credits on top of the daily limits; with credits off they still count and give badges (**Go-getter** for 10 challenges, **Never idle** for 50). The card shows who finished what, the last 7 days and the top players. Guests take no part.
+- **Titles and name colours** (off by default; Games → Money and garage → **Sell titles and name colours**, needs credits): players spend credits on a chat title, like `[Drifter] Bob: hi`, and a colour for their name. You make the title list and set the prices. Players use `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, `/title` and `/colour`. A title that looks like a staff tag (admin, mod, owner, also written as Adm1n) can't be sold or shown, and a title with a word from your chat filter is hidden. The title and colour also show on the player's public page; Discord keeps the plain name.
+- **Lap times per car class** (off by default; Games → Car classes): every track gets a board for each car class next to the board for all cars. Players use `/laps <track> <class>` and `/class`. With classes on, a lap only counts when it is driven in the same car from start to finish. A new class record is told to everyone. Profiles and public player pages list best lap times by class. Guests' times only go on the board for all cars.
 - **Public player pages** (off by default): one page per player, only after they type `/profile on`. The optional **public leaderboard page** lists only players who have a page. Pages are shown in the visitor's language. Like the status page, they open from outside your home network only when internet access to the dashboard is on.
 
 ### Privacy
@@ -626,6 +735,8 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **IP addresses are blurred** in the dashboard until you click them, so screenshots and screen-sharing don't leak your address.
 - **Address change warning:** if the server's home address or your public IP changes, you get a notification with the new address and how to stop it happening.
 - Player statistics, the activity log and diagnostic reports stay on your computer.
+- **Event sign-up:** the start post in Discord never puts a BeamMP name next to a Discord mention, so the channel can't tell which Discord account belongs to which player. The link from `/event link` is kept on your computer; `/unlink` in Discord undoes it. Who clicked **Interested** in Discord is only kept in memory, never on disk. Viewers see only how many signed up.
+- **Public player pages** never show addresses, Discord names, bans, reports, notes or chat, only what's listed under [Let players get a public page](#games-for-your-players).
 
 ---
 
@@ -654,6 +765,7 @@ Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, yo
 - **Linux:** AES-256 encrypted (`/var/lib/beammp-easyserver/secrets.enc`). The unlock key is a separate root-only file in `/etc/beammp-easyserver`.
 - When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up.
 - The server and the mod page run as a separate, unprivileged `beammp` user on Linux, which can't read the keys.
+- Except in the Docker version: see [Docker and Pterodactyl](#docker-and-pterodactyl).
 
 So you can share or back up your server folder and `ServerConfig.toml` without leaking your keys. Change them with `sudo beammp key` / `sudo beammp virustotal` (Linux) or by running the installer again (Windows).
 

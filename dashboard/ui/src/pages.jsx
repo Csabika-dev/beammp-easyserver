@@ -40,6 +40,7 @@ const AUTO_OFF = {
   mac: "Not available on Mac yet. Run the Mac install command again to update.",
   old_installer: "Run the installer once more to turn this on (one time only).",
   needs_installer: "This update needs admin rights. Run Update-BeamMP-Server.bat (Linux: the install command).",
+  container: "Not available in the Docker version. Update the image instead.",
 };
 // why an update didn't go through, in plain words (anything else shows the short code the updater gave)
 const EASY_WHY = {
@@ -147,15 +148,16 @@ export function Updates({ reload }) {
         <div className="row"><Stat label="Installed" v={d.easy_installed} /><span className="spacer" /><Stat label="Newest" v={d.easy_latest} /></div>
         <p><Pill ok={!esNew} yes="Up to date" no="Update available" /></p>
         {esNew && canInstall && <p><button className="btn primary" disabled={busy === "easy"} onClick={() => esInstall(d.easy_latest)}>{`Install ${newest} now`}</button></p>}
-        {esNew && !canInstall && !(au && au.pending) && <p className="small">Download it from <a href={`https://github.com/${d.repo}/releases/latest`} target="_blank" rel="noopener noreferrer">GitHub</a> and run the installer again - your settings and mods are kept.</p>}
-        {d.easy_early && <div className="banner" style={{ margin: "8px 0" }}><span className="small"><b>{(exp ? (d.paid ? "Experimental" : "Rolling release") : "Early access") + " " + d.easy_early}</b> is out. <a href={d.easy_early_url || `https://github.com/${d.repo}/releases`} target="_blank" rel="noopener noreferrer">Download it</a> and run the installer again.</span></div>}
-        <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 6 }}><span className="small"><b>Version:</b></span>
+        {esNew && S().SESSION.container && <p className="small">{"Update the image to get it."} <a href={`https://github.com/${d.repo}#docker-and-pterodactyl`} target="_blank" rel="noopener noreferrer">How to update the Docker version</a></p>}
+        {esNew && !canInstall && !(au && au.pending) && !S().SESSION.container && <p className="small">Download it from <a href={`https://github.com/${d.repo}/releases/latest`} target="_blank" rel="noopener noreferrer">GitHub</a> and run the installer again - your settings and mods are kept.</p>}
+        {d.easy_early && !S().SESSION.container && <div className="banner" style={{ margin: "8px 0" }}><span className="small"><b>{(exp ? (d.paid ? "Experimental" : "Rolling release") : "Early access") + " " + d.easy_early}</b> is out. <a href={d.easy_early_url || `https://github.com/${d.repo}/releases`} target="_blank" rel="noopener noreferrer">Download it</a> and run the installer again.</span></div>}
+        {!S().SESSION.container && <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 6 }}><span className="small"><b>Version:</b></span>
           <button className={"btn sm" + (exp ? "" : " on")} onClick={chan("stable")}>Stable</button>
           {d.paid
             ? <button className={"btn sm" + (exp ? " on" : "")} disabled={!d.supporter} title={d.supporter ? undefined : "Supporters only"} onClick={chan("experimental")}>{"Experimental" + (d.supporter ? "" : " ❤")}</button>
             : <button className={"btn sm" + (exp ? " on" : "")} onClick={chan("experimental")}>Rolling</button>}
-        </div>
-        <p className="small muted" style={{ margin: "6px 0 0" }}>{note}</p>
+        </div>}
+        {!S().SESSION.container && <p className="small muted" style={{ margin: "6px 0 0" }}>{note}</p>}
         {au && <div style={{ marginTop: 12, borderTop: "1px solid var(--line)" }}>
           <label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!au.on} disabled={!au.owner || (!au.on && !au.supported)} onChange={flipAuto} />
             <span><b>Install EasyServer updates automatically</b>{autoWhy && <small>{autoWhy}</small>}</span></label>
@@ -337,13 +339,13 @@ function ServerCard({ x, sys, win }) {
       <div className="grid g3" style={{ marginTop: 12 }}>
         <div className="stat"><div className="label">CPU now</div><div className="value" style={{ fontSize: 20 }}>{fmtCpu(u.cpu_cores)}<span className="muted small"> cores</span></div></div>
         <div className="stat"><div className="label">RAM now</div><div className="value" style={{ fontSize: 20 }}>{u.mem_mb == null ? "-" : u.mem_mb}<span className="muted small"> MB</span></div></div>
-        <div className="stat"><div className="label">Limits</div><div className="note" style={{ marginTop: 6 }}>{limText}</div></div>
+        {!S().SESSION.container && <div className="stat"><div className="label">Limits</div><div className="note" style={{ marginTop: 6 }}>{limText}</div></div>}
       </div>
       <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
         {x.id !== SERVER && <button className="btn sm primary" onClick={() => L.bridge.switchServer(x.id)}>Manage this server</button>}
         {x.status.state === "running" ? <><button className="btn sm" disabled={busy} onClick={act("restart")}>Restart</button><button className="btn sm danger" disabled={busy} onClick={act("stop")}>Stop</button></>
           : <button className="btn sm" disabled={busy} onClick={act("start")}>Start</button>}
-        <button className="btn sm" onClick={() => setOpen(!open)}>Limits…</button>
+        {!S().SESSION.container && <button className="btn sm" onClick={() => setOpen(!open)}>Limits…</button>}
         <button className="btn sm" onClick={rename}>Rename</button>
         {x.id !== "main" && <button className="btn sm danger" onClick={del}>Delete</button>}
       </div>
@@ -390,6 +392,217 @@ function AddServer({ servers }) {
   );
 }
 
+/* ---------------- import an existing BeamMP server (owner only; spec-120/import.md 8) */
+const MIG_WORKING = ["checking", "placing", "starting"];
+const MIG_STEP = { checking: "Checking mods for viruses…", placing: "Putting everything in place…", starting: "Starting the server…" };
+const migVal = v => typeof v === "boolean" ? (v ? "true" : "false") : String(v);
+const migWrap = { overflowX: "auto", maxHeight: 260, overflowY: "auto" };
+const migMono = { wordBreak: "break-all" };
+
+function ImportServer({ servers }) {
+  const [d, setD] = useState(null), [o, setO] = useState(null), [busy, setBusy] = useState("");
+  const [path, setPath] = useState(""), [found, setFound] = useState(null), [msg, setMsg] = useState("");
+  const file = useRef(null), was = useRef("");
+  const load = useCallback(async () => {
+    try { const r = await L.api("/api/migrate"); setD(r); return r; }
+    catch (e) { if (e.message !== "Please log in") setMsg(e.message); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const job = d && d.job, pv = job && job.preview, state = job ? job.state : "";
+  // the ticks start from what the dashboard suggests, again for every new preview or other "Where to"
+  useEffect(() => { setO(job && state === "preview" ? { ...job.defaults } : null); }, [job && job.job, pv && pv.target, state === "preview"]);
+  // while Import works: look again every 2 s (a GET, so it is not written to the activity log)
+  useEffect(() => {
+    if (!MIG_WORKING.includes(state)) return;
+    const t = setInterval(load, 2000);
+    return () => clearInterval(t);
+  }, [state, load]);
+  // a new server is there now: the Server menu and the cards above show it
+  useEffect(() => {
+    if (MIG_WORKING.includes(was.current) && (state === "done" || state === "failed")) refreshServers().catch(() => {});
+    was.current = state;
+  }, [state]);
+  // the card is there at once (the page search looks for its title), the rest comes with the answer
+  if (!d) return <div className="card" style={{ marginTop: 16 }}><h2>{"Import a BeamMP server"}</h2>{msg ? <div className="banner bad">{msg}</div> : <Skel h={40} />}</div>;
+
+  const post = async (body, what) => {
+    setBusy(what); setMsg("");
+    try { const r = await L.api("/api/migrate", { json: body }); if (r.note && what !== "close") L.toast(r.note); if (what !== "find") await load(); return r; }
+    catch (e) { setMsg(e.message); if (e.status === 404 || e.status === 409) await load(); }
+    finally { setBusy(""); }
+  };
+  const upload = async e => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    setBusy("upload"); setMsg("");
+    try {
+      const { CSRF, SERVER } = S();
+      const r = await fetch("/api/migrate/upload?name=" + encodeURIComponent(f.name), { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
+      let j = {}; try { j = await r.json(); } catch (x) {}
+      if (!r.ok) setMsg(j.error || ("Error " + r.status));
+      await load();
+    } catch (x) { setMsg(x.message); }
+    finally { setBusy(""); }
+  };
+  const find = async () => { setFound(null); const r = await post({ action: "find" }, "find"); if (r) setFound(r.found || []); };
+  const pickFile = () => file.current.click();
+  const uploadInput = <input ref={file} type="file" accept=".zip" hidden onChange={upload} />;
+  const cmd = "sudo beammp import /path/to/your/old/server";
+  const head = <><h2>{"Import a BeamMP server"}</h2>
+    <p className="small muted">Already run a BeamMP server? Bring it into EasyServer. You see everything that will be imported before anything changes. Your old server folder is not changed.</p></>;
+  const banner = msg && <div className="banner bad" style={{ margin: "8px 0" }}>{msg}</div>;
+
+  // 1. no job yet: the ways in for this computer
+  if (!job) {
+    const inbox = d.inbox || [];
+    return (<div className="card" style={{ marginTop: 16 }}>{head}{banner}{uploadInput}
+      {inbox.length > 0 && <div style={{ marginBottom: 12 }}><h3>{"Waiting to be imported"}</h3>
+        {inbox.map(x => <div key={x.file} className="row" style={{ flexWrap: "wrap", gap: 6, padding: "6px 0", borderBottom: "1px solid var(--line)" }}>
+          <div style={{ flex: "1 1 220px", minWidth: 0 }}><span className="mono" style={migMono}>{x.file}</span><span className="small muted">{" · " + L.fmtSize(x.size) + " · " + L.fmtTime(x.t)}</span>
+            <div className="small muted">Sent with beammp import{x.from && <span className="mono" data-notr style={migMono}>{" · " + x.from}</span>}</div></div>
+          <button className="btn sm primary" disabled={!!busy} onClick={() => post({ action: "inbox", file: x.file }, "open")}>Open</button>
+          <button className="btn sm danger" disabled={!!busy} onClick={() => post({ action: "delete_inbox", file: x.file }, "del")}>Delete</button>
+        </div>)}</div>}
+      {busy === "upload" ? <p className="muted">Uploading…</p> : busy === "open" || busy === "folder" ? <p className="muted">Reading the server…</p> : null}
+      {d.container ? <div className="row"><button className="btn" disabled={!!busy} onClick={pickFile}>Upload a .zip of the server folder</button></div>
+        : d.platform === "windows" ? (d.lan ? <>
+          <label className="f"><span>{"Folder of your old server"}</span><input type="text" maxLength={400} placeholder={"For example D:\\BeamMP-Server"} value={path} onChange={e => setPath(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && path.trim() && !busy) post({ action: "folder", path: path.trim() }, "folder"); }} /></label>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+            <button className="btn primary" disabled={!!busy || !path.trim()} onClick={() => post({ action: "folder", path: path.trim() }, "folder")}>Look at this folder</button>
+            <button className="btn" disabled={!!busy} onClick={find}>Find servers on this computer</button>
+            <button className="btn" disabled={!!busy} onClick={pickFile}>Upload a .zip instead</button></div>
+          {busy === "find" && <p className="muted">Looking for BeamMP servers…</p>}
+          {found && (found.length ? <div style={{ marginTop: 8 }}>{found.map(x => <div key={x.path} className="row" style={{ flexWrap: "wrap", gap: 6, padding: "6px 0", borderBottom: "1px solid var(--line)" }}>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}><span className="mono" style={migMono}>{x.path}</span>{(x.name || x.port) && <div className="small muted" data-notr>{[x.name, x.port].filter(Boolean).join(" · ")}</div>}</div>
+            <button className="btn sm" disabled={!!busy} onClick={() => { setPath(x.path); setFound(null); post({ action: "folder", path: x.path }, "folder"); }}>Use this one</button></div>)}</div>
+            : <p className="small muted">No BeamMP server folders found. Type the path of the folder that holds ServerConfig.toml.</p>)}
+        </> : <><p className="small">Importing from a folder only works from your home network. Upload a .zip instead.</p>
+          <div className="row"><button className="btn" disabled={!!busy} onClick={pickFile}>Upload a .zip of the server folder</button></div></>)
+        : d.platform === "mac" ? <><p className="small">On your Mac, right-click your server folder in Finder and choose Compress. Then upload the .zip here.</p>
+          <p className="small muted">Your Mac's EasyServer has a 20 GB disk, so it can import a server with up to a few GB of mods.</p>
+          <div className="row"><button className="btn primary" disabled={!!busy} onClick={pickFile}>Upload a .zip of the server folder</button></div></>
+        : <><p className="small">On the server computer, run this command, then press Check again:</p>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6 }}><code className="mono" data-notr style={{ ...migMono, flex: "1 1 220px", padding: "6px 8px", background: "var(--surface-2)", borderRadius: 6 }}>{cmd}</code>
+            <button className="btn sm" onClick={async () => L.toast(await L.copyText(cmd) ? "Copied" : cmd)}>Copy</button></div>
+          <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 8 }}><button className="btn" disabled={!!busy} onClick={() => { setMsg(""); load(); }}>Check again</button>
+            <button className="btn" disabled={!!busy} onClick={pickFile}>Upload a .zip instead</button></div></>}
+    </div>);
+  }
+
+  // 3. Import is working
+  if (MIG_WORKING.includes(state)) {
+    const pct = job.total ? Math.round(100 * job.done / job.total) : 0;
+    return (<div className="card" style={{ marginTop: 16 }}><h2>{"Import a BeamMP server"}</h2>{banner}
+      <p><b>Importing…</b></p>
+      <p className="small">{MIG_STEP[state]}</p>
+      {job.step && job.step !== MIG_STEP[state] && <p className="small muted">{job.step}</p>}
+      {job.total > 0 && <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Import progress"><i style={{ width: pct + "%" }} /></div>}
+      {state === "checking" && <div className="row" style={{ marginTop: 10 }}><button className="btn" disabled={!!busy} onClick={() => post({ action: "cancel", job: job.job }, "cancel")}>Cancel</button></div>}
+    </div>);
+  }
+
+  // 4. finished, stopped or cancelled
+  if (state !== "preview") {
+    const r = job.result || {}, added = r.mods_added || [], blocked = r.mods_blocked || [], kept = r.mods_kept || [], skippedMods = r.mods_skipped || [];
+    const ok = state === "done";
+    return (<div className="card" style={{ marginTop: 16 }}><h2>{"Import a BeamMP server"}</h2>{banner}
+      <div className={"banner " + (ok ? "info" : state === "failed" ? "bad" : "")} style={{ margin: "8px 0" }}><span>
+        <b>{ok ? "Import finished." : state === "failed" ? "The import stopped." : "Import cancelled."}</b>{" "}{state === "failed" ? (job.error !== "The import stopped." && job.error) : ok && r.note}</span></div>
+      {r.server && <p className="small"><span className="mono" data-notr>{r.name}</span></p>}
+      {(r.notes || []).map((n, i) => <p key={i} className="small">{n}</p>)}
+      {r.map_note && <p className="small">{r.map_note}</p>}
+      {r.server && <p className="small">{added.length === 1 ? `Imported ${added.length} mod.` : `Imported ${added.length} mods.`}</p>}
+      {blocked.length > 0 && <><p className="small"><b>{blocked.length === 1 ? `${blocked.length} mod was blocked by the virus check.` : `${blocked.length} mods were blocked by the virus check.`}</b></p>
+        <div style={migWrap}><table><tbody>{blocked.map(b => <tr key={b.name}><td className="mono" data-notr style={migMono}>{b.name}</td><td className="small">{(b.reasons || []).join(" · ")}</td></tr>)}</tbody></table></div></>}
+      {kept.length > 0 && <div style={migWrap}><table><tbody>{kept.map(n => <tr key={n}><td className="mono" data-notr style={migMono}>{n}</td><td className="small muted">already there - yours is kept</td></tr>)}</tbody></table></div>}
+      {skippedMods.length > 0 && <><h3>{"Skipped"}</h3><div style={migWrap}><table><tbody>{skippedMods.map(s => <tr key={s.name}><td className="mono" data-notr style={migMono}>{s.name}</td><td className="small muted">{s.why}</td></tr>)}</tbody></table></div></>}
+      {(r.plugins || []).length > 0 && <><h3>{"Server plugins"}</h3><div style={migWrap}><table><tbody>{r.plugins.map(p => <tr key={p.folder}><td className="mono" data-notr style={migMono}>{p.folder}</td><td className="small">{p.note}</td></tr>)}</tbody></table></div>
+        {r.plugins.some(p => p.ok) && <p className="small muted">Imported plugins arrive turned off. Turn them on under Mods → Server plugins.</p>}</>}
+      {r.undo && <p className="small">How things were before is saved as a backup: <span className="mono" data-notr style={migMono}>{r.undo}</span></p>}
+      <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+        {r.server && r.server !== S().SERVER && <button className="btn primary" onClick={() => L.bridge.switchServer(r.server)}>Manage this server</button>}
+        <button className="btn" disabled={!!busy} onClick={() => post({ action: "cancel", job: job.job }, "close")}>Close</button></div>
+    </div>);
+  }
+
+  // 2. the preview: "This is what will be imported"
+  if (!o) return null;
+  const set = k => e => setO({ ...o, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const others = servers;
+  const into = pv.target !== "new";
+  const retarget = t => post({ action: "target", job: job.job, target: t }, "target");
+  const usable = pv.plugins.filter(p => !p.own && !p.too_big);
+  const tick = f => e => setO({ ...o, plugins: e.target.checked ? [...o.plugins, f] : o.plugins.filter(x => x !== f) });
+  const noRoom = pv.space_needed > pv.space_free;
+  const port = parseInt(o.port, 10);
+  const tname = (servers.find(x => x.id === pv.target) || {}).name || pv.target;
+  // Docker with BEAMMP_AUTH_KEY set in the hosting panel: the import never takes the old key, so there is no tick
+  // and no "this replaces the AuthKey" warning. A key the Docker version saves itself is not encrypted.
+  const panelKey = !!S().SESSION.authkey_from_panel;
+  const apply = async () => {
+    if (!confirm(into ? `Import into "${tname}"? Its settings are replaced. A backup of how it is now is made first.` : `Import "${o.name}" as a new server on port ${port}?`)) return;
+    await post({ action: "apply", job: job.job, target: pv.target, name: o.name, port, settings: true, authkey: !!o.authkey && !panelKey, mods: !!o.mods,
+      plugins: o.plugins, trust: !!o.trust, start: !!o.start }, "apply");
+  };
+  return (<div className="card" style={{ marginTop: 16 }}>{head}{banner}
+    <h3>{"This is what will be imported"}</h3>
+    <p className="small muted"><span className="mono" data-notr style={migMono}>{job.label}</span></p>
+
+    <h3>{"Where to"}</h3>
+    {!d.container && <label className="toggle" style={{ borderBottom: 0 }}><input type="radio" name="mig-target" checked={!into} disabled={!pv.can_new || !!busy} onChange={() => retarget("new")} />
+      <span><b>{"As a new server"}</b>{!pv.can_new && <small>{"You already have 20 servers - that's the limit."}</small>}</span></label>}
+    <label className="toggle" style={{ borderBottom: 0 }}><input type="radio" name="mig-target" checked={into} disabled={!!busy} onChange={() => retarget(pv.target_default !== "new" ? pv.target_default : (others[0] || {}).id || "main")} />
+      <span><b>{"Into the selected server (its settings are replaced - a backup is made first)"}</b></span></label>
+    {into && <label className="f"><select value={pv.target} disabled={!!busy} onChange={e => retarget(e.target.value)} data-notr>{others.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+    {busy === "target" && <p className="muted">Reading the server…</p>}
+
+    <div className="grid g2" style={{ marginTop: 8 }}>
+      <label className="f"><span>Name</span><input type="text" maxLength={60} value={o.name} onChange={set("name")} /></label>
+      <label className="f"><span>Port</span><input type="number" min="1024" max="65535" value={o.port} disabled={!!d.container} onChange={set("port")} />{pv.port_note && <small>{pv.port_note}</small>}</label>
+    </div>
+    {pv.port_busy && port === pv.port && <div className="banner warn" style={{ margin: "4px 0 8px" }}>{`Port ${pv.port} is in use right now - probably by your old server. Stop it before you start this one, or pick another port.`}</div>}
+    {pv.other_running && <div className="banner warn" style={{ margin: "4px 0 8px" }}>Another BeamMP server is running on this computer (not started by EasyServer).</div>}
+
+    <h3>{"Settings that will be taken over"}</h3>
+    {pv.settings.length > 0 && <div style={migWrap}><table><tbody>{pv.settings.map(s => <tr key={s.key}><td className="mono">{s.key}</td><td className="mono" data-notr style={migMono}>{migVal(s.value)}</td></tr>)}</tbody></table></div>}
+    {pv.dropped.length > 0 && <details style={{ marginTop: 6 }}><summary className="small"><b>{"Not taken over"}</b>{" (" + pv.dropped.length + ")"}</summary>
+      <div style={migWrap}><table><tbody>{pv.dropped.map((x, i) => <tr key={i}><td className="mono" style={migMono}>{x.key}</td><td className="small muted">{x.why}</td></tr>)}</tbody></table></div></details>}
+
+    <h3>AuthKey</h3>
+    {panelKey ? <p className="small">{"Your AuthKey is set in the hosting panel."}</p>
+      : pv.authkey ? <><p className="small">{d.container ? "Found - it will be saved." : "Found - it will be saved encrypted."}</p>
+      <label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!o.authkey} onChange={set("authkey")} /><span><b>{"Take over the AuthKey"}</b>
+        <small>{"Don't run your old server with the same AuthKey at the same time - BeamMP refuses one of them."}</small></span></label>
+      {pv.authkey_replaces && <div className="banner warn" style={{ margin: "4px 0 8px" }}>This replaces the AuthKey this server has now. The backup can't bring the old key back.</div>}</>
+      : pv.authkey_unreadable ? <p className="small">There is an AuthKey line, but it couldn't be read (it needs "quotes").</p>
+      : <p className="small">Not found in ServerConfig.toml - add it later under Config → AuthKey.</p>}
+
+    <h3>Mods</h3>
+    <p className="small">{pv.mods.length === 1 ? `${pv.mods.length} mod, ${L.fmtSize(pv.mods_size)}` : `${pv.mods.length} mods, ${L.fmtSize(pv.mods_size)}`}</p>
+    {pv.mods.length > 0 && <><label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!o.mods} onChange={set("mods")} /><span><b>{"Take over the mods"}</b><small>{"Every mod is virus-checked before it is added."}</small></span></label>
+      <div style={migWrap}><table><tbody>{pv.mods.map(m => <tr key={m.name}><td className="mono" data-notr style={migMono}>{m.name}</td><td className="small">{L.fmtSize(m.size)}</td>
+        <td className="small muted">{m.dup ? "already there - yours is kept" : m.note}</td></tr>)}</tbody></table></div></>}
+
+    {pv.plugins.length > 0 && <><h3>{"Server plugins"}</h3>
+      <p className="small">Server plugins run their own code on this computer. Only tick the ones you trust.</p>
+      {pv.plugins.map(p => <label key={p.folder} className="toggle" style={{ borderBottom: 0 }}>
+        <input type="checkbox" checked={o.plugins.includes(p.folder)} disabled={p.own || p.too_big} onChange={tick(p.folder)} />
+        <span><b className="mono" data-notr style={migMono}>{p.folder}</b><small>{`${p.files} files, ${p.lua} Lua files, ${L.fmtSize(p.size)}`}</small>{p.note && <small style={{ display: "block" }}>{p.note}</small>}</span></label>)}
+      {o.plugins.length > 0 && <label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!o.trust} onChange={set("trust")} /><span><b>{"I trust the authors of the plugins I ticked"}</b></span></label>}
+      {usable.length > 0 && <p className="small muted">Imported plugins arrive turned off. Turn them on under Mods → Server plugins.</p>}</>}
+
+    {pv.skipped_count > 0 && <details style={{ marginTop: 10 }}><summary className="small"><b>{"Skipped"}</b>{" · "}{pv.skipped_count === 1 ? `${pv.skipped_count} file skipped` : `${pv.skipped_count} files skipped`}</summary>
+      <div style={migWrap}><table><tbody>{pv.skipped.map((s, i) => <tr key={i}><td className="mono" data-notr style={migMono}>{s.path}</td><td className="small muted">{s.why}</td></tr>)}</tbody></table></div></details>}
+
+    <div className="row" style={{ flexWrap: "wrap", gap: 12, marginTop: 12 }}><span className="small"><b>{"Space needed"}</b>{" " + L.fmtSize(pv.space_needed)}</span><span className="small"><b>Free</b>{" " + L.fmtSize(pv.space_free)}</span></div>
+    {noRoom && <div className="banner bad" style={{ margin: "6px 0" }}>There isn't enough free space on this computer for this import.</div>}
+    <label className="toggle" style={{ borderBottom: 0 }}><input type="checkbox" checked={!!o.start} onChange={set("start")} /><span><b>{"Start it when the import is done"}</b></span></label>
+    <p className="small muted">Your old server folder is not changed.</p>
+    <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+      <button className="btn primary" disabled={!!busy || noRoom || (o.plugins.length > 0 && !o.trust)} onClick={apply}>{busy === "apply" ? "Importing…" : "Import"}</button>
+      <button className="btn" disabled={!!busy} onClick={() => post({ action: "cancel", job: job.job }, "cancel")}>Cancel</button></div>
+  </div>);
+}
+
 export function Servers({ reload }) {
   const [d, err, load] = useApi("/api/servers", reload);
   const main = useRef(null);
@@ -403,8 +616,9 @@ export function Servers({ reload }) {
   return (<div ref={main}>
     <div className="row"><div><h1>Servers</h1><p className="sub">Run several BeamMP servers on this computer. Each has its own port, mods, config, allow-list and limits. The other pages show the server picked in the Server menu.</p></div></div>
     {d.servers.map(x => <ServerCard key={x.id + ":" + reload} x={x} sys={d.system} win={d.platform === "windows"} />)}
-    <AddServer key={"add" + reload} servers={d.servers} />
-    {canSetUpPi() && <AllComputers key={"all" + reload} />}
-    {canSetUpPi() && <RaspberryPi key={"pi" + reload} />}
+    {!S().SESSION.container && <AddServer key={"add" + reload} servers={d.servers} />}
+    {(S().SESSION.role === "owner" || !S().SESSION.role) && <ImportServer key={"imp" + reload} servers={d.servers} />}
+    {canSetUpPi() && !S().SESSION.container && <AllComputers key={"all" + reload} />}
+    {canSetUpPi() && !S().SESSION.container && <RaspberryPi key={"pi" + reload} />}
   </div>);
 }

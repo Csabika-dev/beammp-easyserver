@@ -8,6 +8,7 @@ import { Supporter, Phone, DiscordBot, Integrations, StatusPage, Devices, Users,
 import { Power } from "./power.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
+const CONTAINER_NAME = { docker: "Docker", pterodactyl: "Pterodactyl" };     // product names (footer), not translated
 const NOTIFY = [["crash", "Crashes", "The server crashed or keeps crashing"], ["stopped", "Unexpected stops", "The server stopped without you stopping it"],
   ["update", "Updates", "New BeamMP or EasyServer versions"], ["mod_blocked", "Blocked mods", "A mod failed the virus check"],
   ["player_join", "Player joins", "Every time someone joins (can be a lot)"], ["player_denied", "Refused players", "Someone not on the allow-list tried to join"],
@@ -45,15 +46,15 @@ function PopupButton() {
   return <div className="row" style={{ marginTop: 8 }}><button className="btn sm" onClick={ask}>Show pop-ups on this device</button><span className="small muted">{txt}</span></div>;
 }
 
-/* ---------------- two-step login (owner) */
-function TwoStep({ s, reloadPage }) {
+/* ---------------- two-step login (owner). Also the full-page "Set up two-step login" screen in the Docker version (app.jsx) */
+export function TwoStep({ s, reloadPage }) {
   const [setup, setSetup] = useState(null);
   const begin = async () => { try { setSetup(await L.api("/api/2fa/begin", { method: "POST" })); } catch (e) { L.toast(e.message); } };
   const confirmCode = async () => { try { await L.api("/api/2fa/confirm", { json: { code: val("tfacode") } }); L.toast("Two-step login is on"); reloadPage(); } catch (e) { L.toast(e.message); } };
   const off = async () => { const p = prompt("Enter your password to turn off two-step login"); if (!p) return; try { await L.api("/api/2fa/disable", { json: { password: p } }); L.toast("Two-step login turned off"); reloadPage(); } catch (e) { L.toast(e.message); } };
   return (<div className="card" style={{ marginTop: 16 }}><h2>Two-step login</h2>
     <p className="small muted">Ask for a 6-digit code from an app like Google Authenticator, Microsoft Authenticator or Aegis on every login. Required for access from the internet.</p>
-    <div>{s.totp ? <><span className="pill good"><span className="dot" />On</span> <button className="btn sm danger" style={{ marginLeft: 8 }} onClick={off}>Turn off</button></>
+    <div>{s.totp ? <><span className="pill good"><span className="dot" />On</span> {!S().SESSION.container && <button className="btn sm danger" style={{ marginLeft: 8 }} onClick={off}>Turn off</button>}</>
       : setup ? <><p className="small">Scan this with your authenticator app (Google Authenticator, Microsoft Authenticator, Aegis...):</p><KeyQR r={setup} px={220} label="QR code for the two-step login key" />
         <p className="small muted">Can't scan? In the app choose <b>"Enter a setup key"</b>, account name <b>BeamMP</b>, and type this key:</p>
         <div className="secret">{setup.secret}</div><p className="small muted">On a phone you can also <a href={setup.uri}>tap here</a> to add it directly. Clicking "Set up" again makes a new key - only the one shown here works.</p>
@@ -238,7 +239,7 @@ export function Settings({ reload }) {
     {lv >= 1 && <DiscordBot />}
     {lv >= 1 && <Integrations />}
     {lv >= 2 && owner && <StatusPage />}
-    {lv >= 1 && <Power />}
+    {lv >= 1 && !SESSION.container && <Power />}
     {lv >= 1 && SESSION.role === "owner" && <Users />}
 
     <div className="grid g2">
@@ -253,16 +254,20 @@ export function Settings({ reload }) {
     {lv >= 1 && <Devices tick={pwTick} />}
     {lv >= 1 && <TwoStep s={s} reloadPage={reloadPage} />}
 
-    {lv >= 1 && <div className="card" style={{ marginTop: 16 }}><h2>Access from the internet</h2>
+    {lv >= 1 && SESSION.container && <div className="card" style={{ marginTop: 16 }}><h2>Access from the internet</h2>
+      <p className="small">In the Docker version the dashboard always uses HTTPS and always needs two-step login.</p>
+      {s.cert_fingerprint && <p className="small">Certificate fingerprint (SHA-256): <span className="mono">{s.cert_fingerprint}</span></p>}
+      <p className="small muted">In the Docker version the game server and the dashboard run as the same user. Only install server plugins you trust.</p></div>}
+    {lv >= 1 && !SESSION.container && <div className="card" style={{ marginTop: 16 }}><h2>Access from the internet</h2>
       <p className="small muted">{`Manage the server from anywhere: needs HTTPS, two-step login and a 12+ character password. You also have to forward port ${s.port} (TCP) on your router. Leave this off if you only use the dashboard at home.`}</p>
       <Toggle id="https" on={s.https} title="HTTPS (encrypted connection)">Uses a self-made certificate - your browser shows a warning the first time; check the fingerprint below and continue</Toggle>
       <Toggle id="remote_enabled" on={s.remote_enabled} title="Allow access from the internet">Only with HTTPS + two-step login</Toggle>
       {s.cert_fingerprint && <p className="small">Certificate fingerprint (SHA-256): <span className="mono">{s.cert_fingerprint}</span></p>}
       <button className="btn" onClick={saveRemote}>Apply</button></div>}
 
-    {lv >= 2 && <Relay s={s} reloadPage={reloadPage} />}
+    {lv >= 2 && !SESSION.container && <Relay s={s} reloadPage={reloadPage} />}
     <Backups />
     {lv >= 1 && <ExportImport />}
-    <p className="small muted" style={{ marginTop: 24 }}>{`BeamMP EasyServer ${SESSION.version} · ${s.platform} · not affiliated with the BeamMP team`}</p>
+    <p className="small muted" style={{ marginTop: 24 }}>{`BeamMP EasyServer ${SESSION.version} · ${SESSION.container ? CONTAINER_NAME[SESSION.container] || SESSION.container : s.platform} · not affiliated with the BeamMP team`}</p>
   </div>);
 }

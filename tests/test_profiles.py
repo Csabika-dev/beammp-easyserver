@@ -19,7 +19,7 @@ import test_sec_plugin as SP
 
 FILES = ("profiles.tsv", "profiles.txt", "events.log", "events.log.1", "bans.txt", "badges.tsv", "laptimes.tsv", "tracks.tsv",
          "gamestats.tsv", "seasonstats.tsv", "records.tsv", "drift.tsv", "traps.tsv", "trapspeeds.tsv", "seasons.tsv",
-         "games.txt", "champ.tsv", "champs.tsv", "champfinal.tsv")
+         "games.txt", "champ.tsv", "champs.tsv", "champfinal.tsv", "challenges.tsv", "challenges.tsv.tmp")
 DAY = 86400
 SLUGS = {"alice": "alice23456", "bob": "bobbb23456", "carol": "carol23456", "dave": "daveb23456", "erin": "erinb23456",
          "frank": "frank23456"}
@@ -299,6 +299,122 @@ class Escaping(Base):
             self.assertNotIn("<", k)
         self.assertEqual(D.pt("en", "Place {} of {}", 3, "{}"), "Place 3 of {}")
         self.assertEqual(D.pt("en", "{} badges"), "{} badges".replace("{}", ""))
+
+
+class Challenges(Base):
+    """1.20 WP4: the "Challenges completed: {}" line of a player's page, from the lifetime rows of challenges.tsv."""
+    LINE = "Challenges completed: "
+
+    def chal(self, rows, end=True):
+        out = ["#v\t1", "#day\t2026-12-01\td_km:20:30", "#week\t2026-11-30\tw_wins:2:150"]
+        out += ["\t".join(str(x) for x in r) for r in rows]
+        self.write("challenges.tsv", "\n".join(out + (["#end"] if end else [])) + "\n")
+
+    def page(self, slug):
+        card = self.snap()["by_slug"][slug]
+        return card, D.render_player_page(card, self.inst)
+
+    def test_the_line_only_when_one_was_completed(self):
+        t = D.now()
+        self.played(("Alice", 1), ("Bob", 1))
+        self.pages("Alice", "Bob")
+        self.on()
+        # no file: 0 for everyone, no line, and the page still works
+        for slug in (SLUGS["alice"], SLUGS["bob"]):
+            card, html_ = self.page(slug)
+            self.assertEqual(card["chal"], 0)
+            self.assertNotIn(self.LINE, html_)
+        # Alice completed 7 (her row is written with another case), Bob has a row with 0 and only today's progress
+        self.chal([("ALICE", "t", "all", 7, t), ("Bob", "t", "all", 0, 0), ("Bob", "d", "d_km", 4200, 0)])
+        card, html_ = self.page(SLUGS["alice"])
+        self.assertEqual(card["chal"], 7)
+        self.assertIn('<p style="margin:0">Challenges completed: 7</p>', html_)     # the Games section with only this line
+        self.assertIn("<h2>Games</h2>", html_)
+        self.assertNotIn("Nothing here yet.", html_)
+        card, html_ = self.page(SLUGS["bob"])
+        self.assertEqual(card["chal"], 0)
+        self.assertNotIn(self.LINE, html_)
+        self.assertNotIn("<h2>Games</h2>", html_)
+        self.assertIn("Nothing here yet.", html_)
+        # under the games table when there is one
+        self.write("gamestats.tsv", "Alice\t0\t4\t3\t0\t0\t0\n")
+        _, html_ = self.page(SLUGS["alice"])
+        self.assertIn('</table><p style="margin:8px 0 0">Challenges completed: 7</p>', html_)
+        self.assertEqual(html_.count(self.LINE), 1)
+
+    def test_a_damaged_file_shows_no_line_and_no_error(self):
+        t = D.now()
+        self.played(("Alice", 1))
+        self.pages("Alice")
+        self.on()
+        for broken in (lambda: self.chal([("Alice", "t", "all", 7, t)], end=False),            # no #end line
+                       lambda: self.write("challenges.tsv", "#v\t1\n#day\tsoon\t\n#week\t\t\nAlice\tt\tall\t7\t1\n#end\n"),
+                       lambda: self.write("challenges.tsv", "#v\t1\nAlice\tt\tall\t7\t1\n#" + "x" * D.CHAL_FILE_MAX + "\n#end\n")):
+            broken()
+            card, html_ = self.page(SLUGS["alice"])
+            self.assertEqual(card["chal"], 0)
+            self.assertNotIn(self.LINE, html_)
+            self.assertIn("<h1><bdi>Alice</bdi></h1>", html_)
+        # hostile numbers are never a fraction or an error: read as the plugin reads them (1e999 is the top of the range)
+        for n, want in (("1e999", D.CHAL_N_MAX), ("nan", 0), ("-5", 0), ("0x10", 0), ("7.5", 7),("²", 0), ("inf", 0)):
+            self.chal([("Alice", "t", "all", n, t)])
+            card, html_ = self.page(SLUGS["alice"])
+            self.assertIs(type(card["chal"]), int, n)
+            self.assertEqual(card["chal"], want, n)
+            self.assertEqual(self.LINE in html_, want > 0, n)
+
+    def test_hidden_and_look_alike_players(self):
+        t = D.now()
+        self.played(("Alice", 1), ("Kevin", 1))
+        self.write("profiles.tsv", "alice\tAlice\t%s\ton\t5\nkevin\tKevin\tkevin23456\ton\t5\n" % SLUGS["alice"])
+        # a total under the Kelvin-sign spelling ("Kevin" lower-cases to "kevin" in Python) is another player's
+        self.chal([("Alice", "t", "all", 3, t), ("Kevin", "t", "all", 99, t)])
+        self.on(hidden=["alice"])
+        self.assertNotIn(SLUGS["alice"], self.snap()["by_slug"])
+        self.assertIsNone(D.find_public_profile(SLUGS["alice"]))        # the route answers 404 for it (Http class)
+        card, html_ = self.page("kevin23456")
+        self.assertEqual(card["chal"], 0)
+        self.assertNotIn(self.LINE, html_)
+        self.on()
+        self.assertEqual(self.page(SLUGS["alice"])[0]["chal"], 3)
+
+    def test_names_the_files_cannot_give_back_are_other_players(self):
+        """(review) Rows in the plugin's own order (sorted by its ASCII-lower-case key): a spaced or no-break-spaced
+        spelling and the Kelvin-sign spelling never lend their total to the real player, and never hide his."""
+        t = D.now()
+        self.played(("Alice", 1), ("Bob", 1), ("Kevin", 1))
+        self.write("profiles.tsv", "".join("%s\t%s\t%s\ton\t5\n" % (n.lower(), n, s) for n, s in
+                                           (("Alice", SLUGS["alice"]), ("Bob", SLUGS["bob"]), ("Kevin", "kevin23456"))))
+        self.chal([(" Alice", "t", "all", 50, t), ("Alice", "t", "all", 2, t), ("Alice ", "t", "all", 40, t),
+                   ("Bob ", "t", "all", 30, t), ("Bob ", "t", "all", 20, t),
+                   ("kevin", "t", "all", 5, t), ("Kevin", "t", "all", 99, t)])
+        self.on()
+        self.assertEqual(self.page(SLUGS["alice"])[0]["chal"], 2)
+        card, html_ = self.page(SLUGS["bob"])
+        self.assertEqual(card["chal"], 0)
+        self.assertNotIn(self.LINE, html_)
+        card, html_ = self.page("kevin23456")
+        self.assertEqual(card["chal"], 5)
+        self.assertIn("Challenges completed: 5<", html_)
+
+    def test_one_read_of_the_file_a_snapshot(self):
+        self.played(("Alice", 1), ("Bob", 1))
+        self.pages("Alice", "Bob")
+        self.on()
+        real = D.read_chal
+        with mock.patch.object(D, "read_chal", side_effect=real) as m:
+            self.snap()
+            D.public_profiles(self.inst)                 # from the cache
+        self.assertEqual(m.call_count, 1)
+
+    def test_in_another_language(self):
+        self.played(("Alice", 1))
+        self.pages("Alice")
+        self.chal([("Alice", "t", "all", 12, D.now())])
+        self.on()
+        card = self.snap()["by_slug"][SLUGS["alice"]]
+        with mock.patch.object(D, "public_lang", return_value={"Challenges completed: {}": "Teljesített kihívások: {}"}):
+            self.assertIn("Teljesített kihívások: 12", D.render_player_page(card, self.inst, "hu"))
 
 
 class RateLimit(Base):

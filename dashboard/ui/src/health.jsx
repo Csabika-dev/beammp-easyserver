@@ -10,6 +10,17 @@ const Check = ({ state, children }) => { const k = MARK[state] || MARK.info; ret
 const Msg = ({ text }) => <p className="small muted">{text}</p>;
 const srv = () => encodeURIComponent(L.state().SERVER || "");
 
+/* ---------------- Docker: the host or the panel opens the ports, so this replaces the port forwarding card */
+function PanelPorts() {
+  const [d, setD] = useState(() => cacheGet("/api/overview") ?? null);
+  useEffect(() => { cachedApi("/api/overview").then(setD, () => {}); }, []);
+  const port = d && d.port;
+  return (<div className="card" style={{ marginTop: 16 }}><h2>Port</h2>
+    <p className="small muted">Ports are handled by your hosting panel or Docker.</p>
+    {port ? <p className="small">{`Players join on port ${port}.`}</p> : null}
+  </div>);
+}
+
 /* ---------------- server health report */
 function HealthReport({ tick }) {
   const [st, setSt] = useState(() => ({ h: cacheGet("/api/health") ?? null, reps: cacheGet("/api/health/reports") ?? null, err: "" }));
@@ -142,10 +153,10 @@ function NetworkCheck({ tick }) {
       <button className="btn" onClick={() => load(false)}>Check again</button>
       <button className="btn primary" disabled={deep} onClick={() => load(true)}>{deep ? "Checking…" : "Check server list"}</button></div>
     <div className="grid g3" style={{ marginBottom: 16 }}>
-      <Stat label="Home network address" v={<Ip>{d.lan_ip + ":" + d.port}</Ip>} note="For friends on your Wi-Fi" />
+      {d.lan_ip && <Stat label="Home network address" v={<Ip>{d.lan_ip + ":" + d.port}</Ip>} note="For friends on your Wi-Fi" />}
       {d.relay ? <Stat label="Internet address (relay)" v={<Ip>{d.relay}</Ip>} note="Your home address is hidden" />
         : <Stat label="Internet address" v={d.public_ip ? <Ip>{d.public_ip + ":" + d.port}</Ip> : "unknown"} note="For friends anywhere else" />}
-      <Stat label="Port" v={d.port} mono={false} note={d.relay ? "No router port forward needed" : "Forward TCP + UDP on your router"} />
+      <Stat label="Port" v={d.port} mono={false} note={d.relay ? "No router port forward needed" : L.state().SESSION.container ? "Ports are handled by your hosting panel or Docker." : "Forward TCP + UDP on your router"} />
     </div>
     <div className="card tight">{d.checks.map((c, i) => <Check key={i} state={c.state}><b>{c.name}</b><div className="small muted"><Blur text={c.detail} /></div></Check>)}</div>
     {d.tips.length > 0 && <div className="card" style={{ marginTop: 16 }}><h2>What to do</h2><ul>{d.tips.map((t, i) => <li key={i}><Blur text={t} /></li>)}</ul></div>}
@@ -158,7 +169,7 @@ export function Health({ reload }) {
   return (<>
     <div className="row"><div><h1>Health</h1><p className="sub">Is everything working? What's wrong, and what to do about it.</p></div></div>
     <HealthReport tick={reload} />
-    <PortForward key={reload} onChange={() => setNet(n => n + 1)} />
+    {L.state().SESSION.container ? <PanelPorts key={reload} /> : <PortForward key={reload} onChange={() => setNet(n => n + 1)} />}
     <JoinDoctor />
     <NetworkCheck tick={reload + ":" + net} />
     <Performance key={"p" + reload} />

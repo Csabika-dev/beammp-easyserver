@@ -1,8 +1,8 @@
 // Lap times, player profiles, the performance graphs, the first-time checklist and quick search (Ctrl+K).
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { CardWait, Empty, Toggle, chk, useLoad } from "./ui.jsx";
-import { PLACES } from "./search-places.js";
+import { CardWait, Empty, Head, Toggle, chk, useLoad } from "./ui.jsx";
+import { PLACES, placeShown } from "./search-places.js";
 
 const S = () => L.state();
 
@@ -10,7 +10,9 @@ const S = () => L.state();
 export function LapTimes({ canEdit }) {
   const [d, again, v, err] = useLoad("/api/laps");
   const [open, setOpen] = useState(null);
+  const [pick, setPick] = useState({});         // the class shown on each track's board: {track id: class id}; none = All cars
   if (!d) return <CardWait err={err} retry={again} style={{ marginTop: 16 }} />;
+  const classesOn = !!(d.classes && d.classes.on);
   const save = async body => { try { const r = await L.api("/api/laps", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } };
   const rename = t => { const n = (prompt("New name for " + t.name, t.name) || "").trim(); if (n && n !== t.name) save({ action: "rename", id: t.id, name: n }); };
   const del = t => {
@@ -19,21 +21,32 @@ export function LapTimes({ canEdit }) {
     setOpen(null);
   };
   const here = d.tracks.filter(t => !t.map || t.map === d.map), other = d.tracks.filter(t => t.map && t.map !== d.map);
-  const Board = ({ t }) => <div className="card tight laptrack">
+  const Board = ({ t }) => {
+    // car classes (1.20): All cars plus one button per class with times on this track (lapBoard, below)
+    const { boards, sel, rows, noClass, clearText, removeTitle, removeBody } = lapBoard(t, classesOn, pick[t.id]);
+    const show = id => setPick(o => ({ ...o, [t.id]: id }));
+    return <div className="card tight laptrack">
     <div className="row" style={{ padding: "12px 14px 6px" }}>
       <div><b>{t.name}</b><div className="small muted">{`${t.kind === "sprint" ? "Sprint" : "Loop"} · ${t.checkpoints === 1 ? "1 checkpoint" : `${t.checkpoints} checkpoints`}${t.map ? " · " + t.map : ""} · ${t.drivers === 1 ? "1 driver" : `${t.drivers} drivers`}`}</div></div>
       <span className="spacer" />
       {canEdit && <button className="btn sm ghost" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>Manage</button>}</div>
     {open === t.id && <div className="row" style={{ padding: "0 14px 10px", gap: 6 }}>
       <button className="btn sm" onClick={() => rename(t)}>Rename</button>
-      <button className="btn sm" onClick={() => { if (confirm(`Clear every time on ${t.name}? The track stays.`)) save({ action: "clear", id: t.id }); }}>Clear times</button>
+      <button className="btn sm" onClick={() => { if (confirm(clearText)) save({ action: "clear", id: t.id }); }}>Clear times</button>
       <button className="btn sm danger" onClick={() => del(t)}>Delete track</button></div>}
-    {t.top.length ? <table><tbody>{t.top.map((r, i) => <tr key={r.name}>
+    {boards.length > 0 && <div className="row" role="group" aria-label="Class" style={{ padding: "0 14px 8px", gap: 6 }}>
+      <button className={"btn sm " + (sel ? "ghost" : "primary")} aria-pressed={!sel} onClick={() => show(null)}>{"All cars"}</button>
+      {boards.map(c => <button key={c.id} className={"btn sm " + (sel === c ? "primary" : "ghost")} aria-pressed={sel === c} onClick={() => show(c.id)}>
+        <ClassName id={c.id} name={c.name} />{" · "}<span>{c.drivers === 1 ? "1 driver" : `${c.drivers} drivers`}</span></button>)}</div>}
+    {noClass && <p className="small muted" style={{ padding: "0 14px 6px", margin: 0 }}>{"No class times on this track yet."}</p>}
+    {rows.length ? <table><tbody>{rows.map((r, i) => <tr key={r.name}>
       <td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td><td className="num mono">{r.time}</td>
       <td className="small muted">{r.car}</td>
-      {canEdit && open === t.id && <td className="num"><button className="btn sm ghost" title="Remove this time" onClick={() => save({ action: "remove_time", id: t.id, name: r.name })}>Remove</button></td>}</tr>)}</tbody></table>
+      {canEdit && open === t.id && <td className="num"><button className="btn sm ghost" title={removeTitle}
+        onClick={() => save(removeBody(r))}>Remove</button></td>}</tr>)}</tbody></table>
       : <p className="small muted" style={{ padding: "0 14px 12px", margin: 0 }}>No times yet - cross the start line to set one.</p>}
   </div>;
+  };
   return (<div className="card" style={{ marginTop: 16 }} key={v}>
     <div className="row"><h2 style={{ margin: 0 }}>Lap times</h2><span className="spacer" />
       <span className={"pill " + (d.on ? "good" : "")}><span className="dot" />{d.on ? "On" : "Off"}</span></div>
@@ -62,6 +75,200 @@ export function LapTimes({ canEdit }) {
   </div>);
 }
 
+/* ================================================================== car classes (Games page, under Lap times) */
+// ---- plain logic, no JSX: tests/test_classes.py runs everything from here to "end of the plain logic" in node
+// The built-in classes (dashboard.py CLASS_BUILTIN): their names are literals here so they are found for translation.
+// An owner's own class is shown as written (data-notr), never translated.
+export const CLASS_NAMES = { street: "Everyday cars", sport: "Sports cars", super: "Supercars", classic: "Muscle and classics",
+  offroad: "Trucks and off-road", heavy: "Vans, buses and lorries", open: "Open (other cars)" };
+const CLASS_ID_RE = /^[a-z][a-z0-9]{1,11}$/;                          // dashboard.py CLASS_ID_RE
+const CLASS_RESERVED = ["all", "help", "class", "classes", "mine"];
+const CLASS_MAX_OWN = 5, CLASS_MAX_OVER = 500;
+const nameKey = n => String(n || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// One track's board on the Lap times card: All cars, or the picked class while classes are on and it has times here.
+function lapBoard(t, classesOn, pickId) {
+  const boards = classesOn && t.classes ? t.classes : [];
+  const sel = boards.find(c => c.id === pickId) || null;
+  return {
+    boards, sel, rows: sel ? sel.top : t.top,
+    noClass: classesOn && t.top.length > 0 && !boards.length,
+    clearText: classesOn ? `Clear every time on ${t.name}, in all classes too? The track stays.` : `Clear every time on ${t.name}? The track stays.`,
+    // All cars: the time goes from every board of the track (spec D12); a class view: only from that class's board
+    removeTitle: classesOn && !sel ? "Removes this time from every board of this track." : "Remove this time",
+    removeBody: r => sel ? { action: "remove_time", id: t.id, name: r.name, cls: sel.id } : { action: "remove_time", id: t.id, name: r.name },
+  };
+}
+
+// The profile history line of a "lap" event: an overall record wins over a class record
+function lapHist(h) {
+  return h.record ? `Track record on ${h.track}: ${h.time}`
+    : h.crec ? `${h.class} record on ${h.track}: ${h.time}` : `Personal best on ${h.track}: ${h.time}`;
+}
+
+// Which class each car is in with these settings: the dashboard's class_of_model (a move to a class that is on,
+// else the built-in table if that class is on, else Open). {class id: [models]}
+function carsByClass(classes, over, d) {
+  const on = new Set(classes.filter(c => c.on).map(c => c.id)), by = {};
+  const models = [...d.stock.map(c => c.jbm), ...d.mods.map(c => c.jbm), ...Object.keys(over)];
+  const base = Object.fromEntries(d.stock.map(c => [c.jbm, c.base]));
+  for (const m of [...new Set(models)]) {
+    let c = hasOwn(base, m) && on.has(base[m]) ? base[m] : null;
+    if (hasOwn(over, m) && on.has(over[m])) c = over[m];
+    (by[c || "open"] = by[c || "open"] || []).push(m);
+  }
+  return by;
+}
+
+// The saved settings the admin's editor starts from; the editor is drawn again only when they change
+const classesKey = d => JSON.stringify([d.on, d.classes, d.over]);
+
+// The editor's changes. st = { classes, over, to }; each change returns the new st, or { error } with the server's
+// own text. The server checks all of this again (and more: look-alike letters); these are only the quick answers.
+// saved = the classes as saved: a saved class removed here keeps its id taken until Save, because adding the id
+// again would hand the new class the old one's times, which the Remove question said are deleted.
+function editClasses(st, op, a, b, saved) {
+  const { classes, over } = st;
+  const clean = n => String(n || "").trim().replace(/\s+/g, " ");
+  const nameErr = (n, self) => {
+    if (!n) return "Give the class a name";
+    const k = nameKey(n);
+    if (n.length > 24 || k === "track" || k === "all cars" || Object.values(CLASS_NAMES).some(x => nameKey(x) === k)
+        || classes.some(c => c.id !== self && nameKey(c.name) === k)) return "That class name is taken or not allowed";
+    return null;
+  };
+  switch (op) {
+    case "add": {
+      const id = String(a || "").trim().toLowerCase(), name = clean(b);
+      if (classes.filter(c => !c.builtin).length >= CLASS_MAX_OWN) return { error: "Too many classes - 5 of your own at most" };
+      if (!CLASS_ID_RE.test(id) || CLASS_RESERVED.includes(id) || classes.some(c => c.id === id) || saved.some(c => c.id === id))
+        return { error: "That class id is taken or not allowed" };
+      const err = nameErr(name, null);
+      return err ? { error: err } : { ...st, classes: [...classes, { id, name, builtin: false, on: true }] };
+    }
+    case "rename": {
+      const name = clean(b), c = classes.find(x => x.id === a && !x.builtin);
+      if (!c || name === c.name) return st;
+      const err = nameErr(name, a);
+      return err ? { error: err } : { ...st, classes: classes.map(x => x.id === a ? { ...x, name } : x) };
+    }
+    case "remove": {        // an own class; its moved cars go with it (the server refuses a move to a class that's gone)
+      const left = classes.filter(x => x.id !== a || x.builtin);
+      return { classes: left, over: Object.fromEntries(Object.entries(over).filter(([, id]) => id !== a)), to: st.to === a ? left[0].id : st.to };
+    }
+    case "flip":            // a built-in class on or off; Open stays on
+      return { ...st, classes: classes.map(x => x.id === a && x.builtin && x.id !== "open" ? { ...x, on: !!b } : x) };
+    case "move": {
+      if (!a || !classes.some(c => c.id === b)) return st;
+      if (!hasOwn(over, a) && Object.keys(over).length >= CLASS_MAX_OVER) return { error: "Too many cars moved - 500 at most" };
+      return { ...st, over: { ...over, [a]: b } };
+    }
+    case "unmove": { const o = { ...over }; delete o[a]; return { ...st, over: o }; }
+    default: return st;
+  }
+}
+// ---- end of the plain logic
+
+export const ClassName = ({ id, name }) => CLASS_NAMES[id] ? <span>{CLASS_NAMES[id]}</span> : <span data-notr>{name}</span>;
+
+// The class list: name and id, the cars in it, and (for an admin) the switch, Rename and Remove.
+function ClassRows({ classes, by, edit }) {
+  return (<div className="card tight" style={{ marginTop: 10, overflowX: "auto" }}><table><thead><tr>
+    <th>{"Class"}</th><th>{"Cars"}</th></tr></thead><tbody>
+    {/* two columns only, the admin's controls under the name, so the car list keeps its width on a phone */}
+    {classes.map(c => <tr key={c.id}>
+      <td style={{ verticalAlign: "top", width: "38%" }}><b className={c.on ? "" : "muted"}><ClassName id={c.id} name={c.name} /></b>
+        <div className="small muted"><span className="mono">{c.id}</span>{!c.on && <>{" · "}<span>{"Off"}</span></>}</div>
+        {edit && <div style={{ marginTop: 4 }}>{edit(c)}</div>}</td>
+      <td className="small muted" data-notr style={{ overflowWrap: "break-word", verticalAlign: "top" }}>{(by[c.id] || []).join(", ") || "-"}</td></tr>)}</tbody></table></div>);
+}
+
+// The admin's editor. Drawn again only when the saved settings change, so a reload doesn't throw away typing.
+function ClassEditor({ d, changed }) {
+  const [st, setSt] = useState(() => ({ classes: d.classes.map(c => ({ id: c.id, name: c.name, builtin: c.builtin, on: c.on })), over: { ...d.over }, to: d.classes[0].id }));
+  const { classes, over, to } = st;
+  const [nid, setNid] = useState(""), [nname, setNname] = useState("");
+  const cars = [...d.stock.map(c => ({ jbm: c.jbm, label: c.jbm })), ...d.mods.map(c => ({ jbm: c.jbm, label: c.name + " (" + c.mod + ")" }))];
+  const [car, setCar] = useState(cars.length ? cars[0].jbm : "");
+  const [busy, setBusy] = useState(false);
+  const own = classes.filter(c => !c.builtin);
+  const by = carsByClass(classes, over, d);
+  const ed = (op, a, b) => {
+    const r = editClasses(st, op, a, b, d.classes);
+    if (r.error) { L.toast(r.error, 6000); return false; }
+    setSt(r);
+    return true;
+  };
+  const add = () => { if (ed("add", nid, nname)) { setNid(""); setNname(""); } };
+  const rename = c => { const n = prompt("Class name", c.name); if (n !== null) ed("rename", c.id, n); };
+  // a saved class loses its times when the settings are saved: ask first
+  const remove = c => { if (d.classes.some(x => x.id === c.id) && !confirm(`Remove the class ${c.name}? Its times are deleted.`)) return; ed("remove", c.id); };
+  const save = async () => {
+    const body = { action: "save", on: chk("cc_on"), classes: classes.map(c => ({ id: c.id, name: c.name, on: c.on })), over };
+    setBusy(true);
+    try { const r = await L.api("/api/laps/classes", { json: body }); L.toast(r.note, 8000); changed(); }
+    catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const label = id => { const c = classes.find(x => x.id === id); return c ? <ClassName id={c.id} name={c.name} /> : <span className="mono">{id}</span>; };
+  return (<div>
+    <Toggle id="cc_on" on={d.on} title="Lap boards per car class">{"A lap only counts if it's driven in the same car from start to finish."}</Toggle>
+    <ClassRows classes={classes} by={by} edit={c => c.builtin
+      ? (c.id === "open" ? null : <label className="small" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <input type="checkbox" checked={c.on} onChange={e => ed("flip", c.id, e.target.checked)} aria-label={CLASS_NAMES[c.id]} />{"On"}</label>)
+      : <div className="row" style={{ gap: 4 }}><button className="btn sm ghost" onClick={() => rename(c)}>{"Rename"}</button>
+        <button className="btn sm ghost" onClick={() => remove(c)}>{"Remove"}</button></div>} />
+    <h3 className="ph">{"Add a class"}</h3>
+    <div className="grid g2" style={{ gap: 10 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Class id (what players type)"}</span>
+        <input type="text" value={nid} maxLength={12} autoCapitalize="none" spellCheck={false} placeholder="covet" data-notr onChange={e => setNid(e.target.value)} /></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Class name"}</span>
+        <input type="text" value={nname} maxLength={24} placeholder="Spec Covet" data-notr onChange={e => setNname(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") add(); }} /></label></div>
+    <div className="row" style={{ marginTop: 6 }}><span className="spacer" />
+      <button className="btn sm" disabled={own.length >= CLASS_MAX_OWN} onClick={add}>{"Add"}</button></div>
+    <h3 className="ph">{"Move a car"}</h3>
+    {cars.length > 0 && <div className="grid g2" style={{ gap: 10 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Car"}</span>
+        <select value={car} data-notr onChange={e => setCar(e.target.value)}>{cars.map(c => <option key={c.jbm} value={c.jbm}>{c.label}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Class"}</span>
+        <select value={to} onChange={e => setSt({ ...st, to: e.target.value })}>{classes.map(c => <option key={c.id} value={c.id} data-notr={CLASS_NAMES[c.id] ? undefined : ""}>
+          {CLASS_NAMES[c.id] || c.name}</option>)}</select></label></div>}
+    <div className="row" style={{ marginTop: 6 }}><span className="spacer" /><button className="btn sm" disabled={!car} onClick={() => ed("move", car, to)}>{"Move"}</button></div>
+    {Object.keys(over).length > 0 && <div className="small" style={{ marginTop: 6 }}><b>{"Moved cars"}</b>
+      {Object.keys(over).sort().map(m => <div key={m} className="row" style={{ gap: 6 }}><span className="mono">{m}</span><span aria-hidden="true">{"→"}</span>{label(over[m])}
+        <span className="spacer" /><button className="btn sm ghost" onClick={() => ed("unmove", m)}>{"Remove"}</button></div>)}</div>}
+    <div className="row" style={{ marginTop: 10 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+export function CarClasses({ canEdit, onChange }) {
+  const [d, again, , err] = useLoad("/api/laps/classes");
+  const [busy, setBusy] = useState(false);
+  if (!d) return <CardWait err={err} retry={again} style={{ marginTop: 16 }} />;
+  const changed = () => { again(); onChange && onChange(); };
+  const fill = async () => {
+    setBusy(true);
+    try { const r = await L.api("/api/laps/classes", { json: { action: "fill" } }); L.toast(r.note, 8000); changed(); }
+    catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  return (<div className="card" style={{ marginTop: 16 }}>
+    <Head title="Car classes" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Each track gets a board per car class next to the All cars board. Players see them with /laps followed by the track and the class."}</p>
+    <p className="small muted">{"Classes go by car model. Two cars of the same model can still have very different engines and parts."}{" "}
+      {"Mod cars and cars the server can't tell go in Open."}{" "}{"/class looks at the player's first car."}</p>
+    {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit ? <ClassEditor key={classesKey(d)} d={d} changed={changed} />
+      : <><ClassRows classes={d.classes} by={carsByClass(d.classes, d.over, d)} />
+        {Object.keys(d.over).length > 0 && <div className="small" style={{ marginTop: 6 }}><b>{"Moved cars"}</b>
+          {Object.keys(d.over).sort().map(m => { const c = d.classes.find(x => x.id === d.over[m]);
+            return <div key={m}><span className="mono">{m}</span>{" → "}{c ? <ClassName id={c.id} name={c.name} /> : <span className="mono">{d.over[m]}</span>}</div>; })}</div>}</>}
+    {canEdit && d.can_fill && <div style={{ marginTop: 12 }}>
+      <button className="btn sm" disabled={busy} onClick={fill}>{"Fill classes from old times"}</button>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Copies each player's old best lap into the class of the car they drove. Names that look like guest names are skipped; old times don't say for sure who was a guest."}</p></div>}
+  </div>);
+}
+
 /* ================================================================== player profiles */
 // Any player name on the Players page opens their profile (for people who may moderate).
 const PROFILE = { open: null };
@@ -76,6 +283,58 @@ function canSeeProfiles() {
   return (r ? r.role : S().SESSION.role) !== "viewer";
 }
 
+// A daily or weekly challenge's name, from its kind and target (the kinds of CHAL_CAT in dashboard.py).
+// One whole sentence per kind and count, so each one can be translated as it is.
+export const chalTitle = (kind, n) => {
+  switch (kind) {
+    case "km": return `Drive ${n} km`;
+    case "races": return n === 1 ? "Finish a race" : `Finish ${n} races`;
+    case "wins": return n === 1 ? "Win a race" : `Win ${n} races`;
+    case "party": return n === 1 ? "Play a party game" : `Play ${n} party games`;
+    case "derby": return n === 1 ? "Finish a demolition derby" : `Finish ${n} demolition derbies`;
+    case "cnr": return n === 1 ? "Play a round of cops and robbers" : `Play ${n} rounds of cops and robbers`;
+    case "tracks": return `Finish races on ${n} different tracks`;
+    case "partywin": return n === 1 ? "Win a party game" : `Win ${n} party games`;
+    case "busts": return n === 1 ? "Bust a robber" : `Bust ${n} robbers`;
+    default: return kind || "?";
+  }
+};
+
+const chalHist = h => {
+  const title = chalTitle(h.kind, h.goal);
+  if (h.reward > 0) return h.period === "w" ? `Completed a weekly challenge: ${title} (+${h.reward} credits)` : `Completed a daily challenge: ${title} (+${h.reward} credits)`;
+  return h.period === "w" ? `Completed a weekly challenge: ${title}` : `Completed a daily challenge: ${title}`;
+};
+
+// "Today: 1 of 2 done · This week: 0 of 2 done", only when some current challenge has progress. A period with no
+// challenges (nothing picked: the games they need are off, or the server was off since midnight) is left out
+// rather than shown as "0 of 0 done"; each case is a whole sentence for the translators.
+const chalNow = c => {
+  const all = [...c.day, ...c.week];
+  if (!all.some(x => x.progress > 0 || x.done)) return null;
+  const n = list => list.filter(x => x.done).length;
+  if (!c.week.length) return `Today: ${n(c.day)} of ${c.day.length} done`;
+  if (!c.day.length) return `This week: ${n(c.week)} of ${c.week.length} done`;
+  return `Today: ${n(c.day)} of ${c.day.length} done · This week: ${n(c.week)} of ${c.week.length} done`;
+};
+
+// The 15 name colours players can buy (BeamMP's ^1-^f; dashboard.py LOOK_COLOURS, the plugin's G.looks.COLOURS).
+// The names are literals here so they are found for translation, with a capital letter because tools/i18n.py
+// takes a lower-case single word ("teal") for code and never offers it to the translators.
+export const LOOK_NAMES = { 1: "Dark blue", 2: "Dark green", 3: "Teal", 4: "Dark red", 5: "Purple", 6: "Orange", 7: "Grey",
+  8: "Dark grey", 9: "Blue", a: "Green", b: "Aqua", c: "Red", d: "Pink", e: "Yellow", f: "White" };
+export const lookName = c => LOOK_NAMES[c] || String(c || "?");
+
+// "Owns 2 titles and 1 name colour": one whole sentence for each singular/plural pair, and for only titles or
+// only colours (never "0 titles and 2 name colours")
+const ownsLooks = (n, m) => !m ? (n === 1 ? "Owns 1 title" : `Owns ${n} titles`)
+  : !n ? (m === 1 ? "Owns 1 name colour" : `Owns ${m} name colours`)
+  : n === 1 ? (m === 1 ? "Owns 1 title and 1 name colour" : `Owns 1 title and ${m} name colours`)
+  : (m === 1 ? `Owns ${n} titles and 1 name colour` : `Owns ${n} titles and ${m} name colours`);
+// what a player wears, each part its own text so each sentence is translated on its own
+const WornLooks = ({ lk }) => <div>{lk.title && <span>{`Title: ${"[" + lk.title + "]"}`}</span>}{lk.title && lk.colour && " · "}
+  {lk.colour && <span>{`Name colour: ${lookName(lk.colour)}`}</span>}</div>;
+
 const evText = h => {
   const by = h.by ? ` by ${h.by}` : "";
   switch (h.ev) {
@@ -89,12 +348,15 @@ const evText = h => {
     case "vehspam": return "Spawned cars too fast";
     case "refused": return h.why === "banned" ? "Tried to join while banned" : h.why === "maintenance" ? "Tried to join during maintenance" : "Wasn't let in";
     case "denied": return "Not on the allow-list";
-    case "lap": return h.record ? `Track record on ${h.track}: ${h.time}` : `Personal best on ${h.track}: ${h.time}`;
+    case "lap": return lapHist(h);
     case "racepos": return `Race on ${h.track}: P${h.pos} of ${h.of}${h.time ? " in " + h.time : ""}`;
     case "bust": return h.me === "cop" ? `Busted ${h.robber} (cops and robbers)` : `Busted by ${h.cop} (cops and robbers)`;
     case "badge": return `Earned the badge ${h.title || ""}`;
     case "trap": return `Speed trap record at ${h.trap}: ${Math.round(h.kmh || 0)} km/h`;
     case "buy": return `Bought ${h.jbm} for ${h.price} credits`;
+    case "chal": return chalHist(h);
+    case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
+      : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;
     case "moneyop": {
       const who = h.by || "dashboard";
       switch (h.op) {
@@ -104,6 +366,10 @@ const evText = h => {
         case "uncar": return `${who} removed ${h.text}`;
         case "move": return `${who} moved the credits and cars to ${h.text}`;
         case "forget": return `${who} deleted the credits and unlocked cars`;
+        case "title": return `${who} gave the title ${"[" + h.text + "]"}`;
+        case "untitle": return `${who} removed the title ${"[" + h.text + "]"}`;
+        case "colour": return `${who} gave the name colour ${lookName(h.text)}`;
+        case "uncolour": return `${who} removed the name colour ${lookName(h.text)}`;
         default: return h.ev;
       }
     }
@@ -164,21 +430,29 @@ function Profile({ name, close, onBan }) {
             <button className="btn sm" onClick={() => act({ action: "kick", name: p.name, minutes: 10 })}>Kick</button></>}
           {p.public && <button className="btn sm" onClick={() => hidePage(!p.public.hidden)}>{p.public.hidden ? "Show public page" : "Hide public page"}</button>}
           {!p.ban && onBan && <button className="btn sm danger" onClick={() => { close(); onBan(p.name); }}>Ban…</button>}</div>
-        {(p.laps.length > 0 || p.records) && <><h3 className="ph">Driving</h3>
+        {(p.laps.length > 0 || (p.class_laps || []).length > 0 || p.records) && <><h3 className="ph">Driving</h3>
           <div className="small">{p.laps.map(l => <div key={l.track}>{`${l.track}: `}<span className="mono">{l.time}</span>{` · P${l.pos} of ${l.of}${l.car ? " · " + l.car : ""}`}</div>)}
+            {(p.class_laps || []).length > 0 && <div style={{ marginTop: 4 }}><b>{"By class"}</b>
+              {/* the track and an own class's name as written; a built-in class's name and the place translated */}
+              {p.class_laps.map(l => <div key={l.track + "/" + l.cls}><span data-notr>{l.track}</span>{", "}<ClassName id={l.cls} name={l.class} />{": "}
+                <span className="mono">{l.time}</span>{` · P${l.pos} of ${l.of}`}</div>)}</div>}
             {p.records && <div className="muted">{`Top speed ${p.records.speed} km/h · ${p.records.dist} km driven`}</div>}</div></>}
-        {((p.games && (p.games.all || p.games.badges.length > 0)) || p.champ) && <><h3 className="ph">Games</h3>
+        {((p.games && (p.games.all || p.games.badges.length > 0)) || p.champ || p.challenges) && <><h3 className="ph">Games</h3>
           <div className="small">{p.champ && <div>{`Championship: place ${p.champ.pos} of ${p.champ.of}, ${p.champ.points} points`}
             <span className="muted" data-notr>{" · " + p.champ.name}</span></div>}
             {p.games && p.games.all && <div>{[`${p.games.all.races === 1 ? "1 race" : p.games.all.races + " races"}, ${p.games.all.wins === 1 ? "1 win" : p.games.all.wins + " wins"}`,
             p.games.all.cnr ? `${p.games.all.cnr === 1 ? "1 game" : p.games.all.cnr + " games"} of cops and robbers: ${p.games.all.busts} busts, ${p.games.all.escapes} getaways` : null,
             `${p.games.all.laps === 1 ? "1 timed lap" : p.games.all.laps + " timed laps"}`].filter(Boolean).join(" · ")}</div>}
-            {p.games && p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}</div></>}
+            {p.games && p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}
+            {p.challenges && <div>{`Challenges: ${p.challenges.total} completed`}</div>}
+            {p.challenges && chalNow(p.challenges) && <div className="muted">{chalNow(p.challenges)}</div>}</div></>}
         {p.money && <><h3 className="ph">Money</h3>
           <div className="small"><div>{`${p.money.balance === 1 ? "1 credit" : `${p.money.balance.toLocaleString()} credits`}`}{" · "}
             {p.money.cars === 1 ? "1 car unlocked" : `${p.money.cars} cars unlocked`}</div>
             {/* starting credits count as given by the owner, as in the plugin's wallet */}
-            <div className="muted">{`Earned ${p.money.from_play.toLocaleString()} from driving and ${p.money.from_games.toLocaleString()} from games, got ${p.money.from_owner.toLocaleString()} from admins and starting credits, spent ${p.money.spent.toLocaleString()}.`}</div></div></>}
+            <div className="muted">{`Earned ${p.money.from_play.toLocaleString()} from driving and ${p.money.from_games.toLocaleString()} from games, got ${p.money.from_owner.toLocaleString()} from admins and starting credits, spent ${p.money.spent.toLocaleString()}.`}</div>
+            {p.money.looks && (p.money.looks.title || p.money.looks.colour) && <WornLooks lk={p.money.looks} />}
+            {p.money.looks && (p.money.looks.titles > 0 || p.money.looks.colours > 0) && <div className="muted">{ownsLooks(p.money.looks.titles, p.money.looks.colours)}</div>}</div></>}
         <h3 className="ph">Notes <span className="small muted" style={{ fontWeight: 400 }}>only your team sees these</span></h3>
         <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}><input type="text" maxLength={500} placeholder="Warned about ramming at spawn…" value={note}
           onChange={e => setNote(e.target.value)} onKeyDown={e => { if (e.key === "Enter") addNote(); }} /><button className="btn sm primary" onClick={addNote}>Add</button></div>
@@ -316,7 +590,7 @@ export function QuickSearch() {
   const allowed = new Set(L.myTabs().map(t => t[0]));
   const hits = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = PLACES.filter(p => allowed.has(p[0])).map(p => {
+    const list = PLACES.filter(p => allowed.has(p[0]) && placeShown(p, S().SESSION.container)).map(p => {
       const label = L.tr ? L.tr(p[1]) : p[1];
       const name = (label + " " + p[1]).toLowerCase(), more = p[2].toLowerCase();
       const at = (txt, w) => (" " + txt).includes(" " + w);       // a word that starts with what was typed

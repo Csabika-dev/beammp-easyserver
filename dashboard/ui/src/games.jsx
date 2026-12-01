@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { useApi } from "./pages.jsx";
 import { CardWait, Empty, Head, PageWait, Toggle, Warn, chk, useLoad } from "./ui.jsx";
-import { LapTimes, ProfileHost, Who } from "./extras.jsx";
+import { CarClasses, LapTimes, ProfileHost, Who, chalTitle, LOOK_NAMES, lookName } from "./extras.jsx";
 import { canModerate } from "./players.jsx";
+import { BMP_COLORS } from "./config.jsx";
+import { Modal } from "./mods.jsx";
 
 const S = () => L.state();
 export function canEditGames() {
@@ -511,7 +513,7 @@ function Traps({ d, canEdit, again }) {
 
 const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win: "🥇", race_5: "🏆", sheriff: "⭐", getaway: "💨", speed_demon: "📸",
   flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑",
-  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖" };
+  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖", chal_10: "🎯", chal_50: "📅" };
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
@@ -580,13 +582,170 @@ function MoneyPrices({ d, again }) {
   </>);
 }
 
+/* ---------------- titles and name colours (1.20) */
+// The 15 colours in BeamMP's order (the plugin's G.looks.ORDER); no ^0 black.
+const LOOK_ORDER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+const LOOK_EXAMPLES = [["Drifter", 500], ["Racer", 500], ["Cruiser", 300], ["Night rider", 800], ["Legend", 5000]];
+const ownsText = n => n === 1 ? "1 player owns it" : `${n} players own it`;
+const titlesForSale = n => n === 1 ? "1 title for sale" : `${n} titles for sale`;
+const coloursForSale = n => n === 1 ? "1 colour for sale" : `${n} colours for sale`;
+const removeOwnedText = n => n === 1 ? "1 player owns this title. They keep it, but it won't show until you add it back."
+  : `${n} players own this title. They keep it, but it won't show until you add it back.`;
+// a colour as BeamMP draws it in the server list (white gets a border so it shows on a light page)
+const Swatch = ({ c }) => <span aria-hidden="true" style={{ display: "inline-block", width: 14, height: 14, borderRadius: 4, verticalAlign: "-2px",
+  marginRight: 6, background: BMP_COLORS[c], border: "1px solid var(--line)" }} />;
+// the list can be filled in while the switch "Sell titles and name colours" is off: the card says so
+const LOOKS_OFF = "Titles and name colours are switched off, so nobody sees or buys them.";
+// a price box's text -> null (not for sale), a number, or undefined (not a valid price)
+const lookPrice = (t, max) => {
+  t = (t || "").trim();
+  if (!t || /^0+$/.test(t)) return null;
+  return /^\d{1,7}$/.test(t) && Number(t) >= 1 && Number(t) <= max ? Number(t) : undefined;
+};
+
+// The title list and the colour prices (money.txt title= and colour= lines). Admins edit them; everyone else who
+// can see the card sees the list, the prices and how many players own each one (never who: /api/money is viewer-level).
+function MoneyLooks({ d, canEdit, again }) {
+  const saved = d.cfg.titles || [], owned = k => (d.looks_owned || {})[k] || 0;
+  if (!canEdit) {
+    // read-only: the titles that can show, and the colours that are for sale
+    const shown = saved.filter(t => !t.problem), sold = LOOK_ORDER.filter(c => d.cfg.colours[c] > 0);
+    return (<>{d.on && !d.cfg.looks && <p className="small muted" style={{ margin: "8px 0 0" }}>{LOOKS_OFF}</p>}
+      <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
+      {shown.map(t => <tr key={t.id}><td><span data-notr>{`[${t.text}]`}</span><div className="small muted">{ownsText(owned("title:" + t.id))}</div></td>
+        <td className="num small">{t.price ? `${t.price.toLocaleString()} credits` : "Not for sale"}</td></tr>)}
+      {sold.map(c => <tr key={c}><td><Swatch c={c} />{lookName(c)}<div className="small muted">{ownsText(owned("colour:" + c))}</div></td>
+        <td className="num small">{`${d.cfg.colours[c].toLocaleString()} credits`}</td></tr>)}
+      {!shown.length && !sold.length && <tr><td className="small muted">{"No titles are for sale here."}</td></tr>}</tbody></table></div></>);
+  }
+  // Two editors, each drawn again only when its own saved part changes: saving the colours must not throw away
+  // titles that are being typed (and the other way round).
+  return (<>
+    <p className="small muted" style={{ margin: "8px 0" }}>{"Titles are 2 to 16 letters, digits or spaces. Staff words like admin or moderator, and words from your chat filter, aren't allowed."}</p>
+    {!d.on && <p className="small" style={{ margin: "0 0 8px", color: "var(--warn-ink)" }}>{"Credits are off, so nobody sees titles or colours."}</p>}
+    {d.on && !d.cfg.looks && <p className="small" style={{ margin: "0 0 8px", color: "var(--warn-ink)" }}>{LOOKS_OFF}</p>}
+    <LookTitles key={JSON.stringify(saved)} d={d} owned={owned} again={again} />
+    <LookColours key={JSON.stringify(d.cfg.colours)} d={d} owned={owned} again={again} />
+  </>);
+}
+
+// POST /api/money with one part of the settings (the titles or the colours)
+async function saveMoneyPart(body, setBusy, again) {
+  setBusy(true);
+  try { const r = await L.api("/api/money", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+}
+
+function LookTitles({ d, owned, again }) {
+  const saved = d.cfg.titles || [], max = d.limits.price[1];
+  const seq = useRef(0);
+  const [rows, setRows] = useState(() => saved.map(t => ({ k: t.id, id: t.id, text: t.text, price: priceText(t.price), problem: t.problem })));
+  const [busy, setBusy] = useState(false);
+  const titlesChanged = JSON.stringify(rows.map(r => [r.id || "", r.text.trim(), lookPrice(r.price, max)]))
+    !== JSON.stringify(saved.map(t => [t.id, t.text, t.price || null]));
+  const set = (k, field, v) => setRows(rs => rs.map(r => r.k === k ? { ...r, [field]: v } : r));
+  const add = (text = "", price = "") => { seq.current += 1; return { k: "new" + seq.current, text, price: String(price), problem: null }; };
+  const remove = r => {
+    const n = r.id ? owned("title:" + r.id) : 0;
+    if (n > 0 && !confirm(removeOwnedText(n))) return;
+    setRows(rs => rs.filter(x => x.k !== r.k));
+  };
+  const examples = () => setRows(rs => {
+    const have = new Set(rs.map(r => r.text.trim().toLowerCase()));
+    const more = LOOK_EXAMPLES.filter(([t]) => !have.has(t.toLowerCase())).map(([t, p]) => add(t, p));
+    return [...rs, ...more].slice(0, d.limits.titles);
+  });
+  const saveTitles = () => {
+    const titles = [];
+    for (const r of rows) {
+      const price = lookPrice(r.price, max);
+      if (price === undefined) {
+        L.toast("The price must be a number from 1 to 1000000", 6000);
+        const el = document.getElementById("mo_tp_" + r.k); if (el) el.focus();
+        return;
+      }
+      titles.push(r.id ? { id: r.id, text: r.text.trim(), price } : { text: r.text.trim(), price });
+    }
+    saveMoneyPart({ titles }, setBusy, again);
+  };
+  return (<>
+    <div className="card tight" style={{ overflowX: "auto" }}><table><tbody>
+      {rows.map(r => <tr key={r.k}>
+        <td><input type="text" id={"mo_tt_" + r.k} maxLength={16} aria-label="Title" value={r.text} onChange={e => set(r.k, "text", e.target.value)} data-notr />
+          {r.id && <div className="small muted">{ownsText(owned("title:" + r.id))}</div>}
+          {r.problem && r.id && r.text.trim() === (saved.find(t => t.id === r.id) || {}).text && <div className="small" style={{ color: "var(--warn-ink)" }}>{"Hidden: this title has a word from your chat filter."}</div>}</td>
+        <td style={{ width: "min(140px, 28vw)", verticalAlign: "top" }}><input type="number" id={"mo_tp_" + r.k} min={1} max={max} inputMode="numeric" placeholder="Not for sale"
+          aria-label={`Price of ${r.text || "Title"}`} value={r.price} onChange={e => set(r.k, "price", e.target.value)} /></td>
+        <td style={{ width: 1, verticalAlign: "top" }}><button className="btn sm ghost" onClick={() => remove(r)}>{"Remove"}</button></td></tr>)}
+      {!rows.length && <tr><td className="small muted">{"No titles are for sale here."}</td></tr>}</tbody></table></div>
+    <p className="small muted" style={{ margin: "6px 0 0" }}>{"Leave the price empty to make a title only admins can give."}</p>
+    <div className="row" style={{ marginTop: 8, gap: 6, flexWrap: "wrap" }}>
+      <button className="btn sm" disabled={rows.length >= d.limits.titles} onClick={() => setRows(rs => [...rs, add()])}>{"Add a title"}</button>
+      {rows.length < d.limits.titles && <button className="btn sm ghost" onClick={examples}>{"Add some examples"}</button>}
+      <span className="spacer" /><button className="btn primary sm" disabled={busy || !titlesChanged} onClick={saveTitles}>{"Save titles"}</button></div>
+  </>);
+}
+
+function LookColours({ d, owned, again }) {
+  const max = d.limits.price[1];
+  const [cols, setCols] = useState(() => Object.fromEntries(LOOK_ORDER.map(c => [c, priceText(d.cfg.colours[c])])));
+  const [busy, setBusy] = useState(false);
+  const colsChanged = LOOK_ORDER.filter(c => (cols[c] || "").trim() !== priceText(d.cfg.colours[c]));
+  const saveColours = () => {
+    const colours = {};
+    for (const c of colsChanged) {
+      const price = lookPrice(cols[c], max);
+      if (price === undefined) {
+        L.toast("The price must be a number from 1 to 1000000", 6000);
+        const el = document.getElementById("mo_cp_" + c); if (el) el.focus();
+        return;
+      }
+      colours[c] = price;
+    }
+    saveMoneyPart({ colours }, setBusy, again);
+  };
+  return (<>
+    <h3 className="ph">{"Name colours"}</h3>
+    <p className="small muted" style={{ margin: "0 0 8px" }}>{"The game chat must show colour codes for name colours to work. Try one on yourself first."}</p>
+    <div className="card tight" style={{ overflowX: "auto" }}><table><tbody>
+      {LOOK_ORDER.map(c => <tr key={c}>
+        <td><Swatch c={c} />{LOOK_NAMES[c]}{owned("colour:" + c) > 0 && <div className="small muted">{ownsText(owned("colour:" + c))}</div>}</td>
+        <td style={{ width: "min(140px, 28vw)" }}><input type="number" id={"mo_cp_" + c} min={1} max={max} inputMode="numeric" placeholder="Not for sale"
+          aria-label={`Price of ${LOOK_NAMES[c]}`} value={cols[c]} onChange={e => { const t = e.target.value; setCols(o => ({ ...o, [c]: t })); }} /></td></tr>)}
+    </tbody></table></div>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" />
+      <button className="btn primary sm" disabled={busy || !colsChanged.length} onClick={saveColours}>{"Save colours"}</button></div>
+  </>);
+}
+
+// "Give a title" and the other three: a list to pick from, so an admin can't mistype an id or a colour
+function LookPick({ p, act, titles, close, op }) {
+  const isTitle = act === "title" || act === "untitle";
+  const items = isTitle ? titles.map(t => [t.id, `[${t.text}]`]) : LOOK_ORDER.map(c => [c, LOOK_NAMES[c]]);
+  // a title that left the list is still the player's (it comes back with the list): it can be taken away here.
+  // Its text went with the list, so it is named by its id.
+  if (act === "untitle") for (const id of p.old_titles || []) items.push([id, `[${id}]`]);
+  const [item, setItem] = useState(items.length ? items[0][0] : "");
+  const label = { title: "Give a title", untitle: "Remove a title", colour: "Give a colour", uncolour: "Remove a colour" }[act];
+  return (<Modal onClose={close} width="min(420px,100%)">
+    <h3 style={{ marginTop: 0 }}>{label}</h3>
+    <p className="small"><Who name={p.name} /></p>
+    <label className="f"><span>{isTitle ? "Which title?" : "Which colour?"}</span>
+      <select id="mo_pick" value={item} onChange={e => setItem(e.target.value)} autoFocus>
+        {items.map(([v, t]) => <option key={v} value={v} data-notr={isTitle ? "" : undefined}>{t}</option>)}</select></label>
+    {isTitle && !items.length && <p className="small muted">{"No titles are for sale here."}</p>}
+    <div className="row" style={{ marginTop: 10, gap: 6 }}><span className="spacer" />
+      <button className="btn sm ghost" onClick={close}>{"Cancel"}</button>
+      <button className="btn sm primary" disabled={!item} onClick={() => op({ action: act, name: p.name, item })}>{label}</button></div>
+  </Modal>);
+}
+
 // Who has credits or cars, for moderators; admins also give, take, move and delete from here.
-function MoneyPlayers({ canEdit, changed }) {
-  const [q, setQ] = useState(""), [find, setFind] = useState(""), [open, setOpen] = useState(null);
+function MoneyPlayers({ canEdit, changed, looks }) {
+  const [q, setQ] = useState(""), [find, setFind] = useState(""), [open, setOpen] = useState(null), [pick, setPick] = useState(null);
   useEffect(() => { const t = setTimeout(() => setFind(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   const [d, again, , err] = useLoad("/api/money/players?q=" + encodeURIComponent(find), [find]);
   const op = async body => {
-    try { const r = await L.api("/api/money/op", { json: body }); L.toast(r.note, 6000); setOpen(null); again(); changed(); }
+    try { const r = await L.api("/api/money/op", { json: body }); L.toast(r.note, 6000); setOpen(null); setPick(null); again(); changed(); }
     catch (e) { L.toast(e.message, 6000); }
   };
   // what the admin typed: a whole number, or -1 so the server answers with its own message
@@ -599,13 +758,16 @@ function MoneyPlayers({ canEdit, changed }) {
   const move = p => ask(`Move the credits and cars of ${p.name} to which name?`, v => op({ action: "move", name: p.name, to: v }));
   const forget = p => { if (confirm(`Delete the credits and unlocked cars of ${p.name}? This cannot be undone.`)) op({ action: "forget", name: p.name }); };
   const reset = (what, question) => { if (confirm(question)) op({ action: "reset", what }); };
+  // titles and name colours: the four changes only once the server sells them, has a list, or someone owns one
+  const lk = looks.on || looks.titles.length > 0 || looks.used || looks.damaged;
   return (<>
     <h3 className="ph">{"Players"}</h3>
     <input type="text" id="mo_q" placeholder="Search by name" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 320 }} />
     {!d ? <CardWait err={err} retry={again} lines={3} style={{ marginTop: 8 }} /> : <>
       {d.players.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table>
         <thead><tr><th>{"Name"}</th><th className="num">{"Credits"}</th><th className="num">{"Cars"}</th><th>{"Last seen"}</th>{canEdit && <th />}</tr></thead>
-        <tbody>{d.players.map(p => [<tr key={p.name}><td><Who name={p.name} /></td><td className="num">{p.balance.toLocaleString()}</td>
+        <tbody>{d.players.map(p => [<tr key={p.name}><td>{p.title && <span className="muted" data-notr>{`[${p.title}] `}</span>}
+          {p.colour && <span title={lookName(p.colour)}><Swatch c={p.colour} /></span>}<Who name={p.name} /></td><td className="num">{p.balance.toLocaleString()}</td>
           <td className="num">{p.cars}</td><td className="small muted">{p.last_seen ? L.ago(p.last_seen) : "-"}</td>
           {canEdit && <td className="num"><button className="btn sm ghost" aria-expanded={open === p.name} onClick={() => setOpen(open === p.name ? null : p.name)}>{"Manage"}</button></td>}</tr>,
           canEdit && open === p.name && <tr key={p.name + "/do"}><td colSpan={5}><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -613,6 +775,11 @@ function MoneyPlayers({ canEdit, changed }) {
             <button className="btn sm" onClick={() => take(p)}>{"Take"}</button>
             <button className="btn sm" onClick={() => car(p)}>{"Give a car"}</button>
             <button className="btn sm" onClick={() => uncar(p)}>{"Remove a car"}</button>
+            {lk && <>
+              <button className="btn sm" onClick={() => setPick({ p, act: "title" })}>{"Give a title"}</button>
+              <button className="btn sm" onClick={() => setPick({ p, act: "untitle" })}>{"Remove a title"}</button>
+              <button className="btn sm" onClick={() => setPick({ p, act: "colour" })}>{"Give a colour"}</button>
+              <button className="btn sm" onClick={() => setPick({ p, act: "uncolour" })}>{"Remove a colour"}</button></>}
             <button className="btn sm" onClick={() => move(p)}>{"Move to another name"}</button>
             <button className="btn sm danger" onClick={() => forget(p)}>{"Delete money data"}</button></div></td></tr>])}</tbody></table></div>
         : find ? <p className="small muted">{"Nothing found. Try another word."}</p> : <p className="small muted">{"Nobody has credits yet"}</p>}
@@ -625,7 +792,9 @@ function MoneyPlayers({ canEdit, changed }) {
       <span className="spacer" />
       <button className="btn sm ghost" onClick={() => reset("credits", "Reset the credits of every player to zero? This cannot be undone.")}>{"Reset everyone's credits"}</button>
       <button className="btn sm ghost" onClick={() => reset("cars", "Remove the unlocked cars of every player? This cannot be undone.")}>{"Remove everyone's unlocked cars"}</button>
-      <button className="btn sm danger" onClick={() => reset("all", "Reset the credits and remove the unlocked cars of every player? This cannot be undone.")}>{"Reset both"}</button></div>}
+      {lk && <button className="btn sm ghost" onClick={() => reset("looks", "Remove the titles and name colours of every player? This cannot be undone.")}>{"Remove everyone's titles and colours"}</button>}
+      <button className="btn sm danger" onClick={() => reset("all", "Reset the credits, unlocked cars, titles and name colours of every player? This cannot be undone.")}>{"Reset everything"}</button></div>}
+    {pick && <LookPick p={pick.p} act={pick.act} titles={looks.titles} close={() => setPick(null)} op={op} />}
   </>);
 }
 
@@ -636,7 +805,7 @@ function Money({ canEdit }) {
   if (!canEdit && !mod && !d.on && !d.top.length) return null;     // a viewer: nothing to see while it was never used
   const keys = [...MONEY_EARN, ...MONEY_CAPS];
   const save = async () => {
-    const body = { on: chk("mo_on"), admins_free: chk("mo_free") };
+    const body = { on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks") };
     for (const [k] of keys) {
       const el = document.getElementById("mo_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
       if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
@@ -649,12 +818,19 @@ function Money({ canEdit }) {
   const priced = d.catalog.filter(x => x.price > 0).length;
   // the boxes are drawn again only when the saved settings (or prices) change, so a change to a player
   // (which reloads this card) doesn't throw away what is being typed; saving the prices leaves the settings boxes alone
-  const { prices: _p, ...settings } = d.cfg;
+  // (the same for the title list and the colour prices, which have their own Save buttons)
+  const { prices: _p, titles: _t, colours: _c, ...settings } = d.cfg;
   const cfgKey = JSON.stringify(settings), priceKey = JSON.stringify(d.catalog.map(x => [x.jbm, x.price, x.blocked]));
+  const titles = d.cfg.titles || [], used = Object.keys(d.looks_owned || {}).length > 0;
+  const tSale = titles.filter(t => t.price > 0 && !t.problem).length, cSale = Object.values(d.cfg.colours || {}).filter(v => v > 0).length;
+  // viewers and moderators see the list once there is something in it; admins always
+  const showLooks = canEdit || titles.some(t => !t.problem) || cSale > 0;
+  const selling = d.on && d.cfg.looks;      // off: the game sells and shows nothing, so nothing is "for sale"
   return (<div className="card">
     <Head title="Money and garage" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept."}</p>
     {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup or reset."}</Warn>}
+    {mod && d.damaged_looks && <Warn>{"The titles file is damaged, so credits are paused. Remove everyone's titles and colours to start it again."}</Warn>}
     {mod && d.no_free_car && <Warn>{"Every car has a price. Leave at least one free, or new players can't drive."}</Warn>}
     {mod && d.pending > 0 && <p className="small">{waitingText(d.pending)}</p>}
     {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
@@ -667,13 +843,132 @@ function Money({ canEdit }) {
       <div className="grid g2" style={{ gap: 10 }}>{MONEY_CAPS.map(num)}</div>
       <p className="small muted" style={{ margin: "8px 0 0" }}>{"0 means no limit. A limit is safer - players with a modified game can fake driving."}</p>
       <Toggle id="mo_free" on={d.cfg.admins_free} title="Admins can drive every car" />
+      <Toggle id="mo_looks" on={d.cfg.looks} title="Sell titles and name colours">{"Players buy a title shown before their name in the chat, and a colour for their name. Only while credits are on. Guests never get them."}</Toggle>
       <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" onClick={save}>{"Save"}</button></div>
     </div>}
     {canEdit && <details className="small" style={{ marginTop: 10 }}><summary>{"Car prices"}<span className="muted">{" · "}{priced === 1 ? "1 car has a price" : `${priced} cars have a price`}</span></summary>
       <MoneyPrices key={priceKey} d={d} again={again} /></details>}
+    {showLooks && <details className="small" style={{ marginTop: 10 }}><summary>{"Titles and name colours"}{selling ? <span className="muted">{" · "}{titlesForSale(tSale)}{" · "}{coloursForSale(cSale)}</span>
+      : <span className="muted">{" · "}{"Off"}</span>}</summary>
+      <MoneyLooks d={d} canEdit={canEdit} again={again} /></details>}
     <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
       <Board title="Most credits" rows={d.top.map(r => ({ name: r.name, n: r.balance.toLocaleString() }))} unit="Credits" empty="Nobody has credits yet" /></div>
-    {mod && <MoneyPlayers canEdit={canEdit} changed={again} />}
+    {mod && <MoneyPlayers canEdit={canEdit} changed={again} looks={{ on: d.cfg.looks, titles, used, damaged: d.damaged_looks }} />}
+  </div>);
+}
+
+/* ================================================================== daily and weekly challenges */
+// The settings in challenges.txt (the plugin's G.chal.readCfg); today's and this week's picks come from
+// challenges.tsv, which only the plugin writes.
+const finishedText = n => n === 1 ? "1 player finished" : `${n} players finished`;
+const CHAL_SHOWN = 20;                     // names under each challenge; the rest are counted
+
+// One period's challenges ("Today" or "This week") with who finished them.
+function ChalPeriod({ title, p, credits, none }) {
+  return (<div className="card tight">
+    <table><thead><tr><th colSpan={2}>{title}</th></tr></thead><tbody>
+      {p.picks.length ? p.picks.map(pk => <tr key={pk.id}><td>
+        <b>{chalTitle(pk.kind, pk.target)}</b>
+        <div className="small muted">{pk.n_done ? finishedText(pk.n_done) : "Nobody has finished it yet."}</div>
+        {pk.done.length > 0 && <div className="small" style={{ overflowWrap: "anywhere" }}>
+          {/* the names in .mono (never translated); "+{n} more" outside it, so it is */}
+          <span className="mono">{pk.done.slice(0, CHAL_SHOWN).map((n, i) => <span key={n}>{i > 0 && ", "}<Who name={n} bold={false} /></span>)}</span>
+          {pk.n_done > CHAL_SHOWN && <span className="muted">{" "}{`+${pk.n_done - CHAL_SHOWN} more`}</span>}</div>}</td>
+        <td className="num small muted" style={{ whiteSpace: "nowrap", verticalAlign: "top" }}>{credits && pk.reward > 0 ? `${pk.reward.toLocaleString()} credits` : ""}</td></tr>)
+        : <tr><td colSpan={2} className="small muted">{none}</td></tr>}</tbody></table></div>);
+}
+
+// The settings: on/off, how many, the admins' games rule and every challenge's on/off, target and reward.
+function ChalSettings({ d, again }) {
+  const [items, setItems] = useState(() => Object.fromEntries(d.catalog.map(c => {
+    const it = d.cfg.items[c.id] || {};
+    return [c.id, { on: it.on !== false, target: String(it.target ?? c.default_target), reward: String(it.reward ?? c.default_reward) }];
+  })));
+  const [busy, setBusy] = useState(false);
+  const set = (id, k, v) => setItems(o => ({ ...o, [id]: { ...o[id], [k]: v } }));
+  const whole = (t, lo, hi) => /^\d{1,7}$/.test(t.trim()) && Number(t) >= lo && Number(t) <= hi;
+  const save = async () => {
+    const body = { on: chk("ch_on"), count: chk("ch_admins") ? "admins" : "all", items: {} };
+    for (const k of ["daily", "weekly"]) {
+      const el = document.getElementById("ch_" + k);
+      if (!whole(el.value, 1, 3)) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(el.value);
+    }
+    for (const c of d.catalog) {
+      const it = items[c.id];
+      for (const [k, [lo, hi]] of [["target", c.target], ["reward", c.reward]]) {
+        if (!whole(it[k], lo, hi)) {
+          L.toast("Pick a value in the allowed range", 6000);
+          const el = document.getElementById(`ch_${k}_${c.id}`); if (el) el.focus();
+          return;
+        }
+      }
+      body.items[c.id] = { on: it.on, target: Number(it.target), reward: Number(it.reward) };
+    }
+    setBusy(true);
+    try { const r = await L.api("/api/challenges", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const rows = per => d.catalog.filter(c => c.period === per).map(c => {
+    const it = items[c.id], t = Number(it.target);
+    return <tr key={c.id}>
+      <td style={{ width: 30 }}><input type="checkbox" id={"ch_item_" + c.id} checked={it.on} onChange={e => set(c.id, "on", e.target.checked)}
+        aria-label={chalTitle(c.kind, Number.isInteger(t) && t > 0 ? t : c.default_target)} /></td>
+      <td><label htmlFor={"ch_item_" + c.id} className={it.on ? "" : "muted"}>{chalTitle(c.kind, Number.isInteger(t) && t > 0 ? t : c.default_target)}</label></td>
+      <td style={{ width: 96 }}><input type="number" id={"ch_target_" + c.id} min={c.target[0]} max={c.target[1]} inputMode="numeric" aria-label="Target"
+        value={it.target} onChange={e => set(c.id, "target", e.target.value)} /></td>
+      <td style={{ width: 100 }}><input type="number" id={"ch_reward_" + c.id} min={c.reward[0]} max={c.reward[1]} inputMode="numeric" aria-label="Reward"
+        value={it.reward} onChange={e => set(c.id, "reward", e.target.value)} /></td></tr>;
+  });
+  const head = title => <tr><th colSpan={2}>{title}</th><th>{"Target"}</th><th>{"Reward"}</th></tr>;
+  return (<div>
+    <Toggle id="ch_on" on={d.cfg.on} title="Players do challenges">{"Guests never take part."}</Toggle>
+    <div className="grid g2" style={{ gap: 10, marginTop: 6 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Challenges per day"}</span>
+        <input type="number" id="ch_daily" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.daily} /></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Challenges per week"}</span>
+        <input type="number" id="ch_weekly" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.weekly} /></label></div>
+    <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance always counts."}</Toggle>
+    {!d.credits && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so challenges pay nothing. They still count, and give badges."}</p>}
+    <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
+      {head("Daily")}{rows("d")}{head("Weekly")}{rows("w")}</tbody></table></div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"New targets and rewards apply from the next day or week."}</p>
+    {d.credits && <p className="small muted" style={{ margin: "4px 0 0" }}>{`At most ${d.week_max.toLocaleString()} credits a week per player from challenges.`}{" "}{"Challenge rewards don't count toward the daily limits."}</p>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Distance comes from the players' own games, so a modified game can fake it."}</p>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+function Challenges({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/challenges");
+  const mod = canModerate();
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on && !d.recent.length) return null;     // a viewer: nothing to see while it was never used
+  const startAgain = async () => {
+    if (!confirm("Start challenges again from zero? Everyone's progress and totals on this server are lost.")) return;
+    try { const r = await L.api("/api/challenges/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  // a period is shown while challenges are on, or while its picks are still the current ones (switched off today)
+  const showDay = d.day.key && d.day.current && (d.on || d.day.picks.some(p => p.n_done > 0));
+  const showWeek = d.week.key && d.week.current && (d.on || d.week.picks.some(p => p.n_done > 0));
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg);
+  return (<div className="card">
+    <Head title="Daily and weekly challenges" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Players get a few challenges each day and each week, like driving a distance or winning races. They are paid in credits when credits are on. Off: nothing is counted or saved."}</p>
+    {mod && d.damaged && <Warn>{"The challenges file on this server is damaged, so challenges are paused."}
+      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit && <ChalSettings key={cfgKey} d={d} again={again} />}
+    {(showDay || showWeek) && <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+      {showDay && <ChalPeriod title="Today" p={d.day} credits={d.credits} none="No challenges today - the games they need are turned off." />}
+      {showWeek && <ChalPeriod title="This week" p={d.week} credits={d.credits} none="No challenges this week - the games they need are turned off." />}</div>}
+    {d.on && !d.damaged && !showDay && !showWeek && <p className="small muted" style={{ marginTop: 12 }}>{"The game picks the challenges while the server is running."}</p>}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+      <div className="card tight"><table><thead><tr><th colSpan={3}>{"Last 7 days"}</th></tr></thead><tbody>
+        {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /></td><td className="small">{chalTitle(r.kind, r.goal)}</td>
+          <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
+          : <tr><td colSpan={3} className="small muted">{"Nobody has completed a challenge in the last 7 days."}</td></tr>}</tbody></table></div>
+      <Board title="Most challenges completed" rows={d.top} unit="" empty="Nobody has completed a challenge yet" /></div>
   </div>);
 }
 
@@ -771,16 +1066,23 @@ function Recap() {
 const HOWTO = [
   ["/race Canyon run 3", "start a race on a track, 3 laps"], ["/race join", "take part in the race that's starting"],
   ["/cnr start", "start cops and robbers"], ["/cnr join cop", "join, and ask to be a cop (or robber)"],
-  ["/laps", "best lap times"], ["/trap", "speed trap records"], ["/badges", "your badges"], ["/season", "this season and last season's winners"],
+  ["/laps", "best lap times"], ["/laps Canyon run street", "best lap times of one class on a track"], ["/class", "which lap class your car is in"],
+  ["/trap", "speed trap records"], ["/badges", "your badges"], ["/season", "this season and last season's winners"],
   ["/champ", "championship standings"], ["/champ join", "sign up for the tournament that's open"], ["/drift", "best drift scores on this map"],
   ["/tag start", "start infection"], ["/derby start", "start a demolition derby"], ["/koth start", "start king of the hill where you are"],
   ["/hide start", "start hide and seek"], ["/derby join", "join the party game that's starting (any of the four)"],
   ["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
   ["/profile on", "get a public page with your stats and a link to share"],
+  ["/challenges", "today's and this week's challenges"],
+  ["/shop titles", "titles and name colours you can buy"], ["/buy title Drifter", "buy a title"], ["/title Drifter", "wear a title"],
+  ["/colour orange", "use a name colour"],
+  ["/event", "the events that are coming up"], ["/event join 1", "sign up for an event and get a ping on Discord when it starts"],
+  ["/event link", "link your Discord for event pings"],
 ];
 
 export function Games({ reload }) {
   const [d, err, retry] = useApi("/api/games", reload);
+  const [lapsKey, setLapsKey] = useState(0);        // the Car classes card changed the boards: draw Lap times again
   if (!d) return <PageWait err={err} retry={retry} cards={4} />;
   const canEdit = canEditGames();
   return (<>
@@ -796,11 +1098,13 @@ export function Games({ reload }) {
     {(d.champ || canEdit || d.champ_history.length > 0) && <Championship d={d} canEdit={canEdit} again={retry} />}
     <CopsAndRobbers d={d} />
     <PartyGames d={d} />
-    <LapTimes key={"l" + reload} canEdit={canEdit} />
+    <LapTimes key={"l" + reload + "." + lapsKey} canEdit={canEdit} />
+    <CarClasses key={"k" + reload} canEdit={canEdit} onChange={() => setLapsKey(x => x + 1)} />
     <Traps d={d} canEdit={canEdit} again={retry} />
     {(d.drift || d.drift_boards.length > 0) && <Drift d={d} canEdit={canEdit} again={retry} />}
     <Badges d={d} />
     <Money key={"m" + reload} canEdit={canEdit} />
+    <Challenges key={"c" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
     {canModerate() && <PublicPages key={"p" + reload} />}

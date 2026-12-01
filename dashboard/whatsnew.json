@@ -1,95 +1,155 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.19",
- "status": "stable",
+ "version": "1.20",
+ "status": "rolling",
  "languages": {
   "en": {
-   "title": "New in 1.19",
-   "note": "Out now in the Stable version.",
+   "title": "New in 1.20",
+   "note": "In Rolling now. They come to Stable once they've been tested.",
    "items": [
     [
-     "Tournaments",
-     "The championship can now be a tournament with sign-up and a fixed number of rounds. Demolition derby and king of the hill can give points too, and the winner gets a badge."
+     "Events with sign-up",
+     "Players sign up for your events in the game and get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself every week."
     ],
     [
-     "Credits and garage",
-     "Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. It is off until you turn it on."
+     "Daily and weekly challenges",
+     "The server picks a few goals every day and week, like driving a distance or winning a race. Players who finish them get credits."
     ],
     [
-     "Player pages",
-     "Players can get a public page with their stats, badges and best times, and a link to share. It is off until you turn it on, and every player chooses for themselves."
+     "Titles and name colours",
+     "Players spend credits on a chat title like [Drifter] and a colour for their name. You make the list and set the prices."
+    ],
+    [
+     "Lap times per car class",
+     "Every track gets a board for each car class, so a hatchback no longer races a supercar for the record."
+    ],
+    [
+     "Docker and Pterodactyl",
+     "EasyServer now comes as a Docker image and a Pterodactyl egg for hosting panels."
+    ],
+    [
+     "Import your old server",
+     "Bring a BeamMP server you already run into EasyServer with its settings, AuthKey and mods. Your old folder is not changed."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.19",
-   "note": "Jetzt in der Stable-Version.",
+   "title": "Neu in 1.20",
+   "note": "Jetzt in Rolling. Sie kommen nach Stable, sobald sie getestet sind.",
    "items": [
     [
-     "Turniere",
-     "Die Meisterschaft kann jetzt ein Turnier mit Anmeldung und einer festen Anzahl an Runden sein. Auch Demolition Derby und King of the Hill können Punkte geben, und der Sieger bekommt ein Abzeichen."
+     "Events mit Anmeldung",
+     "Spieler melden sich im Spiel für deine Events an und bekommen einen Ping in Discord, wenn es losgeht. Events erscheinen in der Event-Liste von Discord, und ein Event kann jede Woche von selbst ein Derby und ein Rennen starten."
     ],
     [
-     "Credits und Garage",
-     "Spieler verdienen Credits fürs Fahren und für Spiele und geben sie aus, um die Autos freizuschalten, denen du einen Preis gibst. Das ist aus, bis du es einschaltest."
+     "Tägliche und wöchentliche Herausforderungen",
+     "Der Server wählt jeden Tag und jede Woche ein paar Ziele, zum Beispiel eine bestimmte Distanz fahren oder ein Rennen gewinnen. Wer sie schafft, bekommt Credits."
     ],
     [
-     "Spielerseiten",
-     "Spieler können eine öffentliche Seite mit ihren Statistiken, Abzeichen und Bestzeiten bekommen, dazu einen Link zum Teilen. Das ist aus, bis du es einschaltest, und jeder Spieler entscheidet selbst."
+     "Titel und Namensfarben",
+     "Spieler geben Credits für einen Chat-Titel wie [Drifter] und eine Farbe für ihren Namen aus. Du stellst die Liste zusammen und legst die Preise fest."
+    ],
+    [
+     "Rundenzeiten pro Fahrzeugklasse",
+     "Jede Strecke bekommt eine Bestenliste für jede Fahrzeugklasse, damit ein Kleinwagen nicht mehr gegen einen Supersportwagen um den Rekord fährt."
+    ],
+    [
+     "Docker und Pterodactyl",
+     "EasyServer gibt es jetzt als Docker-Image und als Pterodactyl-Egg für Hosting-Panels."
+    ],
+    [
+     "Alten Server importieren",
+     "Hol einen BeamMP-Server, den du schon betreibst, mit Einstellungen, AuthKey und Mods in EasyServer. Dein alter Ordner bleibt unverändert."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.19",
-   "note": "Ya disponibles en la versión Stable.",
+   "title": "Novedades de 1.20",
+   "note": "Ya en Rolling. Pasan a Stable cuando están probadas.",
    "items": [
     [
-     "Torneos",
-     "El campeonato ahora puede ser un torneo con inscripción y un número fijo de rondas. El derbi de demolición y el rey de la colina también pueden dar puntos, y el ganador recibe una insignia."
+     "Eventos con inscripción",
+     "Los jugadores se apuntan a tus eventos en el juego y reciben un aviso en Discord cuando empiezan. Los eventos salen en la lista de Eventos de Discord, y un evento puede organizar por sí solo un derbi y una carrera cada semana."
     ],
     [
-     "Créditos y garaje",
-     "Los jugadores ganan créditos conduciendo y en los juegos, y los gastan para desbloquear los coches a los que pongas precio. Está apagado hasta que lo actives."
+     "Retos diarios y semanales",
+     "El servidor elige unos cuantos objetivos cada día y cada semana, como recorrer una distancia o ganar una carrera. Los jugadores que los cumplen ganan créditos."
     ],
     [
-     "Páginas de jugadores",
-     "Los jugadores pueden tener una página pública con sus estadísticas, insignias y mejores tiempos, y un enlace para compartirla. Está apagado hasta que lo actives, y cada jugador decide por sí mismo."
+     "Títulos y colores de nombre",
+     "Los jugadores gastan créditos en un título para el chat como [Drifter] y un color para su nombre. Tú haces la lista y pones los precios."
+    ],
+    [
+     "Tiempos de vuelta por clase de coche",
+     "Cada circuito tiene una tabla para cada clase de coche, así que un utilitario ya no compite con un superdeportivo por el récord."
+    ],
+    [
+     "Docker y Pterodactyl",
+     "EasyServer ahora viene como imagen de Docker y como egg de Pterodactyl para paneles de hosting."
+    ],
+    [
+     "Importa tu servidor viejo",
+     "Trae a EasyServer un servidor BeamMP que ya tienes, con sus ajustes, su AuthKey y sus mods. Tu carpeta vieja no se toca."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.19 újdonságai",
-   "note": "Már a Stable verzióban.",
+   "title": "Az 1.20 újdonságai",
+   "note": "Már a Rollingban. Tesztelés után kerülnek a Stable-be.",
    "items": [
     [
-     "Tornák",
-     "A bajnokság mostantól lehet torna is, jelentkezéssel és rögzített számú fordulóval. A demolition derby és a domb ura is adhat pontot, a győztes pedig jelvényt kap."
+     "Események jelentkezéssel",
+     "A játékosok a játékban jelentkeznek az eseményeidre, és kezdéskor értesítést kapnak a Discordon. Az események megjelennek a Discord Események listájában, és egy esemény hetente magától lefuttathat egy derbyt és egy versenyt."
     ],
     [
-     "Kredit és garázs",
-     "A játékosok vezetésért és játékokért kapnak kreditet, és azokkal oldják fel azokat az autókat, amelyeknek árat adtál. Ki van kapcsolva, amíg be nem kapcsolod."
+     "Napi és heti kihívások",
+     "A szerver minden nap és minden héten kiválaszt néhány célt, például egy táv levezetését vagy egy verseny megnyerését. Aki teljesíti őket, kreditet kap."
     ],
     [
-     "Játékosoldalak",
-     "A játékosok nyilvános oldalt kaphatnak a statisztikáikkal, jelvényeikkel és legjobb idejeikkel, és egy megosztható linket. Ki van kapcsolva, amíg be nem kapcsolod, és minden játékos maga dönt róla."
+     "Címek és névszínek",
+     "A játékosok kreditért chatcímet vehetnek, például [Drifter], és színt a nevükhöz. A listát te állítod össze, és te szabod meg az árakat."
+    ],
+    [
+     "Köridők autókategóriánként",
+     "Minden pálya minden autókategóriához külön ranglistát kap, így egy ferdehátú már nem egy szuperautóval versenyez a rekordért."
+    ],
+    [
+     "Docker és Pterodactyl",
+     "Az EasyServer mostantól Docker-image-ként és Pterodactyl eggként is elérhető tárhelypanelekhez."
+    ],
+    [
+     "Hozd át a régi szervered",
+     "Hozz át egy már futó BeamMP szervert az EasyServerbe a beállításaival, az AuthKeyjével és a modjaival együtt. A régi mappádhoz nem nyúl."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.19",
-   "note": "Już w wersji Stable.",
+   "title": "Nowości w 1.20",
+   "note": "Już w Rolling. Trafią do Stable, gdy zostaną przetestowane.",
    "items": [
     [
-     "Turnieje",
-     "Mistrzostwa mogą teraz być turniejem z zapisami i stałą liczbą rund. Derby zniszczenia i król wzgórza też mogą dawać punkty, a zwycięzca dostaje odznakę."
+     "Wydarzenia z zapisami",
+     "Gracze zapisują się na twoje wydarzenia w grze i dostają ping na Discordzie, gdy się zaczynają. Wydarzenia pojawiają się na liście Wydarzeń na Discordzie, a wydarzenie może co tydzień samo przeprowadzić derby i wyścig."
     ],
     [
-     "Kredyty i garaż",
-     "Gracze zarabiają kredyty za jazdę i za gry, a potem wydają je na odblokowanie aut, którym nadasz cenę. Jest to wyłączone, dopóki tego nie włączysz."
+     "Wyzwania dzienne i tygodniowe",
+     "Serwer co dzień i co tydzień wybiera kilka celów, na przykład przejechanie określonego dystansu albo wygranie wyścigu. Gracze, którzy je ukończą, dostają kredyty."
     ],
     [
-     "Strony graczy",
-     "Gracze mogą mieć publiczną stronę ze swoimi statystykami, odznakami i najlepszymi czasami oraz link do udostępnienia. Jest to wyłączone, dopóki tego nie włączysz, a każdy gracz decyduje sam."
+     "Tytuły i kolory nazw",
+     "Gracze wydają kredyty na tytuł na czacie, np. [Drifter], i kolor swojej nazwy. Ty tworzysz listę i ustalasz ceny."
+    ],
+    [
+     "Czasy okrążeń według klas aut",
+     "Każdy tor ma osobną tabelę wyników dla każdej klasy aut, więc hatchback nie walczy już o rekord z supersamochodem."
+    ],
+    [
+     "Docker i Pterodactyl",
+     "EasyServer jest teraz dostępny jako obraz Dockera i jajko (egg) Pterodactyla dla paneli hostingowych."
+    ],
+    [
+     "Zaimportuj stary serwer",
+     "Przenieś serwer BeamMP, który już prowadzisz, do EasyServer razem z ustawieniami, AuthKey i modami. Twój stary folder pozostaje nietknięty."
     ]
    ]
   }

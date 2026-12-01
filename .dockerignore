@@ -1,0 +1,13 @@
+*
+!dashboard/dashboard.py
+!dashboard/webui.html
+!dashboard/modscan.py
+!dashboard/tlsgen.py
+!dashboard/upnp.py
+!dashboard/guard.py
+!dashboard/selfupdate.py
+!dashboard/whatsnew.json
+!dashboard/lang/
+!dashboard/EasyServerStats/main.lua
+!docker/supervisor.py
+**/__pycache__

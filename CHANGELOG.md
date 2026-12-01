@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.20.0 - Events with sign-up, challenges, titles, car classes, Docker and server import (Rolling)
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Events with sign-up: Players sign up for your events in the game and get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself every week.
+Daily and weekly challenges: The server picks a few goals every day and week, like driving a distance or winning a race. Players who finish them get credits.
+Titles and name colours: Players spend credits on a chat title like [Drifter] and a colour for their name. You make the list and set the prices.
+Lap times per car class: Every track gets a board for each car class, so a hatchback no longer races a supercar for the record.
+Docker and Pterodactyl: EasyServer now comes as a Docker image and a Pterodactyl egg for hosting panels.
+Import your old server: Bring a BeamMP server you already run into EasyServer with its settings, AuthKey and mods. Your old folder is not changed.
+-->
+
+Everything new is off until you turn it on.
+
+- **Events with sign-up** (Config → Events → **Let players sign up in the game**, needs the Discord webhook):
+  - Players type `/event` to see the next events, `/event join 1` to sign up, `/event leave 1` to take their name off and `/event who 1` to see who is in. Times are shown as "in 2h 10m", because players live in different time zones. Guests can't sign up.
+  - When the event starts, one Discord post mentions exactly the players who signed up and linked their Discord (`/event link`). Players without a link are listed by name. It never pings @everyone, @here or a role. You can also send a reminder 10, 15, 30 or 60 minutes before.
+  - A player can sign up for 5 events at once, and an event has 50 places (you can set 2 to 200). Moderators see the names and can remove a player; viewers see only the count.
+  - If the server is off at the start, the post says so and pings nobody. When you skip, pause or delete an event people signed up for, one post tells them.
+- **Discord's Events list** (Config → Events → **Show events in Discord's Events list**, needs the Discord bot): the bot adds the next start of every planned event to your Discord server's Events list, moves it when you change the time, marks it live at the start and ended when it's over.
+  - The bot needs the **Create Events** permission: invite it again from Settings → Discord bot, or turn the permission on for the bot's role in Discord. Without it the Events card tells you; sign-up pings still work.
+  - **Also ping people who clicked Interested in Discord**: when on, they get the start ping too, even without a linked BeamMP name.
+  - Events you make by hand in Discord are left alone.
+- **Automatic events**: an event can now do things by itself after it starts, in order (up to 6 steps): a chat message, a race, a demolition derby, infection or hide and seek. Example: every Tuesday 19:00, a derby after 5 minutes and a race after 20.
+  - Events can repeat every day as well as every week. **Skip next** skips one date of a repeating event.
+  - You choose what happens when nobody is online (run it anyway, or skip this time) and when the server is off (leave it off, or start it).
+  - The Events card shows the next three dates and this computer's time zone.
+- **Daily and weekly challenges** (Games → Daily and weekly challenges): the server picks a few goals each day and each week from a list of 12, such as driving a distance, finishing or winning races, playing party games or busting robbers.
+  - Players see them with `/challenges`, `/daily` and `/weekly`. Everyone in the chat is told when someone finishes one.
+  - When credits are on, each challenge pays credits on top of the daily limits. You set the target and reward of every challenge and how many are picked (1 to 3 a day and a week).
+  - The card shows who finished what, the last 7 days and the top players. Two new badges: **Go-getter** (10 challenges) and **Never idle** (50).
+  - Guests take no part. A week starts on Monday, server time.
+- **Titles and name colours** (Games → Money and garage → **Sell titles and name colours**, needs credits): players spend credits on a chat title, like `[Drifter] Bob: hi`, and a colour for their name.
+  - You make the title list and set the prices of the titles and the 15 colours. A title without a price can only be given by an admin, for example as a prize.
+  - Players use `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, `/title` and `/colour`.
+  - A title that looks like a staff tag (admin, mod, owner, also written as Adm1n) can't be sold or shown, and a title with a word from your chat filter is hidden.
+  - The title and colour also show on the player's public page. Discord keeps the plain name.
+- **Lap times per car class** (Games → Car classes): every track gets a board for each car class next to the board for all cars.
+  - Seven classes are built in: Everyday cars, Sports cars, Supercars, Muscle and classics, Trucks and off-road, Vans, buses and lorries, and Open. You can add 5 of your own and move any car, also mod cars, into another class.
+  - With classes on, a lap only counts when it is driven in the same car from start to finish.
+  - Players use `/laps <track> <class>` and `/class`. A new class record is told to everyone.
+  - **Fill classes from old times** copies each player's old best lap into the class of the car it was driven in.
+  - Profiles and public player pages list best lap times by class. Guests' times only go on the board for all cars.
+- **Docker image and Pterodactyl egg** (new, please report problems): EasyServer can run in a container on a hosting panel. See "Docker and Pterodactyl" in the README.
+  - The Pterodactyl egg is `docker/pterodactyl/egg-beammp-easyserver.json`. The AuthKey, the dashboard password and the ports are set in the panel.
+  - The BeamMP server is downloaded on the first start. The dashboard always uses HTTPS and two-step login there.
+  - Things that need the computer itself are not in the Docker version: extra servers, UPnP, the firewall and flood protection, sleep and wake-up, other computers, DuckDNS and updating itself. To update, update the image.
+- **Import a BeamMP server you already run** (Servers → Import a BeamMP server, owner only): it takes over the settings, the AuthKey (stored encrypted), the mods (each one virus-checked) and, only if you tick them, its plugins. Imported plugins arrive turned off.
+  - Windows: type the folder or press **Find servers on this computer**, or upload a .zip. Linux: run `sudo beammp import /path/to/your/old/server`. Mac: compress the folder and upload the .zip.
+  - You see what will be imported before anything changes. Your old folder is never changed.
+- **Fixes**:
+  - Discord linking: a link code is no longer accepted for a name that only looks like another player's name, so nobody can take over another player's link.
+  - Chat lines the plugin sends again itself now reach the Discord chat bridge and the chat history.
+  - Windows: updating or removing EasyServer no longer stops BeamMP servers that EasyServer doesn't run. A plain BeamMP server in another folder is no longer counted as EasyServer's main server.
+  - Two servers created at the same moment can no longer get the same id.
+
 ## 1.19.0 - Tournaments, credits and garage, public player pages, Mac in Stable
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

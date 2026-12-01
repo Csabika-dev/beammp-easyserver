@@ -214,7 +214,7 @@ async function openInvite() {
   let d; try { d = await api("/api/invite"); } catch (e) { return toast(e.message); }
   const bg = modal(`<div class="row"><h2 style="margin:0">Invite friends</h2><span class="spacer"></span><button class="btn sm" data-x>Close</button></div>
     <p class="small muted">Paste this into Discord, WhatsApp or anywhere. ${d.internet ? "" : "<b>No internet address was found yet</b> - check the Health page. "}${d.relay ? "It uses your relay address, so your home IP stays hidden." : ""}</p>
-    <div class="row" style="margin-bottom:8px"><button class="btn sm on" data-v="net">${d.internet ? "Friends anywhere" : "Message"}</button><button class="btn sm" data-v="lan">Same Wi-Fi</button></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn sm on" data-v="net">${d.internet ? "Friends anywhere" : "Message"}</button>${SESSION && SESSION.container ? "" : `<button class="btn sm" data-v="lan">Same Wi-Fi</button>`}</div>
     <textarea id="inv_t" readonly></textarea>
     <label class="f" style="margin-top:10px"><span>Extra line <span class="muted">(rules, your Discord link…)</span></span><input type="text" id="inv_note" maxlength="300" value="${esc(d.note)}" placeholder="Be nice, no ramming at spawn"></label>
     <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="inv_credit" ${d.credit ? "checked" : ""}> Mention EasyServer at the end, so friends who want their own server can find it</label>
@@ -230,7 +230,7 @@ async function openInvite() {
   bg.querySelector("[data-x]").onclick = () => bg.remove();
   $("#inv_copy", bg).onclick = async () => {
     api("/api/checklist", { json: { invited: true } }).catch(() => {});   // ticks "Invite your friends" off
-    if (view === "net") api("/api/upnp", { json: { open_for: 7200 } }).catch(() => {});   // "only when needed": friends are about to join
+    if (view === "net" && !(SESSION && SESSION.container)) api("/api/upnp", { json: { open_for: 7200 } }).catch(() => {});   // "only when needed": friends are about to join
     if (await copyText($("#inv_t", bg).value)) { toast("Invite copied - paste it in Discord"); } else { $("#inv_t", bg).removeAttribute("readonly"); $("#inv_t", bg).select(); toast("Press Ctrl+C to copy"); } };
 }
 const fmtSize = b => b > 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
@@ -408,7 +408,7 @@ async function openMyAccount() {
   const roles = Object.entries(m.roles || {}).map(([sid, r]) => `${esc((SERVERS.find(s => s.id === sid) || { name: sid }).name)}: <b>${esc(r.name)}</b>`).join(" · ");
   const bg = modal(`<div class="row"><h2 style="margin:0">My account: ${esc(m.name)}</h2><span class="spacer"></span><button class="btn sm" data-x>Close</button></div>
     <p class="small muted">${roles}</p>
-    <h3>Two-step login</h3><div id="ma_2fa">${m.totp ? `<span class="pill good"><span class="dot"></span>On</span> <button class="btn sm danger" id="ma_off" style="margin-left:8px">Turn off</button>` : `<p class="small">${m.remote ? "<b>Set this up to log in from the internet.</b> " : ""}A code from your phone as well as your password.</p><button class="btn" id="ma_on">Set up two-step login</button>`}</div>
+    <h3>Two-step login</h3><div id="ma_2fa">${m.totp ? `<span class="pill good"><span class="dot"></span>On</span>${SESSION && SESSION.container ? "" : ` <button class="btn sm danger" id="ma_off" style="margin-left:8px">Turn off</button>`}` : `<p class="small">${m.remote ? "<b>Set this up to log in from the internet.</b> " : ""}A code from your phone as well as your password.</p><button class="btn" id="ma_on">Set up two-step login</button>`}</div>
     ${m.remote ? `<p class="small muted">The owner allows your account from the internet${m.remote_enabled ? "" : " (internet access is switched off at the moment)"}${m.totp ? "." : " - once two-step login is on."}</p>` : ""}
     ${m.discord_login ? `<h3>Discord</h3><div class="row" style="gap:8px">${m.discord ? `<span class="small">Linked to <b>${esc(m.discord)}</b> - you can press "Sign in with Discord" instead of typing your password.</span><span class="spacer"></span><button class="btn sm" id="ma_dcoff">Unlink</button>` : `<span class="small">Link your Discord account to sign in with one click. Your two-step code (if you have one) is still asked for.</span><span class="spacer"></span><button class="btn sm" id="ma_dc">Link Discord</button>`}</div>` : ""}
     <h3>Change password</h3>

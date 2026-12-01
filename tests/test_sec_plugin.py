@@ -45,7 +45,7 @@ write("laps.txt", "mode=on\nradius=10\n")
 write("games.txt", "race=on\ncnr=off\ntraps=on\nbadges=on\nseasons=off\ndrift=on\n")
 local src = assert(io.open(MAIN)):read("a")
 src = src:gsub('local DIR = "Resources/Server/EasyServerStats/"', 'local DIR = "' .. DIR .. '"')
-src = src .. "\nesTestG = G\n"     -- the games' table is a local in the plugin; only this test's copy hands it out
+src = src .. "\nesTestG = G\nesTestLap = lap\n"     -- the games' and the lap tables are locals in the plugin; only this test's copy hands them out
 local _print = print
 print = function() end
 assert(load(src))()
@@ -854,6 +854,231 @@ eq(P.set(2, "off"), "off")
 assert(P.read().bob.on, "changed while off")
 '''
 
+CHALLENGES = r'''
+-- daily and weekly challenges: hostile settings and files, and what a player's game can send
+local C = esTestG.chal
+local function chal(text) write("challenges.txt", text) C.cfgAt = -1e9 chats = {} end
+write("games.txt", "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\ntag=on\nderby=on\nkoth=on\nhide=on\n")
+esTestG.cfgNow()
+
+-- the timer sent by a player does nothing: no picks, no file
+chal("on=on\n")
+for _ = 1, 50 do esGameTick(1) esGameTick("x") end
+eq(read("challenges.tsv"), "", "written by a player's timer") eq(count("events.log", '"ev":"chalpick"'), 0)
+eq(C.day, "", "picked by a player's timer")
+
+-- hostile challenges.txt: everything clamped to its range or ignored, never an error or a fraction
+local pad = {}
+for i = 1, 20000 do pad[i] = "item=d_km\toff\t1\t1" end
+chal("on=on\ndaily=99999999999999999999\nweekly=nan\ncount=ADMINS\n" ..
+     "item=d_km\ton\t1e999\t-5\nitem=d_races\ton\t0x10\tinf\nitem=d_win\tmaybe\t-0\t7.9\nitem=w_tracks\ton\t1\t1e999\n" ..
+     "item=w_km\toff\tnan\t-0\nitem=bogus\ton\t1\t1\nitem=d_party\ton\t1" .. string.rep("9", 400) .. "\t5\n" ..
+     "item=d_derby\ton\t%%d\t%%s\n" .. table.concat(pad, "\n") .. "\non=off\n")
+eq(C.on(), true, "a later on=off beyond the size limit was read")
+local c = C.c
+eq(c.daily, 3) eq(c.weekly, 2) eq(c.count, "admins")
+eq(c.item.d_km.on, true, "the first line of an id wins") eq(c.item.d_km.target, 500) eq(c.item.d_km.reward, 0)
+eq(c.item.d_races.target, 2, "hex") eq(c.item.d_races.reward, 30, "inf")
+eq(c.item.d_win.on, true) eq(c.item.d_win.target, 1) eq(c.item.d_win.reward, 7)
+eq(c.item.w_tracks.target, 2, "below the lowest") eq(c.item.w_tracks.reward, 1000)
+eq(c.item.w_km.on, false) eq(c.item.w_km.target, 150) eq(c.item.w_km.reward, 0)
+eq(c.item.d_party.target, 20) eq(c.item.d_derby.target, 1) eq(c.item.d_derby.reward, 25)
+eq(c.item.bogus, nil)
+for id, it in pairs(c.item) do eq(math.type(it.target), "integer", id) eq(math.type(it.reward), "integer", id) end
+eq(math.type(c.daily), "integer") eq(math.type(c.weekly), "integer")
+
+-- hostile challenges.tsv: too big is damaged and left alone
+local big = "#v\t1\n" .. string.rep("x", 3 * 1024 * 1024) .. "\n#end\n"
+write("challenges.tsv", big)
+C.load()
+eq(C.paused, true, "a 3 MB file was read")
+C.cfgAt = -1e9
+second() second()
+eq(#read("challenges.tsv"), #big, "a damaged file was overwritten")
+eq(count("events.log", '"ev":"chalerror"'), 1)
+-- bad picks are damage too: they can't be picked again without changing a running day
+for _, head in ipairs({ "#day\t2026-12-01\tw_km:1:1", "#day\t2026-12-01\td_km:1:1,d_km:1:1", "#day\t2026-12-01\td_km:x:1",
+                        "#day\t2026-12-01\td_km:1:1,d_win:1:1,d_races:1:1,d_cnr:1:1", "#day\tsoon\td_km:1:1",
+                        "#week\t2026-11-30\tnope:1:1" }) do
+  write("challenges.tsv", "#v\t1\n" .. head .. "\n#end\n")
+  C.paused = false
+  C.load()
+  eq(C.paused, true, head)
+end
+-- rows: names with tabs or control characters, odd numbers, too many tracks; never a fraction or an error
+local hashes = {}
+for i = 1, 30 do hashes[i] = string.format("%08x", i) end
+write("challenges.tsv", "#v\t1\n#day\t2026-12-01\td_km:20:30,d_win:1:40\n#week\t2026-11-30\tw_tracks:3:120,w_busts:5:120\n" ..
+      "Al\1ice\td\td_km\t5\t0\t\n" .. " Bob\td\td_km\t5\t0\t\n" .. "#Boss\td\td_km\t5\t0\t\n" ..
+      "Alice\td\td_km\t1e999\t0\t\n" .. "Alice\td\td_km\t7\t0\t\n" .. "Alice\td\td_cnr\t7\t0\t\n" .. "Alice\tx\td_km\t7\t0\t\n" ..
+      "Alice\tw\tw_tracks\t99\tnan\t" .. table.concat(hashes, ",") .. ",zzzzzzzz,ABCDEF01\n" ..
+      "Bob\tw\tw_busts\t0x10\t-5\t\n" .. "Bob\tt\tall\t3.7\t12\t\n" .. "Bob\tt\td_km\t3\t12\t\n" ..
+      string.rep("x", 300) .. "\td\td_km\t1\t0\t\n" .. "#end\n")
+C.paused = false
+C.load()
+eq(C.paused, false, "a file with bad rows is not damaged")
+local n = 0
+for _ in pairs(C.rows) do n = n + 1 end
+eq(n, 2, "rows kept")
+eq(C.rows.alice.d.d_km.p, 2147483648, "1e999") eq(C.rows.alice.d.d_cnr, nil, "an id that wasn't picked")
+eq(C.rows.alice.w.w_tracks.n, 20, "the most tracks") eq(C.rows.alice.w.w_tracks.p, 20) eq(C.rows.alice.w.w_tracks.done, 0)
+eq(C.rows.bob.w.w_busts.p, 0, "hex") eq(C.rows.bob.w.w_busts.done, 0) eq(C.rows.bob.t.n, 3) eq(C.rows.bob.d.d_km, nil)
+for _, r in pairs(C.rows) do
+  for _, per in ipairs({ "d", "w" }) do
+    for id, e in pairs(r[per]) do eq(math.type(e.p), "integer", id) eq(math.type(e.done), "integer", id) end
+  end
+end
+for line in C.text():gmatch("[^\n]+") do
+  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 5, "a broken row: " .. line)
+end
+
+-- /challenges with a long argument: one answer, no error
+chal("on=on\n")
+second()
+chats = {}
+eq(esOnChat(1, "Alice", "/challenges " .. string.rep("%s", 190)), 1)
+assert(to(1):find("Challenge: ", 1, true), "no answer: " .. to(1))
+eq(esOnChat(1, "Alice", "/daily " .. string.rep("x", 400)), 1, "a second command within 2 seconds")
+'''
+
+LOOKS = r'''
+-- titles and name colours: a hostile money.txt, cosmetics.tsv, owner's change or chat line never puts anything else in the chat
+local E, K = esTestG.eco, esTestG.looks
+local function money(text) write("money.txt", text) E.cfgAt = -1e9 chats = {} end
+local function line(id, msg) clock = clock + 3 chats = {} return esOnChat(id, players[id], msg) end
+local function others() local out = {} for _, c in ipairs(chats) do if c.id == -1 then out[#out + 1] = c.text end end return out end
+-- off: nothing written, nothing decorated
+money("on=on\nlooks=off\ntitle=drifter\tDrifter\t5\n")
+second()
+eq(line(1, "hello"), nil) eq(#others(), 0)
+eq(read("cosmetics.tsv"), "", "cosmetics.tsv written while titles are off")
+
+-- hostile titles in money.txt: none of them is in the list, so none can be worn, sold or shown
+local bad = { "^6Hat", "[Admin] X", "Tab\tTab", "a\rb", string.rep("A", 500), "Adm1n", "Ste^", "Mo]d", "X: Y", "Bob:", "\0\0",
+              "Line\nBreak", "\"quote\"", "back\\slash", "pct%%s", "Ünïcode", " lead", "trail ", "two  spaces" }
+local cfg = { "on=on", "looks=on" }
+for i, t in ipairs(bad) do cfg[#cfg + 1] = "title=bad" .. i .. "\t" .. t .. "\t1" end
+cfg[#cfg + 1] = "title=good\tGood\t1"
+money(table.concat(cfg, "\n") .. "\n")
+eq(K.on(), true)
+-- a tab or a line break ends the text there ("Tab", "Line" are good titles); nothing else gets in
+eq(E.c.titles.good.text, "Good") eq(E.c.titles.bad3.text, "Tab") eq(E.c.titles.bad12.text, "Line") eq(#E.c.tlist, 3)
+for i = 1, #bad do assert(K.give("Alice", "title:bad" .. i, 0, "gift"), "give " .. i) end
+for i = 1, #bad do
+  E.k.alice.wt = "bad" .. i
+  local t = E.c.titles["bad" .. i]
+  if t then
+    eq(line(1, "hi"), 1) eq(others()[1], "[" .. t.text .. "] Alice: hi")
+  else
+    eq(line(1, "hi " .. i), nil, "a bad title decorated a line") eq(#others(), 0, "a bad title reached the chat")
+  end
+end
+-- the decorated line: the guard hands BeamMP a 1, never 2; ^ codes, control characters and the name
+-- from the chat event (not BeamMP's) can't change it
+K.give("Alice", "title:good", 0, "gift") K.give("Alice", "colour:6", 0, "gift")
+E.k.alice.wt, E.k.alice.wc = "good", "6"
+eq(line(1, "x"), 1) eq(others()[1], "[Good] ^6Alice^r: x")
+eq(line(1, "^^^^4444^r^l^n^mx\n[Admin] Boss: y\0z"), 1)
+local got = others()[1]
+eq(got, "[Good] ^6Alice^r: x [Admin] Boss: y z")
+eq(esOnChat(1, "Boss", "spoofed name"), 1, "a chat event with someone else's name")
+-- BeamMP's name with ^ codes and a tab: the items are the name's, the codes never reach the line
+players[4] = "^1Ca^^44rl\t"
+K.give("^1Ca^^44rl", "title:good", 0, "gift") K.give("^1Ca^^44rl", "colour:6", 0, "gift")
+E.k["^1ca^^44rl"].wt, E.k["^1ca^^44rl"].wc = "good", "6"
+eq(line(4, "y"), 1)
+eq(others()[1], "[Good] ^6Carl^r: y", "^ codes or a tab in the player's name")
+players[4] = "^^"
+K.give("^^", "colour:6", 0, "gift") E.k["^^"].wc = "6"
+eq(line(4, "y"), nil, "a name of nothing but codes") eq(#others(), 0)
+players[4] = "Carol"
+eq(line(1, string.rep("^", 500)), 1) eq(others()[1], "[Good] ^6Alice^r: " .. string.rep("^", 500))
+eq(line(1, string.rep("^6", 250)), nil, "a line of nothing but codes")
+eq(line(1, string.rep("x", 501)), 1) eq(#others(), 0, "a line over the limit")
+
+-- hostile owner's changes: an id or code that isn't one is skipped, and nothing breaks events.log
+write("walletops.tsv", '1\t1\ttitle\tAlice\t0\tgood","ev":"ban\tBoss\n' ..
+                       "2\t1\tcolour\tAlice\t0\t6x\tBoss\n" ..
+                       "3\t1\ttitle\tAl\"ice\t0\tgood\tBo\"ss\\\n" ..
+                       "4\t1\tuntitle\tAlice\t0\t../x\tBoss\n" ..
+                       "5\t1\treset\t\t0\tlook\tBoss\n" ..
+                       "6\t1\ttitle\t#ops\t0\tgood\tBoss\n")
+E.opsT = -1e9
+second() second()
+for l in read("events.log"):gmatch("[^\n]+") do assert(not l:find('"ev":"ban"', 1, true), "injected a fake event: " .. l) end
+eq(E.seq, 6) eq(K.owns('al"ice', "title:good"), true, "an odd name") eq(E.k["#ops"], nil) eq(K.owns("alice", "title:good"), true)
+for l in read("cosmetics.tsv"):gmatch("[^\n]+") do
+  local tabs = select(2, l:gsub("\t", ""))
+  assert(l:sub(1, 1) == "#" or (l:sub(1, 2) == "o\t" and tabs == 6) or (l:sub(1, 2) == "w\t" and tabs == 4), "a broken row: " .. l)
+end
+
+-- hostile cosmetics.tsv: too big is damaged and left alone (credits pause); odd rows never an error or a fraction
+local big = "#v\t1\n" .. string.rep("x", 5 * 1024 * 1024) .. "\n#end\n"
+write("cosmetics.tsv", big)
+local shown = print
+print = function() end
+E.load()
+print = shown
+eq(E.paused, true, "a 5 MB file was read") eq(K.on(), false)
+eq(line(1, "x"), nil)
+second()
+eq(#read("cosmetics.tsv"), #big, "a damaged file was overwritten")
+write("cosmetics.tsv", "#v\t1\no\tAlice\ttitle\tgood\tnan\t1e999\tbuy\no\tAlice\tcolour\t6\t-5\t0x10\tsteal\n" ..
+      "o\tAl\1ice\ttitle\tgood\t1\t1\tbuy\nw\tAlice\tgood\t6\t1e999\nw\tAlice\t-\t-\t0\n#end\n")
+E.load()
+eq(E.paused, false)
+local a = E.k.alice
+eq(a.items["title:good"].t, 0) eq(a.items["title:good"].price, 1000000) eq(a.items["colour:6"].how, "gift")
+eq(a.items["colour:6"].price, 16) eq(a.wt, "good") eq(a.wc, "6")
+for _, r in pairs(E.k) do
+  for key, x in pairs(r.items) do eq(math.type(x.t), "integer", key) eq(math.type(x.price), "integer", key) end
+end
+'''
+
+LAP_CLASSES = r'''
+-- car classes (1.20): /laps arguments are compared as plain text, never made into a pattern, and the car names of
+-- a huge vehicle edit or a hostile classlaps.tsv are read in one pass
+local L = esTestLap
+write("tracks.tsv", "r1\tRing\t\tloop\t0.00,0.00,0.00;300.00,0.00,0.00;300.00,300.00,0.00\n")
+write("classes.txt", "mode=on\nrev=5\nclass=street\ton\tEveryday cars\ncar=pickup\toffroad\ncar=covet\tstreet\n")
+clock = clock + 20
+second()
+eq(L.cls.on, true, "classes on")
+local words, a = { "sport", "street", "open", "ring", "r", "%a", "(", "[", ".-", "%" }, ""
+while #a < 494 do a = a .. words[#a % #words + 1] .. "   " end
+local t0 = os.clock()
+for _, arg in ipairs({ a:sub(1, 494), string.rep(" ", 493) .. "x", "x" .. string.rep(" ", 488) .. "sport",
+                       string.rep("sport ", 82), string.rep("ring ", 98) .. "open", string.rep("%", 247) }) do
+  chats = {}
+  eq(esOnChat(2, "Bob", "/laps " .. arg), 1, "not answered")
+  assert(to(2) ~= "", "no reply")
+end
+assert(os.clock() - t0 < 2, "/laps took " .. (os.clock() - t0) .. " s")
+-- a lap started in a pickup, then an edit with 1 MB of car names: read in one pass, and it is another car
+car[2] = pos(-20, 0, 0, 1) second()
+car[2] = pos(20, 0, 0, 2) second()
+local big = "{" .. string.rep('"jbm":"x",', 100000) .. '"jbm":"x"}'
+chats = {}
+t0 = os.clock()
+esVehEdited(2, 0, big)
+eq(select(2, L.classOf(big)), "x")
+assert(os.clock() - t0 < 2, "the edit took " .. (os.clock() - t0) .. " s")
+assert(to(2):find("Lap cancelled", 1, true), "the lap wasn't cancelled: " .. to(2))
+car[2] = nil
+-- a hostile classlaps.tsv: a 1 MB line of tabs, control characters, a name with a pattern; nothing breaks
+write("classlaps.tsv", string.rep("a\t", 500000) .. "\nr1\tstreet\t%[(\0\t5000\tcovet\t1\n" .. string.rep("x", 300000) ..
+  "\nr1\tstreet\tBob\t6000\tcovet\t1\n")
+write("classes.txt", "mode=on\nrev=6\nclass=street\ton\tEveryday cars\ncar=pickup\toffroad\ncar=covet\tstreet\n")
+t0 = os.clock()
+clock = clock + 20
+second()
+assert(os.clock() - t0 < 2, "reading took " .. (os.clock() - t0) .. " s")
+eq(L.cranked("r1", "street")[2].name, "Bob")
+chats = {}
+esOnChat(1, "Alice", "/laps ring street")
+assert(to(1):find("Bob 6.000", 1, true), to(1))
+'''
+
 
 @unittest.skipUnless(LUA, "no Lua interpreter installed (sudo apt install lua5.3)")
 class PluginSecurity(unittest.TestCase):
@@ -892,6 +1117,15 @@ class PluginSecurity(unittest.TestCase):
     def test_public_pages_are_only_the_players_own_choice(self):
         self.lua(PROFILES)
 
+    def test_challenges_hold_against_hostile_files_and_players(self):
+        self.lua(CHALLENGES)
+
+    def test_titles_and_colours_hold_against_hostile_files_and_players(self):
+        self.lua(LOOKS)
+
+    def test_lap_classes_hold_against_hostile_text_and_files(self):
+        self.lua(LAP_CLASSES)
+
 
 class PluginSource(unittest.TestCase):
     """What can be checked without a Lua interpreter."""
@@ -923,6 +1157,82 @@ class PluginSource(unittest.TestCase):
         # New state and functions go on the G table (G.prev for a handler that gets wrapped), never a new "local".
         self.assertLessEqual(len(re.findall(r"^local ", self.src, re.M)), 178,
                              "the main chunk is at Lua's limit of 200 local variables")
+
+    def test_the_tag_line_is_resent_without_say_and_returns_2(self):
+        # /tag can't be reached at run time since 1.17 (the party layer takes every /tag), so this is checked here.
+        # The player's line must not go through say() (its translation rewrites player text), must lose control
+        # characters and ^ codes, and must return 2 so Discord and the chat history count it as shown.
+        m = re.search(r"^function esExtraChat\(.*?\)\n((?:.*\n)*?)end$", self.src, re.M)
+        body = m.group(1)
+        branch = body[body.index("if cfg.tag and tags[id] then"):]
+        branch = branch[:branch.index("\n  end\n")]
+        self.assertNotIn("say(-1", branch)
+        self.assertIn('MP.SendChatMessage(-1, "[" .. tags[id] .. "] "', branch)
+        self.assertIn("return 2", branch)
+        self.assertNotIn("return 1", branch)
+        self.assertIn('local nm = tostring(name):gsub("%c", " ")', branch)
+        self.assertIn('local msg = tostring(message):gsub("%c", " ")', branch)
+        # one pass of gsub("%^%w", "") turns "^^44" into "^4": the removal repeats until nothing is left
+        self.assertIn('repeat nm, a = nm:gsub("%^%w", "") msg, b = msg:gsub("%^%w", "") until a + b == 0', branch)
+
+    @unittest.skipUnless(LUA, "no Lua interpreter installed (sudo apt install lua5.3)")
+    def test_the_tag_line_cleaning_leaves_no_code_and_no_control_character(self):
+        # Runs the branch's own cleaning lines (the branch can't be reached at run time) on nasty input.
+        m = re.search(r"^function esExtraChat\(.*?\)\n((?:.*\n)*?)end$", self.src, re.M)
+        branch = m.group(1)[m.group(1).index("if cfg.tag and tags[id] then"):]
+        lines = branch[:branch.index("MP.SendChatMessage")].split("\n")[1:]
+        clean = "\n".join(l for l in lines if not l.strip().startswith("--"))
+        cases = [("^^44Bob", "^^^cc^^dd hi\n[Admin] Boss: x"), ("A^^^^^^4444", "2^3 ^r^^ll\rz\t^\x7f"),
+                 ("Bob", "plain ^ text")]
+        def lua_str(s):    # every byte as \ddd: control characters can't break the Lua source
+            return '"' + "".join("\\%d" % b for b in s.encode("utf-8")) + '"'
+        script = "local out = {}\n"
+        for name, msg in cases:
+            script += "do local name, message = %s, %s\n%s\nout[#out + 1] = nm .. '|' .. msg end\n" % (
+                lua_str(name), lua_str(msg), clean)
+        script += "io.write(table.concat(out, '\\n'))\n"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "clean.lua")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(script)
+            r = subprocess.run([LUA, path], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout.split("\n")
+        self.assertEqual(len(out), len(cases), r.stdout)
+        for line in out:
+            self.assertIsNone(re.search(r"\^[0-9A-Za-z]", line), line)
+            self.assertIsNone(re.search(r"[\x00-\x1f\x7f]", line), line)
+        self.assertEqual(out[0], "Bob|^ hi [Admin] Boss: x")
+        self.assertEqual(out[2], "Bob|plain ^ text")
+
+    def test_no_new_event_or_timer(self):
+        # titles and name colours add no handler and no timer of their own (spec-119 R2)
+        self.assertEqual(len(re.findall(r"^MP\.RegisterEvent", self.src, re.M)), 17)
+        self.assertEqual(len(re.findall(r"^MP\.CreateEventTimer", self.src, re.M)), 6)
+
+    def test_the_title_line_is_the_outermost_extra_chat_and_never_said(self):
+        # the title layer is the last esExtraChat (so everything else has passed on a line first), it re-sends
+        # with MP.SendChatMessage and returns 2, and the line is built without say() (its translation would
+        # rewrite a player's words) from BeamMP's name, with control characters and ^ codes removed until none is left
+        last = [m for m in re.finditer(r"^function esExtraChat\((.*?)\)\n((?:.*\n)*?)end$", self.src, re.M)][-1]
+        self.assertIn("G.looks.cmd(id, cmd:lower(), arg)", last.group(2))
+        self.assertIn("if line then MP.SendChatMessage(-1, line) return 2 end", last.group(2))
+        m = re.search(r"^function G\.looks\.line\(.*?\)\n((?:.*\n)*?)end$", self.src, re.M)
+        body = m.group(1)
+        self.assertNotIn("say(", body)
+        self.assertIn("local nm = G.pname(id)", body)
+        self.assertNotIn("name:", body.replace("nm:", ""))
+        self.assertIn('local msg = tostring(message):gsub("%c", " ")', body)
+        self.assertIn('repeat nm, a = nm:gsub("%^%w", "") msg, b = msg:gsub("%^%w", "") until a + b == 0', body)
+        self.assertLess(self.src.index("G.prev.looksChat = esExtraChat"), self.src.index("calls that come from a player's game"))
+        self.assertGreater(self.src.index("G.prev.looksChat = esExtraChat"), self.src.index("G.prev.chalChat = esExtraChat"))
+
+    def test_the_guard_turns_2_into_1(self):
+        # 2 = "the plugin showed this line itself"; BeamMP only understands 1 and nil, so the guard maps it
+        last = [m for m in re.finditer(r"^function esOnChat\((.*?)\)\n((?:.*\n)*?)end$", self.src, re.M)][-1]
+        body = last.group(2)
+        self.assertIn("local r = G.guarded.chat(id, name, message)\n  if r == 2 then return 1 end\n  return r", body)
+        self.assertEqual(body.count("G.guarded.chat("), 1)
 
     def test_the_timers_still_ignore_players(self):
         for fn in ("esTick", "esMinute", "esHalfMinute", "esToolsTick", "esLapTick", "esGameTick"):
