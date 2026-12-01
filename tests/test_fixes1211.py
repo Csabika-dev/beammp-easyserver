@@ -155,13 +155,11 @@ class DamagedClassLaps(unittest.TestCase):
 class DeepState(unittest.TestCase):
     def test_a_state_json_that_cant_be_saved_again_is_dropped(self):
         harness.owner()
-        deep = []
-        for _ in range(1000):
-            deep = [deep]
+        deep = "[" * 1000 + "]" * 1000             # written as text: json.dumps itself gives up on this depth on Python 3.10
         keep = open(D.STATE_FILE, "rb").read() if os.path.exists(D.STATE_FILE) else None
         self.addCleanup(lambda: open(D.STATE_FILE, "wb").write(keep) if keep is not None else os.remove(D.STATE_FILE))
         with open(D.STATE_FILE, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"wake_at": deep, "slept_at": deep}))
+            f.write('{"wake_at": %s, "slept_at": %s}' % (deep, deep))
         app = D.App()                              # a second one, only to see what it read (the harness keeps its own)
         self.assertEqual(app.state, {})
         app.save_state()                           # and saving works again
