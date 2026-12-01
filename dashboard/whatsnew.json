@@ -1,95 +1,95 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.18",
+ "version": "1.21",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.18",
+   "title": "New in 1.21",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Automatic updates",
-     "EasyServer can now update itself at night when nobody is playing. It is off until the owner turns it on, and the old version comes back if the new one doesn't start."
+     "Ready-made mod packs",
+     "Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses."
     ],
     [
-     "Security fixes",
-     "A full security review found 27 problems, two of them serious. All are fixed, so please update."
+     "Your own mod packs",
+     "Put the mods you want on the server, type a name and click Save as a mod pack. One click brings that mix back later."
     ],
     [
-     "Safer pairing",
-     "Before your password goes to another computer, the dashboard shows that computer's fingerprint so you can check it is really yours."
+     "Mod packs on the website",
+     "A new page lists every pack. Tick mods from any pack and get one code to paste into your dashboard."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.18",
+   "title": "Neu in 1.21",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Automatische Updates",
-     "EasyServer kann sich jetzt nachts selbst aktualisieren, wenn niemand spielt. Das ist aus, bis der Besitzer es einschaltet, und die alte Version kommt zurück, wenn die neue nicht startet."
+     "Fertige Modpacks",
+     "Zehn Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository. Öffne ein Modpack, hake an, was du willst, und dein Server lädt es herunter und prüft es auf Viren."
     ],
     [
-     "Sicherheitskorrekturen",
-     "Eine vollständige Sicherheitsprüfung hat 27 Probleme gefunden, zwei davon ernst. Alle sind behoben, bitte aktualisiere."
+     "Deine eigenen Modpacks",
+     "Bring die gewünschten Mods auf den Server, tippe einen Namen ein und klicke auf Als Modpack speichern. Mit einem Klick ist diese Mischung später wieder da."
     ],
     [
-     "Sichereres Koppeln",
-     "Bevor dein Passwort an einen anderen Computer geht, zeigt das Dashboard dessen Fingerabdruck, damit du prüfen kannst, dass es wirklich deiner ist."
+     "Modpacks auf der Website",
+     "Eine neue Seite listet jedes Modpack auf. Hake Mods aus beliebigen Modpacks an und bekomme einen Code, den du in dein Dashboard einfügst."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.18",
+   "title": "Novedades de 1.21",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Actualizaciones automáticas",
-     "EasyServer ahora puede actualizarse solo por la noche, cuando nadie juega. Está apagado hasta que el dueño lo activa, y la versión anterior vuelve si la nueva no arranca."
+     "Paquetes de mods preparados",
+     "Diez listas de coches y complementos para coches del repositorio oficial de BeamNG. Abre un paquete, marca lo que quieras y tu servidor lo descarga y lo analiza en busca de virus."
     ],
     [
-     "Correcciones de seguridad",
-     "Una revisión de seguridad completa encontró 27 problemas, dos de ellos graves. Todos están corregidos, así que actualiza."
+     "Tus propios paquetes de mods",
+     "Pon en el servidor los mods que quieras, escribe un nombre y pulsa Guardar como paquete de mods. Con un clic recuperas esa combinación más tarde."
     ],
     [
-     "Emparejamiento más seguro",
-     "Antes de que tu contraseña vaya a otro ordenador, el panel muestra su huella para que compruebes que de verdad es el tuyo."
+     "Paquetes de mods en la web",
+     "Una página nueva muestra todos los paquetes. Marca mods de cualquier paquete y obtén un solo código para pegar en tu panel."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.18 újdonságai",
+   "title": "Az 1.21 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Automatikus frissítések",
-     "Az EasyServer mostantól magától is frissülhet éjszaka, amikor senki sem játszik. Ki van kapcsolva, amíg a tulajdonos be nem kapcsolja, és a régi verzió visszajön, ha az új nem indul el."
+     "Kész modcsomagok",
+     "Tíz lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Nyiss meg egy modcsomagot, jelöld ki a kívántakat, és a szervered letölti őket a beamng.com-ról, és mindegyiket vírusellenőrzésnek veti alá."
     ],
     [
-     "Biztonsági javítások",
-     "Egy teljes biztonsági átvizsgálás 27 hibát talált, kettő közülük súlyos. Mindet kijavítottuk, ezért kérjük, frissíts."
+     "Saját modcsomagjaid",
+     "Tedd fel a szerverre a kívánt modokat, írj be egy nevet, és kattints a Mentés modcsomagként gombra. Egy kattintással később visszahozhatod ugyanezt a kombinációt."
     ],
     [
-     "Biztonságosabb párosítás",
-     "Mielőtt a jelszavad egy másik számítógépre menne, a vezérlőpult megmutatja annak ujjlenyomatát, hogy ellenőrizhesd: tényleg a tiéd."
+     "Modcsomagok a weboldalon",
+     "Egy új oldal felsorolja az összes modcsomagot. Jelölj ki modokat bármelyikből, és kapj egyetlen kódot, amit beilleszthetsz a vezérlőpultodba."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.18",
+   "title": "Nowości w 1.21",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Automatyczne aktualizacje",
-     "EasyServer może teraz sam się aktualizować w nocy, gdy nikt nie gra. Jest to wyłączone, dopóki właściciel tego nie włączy, a stara wersja wraca, jeśli nowa się nie uruchomi."
+     "Gotowe paczki modów",
+     "Dziesięć list aut i dodatków do aut z oficjalnego repozytorium BeamNG. Otwórz paczkę, zaznacz, co chcesz, a twój serwer pobierze to i sprawdzi antywirusem."
     ],
     [
-     "Poprawki bezpieczeństwa",
-     "Pełny przegląd bezpieczeństwa znalazł 27 problemów, w tym dwa poważne. Wszystkie są naprawione, więc zaktualizuj."
+     "Twoje paczki modów",
+     "Wgraj na serwer mody, które chcesz, wpisz nazwę i kliknij Zapisz jako paczkę modów. Jedno kliknięcie przywróci ten zestaw później."
     ],
     [
-     "Bezpieczniejsze parowanie",
-     "Zanim twoje hasło trafi na inny komputer, panel pokazuje jego odcisk, żebyś mógł sprawdzić, że to naprawdę twój."
+     "Paczki modów na stronie",
+     "Nowa strona zawiera listę każdej paczki. Zaznacz mody z dowolnej paczki i weź jeden kod do wklejenia w panelu."
     ]
    ]
   }

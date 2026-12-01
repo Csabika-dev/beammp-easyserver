@@ -35,4 +35,11 @@ It works the same way, with two extras:
 `python3 tools/game_i18n.py` shows how much of each language is done, `python3 tools/game_i18n.py missing de` lists
 what's missing - it reads the messages straight from the game plugin, so it is always up to date.
 
+## Public player pages
+
+`public` (after `game`) is the text of the public player pages (`/player/...` and `/leaderboard`, Games → Public
+player pages). A visitor sees them in the first language of their browser that has a `public` section, or picks one
+at the bottom of the page; without the section the pages stay English. It works like `strings` (same `{}` rules), and
+the texts are plain words - no markup. `python3 tools/i18n.py public de` lists what's missing.
+
 To fix a word: open the file on GitHub, click the pencil, change the right side, and propose the change.

@@ -13,6 +13,12 @@ export default {
       ogTitle: "BeamMP EasyServer - Funktionen",
       ogDescription: "Hoste einen BeamMP-Server für deine Freunde, ohne Konfigurationsdateien zu bearbeiten.",
     },
+    modpacks: {
+      title: "Modpacks - BeamMP EasyServer",
+      description: "Zehn fertige Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository für deinen BeamMP-Server. Dein eigener EasyServer lädt die angehakten Mods von beamng.com herunter und prüft jede auf Viren.",
+      ogTitle: "BeamMP EasyServer - Modpacks",
+      ogDescription: "Fertige Modpacks für deinen BeamMP-Server: Wähle die Mods aus, die du willst, und bekomme einen Code für dein Dashboard.",
+    },
     help: {
       title: "Hilfe & Community - BeamMP EasyServer",
       description: "Antworten auf die häufigsten Fragen zu BeamMP EasyServer: Freunde kommen nicht rein, Portweiterleitung, Mods, langsames Beitreten, vergessenes Passwort, Discord-Bot, Abstürze. Frag die Community, wenn deine Frage fehlt.",
@@ -23,7 +29,7 @@ export default {
 
   nav: {
     start: "Loslegen", what: "Was es kann", downloads: "Downloads", faq: "FAQ",
-    features: "Funktionen", help: "Hilfe", language: "Sprache",
+    features: "Funktionen", modpacks: "Modpacks", help: "Hilfe", language: "Sprache",
   },
 
   common: {
@@ -37,7 +43,6 @@ export default {
     downloadFor: "Für {os} herunterladen",
     downloadVFor: "{v} für {os} herunterladen",
     setupFor: "Auf {os} einrichten",
-    macRolling: "Mac: Rolling-Version (experimentell)",
     onPhone: "Für deinen PC herunterladen",
     otherSystems: "Andere Systeme und Versionen",
     themeDark: "Zum dunklen Design wechseln",
@@ -94,7 +99,7 @@ export default {
         text: "Zieh Mod-Zips auf die Seite. Jede wird mit Microsoft Defender oder ClamAV - und auf Wunsch VirusTotal - auf versteckte Programme, getarnte Dateien und Zip-Bomben geprüft, bevor Spieler sie herunterladen können.",
         list: ["**Mod-Browser:** mit einem Klick aus dem BeamNG-Repository installieren und genauso aktualisieren",
           "**Leichtmodus:** Spieler laden nur die gerade gespielte Karte herunter, so geht das Beitreten schneller",
-          "**Modpakete:** alle deine Mods als eine Datei umziehen oder teilen"] },
+          "**Modpacks:** alle deine Mods als eine Datei umziehen oder teilen"] },
       { title: "Sieh, wer spielt und wann",
         alt: "Spielerstatistik: Spieler pro Tag, die vollsten Stunden und die Wochenübersicht",
         text: "Spieler pro Tag, die vollsten Stunden, eine Wochen-Heatmap, Top-Spieler, Serverrekorde und die Karten, auf denen die Leute wirklich bleiben.",
@@ -151,7 +156,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "Neue Funktionen, sobald sie fertig sind. Kann Fehler haben.",
     rollingWin: "**Windows:** das ZIP herunterladen, entpacken, den Ordner **windows** öffnen und auf **Install-BeamMP-Server.bat** doppelklicken",
-    mac: "**Mac (experimentell, nur Rolling):** füge das ins Terminal ein. Es betreibt den Server in einer kleinen Linux-VM, die mit deinem Mac startet ([so funktioniert's]({GH}#mac-experimental)).",
+    mac: "**Mac:** füge das ins Terminal ein. Es betreibt den Server in einer kleinen Linux-VM, die mit deinem Mac startet ([so funktioniert's]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Etwas kaputt? Installiere Stable darüber. Deine Einstellungen und Mods bleiben.",
     rollingButton: "Rolling herunterladen (ZIP)",
     changes: "Was sich in jeder Version geändert hat: [Changelog]({GH}/blob/main/CHANGELOG.md), [alle Releases]({GH}/releases)",
@@ -195,7 +201,7 @@ export default {
       ["Backups und Benachrichtigungen", ["Sichere deine Konfiguration und stelle sie wieder her. Bekomme eine Nachricht in Discord, per E-Mail, Telegram oder aufs Handy, wenn der Server abstürzt."]],
     ],
     closing: "Herunterladen, starten und den Schritten folgen. Die meisten sind nach etwa fünf Minuten online. Wenn du hängen bleibst, helfen die Hilfe-Seite und die Community.",
-    footnote: "Die Mac-Version ist experimentell und nur in Rolling.",
+    footnote: "Auf einem Mac mit Apple Silicon getestet; Intel-Macs sind weniger getestet.",
   },
 
   help: {
@@ -235,6 +241,12 @@ export default {
       ["update", "start", "Wie aktualisiere ich EasyServer und den BeamMP-Server?", [
         { ul: ["**EasyServer selbst:** über die Seite **Updates** im Dashboard. Unter Windows kannst du auch den neuesten Installer über den alten laufen lassen; deine Einstellungen bleiben.",
           "**Der BeamMP-Server:** **Konfiguration → Neustarts & Updates → BeamMP-Updates installieren** aktualisiert ihn automatisch beim geplanten Neustart. Von Hand: `beammp update` unter Linux, **Update-BeamMP-Server.bat** unter Windows."] }]],
+      ["import-server", "start", "Einen Server, den du schon betreibst, zu EasyServer umziehen", [
+        "Du betreibst schon einen normalen BeamMP-Server? EasyServer kann ihn übernehmen: die Einstellungen aus der ServerConfig.toml, den AuthKey (verschlüsselt gespeichert), die Mods (jede auf Viren geprüft) und, nur wenn du sie ankreuzt, seine Server-Plugins. Du siehst alles, was importiert wird, bevor sich etwas ändert, und dein alter Serverordner bleibt unverändert.",
+        { ul: ["**Windows:** Dashboard → **Server → Einen BeamMP-Server importieren**. Gib den Ordner ein, aus dem dein Server läuft, oder klicke auf **Server auf diesem Computer suchen**. Das geht innerhalb deines Heimnetzes; von woanders aus lädst du eine .zip des Ordners hoch.",
+          "**Linux:** führe auf dem Server-Computer `sudo beammp import /path/to/your/old/server` aus, öffne dann **Server → Einen BeamMP-Server importieren** und klicke auf **Öffnen**. (Oder hänge beim Installieren `--import /path/to/it` an.)",
+          "**Mac:** klicke im Finder mit der rechten Maustaste auf den Serverordner → **Komprimieren** und lade die .zip dann unter **Server → Einen BeamMP-Server importieren** hoch."] },
+        "Er kommt in deinen Hauptserver, wenn der noch leer ist, sonst wird er ein neuer Server; beim Import in einen bestehenden Server wird von diesem zuerst eine Sicherung angelegt. Importierte Plugins kommen ausgeschaltet an: schalte sie unter **Mods → Server-Plugins** ein. Stoppe deinen alten Server, bevor du den neuen startest, sonst streiten sich die beiden um den Port und den AuthKey."]],
 
       ["not-in-server-list", "join", "Mein Server erscheint nicht in der BeamMP-Serverliste", [
         { ol: ["**Konfiguration → AuthKey** muss ausgefüllt sein.",
@@ -269,8 +281,8 @@ export default {
       ["slow-joining", "mods", "Beitreten dauert ewig wegen des Mod-Downloads", [
         { ul: ["Schalte den **Leichtmodus** auf der Mods-Seite ein: Spieler laden nur die Karte herunter, die gerade gespielt wird. Andere Karten-Mods kommen von selbst zurück, wenn du auf ihre Karte wechselst.",
           "Entferne Mods, die keiner nutzt. Die Karte oben auf der Mods-Seite zeigt den gesamten Download.",
-          "Freunde mit langsamem Internet können ein **Modpaket** bekommen (Mods → Modpaket) und die Dateien vor dem Beitreten nach `Documents\\BeamNG.drive\\mods\\multiplayer` kopieren."] },
-        "Deine Upload-Geschwindigkeit ist hier die Grenze, ein großes Modpaket ist also über jeden Heimanschluss langsam."]],
+          "Freunde mit langsamem Internet können ein **Modpack** bekommen (Mods → Deine Modpacks → Als .zip herunterladen) und die Dateien vor dem Beitreten nach `Documents\\BeamNG.drive\\mods\\multiplayer` kopieren."] },
+        "Deine Upload-Geschwindigkeit ist hier die Grenze, ein großes Modpack ist also über jeden Heimanschluss langsam."]],
       ["mod-blocked", "mods", "Eine Mod wurde von der Virenprüfung blockiert. Ist sie wirklich gefährlich?", [
         "EasyServer blockiert Mods, die Programme, getarnte Dateien oder Zip-Bomben enthalten oder die Microsoft Defender, ClamAV oder VirusTotal melden. Eine normale BeamNG-Mod besteht nur aus Auto-, Karten- und Skriptdateien, eine blockierte Mod enthält also etwas, das nicht in eine Mod gehört. Der Grund steht daneben.",
         "Blockierte Dateien erreichen nie den Server oder deine Spieler. Lade die Mod erneut aus dem offiziellen BeamNG-Repository statt von einer Reupload-Seite."]],
@@ -334,6 +346,24 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.21": [
+      ["Fertige Modpacks", "Zehn Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository. Öffne ein Modpack, hake an, was du willst, und dein Server lädt es herunter und prüft es auf Viren."],
+      ["Deine eigenen Modpacks", "Bring die gewünschten Mods auf den Server, tippe einen Namen ein und klicke auf Als Modpack speichern. Mit einem Klick ist diese Mischung später wieder da."],
+      ["Modpacks auf der Website", "Eine neue Seite listet jedes Modpack auf. Hake Mods aus beliebigen Modpacks an und bekomme einen Code, den du in dein Dashboard einfügst."],
+    ],
+    "1.20": [
+      ["Events mit Anmeldung", "Spieler melden sich im Spiel für deine Events an und bekommen einen Ping in Discord, wenn es losgeht. Events erscheinen in der Event-Liste von Discord, und ein Event kann jede Woche von selbst ein Derby und ein Rennen starten."],
+      ["Tägliche und wöchentliche Herausforderungen", "Der Server wählt jeden Tag und jede Woche ein paar Ziele, zum Beispiel eine bestimmte Distanz fahren oder ein Rennen gewinnen. Wer sie schafft, bekommt Credits."],
+      ["Titel und Namensfarben", "Spieler geben Credits für einen Chat-Titel wie [Drifter] und eine Farbe für ihren Namen aus. Du stellst die Liste zusammen und legst die Preise fest."],
+      ["Rundenzeiten pro Fahrzeugklasse", "Jede Strecke bekommt eine Bestenliste für jede Fahrzeugklasse, damit ein Kleinwagen nicht mehr gegen einen Supersportwagen um den Rekord fährt."],
+      ["Docker und Pterodactyl", "EasyServer gibt es jetzt als Docker-Image und als Pterodactyl-Egg für Hosting-Panels."],
+      ["Alten Server importieren", "Hol einen BeamMP-Server, den du schon betreibst, mit Einstellungen, AuthKey und Mods in EasyServer. Dein alter Ordner bleibt unverändert."],
+    ],
+    "1.19": [
+      ["Turniere", "Die Meisterschaft kann jetzt ein Turnier mit Anmeldung und einer festen Anzahl an Runden sein. Auch Demolition Derby und King of the Hill können Punkte geben, und der Sieger bekommt ein Abzeichen."],
+      ["Credits und Garage", "Spieler verdienen Credits fürs Fahren und für Spiele und geben sie aus, um die Autos freizuschalten, denen du einen Preis gibst. Das ist aus, bis du es einschaltest."],
+      ["Spielerseiten", "Spieler können eine öffentliche Seite mit ihren Statistiken, Abzeichen und Bestzeiten bekommen, dazu einen Link zum Teilen. Das ist aus, bis du es einschaltest, und jeder Spieler entscheidet selbst."],
+    ],
     "1.18": [
       ["Automatische Updates", "EasyServer kann sich jetzt nachts selbst aktualisieren, wenn niemand spielt. Das ist aus, bis der Besitzer es einschaltet, und die alte Version kommt zurück, wenn die neue nicht startet."],
       ["Sicherheitskorrekturen", "Eine vollständige Sicherheitsprüfung hat 27 Probleme gefunden, zwei davon ernst. Alle sind behoben, bitte aktualisiere."],
@@ -355,6 +385,49 @@ export default {
       ["Server-Plugins", "Community-Spielmodi wie CareerMP, freeRoamMP und BeamJoy direkt von der Seite des jeweiligen Autors installieren."],
       ["Als Team betreiben", "Lade Freunde mit einem Link ein, der einmal funktioniert und nach einer Stunde abläuft, und bestimme pro Server, was jeder darf. Anmeldung auch mit Discord."],
     ],
+  },
+  // The Mod packs page. Pack names, descriptions and mod titles come from dashboard/modpacks.json
+  // and stay as they are there (English); only the words around them are translated here.
+  modpacks: {
+    h1: "Modpacks",
+    lead: "Zehn fertige Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository. Wähle ein Modpack oder hake Mods aus mehreren Modpacks an und mach dir deinen eigenen Code.",
+    whatTitle: "Was ist ein Modpack?",
+    what: [
+      "Ein Modpack ist eine Liste, kein Download. Von dieser Website wird nichts heruntergeladen.",
+      "Dein eigener EasyServer lädt jede Mod direkt aus dem offiziellen BeamNG-Repository (beamng.com) herunter und prüft sie auf Viren, bevor Spieler sie bekommen.",
+      "Die Mods gehören ihren Autoren. Wir hosten, verändern oder verkaufen sie nicht.",
+      "Wir haben keine dieser Mods selbst gefahren. Sie sind nach Bewertung und Aktualität der letzten Aktualisierung ausgewählt, also nimm einfach den Haken bei allem raus, was du nicht willst.",
+      "Spieler laden beim Beitreten jede eingeschaltete Mod herunter. Mehr Mods heißen längeres Warten, also wähle nur, was du auch fahren wirst.",
+      "So benutzt du einen Code: Gehe im Dashboard zu Mods → Deine Modpacks → Code teilen … und füge ihn unter „Einen Code bekommen? Hier einfügen“ ein. Oder öffne das Modpack direkt auf der Mods-Seite unter Fertige Modpacks.",
+    ],
+    packsLabel: "Die Modpacks",
+    mods: "{n} Mods",
+    modsAbout: "{n} Mods · etwa {size}",
+    modsAtLeast: "{n} Mods · mindestens {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "etwa {size} Download",
+    pickedAtLeast: "mindestens {size} Download",
+    joinNote: "Spieler laden beim Beitreten jede eingeschaltete Mod herunter, also halte es klein.",
+    sizesFrom: "Die Größen stammen vom {date} und können sich ändern.",
+    sizesNoDate: "Die Größen stammen vom Tag, an dem die Listen erstellt wurden, und können sich ändern.",
+    by: "von {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Auf beamng.com öffnen",
+    copyCode: "Modpack-Code kopieren",
+    copied: "Kopiert",
+    showCode: "Code anzeigen",
+    builderTitle: "Dein eigenes Modpack",
+    builderLead: "Hake Mods in beliebigen Modpacks oben an und mach daraus einen Code für dein Dashboard.",
+    picked: "{n} von 60 gewählt",
+    limit: "In einen Code passen höchstens 60 Mods.",
+    make: "Code erstellen",
+    clear: "Leeren",
+    copy: "Kopieren",
+    codeLabel: "Dein Modpack-Code",
+    noJs: "Die Kästchen brauchen JavaScript. Die Modpack-Codes oben funktionieren auch ohne.",
+    updated: "Listen vom {date}.",
+    credit: "Die Mods gehören ihren Autoren.",
   },
   notFound: {
     title: "Seite nicht gefunden - BeamMP EasyServer",

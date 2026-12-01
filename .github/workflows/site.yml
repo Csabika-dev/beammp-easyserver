@@ -6,7 +6,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "dashboard/ui/**", "CHANGELOG.md", ".github/workflows/site.yml"]
+    paths: ["site/**", "dashboard/ui/**", "dashboard/modpacks.json", "CHANGELOG.md", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:

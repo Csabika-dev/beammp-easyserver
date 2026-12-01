@@ -102,7 +102,7 @@ export function useLatestVersion() {
 export const WIN_ZIP = GH + "/releases/latest/download/BeamMP-EasyServer-Windows.zip";
 
 // The main download button. Windows gets the ZIP straight away (with the version on the button),
-// Linux goes to the one-line install, Mac to the Rolling version (it's experimental, never Stable),
+// Linux goes to the one-line install, Mac to the versions section (its one-line install is there),
 // and a phone is told it's for a PC. Before the page knows the computer it's a plain "Download".
 export function DownloadButton({ home = "" }) {
   const versions = home + "#versions", start = home + "#start";
@@ -112,7 +112,7 @@ export function DownloadButton({ home = "" }) {
   const pick = {
     win: [WIN_ZIP, v ? fill(c.downloadVFor, "Windows") : fill(c.downloadFor, "Windows")],
     linux: [start, fill(c.setupFor, "Linux")],
-    mac: [versions, c.macRolling],
+    mac: [versions, fill(c.setupFor, "Mac")],
     phone: [start, c.onPhone],
   }[os] || [LATEST, c.download];
   return (
@@ -166,7 +166,7 @@ export function Nav({ page, spy = [] }) {
     return () => removeEventListener("scroll", on);
   }, []);
   const link = (href, label, here, opt) => (
-    <a key={href} className={opt ? "opt" : undefined} href={href} aria-current={here ? (page === "home" ? "location" : "page") : undefined}>{label}</a>
+    <a key={href} className={opt === true ? "opt" : opt || undefined} href={href} aria-current={here ? (page === "home" ? "location" : "page") : undefined}>{label}</a>
   );
   return (
     <nav className={"top" + (scrolled ? " scrolled" : "")}>
@@ -176,7 +176,9 @@ export function Nav({ page, spy = [] }) {
           {page === "home"
             ? spy.map(s => link("#" + s.id, t.nav[s.key], active === s.id, true))
             : link("./#start", t.nav.start, false, true)}
-          {link("features.html", t.nav.features, page === "features")}
+          {/* Narrow phones have room for two of these: on the Mod packs page Features steps aside, elsewhere Mod packs (it is in the footer too). */}
+          {link("features.html", t.nav.features, page === "features", page === "modpacks" ? "opt-s" : false)}
+          {link("modpacks.html", t.nav.modpacks, page === "modpacks", page === "modpacks" ? false : "opt-s")}
           {link("help.html", t.nav.help, page === "help")}
           <a className="opt" href={GH} data-goatcounter-click="github">GitHub</a>
         </div>
@@ -193,7 +195,7 @@ export function Footer({ note }) {
   return (
     <footer><div className="wrap">
       {note && <p>{note}</p>}
-      <p><Md s={t.common.license} /> <a href="privacy.html">{t.nav.privacy}</a></p>
+      <p><Md s={t.common.license} /> <a href="modpacks.html">{t.nav.modpacks}</a> · <a href="privacy.html">{t.nav.privacy}</a></p>
     </div></footer>
   );
 }

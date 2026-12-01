@@ -4,6 +4,7 @@ import json
 import os
 import time
 import unittest
+from unittest import mock
 
 import harness
 from harness import D
@@ -109,6 +110,170 @@ class Games(unittest.TestCase):
         self.owner.call("/api/games", {"action": "champ_end"})
         self.assertIn("champ=off\n", self.read("games.txt"))
         self.assertEqual(len(self.owner.call("/api/games")[1]["champ_history"]), 1)     # no races, so nobody to keep
+
+    # ---------------------------------------------------------------- 1.19: tournaments and league
+    def champ_files(self):
+        for f in ("games.txt", "champ.tsv", "champs.tsv", "champfinal.tsv"):
+            self.addCleanup(lambda f=f: os.path.exists(self.stats(f)) and os.remove(self.stats(f)))
+
+    def cfg_lines(self):
+        return dict(l.split("=", 1) for l in self.read("games.txt").splitlines() if "=" in l)
+
+    def test_championship_defaults(self):
+        self.champ_files()
+        d = self.owner.call("/api/games")[1]
+        self.assertEqual((d["champ_id"], d["champ_format"], d["champ_total"], d["champ_games"], d["champ_min"], d["champ_count"],
+                          d["champ_guests"], d["champ_state"], d["champ_finish"]),
+                         ("", "league", 0, ["race"], 2, "all", True, "running", 0))      # a games.txt from 1.18 scores as before
+        self.assertEqual((d["champ_done"], d["champ_round_list"]), (False, []))
+
+    def test_championship_new_writes_each_type(self):
+        self.champ_files()
+        self.write("games.txt", "champ=on\nchamp_name=Old\nchamp_finish=123\n")
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_new", "name": "Sunday League"})
+        self.assertEqual(st, 200, r)
+        self.assertIn("rounds count now", r["note"])
+        c = self.cfg_lines()
+        self.assertRegex(c["champ_id"], r"^[0-9a-f]{8,12}$")
+        self.assertEqual({k: c[k] for k in ("champ", "champ_name", "champ_format", "champ_total", "champ_games", "champ_min", "champ_count",
+                                            "champ_guests", "champ_state", "champ_finish")},
+                         {"champ": "on", "champ_name": "Sunday League", "champ_format": "league", "champ_total": "0", "champ_games": "race",
+                          "champ_min": "3", "champ_count": "all", "champ_guests": "off", "champ_state": "running", "champ_finish": "0"})
+        league_id = c["champ_id"]
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_new", "name": "Cup", "format": "cup", "total": 3,
+                                                  "games": ["koth", "race", "derby"], "min": 4, "count": "admins", "guests": True})
+        self.assertEqual(st, 200, r)
+        self.assertIn("/champ join", r["note"])
+        c = self.cfg_lines()
+        self.assertNotEqual(c["champ_id"], league_id)
+        self.assertEqual({k: c[k] for k in ("champ_format", "champ_total", "champ_games", "champ_min", "champ_count", "champ_guests", "champ_state")},
+                         {"champ_format": "cup", "champ_total": "3", "champ_games": "race,derby,koth", "champ_min": "4", "champ_count": "admins",
+                          "champ_guests": "on", "champ_state": "signup"})
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_new", "name": "Cup 2", "format": "cup"})[0], 200)
+        self.assertEqual(self.cfg_lines()["champ_total"], "5")                          # a tournament's default
+        # the settings page keeps the new keys
+        self.assertEqual(self.owner.call("/api/games", {"cnr_minutes": 15})[0], 200)
+        self.assertEqual(self.cfg_lines()["champ_state"], "signup")
+        self.assertEqual(self.owner.call("/api/games")[1]["champ_games"], ["race"])
+
+    def test_championship_bad_values(self):
+        self.champ_files()
+        self.owner.call("/api/games", {"action": "champ_new", "name": "Running"})
+        self.write("champ.tsv", "#rounds\t2\nBob\t43\t2\t1\t2\n")
+        before = (self.read("games.txt"), self.read("champ.tsv"))
+        base = {"action": "champ_new", "name": "X"}
+        for bad in ({"name": " "}, {"format": "poker"}, {"format": "cup", "total": 1}, {"format": "cup", "total": 21},
+                    {"format": "cup", "total": "many"}, {"format": "cup", "total": True}, {"games": []}, {"games": ["cnr"]},
+                    {"games": "race"}, {"games": [{"race": 1}]}, {"min": 1}, {"min": 9}, {"min": "3.5"}, {"count": "mods"},
+                    {"guests": "yes"}):
+            self.assertEqual(self.owner.call("/api/games", dict(base, **bad))[0], 400, bad)
+        self.assertEqual((self.read("games.txt"), self.read("champ.tsv")), before)       # the running one wasn't ended
+        for bad in ({"action": "champ_fix", "name": "Bob", "points": -1}, {"action": "champ_fix", "name": "Bob", "points": 10000},
+                    {"action": "champ_fix", "name": "Bob", "points": "lots"}, {"action": "champ_add", "name": ""},
+                    {"action": "champ_add", "name": "#rounds"}, {"action": "champ_state", "state": "running"},
+                    {"action": "champ_state", "state": "signup"}):
+            self.assertEqual(self.owner.call("/api/games", bad)[0], 400, bad)
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_end"})[0], 200)
+        for act in ("champ_add", "champ_remove", "champ_fix", "champ_end"):        # nothing is running now
+            self.assertEqual(self.owner.call("/api/games", {"action": act, "name": "Bob", "points": 1})[0], 400, act)
+
+    def test_championship_add_remove_fix(self):
+        self.champ_files()
+        self.owner.call("/api/games", {"action": "champ_new", "name": "Cup", "format": "cup", "total": 2})
+        cid = self.cfg_lines()["champ_id"]
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_add", "name": "Alice"})
+        self.assertEqual((st, r["note"]), (200, "Player added."))
+        self.assertEqual(self.read("champ.tsv"), "#rounds\t0\nAlice\t0\t0\t0\t0\n")
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_add", "name": "alice"})[0], 200)
+        self.assertEqual(self.read("champ.tsv").count("lice"), 1)
+        # the plugin's header lines stay as they are
+        self.write("champ.tsv", "#rounds\t1\n#id\t%s\nAlice\t25\t1\t1\t1\nBob\t18\t1\t0\t1\n" % cid)
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_add", "name": "Cleo"})[0], 200)
+        self.assertEqual(self.read("champ.tsv"), "#rounds\t1\n#id\t%s\nAlice\t25\t1\t1\t1\nBob\t18\t1\t0\t1\nCleo\t0\t0\t0\t0\n" % cid)
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_fix", "name": "cleo", "points": 30})
+        self.assertEqual((st, r["note"]), (200, "Points corrected."))
+        self.assertEqual([(x["name"], x["points"]) for x in self.owner.call("/api/games")[1]["champ_table"]],
+                         [("Cleo", 30), ("Alice", 25), ("Bob", 18)])
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_fix", "name": "Dan", "points": 1})[0], 404)
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_remove", "name": "Dan"})[0], 404)
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_remove", "name": "BOB"})
+        self.assertEqual((st, r["note"]), (200, "Player removed."))
+        self.assertNotIn("Bob", self.read("champ.tsv"))
+        self.assertIn("#id\t%s\n" % cid, self.read("champ.tsv"))
+        # a tournament has room for 64
+        self.write("champ.tsv", "#rounds\t0\n" + "".join("P%d\t0\t0\t0\t0\n" % i for i in range(64)))
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_add", "name": "Late"})
+        self.assertEqual((st, r.get("error")), (400, "The tournament is full"))
+        # starting it: only once, only a tournament in sign-up
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_state", "state": "running"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(self.cfg_lines()["champ_state"], "running")
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_state", "state": "running"})[0], 400)
+
+    def test_championship_end_with_server_stopped_keeps_the_standings(self):
+        self.champ_files()
+        self.write("champs.tsv", "Old Cup\tZed\t40\t2\t100\t200\n")          # one kept by 1.18
+        self.owner.call("/api/games", {"action": "champ_new", "name": "League"})
+        cid = self.cfg_lines()["champ_id"]
+        self.write("champ.tsv", "#rounds\t2\n#id\t%s\nAnn\t25\t2\t1\t2\nBen\t43\t2\t1\t2\nCid\t0\t1\t0\t0\n" % cid)
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_end"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r["note"], "Ben won League. Ended. The game server is off, so no badge was given.")
+        c = self.cfg_lines()
+        self.assertEqual((c["champ"], c["champ_id"], c["champ_finish"]), ("off", "", "0"))
+        self.assertEqual(self.read("champ.tsv"), "")
+        self.assertEqual(self.read("champfinal.tsv"), "%s\tBen\t43\t2\t1\t2\n%s\tAnn\t25\t2\t1\t2\n%s\tCid\t0\t1\t0\t0\n" % (cid, cid, cid))
+        h = self.owner.call("/api/games")[1]["champ_history"]
+        self.assertEqual([(x["name"], x["winner"], x["format"]) for x in h], [("League", "Ben", "league"), ("Old Cup", "Zed", "league")])
+        self.assertEqual(h[0]["id"], cid)
+        self.assertEqual([(x["name"], x["points"]) for x in h[0]["rows"]], [("Ben", 43), ("Ann", 25), ("Cid", 0)])
+        self.assertEqual(h[1]["rows"], [])
+        self.assertRegex(h[1]["id"], r"^[0-9a-f]{12}$")                      # made from its line, so it can be deleted too
+        # delete both
+        st, r, _ = self.owner.call("/api/games", {"action": "champ_delete", "id": cid})
+        self.assertEqual((st, r["note"]), (200, "Championship deleted."))
+        self.assertEqual(self.read("champfinal.tsv"), "")
+        self.assertNotIn("League", self.read("champs.tsv"))
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_delete", "id": cid})[0], 404)
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_delete", "id": h[1]["id"]})[0], 200)
+        self.assertEqual(self.read("champs.tsv"), "")
+        self.assertEqual(self.owner.call("/api/games", {"action": "champ_delete", "id": ""})[0], 404)
+
+    def test_championship_end_with_server_running_asks_the_plugin(self):
+        self.champ_files()
+        self.owner.call("/api/games", {"action": "champ_new", "name": "League"})
+        running = lambda self_: {"state": "running", "pid": 1, "uptime": 5, "restarts": 0}
+        self.write("champ.tsv", "#rounds\t0\nAnn\t0\t0\t0\t0\n")
+        with mock.patch.object(D.ServerManager, "status", running):
+            st, r, _ = self.owner.call("/api/games", {"action": "champ_end"})       # no round yet: ended at once
+            self.assertEqual((st, r["note"]), (200, "Championship ended."))
+            self.assertEqual(self.cfg_lines()["champ"], "off")
+            self.owner.call("/api/games", {"action": "champ_new", "name": "League 2"})
+            self.write("champ.tsv", "#rounds\t1\nAnn\t25\t1\t1\t1\n")
+            t0 = int(time.time())
+            st, r, _ = self.owner.call("/api/games", {"action": "champ_end"})
+            self.assertEqual((st, r["note"]), (200, "Ending - the winner is announced in the game within 15 seconds."))
+            c = self.cfg_lines()
+            self.assertEqual(c["champ"], "on")
+            self.assertGreaterEqual(int(c["champ_finish"]), t0)
+            self.assertEqual(self.owner.call("/api/games", {"action": "champ_end"})[0], 200)      # pressed twice: the time stays
+            self.assertEqual(self.cfg_lines()["champ_finish"], c["champ_finish"])
+        self.assertIn("Ann", self.read("champ.tsv"))
+
+    def test_championship_viewer_is_refused(self):
+        self.champ_files()
+        st, d, _ = self.owner.call("/api/users", {"action": "add", "name": "champview", "role": "viewer", "password": "champview-password-1"})
+        self.assertIn(st, (200, 400), d)
+        view = harness.Client(self.base)
+        self.assertEqual(view.login("champview-password-1", "champview"), 200)
+        self.owner.call("/api/games", {"action": "champ_new", "name": "Owner's"})
+        before = self.read("games.txt")
+        for b in ({"action": "champ_new", "name": "Mine"}, {"action": "champ_add", "name": "Me"}, {"action": "champ_fix", "name": "Me", "points": 99},
+                  {"action": "champ_end"}, {"action": "champ_delete", "id": "abcdef1234"}, {"action": "champ_state", "state": "running"}):
+            self.assertEqual(view.call("/api/games", b)[0], 403, b)
+        self.assertEqual(view.call("/api/games")[0], 200)
+        self.assertEqual(self.read("games.txt"), before)
+        self.assertEqual(self.read("champ.tsv"), "")
 
     def test_drift_boards(self):
         t = int(time.time())

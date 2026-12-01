@@ -1,0 +1,34 @@
+# BeamMP EasyServer with Docker Compose.
+# 1. Put your secrets in a file named .env next to this one (never commit it):
+#      BEAMMP_AUTH_KEY=...            (from https://keymaster.beammp.com)
+#      EASY_OWNER_PASSWORD='...'      (at least 12 characters; keep the single quotes, or a $ in it gets lost)
+# 2. docker compose up -d     3. open https://<this computer>:30815
+# After a change in .env or in this file: docker compose up -d again ("restart" keeps the old values).
+# Lost the password or the two-step phone: add EASY_RESET_LOGIN=1 to .env, up -d, log in, then set it back to 0.
+services:
+  beammp:
+    image: ghcr.io/csabika-dev/beammp-easyserver:latest
+    restart: unless-stopped
+    stop_grace_period: 40s
+    stdin_open: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "30814:30814/tcp"   # game port: the same number on both sides
+      - "30814:30814/udp"
+      - "30815:30815/tcp"   # dashboard (HTTPS): also the same number on both sides (Discord sign-in checks it)
+    environment:
+      SERVER_PORT: "30814"
+      DASHBOARD_PORT: "30815"
+      BEAMMP_AUTH_KEY: ${BEAMMP_AUTH_KEY:-}
+      EASY_OWNER_PASSWORD: ${EASY_OWNER_PASSWORD:-}
+      EASY_RESET_LOGIN: "${EASY_RESET_LOGIN:-0}"
+      BEAMMP_SERVER_VERSION: "${BEAMMP_SERVER_VERSION:-latest}"
+      TZ: "Etc/UTC"
+    volumes:
+      - beammp-data:/home/container
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+volumes:
+  beammp-data:

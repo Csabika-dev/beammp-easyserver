@@ -2,6 +2,7 @@
 
   python3 tools/i18n.py              how much of each language in dashboard/lang is translated
   python3 tools/i18n.py missing de   the English text that has no German translation yet
+  python3 tools/i18n.py public de    the same for the public player pages (the "public" section)
 
 It reads the English text straight out of the dashboard's source (dashboard/ui/src), so it is always up to date."""
 import re, json, sys
@@ -171,6 +172,17 @@ def coverage(strings):
     return len(done) / max(1, len(ENGLISH))
 
 
+def public_keys():
+    """The English texts of the public player pages: PUBLIC_KEYS in dashboard.py (read, not imported)."""
+    import ast
+    with open(os.path.join(ROOT, "dashboard", "dashboard.py"), encoding="utf-8") as f:
+        src = f.read()
+    for node in ast.parse(src).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "PUBLIC_KEYS" for t in node.targets):
+            return list(ast.literal_eval(node.value))
+    return []
+
+
 if __name__ == "__main__":
     langs = lang_files()
     if len(sys.argv) >= 3 and sys.argv[1] == "missing":
@@ -178,7 +190,17 @@ if __name__ == "__main__":
         for k in ENGLISH:
             if not s.get(k):
                 print(k)
+    elif len(sys.argv) >= 3 and sys.argv[1] == "public":
+        s = langs[sys.argv[2]].get("public") or {}
+        for k in public_keys():
+            if not s.get(k):
+                print(k)
     else:
         print("%d English texts in the dashboard" % len(ENGLISH))
         for code, d in langs.items():
             print("  %-6s %-10s %5.1f%% translated" % (code, d.get("language", "?"), coverage(d.get("strings", {})) * 100))
+        pub = public_keys()
+        print("%d English texts on the public player pages" % len(pub))
+        for code, d in langs.items():
+            s = d.get("public") if isinstance(d.get("public"), dict) else {}
+            print("  %-6s %-10s %5.1f%% translated" % (code, d.get("language", "?"), 100.0 * sum(1 for k in pub if s.get(k)) / max(1, len(pub))))

@@ -15,6 +15,12 @@ export default {
       ogTitle: "BeamMP EasyServer - features",
       ogDescription: "Host a BeamMP server for your friends without editing config files.",
     },
+    modpacks: {
+      title: "Mod packs - BeamMP EasyServer",
+      description: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository for your BeamMP server. Your own EasyServer downloads the mods you tick from beamng.com and virus-checks each one.",
+      ogTitle: "BeamMP EasyServer - Mod packs",
+      ogDescription: "Ready-made mod packs for your BeamMP server: pick the mods you want and get one code for your dashboard.",
+    },
     help: {
       title: "Help & community - BeamMP EasyServer",
       description: "Answers to the most common BeamMP EasyServer questions: friends can't join, port forwarding, mods, slow joining, forgotten password, Discord bot, crashes. Ask the community if yours isn't here.",
@@ -31,7 +37,7 @@ export default {
 
   nav: {
     start: "Get started", what: "What it does", downloads: "Downloads", faq: "FAQ",
-    features: "Features", help: "Help", language: "Language", privacy: "Privacy",
+    features: "Features", modpacks: "Mod packs", help: "Help", language: "Language", privacy: "Privacy",
   },
 
   common: {
@@ -45,7 +51,6 @@ export default {
     downloadFor: "Download for {os}",
     downloadVFor: "Download {v} for {os}",
     setupFor: "Set up on {os}",
-    macRolling: "Mac: Rolling version (experimental)",
     onPhone: "Download for your PC",
     otherSystems: "Other systems and versions",
     themeDark: "Switch to dark mode",
@@ -159,7 +164,8 @@ export default {
     rolling: "Rolling",
     rollingWhat: "New features as soon as they're made. May have bugs.",
     rollingWin: "**Windows:** download the ZIP, extract it, open the **windows** folder and double-click **Install-BeamMP-Server.bat**",
-    mac: "**Mac (experimental, Rolling only):** paste this into Terminal. It runs the server in a small Linux VM that starts with your Mac ([how it works]({GH}#mac-experimental)).",
+    mac: "**Mac:** paste this into Terminal. It runs the server in a small Linux VM that starts with your Mac ([how it works]({GH}#mac)).",
+    macLabel: "**Mac:**",
     broken: "Something broken? Install Stable over it. Your settings and mods stay.",
     rollingButton: "Download Rolling (ZIP)",
     changes: "What changed in each version: [changelog]({GH}/blob/main/CHANGELOG.md), [all releases]({GH}/releases)",
@@ -203,7 +209,7 @@ export default {
       ["Backups and alerts", ["Back up and restore your config. Get a message on Discord, email, Telegram or your phone when the server crashes."]],
     ],
     closing: "Download it, run it and follow the steps. Most people are online in about five minutes. If you get stuck, the Help page and the community can help.",
-    footnote: "The Mac version is experimental and only in Rolling.",
+    footnote: "Tested on an Apple Silicon Mac; Intel Macs are less tested.",
   },
 
   help: {
@@ -244,6 +250,12 @@ export default {
       ["update", "start", "How do I update EasyServer and the BeamMP server?", [
         { ul: ["**EasyServer itself:** the dashboard's **Updates** page. On Windows you can also run the newest installer over the old one; your settings are kept.",
           "**The BeamMP server:** **Config → Restarts & updates → install BeamMP updates** updates it automatically at the scheduled restart. By hand: `beammp update` on Linux, **Update-BeamMP-Server.bat** on Windows."] }]],
+      ["import-server", "start", "Moving a server you already run into EasyServer", [
+        "Already run a plain BeamMP server? EasyServer can take it over: the settings from ServerConfig.toml, the AuthKey (saved encrypted), the mods (each one virus-checked) and, only if you tick them, its server plugins. You see everything that will be imported before anything changes, and your old server folder is not changed.",
+        { ul: ["**Windows:** dashboard → **Servers → Import a BeamMP server**. Type the folder your server runs from, or press **Find servers on this computer**. This works from your home network; from elsewhere, upload a .zip of the folder.",
+          "**Linux:** on the server computer run `sudo beammp import /path/to/your/old/server`, then open **Servers → Import a BeamMP server** and press **Open**. (Or add `--import /path/to/it` when you install.)",
+          "**Mac:** in Finder, right-click the server folder → **Compress**, then upload the .zip under **Servers → Import a BeamMP server**."] },
+        "It goes into your main server when that one is still empty, otherwise it becomes a new server; importing into an existing server makes a backup of it first. Imported plugins arrive turned off: turn them on under **Mods → Server plugins**. Stop your old server before you start the new one, or the two fight over the port and the AuthKey."]],
 
       ["not-in-server-list", "join", "My server doesn't show up in the BeamMP server list", [
         { ol: ["**Config → AuthKey** must be filled in.",
@@ -278,7 +290,7 @@ export default {
       ["slow-joining", "mods", "Joining takes forever because of the mod download", [
         { ul: ["Turn on **Light mode** on the Mods page: players only download the map that's being played. Other map mods come back by themselves when you switch to their map.",
           "Remove mods nobody uses. The card at the top of the Mods page shows the total download.",
-          "Friends on slow internet can get a **modpack** (Mods → Modpack) and copy the files into `Documents\\BeamNG.drive\\mods\\multiplayer` before joining."] },
+          "Friends on slow internet can get a **modpack** (Mods → Your mod packs → Download as .zip) and copy the files into `Documents\\BeamNG.drive\\mods\\multiplayer` before joining."] },
         "Your upload speed is the limit here, so a big modpack is slow on any home connection."]],
       ["mod-blocked", "mods", "A mod was blocked by the virus check. Is it really dangerous?", [
         "EasyServer blocks mods that contain programs, disguised files or zip bombs, or that Microsoft Defender, ClamAV or VirusTotal flag. A normal BeamNG mod is only car, map and script files, so a blocked mod contains something a mod shouldn't. The reason is shown next to it.",
@@ -340,10 +352,53 @@ export default {
         "Found a security problem? Please use [private reporting]({GH}/security/advisories/new) instead of posting it publicly."]],
     ],
   },
+  // The Mod packs page. Pack names, descriptions and mod titles come from dashboard/modpacks.json
+  // and stay as they are there (English); only the words around them are translated here.
+  modpacks: {
+    h1: "Mod packs",
+    lead: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository. Pick a pack, or tick mods from several packs and make your own code.",
+    whatTitle: "What's a mod pack?",
+    what: [
+      "A mod pack is a list, not a download. Nothing is downloaded from this website.",
+      "Your own EasyServer downloads each mod straight from the official BeamNG repository (beamng.com) and virus-checks it before players can get it.",
+      "The mods belong to their authors. We don't host, change or sell them.",
+      "We haven't driven any of these mods. They are picked by rating and how recently they were updated, so untick anything you don't want.",
+      "Players download every mod that is turned on when they join. More mods mean a longer wait, so pick only what you will drive.",
+      "How to use a code: in your dashboard go to Mods → Your mod packs → Share code, and paste it under \"Got a code?\". Or open the pack right on the Mods page under Ready-made mod packs.",
+    ],
+    packsLabel: "The packs",
+    mods: "{n} mods",
+    modsAbout: "{n} mods · about {size}",
+    modsAtLeast: "{n} mods · at least {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "about {size} to download",
+    pickedAtLeast: "at least {size} to download",
+    joinNote: "Players download every mod that is on when they join, so keep it small.",
+    sizesFrom: "Sizes are from {date} and can change.",
+    sizesNoDate: "Sizes are from the day the lists were made and can change.",
+    by: "by {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Open on beamng.com",
+    copyCode: "Copy the pack code",
+    copied: "Copied",
+    showCode: "Show the code",
+    builderTitle: "Your own pack",
+    builderLead: "Tick mods in any pack above, then make one code for your dashboard.",
+    picked: "{n} of 60 picked",
+    limit: "You can put at most 60 mods in one code.",
+    make: "Make the code",
+    clear: "Clear",
+    copy: "Copy",
+    codeLabel: "Your pack code",
+    noJs: "Tick boxes need JavaScript. The pack codes above work without it.",
+    updated: "Lists from {date}.",
+    credit: "The mods belong to their authors.",
+  },
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 28 November 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 1 December 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
@@ -364,6 +419,7 @@ export default {
         "**Visit counter.** We count visits with [GoatCounter](https://www.goatcounter.com), a privacy-friendly, open-source counter. It records which page was opened, the site you came from, your browser and system type, screen size and an approximate country worked out from your IP address. It sets no cookies and doesn't store your IP address or follow you across sites. We use these totals only to see which pages people find useful (our legitimate interest in improving the site). It also counts clicks on the download and GitHub buttons.",
         "**Latest version.** To show the newest version number, your browser asks the GitHub API for it directly, so GitHub sees your IP address. The answer is kept in your browser's session storage for an hour.",
         "**Video.** The setup video on the home page is our own picture until you click it. Only then does it load from YouTube (in its privacy-enhanced mode, youtube-nocookie.com), so Google receives your IP address and browser details and may store data in your browser; see Google's privacy policy.",
+        "**Mod packs.** The Mod packs page loads nothing from beamng.com; its links open beamng.com only when you click them.",
         "**Saved in your browser.** Your chosen light or dark mode, your language, and your best score in the mini game on the error page are saved in your browser's local storage. They never leave your device; clearing your browser data removes them.",
         "No ads, no advertising or social-media trackers, no selling of data.",
       ]],
@@ -371,6 +427,8 @@ export default {
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
           "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, badges, map votes and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
+          "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
           "**IP addresses**: players' addresses are kept only in memory while they're online, for the join limit. The BeamMP-only protection blocks scanning addresses for up to a day and remembers them for 30 days after that, and remembers known players' addresses for 30 days. The dashboard's own logs record which address logged in or used it: the activity log is trimmed at 2 MB, and on Windows the access log starts over every 30 days or at 5 MB, keeping one older file.",
           "**Dashboard accounts**: names, password hashes (never the passwords), two-factor keys, linked Discord IDs and remembered devices (forgotten after 30 days unused, 90 days at most).",
@@ -384,12 +442,14 @@ export default {
         { ul: [
           "**Discord** (webhooks, bot, chat bridge, join alerts, event ads, weekly recaps): sends the messages you choose to your Discord server. They can include player names, chat, stats, ban reasons and, if you enable it, the server address.",
           "**Discord members only**: when a player links their BeamMP name with `/link`, the dashboard keeps their Discord user ID, username and roles next to that name, and checks every 15 minutes whether they're still in your Discord. Players can remove the link with `/unlink`; you can remove it on the Config page.",
+          "**Event sign-up and pings** (only if the owner turns on sign-up for events): a player who types `/event join` is kept on that event's list by their player name until 12 hours after the event; a name the server's team takes off a list is remembered for that event so it can't be added again. A ping in Discord uses the same link as above (`/event link` in the game, then `/link` in Discord). If the owner also shows events in Discord's Events list and pings the people who clicked Interested there, their Discord user IDs are held only in the dashboard's memory and are never saved to disk.",
           "**Notifications** by email (your own mail server), Telegram, ntfy or a custom webhook: the notification text, which can include player names.",
           "**Google Drive copies**: nightly backups go to a folder in your own Google Drive. EasyServer asks only for access to the files it creates itself (the `drive.file` permission), reads your Google account email to show which account is connected, and uses this access only to save, list and restore its backups. It doesn't read your other files, share Google data with anyone, or use it for ads. EasyServer's use of information received from Google APIs follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Disconnect any time in the dashboard or in your Google account.",
           "**VirusTotal mod check** (your own key): sends a fingerprint of each mod file and uploads files VirusTotal hasn't seen before. VirusTotal shares uploaded files with security researchers.",
           "**DuckDNS**: your chosen domain name and your public IP address, so the name keeps pointing at your server.",
           "**Port forwarding (UPnP)**: talks only to your own router.",
           "**Public status page**: shows the public what you pick: server status, map, mods, events and leaderboards. Online player names, a map with where the cars are, and your join address are only shown if you turn them on.",
+          "**Public player pages**: a player's page with their stats, badges and best times is shown only after that player types `/profile on` in the game (`/profile off` takes it down), and the owner or a moderator can hide any page. Pages never show addresses, Discord names, bans or chat.",
           "**Raspberry Pi setup**: downloads the system image from raspberrypi.com. The Wi-Fi details you enter are written only to the SD card for the Pi.",
         ] },
       ]],

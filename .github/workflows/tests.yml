@@ -31,10 +31,31 @@ jobs:
           bash -n wake/install-wake-helper.sh
           python -m py_compile dashboard/*.py linux/control.py wake/easyserver_wake.py
           luac5.3 -p dashboard/EasyServerStats/main.lua
+          python -m py_compile docker/supervisor.py
+          python -c "import json; json.load(open('docker/pterodactyl/egg-beammp-easyserver.json'))"
+          bash -n tests/docker_smoke.sh
       - name: Tests (dashboard, attacks, root helper, game plugin)
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4     # Node 22: the mod pack code test needs JSON.parse source text (Node 21+)
+        with:
+          node-version: 22
       - name: Discord sign-in service (with a fake Discord)
         run: node tests/login_service.test.mjs
+      - name: Website mod pack codes (site/src/packcode.js)
+        run: node tests/modpacks_code.test.mjs
+
+  docker:
+    name: Docker image (smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: |
+          v=$(sed -n 's/^EASY_VERSION = "\(.*\)"/\1/p' dashboard/dashboard.py)
+          test -n "$v"
+          docker build -f docker/Dockerfile --build-arg EASY_VERSION="$v" -t easy:test .
+      - name: Smoke test (fake BeamMP server, read-only root, uid 988, no capabilities)
+        run: bash tests/docker_smoke.sh easy:test
 
   windows:
     name: Windows

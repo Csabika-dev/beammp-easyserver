@@ -13,6 +13,8 @@ Not affiliated with the BeamMP team.
 """
 import base64
 import binascii
+import calendar
+import collections
 import hashlib
 import hmac
 from html import escape as html_escape
@@ -32,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,7 +44,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.18.0"
+EASY_VERSION = "1.21.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -65,6 +68,10 @@ SUPPORT_URL = "https://csabika-dev.github.io/beammp-easyserver/#support"
 SITE_URL = "https://csabika-dev.github.io/beammp-easyserver/"
 SUPPORTER_GRACE = 14 * 86400        # keep supporter features when the check can't reach Lemon Squeezy
 IS_WIN = os.name == "nt"
+# Docker / Pterodactyl image (docker/supervisor.py sets it): "docker" or "pterodactyl", anything else = off.
+CONTAINER = os.environ.get("EASY_CONTAINER", "") if not IS_WIN else ""
+CONTAINER = CONTAINER if CONTAINER in ("docker", "pterodactyl") else ""
+AUTHKEY_FROM_PANEL = bool(CONTAINER) and os.environ.get("EASY_AUTHKEY_FROM_PANEL") == "1"   # BEAMMP_AUTH_KEY panel variable
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import modscan  # noqa: E402
@@ -163,6 +170,9 @@ modscan.CACHE_FILE = os.environ["MODSCAN_CACHE"]
 
 CTL_IN = "/run/beammp-easyserver-ctl"         # Linux: requests to the root helper
 CTL_OUT = "/run/beammp-easyserver-ctl-out"    # Linux: its answers
+# Docker: the supervisor answers instead (docker/supervisor.py). The env override works only in container mode.
+CTL_IN = (CONTAINER and os.environ.get("EASY_CTL_IN")) or CTL_IN
+CTL_OUT = (CONTAINER and os.environ.get("EASY_CTL_OUT")) or CTL_OUT
 
 BUILTIN_MAPS = ["gridmap_v2", "west_coast_usa", "east_coast_usa", "utah", "italy",
                 "jungle_rock_island", "industrial", "small_island", "automation_test_track",
@@ -336,8 +346,8 @@ class Instance:
     def has_authkey(self):
         return bool(APP and (APP.secrets.has(self.authkey_name) or self.meta.get("has_authkey")))
 
-    def set_authkey(self, key):
-        APP.secrets.set(self.authkey_name, key)
+    def set_authkey(self, key, start=True):
+        APP.secrets.set(self.authkey_name, key, start=start)
         set_server_meta(self.id, has_authkey=bool(key))
 
 
@@ -350,6 +360,8 @@ def load_servers():
     metas = metas if isinstance(metas, list) else []
     found = {"main": {}}
     for m in metas:
+        if CONTAINER and isinstance(m, dict) and m.get("id") != "main":
+            continue    # one container = one BeamMP server
         if isinstance(m, dict) and ID_RE.fullmatch(str(m.get("id", ""))):
             found[m["id"]] = m
     with LOCK:
@@ -581,7 +593,9 @@ class Secrets:
     def has(self, name):
         return bool(self.cache.get(name))
 
-    def set(self, name, value):
+    def set(self, name, value, start=True):
+        """start=False (Docker): the supervisor does not start a server that was off for want of an AuthKey when
+        this key arrives. An import asks for that: it starts the server itself, last, and only when asked to."""
         if name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", name):
             raise ValueError("unknown secret")
         value = (value or "").strip()
@@ -590,7 +604,8 @@ class Secrets:
         if IS_WIN:
             self._win_write(name, value)
         else:
-            r = control("set-secret" if value else "unset-secret", name=name, value=value)
+            r = control("set-secret" if value else "unset-secret", name=name, value=value,
+                        **({} if start else {"autostart": False}))
             if not r.get("ok"):
                 raise RuntimeError(r.get("msg") or "could not save")
         with LOCK:
@@ -633,6 +648,42 @@ def control(action, timeout=240, **kw):
 SERVER_VERSION_LINE_RE = re.compile(r"(?m)^(?:\[[^\]\r\n]{0,40}\] ?){1,4}BeamMP[- ]Server v(\d+\.\d+\.\d+)\b")
 
 
+def container_status(iid):
+    """Docker: this server's entry in the supervisor's status.json, or None when it is missing, too big or
+    older than 30 s (the supervisor rewrites it at least every 10 s, so an old file means it is gone)."""
+    path = os.path.join(os.environ.get("EASY_RUN") or "/tmp/easyserver", "status.json")
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(4097)
+        if len(raw) > 4096:
+            return None
+        doc = json.loads(raw.decode("utf-8"))
+        t = doc.get("t") if isinstance(doc, dict) else None
+        if not isinstance(t, (int, float)) or isinstance(t, bool) or abs(time.time() - t) > 30:
+            return None
+        s = (doc.get("servers") or {}).get(iid)
+        return s if isinstance(s, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _proc_cpu_mem(stat_text, status_text):
+    """(cpu_ns, mem_bytes) from /proc/<pid>/stat and /proc/<pid>/status. The program name (field 2) may hold
+    spaces and brackets, so the fields are counted after the LAST ')'. Unreadable parts give None."""
+    cpu = mem = None
+    try:
+        rest = stat_text[stat_text.rindex(")") + 1:].split()
+        # rest[0] is field 3 (state); utime and stime are fields 14 and 15
+        ticks = int(rest[11]) + int(rest[12])
+        cpu = ticks * 1000000000 // (os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100)
+    except (ValueError, IndexError, OSError):
+        cpu = None
+    m = re.search(r"(?m)^VmRSS:\s+(\d+)\s*kB", status_text or "")
+    if m:
+        mem = int(m.group(1)) * 1024
+    return cpu, mem
+
+
 class ServerManager:
     def __init__(self, inst):
         self.inst = inst
@@ -656,6 +707,18 @@ class ServerManager:
             return {"state": "running" if pid else ("starting" if starting else "stopped"), "pid": pid,
                     "uptime": (now() - self.started_at) if (pid and self.started_at) else 0,
                     "restarts": 0}
+        if CONTAINER:
+            s = container_status(self.inst.id)
+            if s is None:
+                return {"state": "unknown", "pid": 0, "uptime": 0, "restarts": 0}
+            state = str(s.get("state") or "unknown")
+            if state not in ("running", "stopped", "starting", "stopping", "restarting", "failed"):
+                state = "unknown"
+            num = lambda k: s[k] if isinstance(s.get(k), int) and not isinstance(s.get(k), bool) and s[k] >= 0 else 0
+            started = num("started")
+            return {"state": state, "pid": num("pid") if state == "running" else 0,
+                    "uptime": max(0, int(now() - started)) if (state == "running" and started) else 0,
+                    "restarts": num("restarts")}
         try:
             out = subprocess.run(["systemctl", "show", self.inst.unit, "-p",
                                   "ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,LoadState"],
@@ -686,6 +749,18 @@ class ServerManager:
             p = win_server_pids(max_age=2).get(self.inst.id)
             if p:
                 cpu_ns, mem = p.get("cpu_ns"), p.get("mem")
+        elif CONTAINER:
+            s = container_status(self.inst.id) or {}
+            pid = s.get("pid") if s.get("state") == "running" else 0
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+                try:
+                    with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as f:
+                        st_text = f.read(4096)
+                    with open("/proc/%d/status" % pid, encoding="utf-8", errors="replace") as f:
+                        status_text = f.read(4096)
+                    cpu_ns, mem = _proc_cpu_mem(st_text, status_text)
+                except OSError:
+                    pass
         else:
             try:
                 out = subprocess.run(["systemctl", "show", self.inst.unit, "-p", "CPUUsageNSec,MemoryCurrent"],
@@ -833,32 +908,49 @@ def win_server_pids(max_age=3):
             return _WIN_PIDS["data"]
     ps = ("Get-CimInstance Win32_Process -Filter \"Name='BeamMP-Server.exe' OR Name='powershell.exe' OR Name='pwsh.exe'\" | "
           "Where-Object { $_.Name -eq 'BeamMP-Server.exe' -or ($_.CommandLine -and $_.CommandLine -match 'start-server\\.ps1') } | "
-          "ForEach-Object { '{0}|{1}|{2}|{3}|{4}' -f $_.ProcessId, ($_.KernelModeTime + $_.UserModeTime), $_.WorkingSetSize, "
-          "$_.Name, $_.CommandLine }")
+          "ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.ProcessId, ($_.KernelModeTime + $_.UserModeTime), $_.WorkingSetSize, "
+          "$_.Name, $_.ExecutablePath, $_.CommandLine }")
     data, launchers = {}, {}
     try:
         out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, text=True,
                              timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        for line in out.splitlines():
-            parts = line.strip().split("|", 4)
-            if len(parts) < 5 or not parts[0].isdigit():
-                continue
-            if parts[3].lower() != "beammp-server.exe":
-                iid = launcher_server(parts[4])
-                if iid:
-                    launchers.setdefault(iid, set()).add(int(parts[0]))
-                continue
-            parts = parts[:3] + [parts[4]]
-            m = RUNCFG_RE.search(parts[3])
-            iid = (m.group(1) or "main").lower() if m else "main"
-            data.setdefault(iid, {"pid": int(parts[0]),
-                                  "cpu_ns": int(parts[1]) * 100 if parts[1].isdigit() else None,
-                                  "mem": int(parts[2]) if parts[2].isdigit() else None})
+        data, launchers = _win_pid_rows(out, EXE)
     except (OSError, subprocess.TimeoutExpired):
         pass
     with LOCK:
         _WIN_PIDS.update(t=time.time(), data=data, launchers=launchers)
     return data
+
+
+def _win_pid_rows(text, exe):
+    """Parse win_server_pids' PowerShell lines (pid|cpu|mem|name|exe path|command line) into (servers, launchers).
+    A BeamMP-Server.exe without a run config is main only when it is EasyServer's own exe. Another one (a plain
+    BeamMP server the owner still runs from another folder) goes to "_other", which no server looks up. Windows
+    hides the path of a process that runs as another account or elevated: an empty path stays main, as before."""
+    import ntpath
+    data, launchers = {}, {}
+    for line in text.splitlines():
+        parts = line.strip().split("|", 5)
+        if len(parts) < 6 or not parts[0].isdigit():
+            continue
+        pid, cpu, mem, name, path, cmd = parts
+        if name.lower() != "beammp-server.exe":
+            iid = launcher_server(cmd)
+            if iid:
+                launchers.setdefault(iid, set()).add(int(pid))
+            continue
+        m = RUNCFG_RE.search(cmd)
+        if m:
+            iid = (m.group(1) or "main").lower()
+        elif not path.strip() or ntpath.normcase(ntpath.normpath(path.strip())) == ntpath.normcase(ntpath.normpath(exe)):
+            iid = "main"
+        else:
+            data.setdefault("_other", {"pid": int(pid), "path": path.strip()[:400]})
+            continue
+        data.setdefault(iid, {"pid": int(pid),
+                              "cpu_ns": int(cpu) * 100 if cpu.isdigit() else None,
+                              "mem": int(mem) if mem.isdigit() else None})
+    return data, launchers
 
 
 LAUNCHER_RE = re.compile(r"""-Server\s+["']?([A-Za-z0-9]{1,12})""")
@@ -1772,8 +1864,28 @@ def dlink_find_code(code, max_age=1800):
         use_server(inst.id)
         for e in reversed(read_events(since)):
             if e.get("ev") == "linkcode" and str(e.get("code") or "") == code and e.get("name"):
-                return clean_player_name(e["name"])
+                raw = str(e.get("name") or "")
+                n = clean_player_name(raw)
+                # a name that only looks like another one (" Kevin", "Kevin!", "Kevin" with the Kelvin sign) would be
+                # stored under that player's key and take over their link - and with event sign-up, their pings
+                if n != raw or n == "?" or lookalike_name(n):
+                    continue
+                return n
     return None
+
+
+def lookalike_name(n):
+    """True for a name with a letter that Python's lower() turns into a plain ASCII one (the Kelvin sign U+212A:
+    "Kevin" written with it lower-cases to "kevin"): to the plugin it is another player, here it would be the same.
+    Also a letter that is only a second code for another one (the Angstrom sign U+212B is "Å", the Ohm sign is "Ω":
+    NFC changes them) or whose lower() doesn't come back to it (the title-case "ǅ" lowers to "ǆ", as "Ǆ" does):
+    "Åsa" with the Angstrom sign would be stored under the real Åsa's key."""
+    for c in str(n or ""):
+        if ord(c) > 127:
+            lo = c.lower()
+            if lo.isascii() or unicodedata.normalize("NFC", c) != c or (lo != c and len(lo) == 1 and lo.upper() != c):
+                return True
+    return False
 
 
 def clean_player_name(n):
@@ -1829,6 +1941,12 @@ def system_info():
             with open("/proc/meminfo") as f:
                 mm = re.search(r"MemTotal:\s+(\d+)", f.read())
             total = int(mm.group(1)) // 1024 if mm else None
+            if CONTAINER:
+                # the container's own memory limit, not the host's whole RAM ("max" = no limit)
+                with open("/sys/fs/cgroup/memory.max") as f:
+                    lim = f.read(64).strip()
+                if lim.isdigit() and int(lim) // 1048576 > 0:
+                    total = min(total, int(lim) // 1048576) if total else int(lim) // 1048576
     except Exception:
         pass
     return {"cpu_cores": os.cpu_count() or 1, "ram_mb": total}
@@ -2023,15 +2141,315 @@ def fmt_lap(ms):
     return ("%d:%06.3f" % (m, s / 1000.0)) if m else ("%.3f" % (s / 1000.0))
 
 
-def laps_summary(limit=10, only_map=None):
+def laps_summary(limit=10, only_map=None, classes=False):
+    """Every track with its All cars board. classes=True (only the Games page asks): while car classes are on, each
+    track also gets "classes", its class boards."""
     times = read_laptimes()
+    ccfg = read_classes_cfg() if classes else None
+    cb = read_classlaps() if ccfg and ccfg["on"] else None
     out = []
     for t in read_tracks():
         if only_map is not None and t["map"] and t["map"] != only_map:
             continue
         rows = times.get(t["id"], [])
         t.update({"drivers": len(rows), "top": [dict(r, time=fmt_lap(r["ms"])) for r in rows[:limit]]})
+        if cb is not None:
+            t["classes"] = class_boards(t["id"], ccfg, cb, 10)
         out.append(t)
+    return out
+
+
+# ----------------------------------------------------------------------------- lap times per car class (1.20)
+# Off by default. classes.txt (only this dashboard writes it) says which classes there are and which car is in
+# which; classlaps.tsv holds one best lap per player per track per class. The plugin writes classlaps.tsv on a
+# lap; this dashboard writes it only for the owner's actions (clear, delete, remove a time, remove a class, fill)
+# and then gives classes.txt a new rev, so the plugin reads the file again before its next write.
+# laptimes.tsv stays the All cars board, in the 1.19 format.
+CLASS_BUILTIN = (("street", "Everyday cars"), ("sport", "Sports cars"), ("super", "Supercars"),
+                 ("classic", "Muscle and classics"), ("offroad", "Trucks and off-road"),
+                 ("heavy", "Vans, buses and lorries"), ("open", "Open (other cars)"))
+CLASS_STOCK = {m: c for c, ms in (
+    ("street", ("autobello", "covet", "pessima", "midsize", "fullsize", "legran", "wendover", "lansdale", "etk800",
+                "bluebuck", "pigeon", "wigeon")),
+    ("sport", ("bx", "etkc", "etki", "sbr", "sunburst", "sunburst2", "vivace")),
+    ("super", ("bolide", "scintilla")),
+    ("classic", ("barstow", "moonhawk", "burnside", "bastion", "miramar")),
+    ("offroad", ("pickup", "roamer", "hopper", "rockbouncer", "racetruck")),
+    ("heavy", ("van", "citybus", "us_semi", "md_series", "midtruck"))) for m in ms}
+CLASS_ID_RE = re.compile(r"[a-z][a-z0-9]{1,11}")
+CLASS_RESERVED = {"all", "help", "class", "classes", "mine"}
+CLASS_MAX_OWN, CLASS_MAX_OVER = 5, 500
+CLASS_BOARD_MAX, CLASS_ROWS_MAX = 100, 20000
+CLASSLAPS_READ = 4 * 1024 * 1024
+CLASS_GUEST_RE = re.compile(r"(?i)guest\d+")       # a BeamMP guest name (not verified that every guest name looks like this)
+_CLASS_LOCK = threading.Lock()
+
+
+def _class_file(name, cap, missing=""):
+    """classes.txt or classlaps.tsv as the plugin reads it: the first cap BYTES (not characters), cut back to the
+    last newline when the cap was reached, split at "\\n" only (Python's splitlines() would also split at U+2028,
+    U+0085 and other characters a player's name can hold). "" (or what the caller asks for) for no file, None for a
+    file that can't be read."""
+    try:
+        with open_shared(laps_file(name), "rb") as f:
+            raw = f.read(cap)
+    except FileNotFoundError:
+        return missing
+    except OSError:
+        return None
+    if len(raw) >= cap:
+        raw = raw[:raw.rfind(b"\n") + 1]
+    return raw.decode("utf-8", "replace")
+
+
+def _class_lines(text):
+    return [l[:-1] if l.endswith("\r") else l for l in (text or "").split("\n")]
+
+
+def class_name_clean(name):
+    """An own class's name as it is saved: no control characters (also not U+0080-U+009F), no line or paragraph
+    separators and no invisible format characters (zero-width spaces, direction marks), spaces collapsed."""
+    t = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else "" if unicodedata.category(c) == "Cf" else c
+                for c in str(name if name is not None else ""))
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def class_name_key(name):
+    """What two class names are compared by: case, width and look-alike forms folded (NFKC + casefold)."""
+    return unicodedata.normalize("NFKC", class_name_clean(name)).casefold()
+
+
+def read_classes_cfg(text=None):
+    """{"on", "rev", "classes": [{"id", "name", "builtin", "on"}], "over": {model: id}}. Built-in classes are always
+    there (a missing line is on; Open is always on), in their order, with their own names; up to 5 own ones after."""
+    if text is None:
+        text = _class_file("classes.txt", 64 * 1024) or ""
+    on, rev, state, own, over = False, "", {}, [], {}
+    names = dict(CLASS_BUILTIN)
+    for line in _class_lines(text):
+        if len(line.encode("utf-8", "replace")) > 400:
+            continue
+        line = line.rstrip()
+        k, _, v = line.partition("=")
+        if k == "mode":
+            on = re.match(r"[A-Za-z]*", v).group() == "on"      # the plugin: ^mode=(%a+)
+        elif k == "rev" and re.fullmatch(r"[0-9]{1,20}", v):
+            rev = v
+        elif k == "class":
+            p = v.split("\t")
+            if len(p) != 3 or not CLASS_ID_RE.fullmatch(p[0]) or p[1] not in ("on", "off") or p[0] in state:
+                continue
+            if p[0] in names:
+                state[p[0]] = p[1] == "on"
+            elif p[0] not in CLASS_RESERVED and len(own) < CLASS_MAX_OWN:
+                state[p[0]] = p[1] == "on"
+                nm = re.sub(r"[\x00-\x1f\x7f]", "", p[2]).strip()[:24]
+                own.append({"id": p[0], "name": nm or p[0], "builtin": False, "on": p[1] == "on"})
+        elif k == "over":
+            p = v.split("\t")
+            if len(p) == 2 and JBM_RE.fullmatch(p[0]) and len(over) < CLASS_MAX_OVER:
+                over.setdefault(p[0].lower(), p[1])
+    classes = [{"id": c, "name": n, "builtin": True, "on": c == "open" or state.get(c, True)} for c, n in CLASS_BUILTIN] + own
+    ids = {c["id"] for c in classes}
+    return {"on": on, "rev": rev, "classes": classes, "over": {m: c for m, c in over.items() if c in ids}}
+
+
+def write_classes_cfg(d, bump=True):
+    """classes.txt (4.1 of the spec) from read_classes_cfg()'s shape. car= lines: the built-in table, for the classes
+    that are on. A new rev, unless bump=False and there is one. Returns the rev."""
+    names = dict(CLASS_BUILTIN)
+    clean = lambda x: re.sub(r"[\x00-\x1f\x7f]", " ", str(x)).strip()
+    rev = str(d.get("rev") or "")
+    if bump or not rev.isdigit():
+        rev = str(max(int(time.time() * 1000), (int(rev) + 1) if rev.isdigit() else 0))
+    lines, own, seen, on_ids = ["mode=%s" % ("on" if d.get("on") else "off"), "rev=%s" % rev], [], set(), set()
+    given = {c.get("id"): c for c in d.get("classes") or [] if isinstance(c, dict)}
+    for cid, name in CLASS_BUILTIN:                          # built-in ones first, in their order; one left out is on
+        on = cid == "open" or bool((given.get(cid) or {}).get("on", True))
+        lines.append("class=%s\t%s\t%s" % (cid, "on" if on else "off", name))
+        seen.add(cid)
+        if on:
+            on_ids.add(cid)
+    for c in d.get("classes") or []:
+        cid = c.get("id") if isinstance(c, dict) else None
+        if not isinstance(cid, str) or cid in seen or not CLASS_ID_RE.fullmatch(cid) or cid in CLASS_RESERVED or len(own) >= CLASS_MAX_OWN:
+            continue
+        seen.add(cid)
+        own.append(cid)
+        lines.append("class=%s\t%s\t%s" % (cid, "on" if c.get("on", True) else "off", clean(c.get("name") or "")[:24] or cid))
+    lines += ["car=%s\t%s" % (m, c) for m, c in sorted(CLASS_STOCK.items()) if c in on_ids]
+    lines += ["over=%s\t%s" % (m, c) for m, c in sorted((d.get("over") or {}).items())
+              if isinstance(m, str) and JBM_RE.fullmatch(m) and c in seen][:CLASS_MAX_OVER]
+    shared_write(laps_file("classes.txt"), "\n".join(lines) + "\n")
+    d["rev"] = rev
+    return rev
+
+
+def class_of_model(model, cfg):
+    """The plugin's rule: the owner's move if that class is on, else the built-in table if that class is on, else Open."""
+    m = str(model or "").lower()
+    if not JBM_RE.fullmatch(m):
+        return "open"
+    on = {c["id"] for c in cfg["classes"] if c["on"]}
+    got = CLASS_STOCK.get(m) if CLASS_STOCK.get(m) in on else None
+    if cfg["over"].get(m) in on:
+        got = cfg["over"][m]
+    return got or "open"
+
+
+def class_name(cid, cfg):
+    """A class's name from the current settings; the raw id when the class is gone."""
+    return next((c["name"] for c in cfg["classes"] if c["id"] == cid), cid)
+
+
+def read_classlaps(text=None):
+    """{track id: {class id: [{"name", "ms", "car", "t"}] fastest first}}. Rows of classes that are off or unknown
+    are kept (only removing a class deletes its rows). One row per player per board: the fastest (like the plugin).
+    For showing only: a change that writes the boards back reads them with classlaps_for_change()."""
+    best = {}
+    for line in _class_lines(_class_file("classlaps.tsv", CLASSLAPS_READ) if text is None else text):
+        if line.startswith("#"):
+            continue
+        p = line.split("\t")
+        if (len(p) != 6 or not re.fullmatch(r"[A-Za-z0-9\-]+", p[0]) or not p[2] or not CLASS_ID_RE.fullmatch(p[1])
+                or not re.fullmatch(r"[0-9]{1,15}", p[3]) or not re.fullmatch(r"[0-9]{1,15}", p[5])):
+            continue
+        r = {"name": p[2][:64], "ms": int(p[3]), "car": p[4][:40], "t": int(p[5])}
+        board = best.setdefault(p[0], {}).setdefault(p[1], {})
+        k = r["name"].translate(_LUA_LOWER)     # the plugin's key: Lua's lower() (A-Z only), so "Kelly" with a Kelvin sign
+                                                # stays a player of its own and a write here never drops one of the two
+        if k not in board or r["ms"] < board[k]["ms"]:
+            board[k] = r
+    return {tid: {cls: sorted(rows.values(), key=lambda r: (r["ms"], r["name"])) for cls, rows in tb.items()}
+            for tid, tb in best.items()}
+
+
+def classlaps_for_change():
+    """The class boards for a change that writes them back (Clear, Remove, Delete, a removed class, Fill): the
+    boards; False when there is no classlaps.tsv (car classes were never used here, and no file is made); None
+    when the file is there but can't be read now - the caller then changes nothing.
+
+    "No file" must be certain: the plugin on Windows can't rename its new file onto the old one, so it removes the
+    old one first, and for a moment only classlaps.tsv.tmp is there. Reading "no times" in that moment and writing
+    that back would empty the boards of every track. So a missing file with a .tmp next to it is read again, for
+    up to a second (after that the .tmp is a leftover, not a write that is on its way)."""
+    path = laps_file("classlaps.tsv")
+    text = None
+    for _ in range(40):
+        text = _class_file("classlaps.tsv", CLASSLAPS_READ, missing=False)
+        if isinstance(text, str):
+            return read_classlaps(text)
+        # the .tmp first, then the file once more: the rename may have happened between the two looks
+        if text is False and not os.path.lexists(path + ".tmp") and not os.path.lexists(path):
+            return False
+        time.sleep(0.025)
+    return False if text is False else None
+
+
+CLASSLAPS_BUSY = "Couldn't read the class times - try again in a moment."
+
+
+def classlaps_trim(cb, track_ids):
+    """The limits, in place: 100 times a board; over 20 000 rows first the tracks that are gone, then every board
+    cut to the same size (the fastest kept) - the plugin's lap.trimCBest."""
+    total = 0
+    for tid in list(cb):
+        for cls in list(cb[tid]):
+            rows = sorted(cb[tid][cls], key=lambda r: (r["ms"], r["name"]))[:CLASS_BOARD_MAX]
+            if rows:
+                cb[tid][cls] = rows
+                total += len(rows)
+            else:
+                del cb[tid][cls]
+        if not cb[tid]:
+            del cb[tid]
+    if total <= CLASS_ROWS_MAX:
+        return cb
+    for tid in sorted(t for t in cb if t not in track_ids):
+        if total <= CLASS_ROWS_MAX:
+            break
+        total -= sum(len(rows) for rows in cb.pop(tid).values())
+    if total <= CLASS_ROWS_MAX:
+        return cb
+    boards = [(tid, cls) for tid in sorted(cb) for cls in sorted(cb[tid])]
+    fits = lambda level: sum(min(len(cb[t][c]), level) for t, c in boards)
+    lo, hi = 0, CLASS_BOARD_MAX
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fits(mid) <= CLASS_ROWS_MAX:
+            lo = mid
+        else:
+            hi = mid - 1
+    spare = CLASS_ROWS_MAX - fits(lo)
+    for t, c in boards:
+        keep = lo
+        if len(cb[t][c]) > lo and spare > 0:
+            keep, spare = lo + 1, spare - 1
+        cb[t][c] = cb[t][c][:keep]
+    return cb
+
+
+def write_classlaps(cb):
+    """Write classlaps.tsv with the limits, then give classes.txt a new rev (only when it exists) so the plugin reads
+    the file again before it writes its own copy. The caller holds _CLASS_LOCK."""
+    classlaps_trim(cb, {t["id"] for t in read_tracks()})
+    clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
+    shared_write(laps_file("classlaps.tsv"), "".join(
+        "%s\t%s\t%s\t%d\t%s\t%d\n" % (clean(tid), cls, clean(r["name"]), r["ms"], clean(r["car"]), r["t"])
+        for tid in sorted(cb) for cls in sorted(cb[tid]) for r in cb[tid][cls]))
+    if os.path.exists(laps_file("classes.txt")):
+        text = _class_file("classes.txt", 64 * 1024)
+        if text:                    # never write the defaults over a classes.txt that is there but couldn't be read
+            write_classes_cfg(read_classes_cfg(text), bump=True)
+
+
+def classes_fill(times, cfg, track_ids):
+    """The Fill button: each player's old best lap (laptimes.tsv) goes into the class of the car it was driven in.
+    Tracks that are gone, rows with no car and names that look like guest names are skipped. Returns (cb, n)."""
+    boards = {}
+    for tid, rows in times.items():
+        if tid not in track_ids:
+            continue
+        for r in rows:
+            if not r["car"] or CLASS_GUEST_RE.fullmatch(r["name"]):
+                continue
+            board = boards.setdefault(tid, {}).setdefault(class_of_model(r["car"], cfg), {})
+            k = r["name"].translate(_LUA_LOWER)         # one row per player per board, the fastest (as the plugin keeps it)
+            if k not in board or r["ms"] < board[k]["ms"]:
+                board[k] = dict(r)
+    cb = {tid: {c: sorted(b.values(), key=lambda r: (r["ms"], r["name"])) for c, b in tb.items()} for tid, tb in boards.items()}
+    return cb, sum(len(rows) for tb in cb.values() for rows in tb.values())
+
+
+def class_boards(tid, cfg, cb, limit=10):
+    """[{"id", "name", "drivers", "top"}] of one track: the classes that are on and have times, in the classes' order."""
+    out = []
+    for c in cfg["classes"]:
+        rows = (cb.get(tid) or {}).get(c["id"]) or []
+        if c["on"] and rows:
+            out.append({"id": c["id"], "name": c["name"], "drivers": len(rows),
+                        "top": [dict(r, time=fmt_lap(r["ms"])) for r in rows[:limit]]})
+    return out
+
+
+def class_laps_by_player(want, cfg, cb, tracks):
+    """{lower-case name: [{"track", "cls", "class", "time", "pos", "of", "car"}]} for the names in want (None: everyone),
+    on the classes that are on and the tracks given; best place first."""
+    out = {}
+    for t in tracks:
+        for c in cfg["classes"]:
+            rows = (cb.get(t["id"]) or {}).get(c["id"]) or []
+            if not c["on"]:
+                continue
+            for i, r in enumerate(rows):
+                k = r["name"].lower()
+                if any(ord(ch) > 127 and ch.lower().isascii() for ch in r["name"]):
+                    continue            # a look-alike spelling ("Kelly" with a Kelvin sign) never lends its times to "kelly"
+                if want is None or k in want:
+                    out.setdefault(k, []).append({"track": t["name"], "cls": c["id"], "class": c["name"], "time": fmt_lap(r["ms"]),
+                                                  "pos": i + 1, "of": len(rows), "car": r["car"]})
+    for v in out.values():
+        v.sort(key=lambda x: (x["pos"], x["track"].lower(), x["cls"]))
     return out
 
 
@@ -2997,6 +3415,8 @@ def copy_backups(files):
                     pass
         return "Copied to %s" % dest
     if kind == "computer":
+        if CONTAINER:
+            raise RuntimeError("Not available in the Docker version.")
         pi = next((x for x in pi_saved() if x["ip"] == s.get("backup_copy_ip")), None)
         if pi is None:
             raise RuntimeError("The computer the copies go to isn't set up here any more - pick another one.")
@@ -3738,6 +4158,15 @@ GAME_SWITCHES = ("race", "cnr", "traps", "badges", "seasons", "champ", "drift", 
 PARTY_MODES = {"tag": "Infection", "derby": "Demolition derby", "koth": "King of the hill", "hide": "Hide and seek"}
 PARTY_MINUTES = (3, 5, 10, 15, 20, 30)
 CHAMP_POINTS = {"f1": (25, 18, 15, 12, 10, 8, 6, 4, 2, 1), "simple": (10, 8, 6, 5, 4, 3, 2, 1)}
+CHAMP_FORMATS = ("league", "cup")             # cup = a tournament: sign-up, then a fixed number of rounds
+CHAMP_GAMES = ("race", "derby", "koth")       # the games that can give championship points
+CHAMP_COUNT = ("all", "admins")               # who can make a round count: every game, or only games an admin started
+CHAMP_ROWS = {"league": 500, "cup": 64}       # the most players in the standings (the plugin has the same limits)
+CHAMP_ID_RE = re.compile(r"[0-9a-f]{8,12}")
+CHAMP_FILE_MAX = 64 * 1024                    # the plugin reads no more of champ.tsv than this
+CHAMP_FINAL_ROWS, CHAMP_FINAL_KEEP = 200, 20  # final standings kept: rows per championship, championships
+CHAMP_FINISH_WAIT = 90                        # "End it" with the server on: how long the plugin has to finish it
+GAMES_LOCK = threading.RLock()                # games.txt and champ.tsv: the page and the monitor change them both
 CNR_MINUTES = (3, 5, 10, 15, 20, 30)
 CNR_CATCH = (6, 8, 10, 15, 20)
 CNR_HOLD = (2, 3, 5)
@@ -3751,6 +4180,8 @@ BADGES = [
     ("night_owl", "Night owl", "Drive between 2 and 5 in the morning"), ("season_champ", "Season champion", "Win a season leaderboard"),
     ("tag_survivor", "Untouchable", "Stay free in a game of infection"), ("derby_win", "Last one standing", "Win a demolition derby"),
     ("koth_win", "King of the hill", "Win king of the hill"), ("hide_win", "Invisible", "Stay hidden in hide and seek"),
+    ("champ_win", "Trophy winner", "Win a championship or tournament"),
+    ("chal_10", "Go-getter", "Complete 10 challenges"), ("chal_50", "Never idle", "Complete 50 challenges"),
 ]
 TRAP_RE = re.compile(r"^([\w\-]+)\t([^\t]+)\t([^\t]*)\t(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$")
 LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after the last look
@@ -3760,8 +4191,11 @@ def read_games_cfg():
     d = {"race": True, "race_who": "everyone", "cnr": True, "cnr_who": "everyone", "cnr_minutes": 10, "cnr_catch": 10,
          "cnr_hold": 3, "cnr_busted": "out", "traps": True, "badges": True, "seasons": False,
          "champ": False, "champ_name": "", "champ_points": "f1", "champ_started": 0, "drift": False,
-         "tag": True, "derby": True, "koth": True, "hide": True, "party_who": "everyone", "party_minutes": 5}
-    for line in shared_read(laps_file("games.txt"), 4096).splitlines():
+         "tag": True, "derby": True, "koth": True, "hide": True, "party_who": "everyone", "party_minutes": 5,
+         # a games.txt from before tournaments has none of these: a league that every race with 2 drivers counts for
+         "champ_id": "", "champ_format": "league", "champ_total": 0, "champ_games": ["race"], "champ_min": 2,
+         "champ_count": "all", "champ_guests": True, "champ_state": "running", "champ_finish": 0}
+    for line in shared_read(laps_file("games.txt"), 8192).splitlines():
         k, _, v = line.partition("=")
         v = v.strip()
         if k in GAME_SWITCHES:
@@ -3778,6 +4212,28 @@ def read_games_cfg():
             d[k] = v[:60]
         elif k == "champ_points":
             d[k] = "simple" if v == "simple" else "f1"
+        elif k == "champ_id":
+            d[k] = v.lower() if CHAMP_ID_RE.fullmatch(v.lower()) else ""
+        elif k == "champ_format":
+            d[k] = "cup" if v == "cup" else "league"
+        elif k == "champ_total" and re.fullmatch(r"[0-9]+", v):
+            n = min(20, int(v[:3]))
+            d[k] = n if n >= 2 else 0
+        elif k == "champ_games":
+            got = {x.strip() for x in v.split(",")}
+            d[k] = [g for g in CHAMP_GAMES if g in got] or ["race"]
+        elif k == "champ_min" and re.fullmatch(r"[0-9]+", v):
+            d[k] = max(2, min(8, int(v[:3])))
+        elif k == "champ_count":
+            d[k] = "admins" if v == "admins" else "all"
+        elif k == "champ_guests":
+            d[k] = v != "off"
+        elif k == "champ_state":
+            d[k] = "signup" if v == "signup" else "running"
+        elif k == "champ_finish" and re.fullmatch(r"[0-9]+", v):
+            d[k] = min(10 ** 11, int(v[:12]))
+    if d["champ_format"] != "cup":
+        d["champ_state"] = "running"         # only a tournament has a sign-up; a league always scores
     return d
 
 
@@ -3787,41 +4243,217 @@ def write_games_cfg(d):
               "cnr_minutes=%d" % d["cnr_minutes"], "cnr_catch=%d" % d["cnr_catch"], "cnr_hold=%d" % d["cnr_hold"],
               "champ_name=%s" % re.sub(r"[\x00-\x1f]", "", d["champ_name"])[:60], "champ_points=%s" % d["champ_points"],
               "champ_started=%d" % d["champ_started"], "party_who=%s" % d["party_who"], "party_minutes=%d" % d["party_minutes"]]
+    cid = str(d.get("champ_id") or "")
+    games = [g for g in CHAMP_GAMES if g in (d.get("champ_games") or ())] or ["race"]
+    lines += ["champ_id=%s" % (cid if CHAMP_ID_RE.fullmatch(cid) else ""),
+              "champ_format=%s" % ("cup" if d.get("champ_format") == "cup" else "league"),
+              "champ_total=%d" % int(d.get("champ_total") or 0), "champ_games=%s" % ",".join(games),
+              "champ_min=%d" % int(d.get("champ_min") or 2), "champ_count=%s" % ("admins" if d.get("champ_count") == "admins" else "all"),
+              "champ_guests=%s" % ("off" if d.get("champ_guests") is False else "on"),
+              "champ_state=%s" % ("signup" if d.get("champ_state") == "signup" else "running"),
+              "champ_finish=%d" % int(d.get("champ_finish") or 0)]
     shared_write(laps_file("games.txt"), "# Managed by the dashboard (Games page)\n" + "\n".join(lines) + "\n")
 
 
-def read_champ():
-    """The championship standings the plugin keeps (champ.tsv), best first, and how many races counted."""
-    rows, rounds = [], 0
-    for line in shared_read(laps_file("champ.tsv"), 512 * 1024).splitlines():
+def champ_switched_on(cfg):
+    """The championship was switched on without "Start a championship" (a server template, or the on/off switch of
+    POST /api/games) after the last one ended: that is a league every race counts for, as before 1.19. Without this
+    it would take over the settings the last one ended with - a tournament with nobody signed up and its sign-up
+    already closed, where no round could ever count."""
+    if cfg["champ"] and not cfg["champ_started"]:
+        cfg.update(champ_started=now(), champ_format="league", champ_total=0, champ_games=["race"], champ_min=2,
+                   champ_count="all", champ_guests=True, champ_state="running", champ_finish=0)
+
+
+def read_champ_file():
+    """champ.tsv as the plugin keeps it: {"rows": best first, "rounds": rounds played, "id": the championship's id
+    ("" in a file from before 1.19, "?" when it is no id at all), "done": unix time it finished (0 while it runs),
+    "why": "rounds" or "asked"}. Every line that starts with # is a header, never a player. Like the plugin,
+    only the first 64 kB count and each name only once."""
+    path = laps_file("champ.tsv")
+    for _ in range(10):
+        # On Windows the plugin deletes champ.tsv just before it renames champ.tsv.tmp into its place. Read in
+        # that moment, the standings would look empty, and a change made from them would wipe them out.
+        if os.path.exists(path) or not os.path.exists(path + ".tmp"):
+            break
+        time.sleep(0.05)
+    text = shared_read(path, CHAMP_FILE_MAX)
+    if len(text) >= CHAMP_FILE_MAX:
+        text = text[:text.rfind("\n") + 1]           # cut off: the last line may be half a row
+    out = {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+    seen = set()
+    num = lambda x: min(10 ** 9, int(x)) if re.fullmatch(r"[0-9]{1,12}", x or "") else None
+    for line in text.splitlines():
         p = line.split("\t")
-        if len(p) == 2 and p[0] == "#rounds" and p[1].isdigit():
-            rounds = int(p[1])
-        elif len(p) == 5 and p[0] and not p[0].startswith("#") and all(x.isdigit() for x in p[1:]):
-            rows.append({"name": p[0][:64], "points": int(p[1]), "races": int(p[2]), "wins": int(p[3]), "podiums": int(p[4])})
-    rows.sort(key=lambda r: (-r["points"], -r["wins"], r["name"].lower()))
-    return rows, rounds
+        if p[0].startswith("#"):
+            if p[0] == "#rounds" and len(p) >= 2 and num(p[1]) is not None:
+                out["rounds"] = num(p[1])
+            elif p[0] == "#id" and len(p) >= 2:
+                out["id"] = "" if p[1] == "" else p[1].lower() if CHAMP_ID_RE.fullmatch(p[1].lower()) else "?"
+            elif p[0] == "#done" and len(p) >= 2 and re.fullmatch(r"[0-9]{1,12}", p[1]) and int(p[1]):
+                out["done"], out["why"] = int(p[1]), "asked" if len(p) > 2 and p[2] == "asked" else "rounds"
+            continue
+        name = re.sub(r"[\x00-\x1f\x7f]", "", p[0])[:60]
+        if len(p) != 5 or not name or name.lower() in seen or len(out["rows"]) >= CHAMP_ROWS["league"]:
+            continue
+        vals = [num(x) for x in p[1:]]
+        if None in vals:
+            continue
+        seen.add(name.lower())
+        out["rows"].append({"name": name, "points": vals[0], "races": vals[1], "wins": vals[2], "podiums": vals[3]})
+    out["rows"].sort(key=champ_sort_key)
+    return out
 
 
-def read_champ_history():
-    """Finished championships, newest first: name <TAB> winner <TAB> points <TAB> races <TAB> started <TAB> ended."""
+def champ_sort_key(r):
+    return -r["points"], -r["wins"], -r["podiums"], r["name"].lower()
+
+
+def champ_open(cfg):
+    """The standings of the championship that's on now, by the plugin's rule: a file with another
+    championship's id counts as empty; one without an id (from before 1.19, or just emptied) is this one's."""
+    f = read_champ_file()
+    if f["id"] and f["id"] != cfg.get("champ_id"):
+        return {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+    return f
+
+
+def read_champ():
+    """The standings of the championship that's on now (champ.tsv), best first, and how many rounds counted.
+    A file the plugin still wrote for the one before (another id) counts as empty, as in champ_open."""
+    f = champ_open(read_games_cfg())
+    return f["rows"], f["rounds"]
+
+
+def write_champ_text(text):
+    # Not through shared_write: the plugin writes its own champ.tsv.tmp, so ours needs another name.
+    path = laps_file("champ.tsv")
+    tmp = path + ".dash.tmp"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    with open_shared(tmp, "w") as f:
+        f.write(text)
+    shared_replace(tmp, path)
+
+
+def write_champ_file(rows, rounds, cid, done=0, why="rounds"):
+    """champ.tsv with the header lines the plugin reads (see read_champ_file)."""
+    clean = lambda x: re.sub(r"[\x00-\x1f\x7f]", "", str(x))[:60]
+    out = ["#rounds\t%d" % rounds]
+    if cid:
+        out.append("#id\t%s" % cid)
+    if done:
+        out.append("#done\t%d\t%s" % (done, "asked" if why == "asked" else "rounds"))
+    out += ["%s\t%d\t%d\t%d\t%d" % (clean(r["name"]), r["points"], r["races"], r["wins"], r["podiums"])
+            for r in sorted(rows, key=champ_sort_key)]
+    write_champ_text("\n".join(out) + "\n")
+
+
+def new_champ_id():
+    return secrets.token_hex(5)
+
+
+def _int_in(v, lo, hi):
+    """A whole number from a request body (a number, or digits in a string) when it is from lo to hi, else None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,6}", v.strip()):
+        v = int(v.strip())
+    return v if isinstance(v, int) and lo <= v <= hi else None
+
+
+def _champ_line_id(p):
+    """A finished championship's id. One kept before 1.19 has none, so it gets one made from its line."""
+    if len(p) > 6 and CHAMP_ID_RE.fullmatch(p[6]):
+        return p[6]
+    return hashlib.sha1("\t".join(p[:6]).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def _champ_hist_lines():
+    """(line, its fields, id) for every finished championship in champs.tsv, oldest first."""
     out = []
     for line in shared_read(laps_file("champs.tsv"), 256 * 1024).splitlines():
         p = line.split("\t")
-        if len(p) == 6 and all(x.isdigit() for x in p[2:]):
-            out.append({"name": p[0][:60], "winner": p[1][:64], "points": int(p[2]), "races": int(p[3]), "started": int(p[4]), "ended": int(p[5])})
+        if 6 <= len(p) <= 8 and all(re.fullmatch(r"[0-9]{1,12}", x) for x in p[2:6]):
+            out.append((line, p, _champ_line_id(p)))
+    return out
+
+
+def read_champ_final():
+    """The final standings of past championships (champfinal.tsv): {id: [rows, best first]}, oldest first."""
+    out = {}
+    for line in shared_read(laps_file("champfinal.tsv"), 1024 * 1024).splitlines():
+        p = line.split("\t")
+        if len(p) == 6 and CHAMP_ID_RE.fullmatch(p[0]) and p[1] and all(re.fullmatch(r"[0-9]{1,10}", x) for x in p[2:]):
+            rows = out.setdefault(p[0], [])
+            if len(rows) < CHAMP_FINAL_ROWS:
+                rows.append({"name": p[1][:64], "points": int(p[2]), "races": int(p[3]), "wins": int(p[4]), "podiums": int(p[5])})
+    for rows in out.values():
+        rows.sort(key=champ_sort_key)
+    return out
+
+
+def write_champ_final(final):
+    clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))[:64]
+    shared_write(laps_file("champfinal.tsv"), "".join(
+        "%s\t%s\t%d\t%d\t%d\t%d\n" % (k, clean(r["name"]), r["points"], r["races"], r["wins"], r["podiums"])
+        for k, rows in final.items() for r in rows[:CHAMP_FINAL_ROWS]))
+
+
+def read_champ_history():
+    """Finished championships, newest first: name <TAB> winner <TAB> points <TAB> races <TAB> started <TAB> ended
+    [<TAB> id [<TAB> league|cup]], each with its final standings when they were kept."""
+    final = read_champ_final()
+    out = []
+    for _line, p, cid in _champ_hist_lines():
+        out.append({"name": p[0][:60], "winner": p[1][:64], "points": int(p[2]), "races": int(p[3]), "started": int(p[4]),
+                    "ended": int(p[5]), "id": cid, "format": p[7] if len(p) > 7 and p[7] in CHAMP_FORMATS else "league",
+                    "rows": final.get(cid, [])})
     return out[::-1][:20]
 
 
+def read_champ_rounds(evs, cid):
+    """The newest 20 rounds (events.log "champround" lines) of the championship with this id, newest first."""
+    out = []
+    if not cid:
+        return out
+    as_int = lambda v, hi: max(0, min(hi, v)) if isinstance(v, int) and not isinstance(v, bool) else 0
+    for e in reversed(evs):
+        if e.get("ev") != "champround" or e.get("id") != cid:
+            continue
+        rows = [{"name": r["name"][:64], "place": as_int(r.get("place"), 999), "pts": as_int(r.get("pts"), 9999)}
+                for r in (e.get("rows") if isinstance(e.get("rows"), list) else [])[:20]
+                if isinstance(r, dict) and isinstance(r.get("name"), str)]
+        out.append({"t": e["t"], "round": as_int(e.get("round"), 10 ** 6), "of": as_int(e.get("of"), 20),
+                    "kind": e.get("kind") if e.get("kind") in CHAMP_GAMES else "race", "what": str(e.get("what") or "")[:40],
+                    "rows": rows})
+        if len(out) >= 20:
+            break
+    return out
+
+
 def end_champ(cfg):
-    """Keep the finished championship's winner (if it had a race) and empty the standings."""
-    rows, rounds = read_champ()
+    """Keep the finished championship (if it had a round): its winner in champs.tsv and its full standings in
+    champfinal.tsv (for the newest 20). Then empty the standings. Returns the winner's name, or None."""
+    f = champ_open(cfg)
+    rows, rounds = f["rows"], f["rounds"]
     if rows and rounds:
         clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
-        old = shared_read(laps_file("champs.tsv"), 256 * 1024)
-        shared_write(laps_file("champs.tsv"), old + "%s\t%s\t%d\t%d\t%d\t%d\n" % (
-            clean(cfg["champ_name"] or "Championship"), clean(rows[0]["name"]), rows[0]["points"], rounds, cfg["champ_started"], now()))
-    shared_write(laps_file("champ.tsv"), "")
+        cid = cfg.get("champ_id") or new_champ_id()
+        hist = _champ_hist_lines()
+        if cid not in {h[2] for h in hist}:         # never the same championship twice
+            old = "".join(h[0] + "\n" for h in hist)
+            shared_write(laps_file("champs.tsv"), old + "%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\n" % (
+                clean(cfg["champ_name"] or "Championship"), clean(rows[0]["name"]), rows[0]["points"], rounds,
+                cfg["champ_started"], now(), cid, "cup" if cfg.get("champ_format") == "cup" else "league"))
+            final = read_champ_final()
+            final.pop(cid, None)
+            final[cid] = rows
+            write_champ_final({k: final[k] for k in list(final)[-CHAMP_FINAL_KEEP:]})
+    write_champ_text("")
     return rows[0]["name"] if rows and rounds else None
 
 
@@ -3902,12 +4534,13 @@ def write_trap_speeds(speeds):
                                                       for tid, rows in speeds.items() for r in rows))
 
 
-SEASON_CATS = {"lap": "Fastest lap", "trap": "Speed trap", "wins": "Most race wins", "busts": "Most busts", "escapes": "Most escapes"}
+SEASON_CATS = {"lap": "Fastest lap", "trap": "Speed trap", "wins": "Most race wins", "busts": "Most busts", "escapes": "Most escapes",
+               "lapclass": "Fastest lap in a class"}
 
 
 def read_seasons():
     """Past seasons, newest first: [{"season", "winners": [{"cat", "what", "name", "value", "shown"}]}]"""
-    by = {}
+    by, ccfg = {}, None
     for line in shared_read(laps_file("seasons.tsv"), 512 * 1024).splitlines():
         p = line.split("\t")
         if len(p) != 5 or not re.fullmatch(r"\d{4}-\d\d", p[0]) or p[1] not in SEASON_CATS:
@@ -3916,8 +4549,17 @@ def read_seasons():
             v = float(p[4])
         except ValueError:
             continue
-        shown = fmt_lap(int(v)) if p[1] == "lap" else ("%d km/h" % v) if p[1] == "trap" else str(int(v))
-        by.setdefault(p[0], []).append({"cat": p[1], "label": SEASON_CATS[p[1]], "what": p[2][:40], "name": p[3][:64], "shown": shown})
+        if not abs(v) < 1e12:       # inf or nan would stop the Seasons card and the public pages with an error
+            continue
+        what = p[2][:40]
+        if p[1] == "lapclass":          # "<class id>:<track name>" (a track name can have a ":" in it, a class id can't)
+            cid, _, track = p[2].partition(":")
+            if not CLASS_ID_RE.fullmatch(cid) or not track:
+                continue
+            ccfg = ccfg or read_classes_cfg()
+            what = ("%s · %s" % (track[:40], class_name(cid, ccfg)))[:80]
+        shown = fmt_lap(int(v)) if p[1] in ("lap", "lapclass") else ("%d km/h" % v) if p[1] == "trap" else str(int(v))
+        by.setdefault(p[0], []).append({"cat": p[1], "label": SEASON_CATS[p[1]], "what": what, "name": p[3][:64], "shown": shown})
     return [{"season": s, "winners": by[s]} for s in sorted(by, reverse=True)]
 
 
@@ -3950,7 +4592,7 @@ def track_shapes(only_map):
 def games_summary():
     cfg = read_games_cfg()
     t_now = now()
-    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season", "party")]
+    evs = [e for e in read_events(t_now - 120 * 86400) if e.get("ev") in ("race", "cnr", "badge", "trap", "season", "party", "champround")]
     races, cnr, recent_badges, party = [], [], [], []
     party_wins = {}
     for e in reversed(evs):
@@ -3994,11 +4636,13 @@ def games_summary():
              for t in read_traps()]
     for t in traps:
         t.pop("raw_map", None)
+    champ = champ_open(cfg)
     return dict(cfg, minutes=list(CNR_MINUTES), catches=list(CNR_CATCH), holds=list(CNR_HOLD), map=here,
                 plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")), races=races, cnr_games=cnr,
                 wins=board("wins"), busts=board("busts"), escapes=board("escapes"), trap_boards=traps, badge_list=badge_list,
                 badge_leaders=top_owners, recent_badges=recent_badges, season_archive=read_seasons(), season=season_info(),
-                players_with_badges=len(owners), champ_table=read_champ()[0][:50], champ_rounds=read_champ()[1],
+                players_with_badges=len(owners), champ_table=champ["rows"][:CHAMP_ROWS["cup"]], champ_rounds=champ["rounds"],
+                champ_done=bool(champ["done"]), champ_round_list=read_champ_rounds(evs, cfg["champ_id"]) if cfg["champ"] else [],
                 champ_history=read_champ_history(), champ_scales={k: list(v) for k, v in CHAMP_POINTS.items()},
                 drift_boards=drift_boards(), party_games=party, party_modes=PARTY_MODES, party_minutes_list=list(PARTY_MINUTES),
                 party_board=[{"name": n, "n": c} for n, c in sorted(party_wins.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:10]],
@@ -4025,10 +4669,12 @@ def party_result(e):
 
 
 # ----------------------------------------------------------------------------- results cards
-# One card per finished race, cops and robbers game or party game: the same card is posted to Discord
+# One card per finished race, cops and robbers game or party game (and one with the final standings of a
+# championship or tournament): the same card is posted to Discord
 # (Games page -> Results cards), drawn as a picture to share (the Share button on the Games page) and
 # shown on the stream overlay.
-RESULT_COLORS = {"race": 0xF5A524, "cnr": 0x3B82F6, "tag": 0x22C55E, "derby": 0xEF4444, "koth": 0xA855F7, "hide": 0x14B8A6}
+RESULT_COLORS = {"race": 0xF5A524, "cnr": 0x3B82F6, "tag": 0x22C55E, "derby": 0xEF4444, "koth": 0xA855F7, "hide": 0x14B8A6,
+                 "champ": 0xEAB308}
 
 
 def _plural(n, one, many):
@@ -4036,7 +4682,7 @@ def _plural(n, one, many):
 
 
 def result_card(e):
-    """{kind, t, title, headline, rows: [{place, name, value}], note} for a race / cnr / party line of events.log."""
+    """{kind, t, title, headline, rows: [{place, name, value}], note} for a race / cnr / party / champ line of events.log."""
     ev = e.get("ev")
     rows, note, headline = [], "", ""
     if ev == "race" and isinstance(e.get("results"), list):
@@ -4089,6 +4735,15 @@ def result_card(e):
                 headline = ("Never found: " + ", ".join(w)) if g["side"] == "hiders" else "The seekers found everyone!"
         return {"kind": m, "t": e["t"], "title": "%s · %s" % (g["title"], _plural(len(g["players"]), "player", "players")),
                 "headline": headline[:200], "rows": rows, "note": ""}
+    if ev == "champ":                    # a championship or tournament is over: the final standings
+        top = [r for r in (e.get("top") if isinstance(e.get("top"), list) else [])[:20] if isinstance(r, dict) and isinstance(r.get("name"), str)]
+        pts = lambda r: max(0, r["pts"]) if isinstance(r.get("pts"), int) and not isinstance(r.get("pts"), bool) else 0
+        rows = [{"place": i + 1, "name": r["name"][:64], "value": _plural(pts(r), "point", "points")} for i, r in enumerate(top[:10])]
+        winner = e.get("winner")[:64] if isinstance(e.get("winner"), str) else ""
+        rounds = e.get("rounds") if isinstance(e.get("rounds"), int) and not isinstance(e.get("rounds"), bool) else 0
+        return {"kind": "champ", "t": e["t"], "title": (e.get("name")[:60] if isinstance(e.get("name"), str) else "") or "Championship",
+                "headline": ("%s wins!" % winner) if winner else "Final standings", "rows": rows,
+                "note": _plural(rounds, "round", "rounds") if rounds > 0 else ""}
     return None
 
 
@@ -4100,7 +4755,7 @@ def fmt_clock(sec):
 def recent_result_cards(since, limit=10):
     out = []
     for e in read_events(since):
-        if e.get("ev") in ("race", "cnr", "party"):
+        if e.get("ev") in ("race", "cnr", "party", "champ"):
             c = result_card(e)
             if c:
                 out.append(c)
@@ -4109,7 +4764,7 @@ def recent_result_cards(since, limit=10):
 
 def result_embed(card, server_name=""):
     medal = lambda p: MEDALS[p - 1] if p <= 3 else "%d." % p
-    icon = {"race": "🏁", "cnr": "🚓", "tag": "🦠", "derby": "💥", "koth": "👑", "hide": "🙈"}.get(card["kind"], "🏁")
+    icon = {"race": "🏁", "cnr": "🚓", "tag": "🦠", "derby": "💥", "koth": "👑", "hide": "🙈", "champ": "🏆"}.get(card["kind"], "🏁")
     lines = ["**%s**" % discord_escape(card["headline"])]
     lines += ["%s **%s** - %s" % (medal(r["place"]), discord_escape(r["name"]), discord_escape(r["value"])) for r in card["rows"][:10]]
     if card["note"]:
@@ -4410,7 +5065,7 @@ def recap_channels():
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
-                  "racepos", "bust", "badge", "trap")
+                  "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook")
 
 
 def player_profile(name):
@@ -4423,6 +5078,7 @@ def player_profile(name):
     real = next((n for n, a, b in sessions if n.lower() == lname), name)
     hist = []
     reports_by = 0
+    ccfg = None
     for e in evs:
         ev = e.get("ev")
         if ev not in PROFILE_EVENTS:
@@ -4439,6 +5095,12 @@ def player_profile(name):
         elif who.lower() != lname:
             continue
         item = {"t": e["t"], "ev": ev}
+        if ev == "chal":                          # a completed challenge: its kind lets the page name it
+            r = CHAL_BY_ID.get(e.get("id")) if isinstance(e.get("id"), str) else None
+            goal = _eco_int(e.get("goal"), r[5], r[6]) if r else None
+            if goal is None:
+                continue
+            item.update(id=r[0], kind=r[2], period=r[1], goal=goal, reward=_eco_int(e.get("reward"), 0, CHAL_REWARD_MAX) or 0)
         if ev == "bust":
             item.update({"cop": who[:64], "robber": target[:64], "me": "cop" if who.lower() == lname else "robber"})
         for k in ("by", "reason", "minutes", "until", "jbm", "track", "ms", "car", "record", "why", "pos", "of", "title", "trap", "kmh"):
@@ -4446,8 +5108,19 @@ def player_profile(name):
                 item[k] = e[k]
         if ev == "report":
             item["by"] = who
+        if ev in ("buy", "moneyop"):              # a purchase; an owner's change (credits and garage)
+            for k in ("price", "op", "amount", "text"):
+                if k in e:
+                    item[k] = e[k]
+        if ev == "buylook":                       # a title or a name colour bought (1.20)
+            for k in ("look", "id", "text", "price"):
+                if k in e:
+                    item[k] = e[k]
         if ev in ("lap", "racepos") and isinstance(e.get("ms"), int):
             item["time"] = fmt_lap(e["ms"])
+        if ev == "lap" and isinstance(e.get("cls"), str) and CLASS_ID_RE.fullmatch(e["cls"]) and isinstance(e.get("crec"), bool):
+            ccfg = ccfg or read_classes_cfg()   # the lap's class (1.20); "crec": a class record
+            item.update(cls=e["cls"], crec=e["crec"], **{"class": class_name(e["cls"], ccfg)})
         hist.append(item)
     hist.reverse()
     ban = next((b for b in read_bans() if b["name"].lower() == lname), None)
@@ -4459,6 +5132,9 @@ def player_profile(name):
         for i, r in enumerate(rows):
             if r["name"].lower() == lname:
                 laps.append({"track": t["name"], "time": fmt_lap(r["ms"]), "pos": i + 1, "of": len(rows), "car": r["car"]})
+    ccfg = read_classes_cfg()           # the class boards (1.20): only while car classes are on
+    class_laps = (class_laps_by_player({lname}, ccfg, read_classlaps(), read_tracks()).get(lname, [])[:20]
+                  if ccfg["on"] else [])
     rec = None
     try:
         with open_shared(I().RECORDS_FILE) as f:
@@ -4474,9 +5150,22 @@ def player_profile(name):
         "first_seen": min((a for a, b in mine), default=None), "last_seen": max((b for a, b in mine), default=None),
         "sessions": len(mine), "seconds": int(sum(b - a for a, b in mine)),
         "seconds_30d": int(sum(b - max(a, d30) for a, b in mine if b >= d30)),
-        "ban": ban, "history": hist[:100], "reports_by": reports_by, "laps": laps, "records": rec,
-        "notes": player_notes().get(lname, []), "games": game_counts_for(real),
+        "ban": ban, "history": hist[:100], "reports_by": reports_by, "laps": laps, "class_laps": class_laps, "records": rec,
+        "notes": player_notes().get(lname, []), "games": game_counts_for(real), "champ": champ_place(lname),
+        "money": money_profile(lname), "challenges": chal_profile(lname), "public": profile_public(lname),
     }
+
+
+def champ_place(lname):
+    """Where this player is in the championship that's on now: {"pos", "of", "points", "name"}, or None."""
+    cfg = read_games_cfg()
+    if not cfg["champ"]:
+        return None
+    f = champ_open(cfg)
+    pos = next((i + 1 for i, r in enumerate(f["rows"]) if r["name"].lower() == lname), None)
+    if not pos or not f["rounds"]:
+        return None
+    return {"pos": pos, "of": len(f["rows"]), "points": f["rows"][pos - 1]["points"], "name": cfg["champ_name"] or "Championship"}
 
 
 def player_card(name):
@@ -4631,7 +5320,20 @@ def shared_write(path, text):
         pass
     with open_shared(tmp, "w") as f:
         f.write(text)
-    os.replace(tmp, path)
+    shared_replace(tmp, path)
+
+
+def shared_replace(tmp, path):
+    """os.replace for a file the game server's plugin reads. On Windows a file that another program has open can't
+    be replaced ("Access is denied"), and the plugin opens some of these for a moment every 2 seconds
+    (walletops.tsv, games.txt): so try again for up to half a second before giving up."""
+    for i in range(20):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if not IS_WIN or i == 19:
+                raise
+            time.sleep(0.025)
 
 
 def shared_read(path, limit=1024 * 1024):
@@ -4642,9 +5344,10 @@ def shared_read(path, limit=1024 * 1024):
         return ""
 
 
-def read_mod():
+def read_mod(inst=None):
     d = json.loads(json.dumps(MOD_DEFAULTS))
-    for line in shared_read(I().MOD_FILE, 256 * 1024).splitlines():
+    path = getattr(inst, "MOD_FILE", None) or os.path.join(inst.STATS_DIR, "moderation.txt") if inst else I().MOD_FILE
+    for line in shared_read(path, 256 * 1024).splitlines():
         m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line)
         if not m:
             continue
@@ -5228,6 +5931,8 @@ def host_info():
     """What the Mac installer tells us when this Linux runs in a small VM on a Mac (host.json, refreshed by the
     Mac's login agent): {"platform": "mac", "lan_ip": "<the Mac's address>", "ports": "auto|manual|later",
     "upnp": "ok|failed|off", "upnp_at": <time>, "upnp_error": "..."}. Empty everywhere else."""
+    if CONTAINER:
+        return {}       # in a container the game server could write host.json (same user): never trust it
     if time.time() - _HOST["t"] > 30:
         try:
             with open(HOST_FILE, encoding="utf-8") as f:
@@ -5241,6 +5946,33 @@ def host_info():
 
 def on_mac():
     return host_info().get("platform") == "mac"
+
+
+def in_container():
+    """True in the Docker / Pterodactyl image (EASY_CONTAINER, set by docker/supervisor.py)."""
+    return bool(CONTAINER)
+
+
+def first_look_done(inst):
+    """May something other than the Start button start this server (an event, Discord's /start)? Normally only
+    after the owner's first look at the settings. Docker: the container starts the BeamMP server by itself on
+    every start, before anybody presses Start on the dashboard, so nothing waits for that first look there."""
+    return bool(inst.meta.get("reviewed")) or bool(CONTAINER)
+
+
+def user_remote_ok(u):
+    """May this extra account log in from the internet (it still needs two-step login)? Docker: every visitor
+    counts as internet and there is no home network to log in from, so every account may; the "From the
+    internet" switch does not exist there."""
+    return bool(u.get("remote")) or bool(CONTAINER)
+
+
+# Docker: the hosting panel or Docker owns the ports, and the dashboard only knows the container's own (bridge)
+# address, so the "forward the port on your router to <address>" advice is replaced by these.
+CONTAINER_PORT_TIP = "Check in your hosting panel or Docker that port %d (TCP and UDP) is open."
+CONTAINER_LIST_TIP = ("Check in your hosting panel or Docker that port %d (TCP and UDP) is open, and check the AuthKey. "
+                      "Wait 2 minutes after starting.")
+CONTAINER_NO_2FA = "This account needs two-step login. Ask the owner for a new invite."
 
 
 # On a Mac every visitor reaches the dashboard through the Mac's port forwarder and looks like a home device,
@@ -5306,7 +6038,7 @@ def game_ports():
 
 
 def relay_on():
-    return bool(APP and APP.settings.get("relay_enabled") and APP.settings.get("relay_host"))
+    return bool(APP and APP.settings.get("relay_enabled") and APP.settings.get("relay_host")) and not CONTAINER
 
 
 def game_address(inst=None):
@@ -5414,7 +6146,7 @@ def network_check(cfg, status, deep):
     else:
         c("Port %d free" % port, "ok", "Nothing else is using the port")
     lip = lan_ip()
-    if running and tcp:
+    if running and tcp and not CONTAINER:    # Docker: that is the container's own address, nobody joins on it
         ok = tcp_open(lip, port)
         c("Reachable on your home network", "ok" if ok else "warn",
           ("Friends on your Wi-Fi can connect to %s:%d" % (lip, port)) if ok else
@@ -5459,7 +6191,9 @@ def network_check(cfg, status, deep):
               "Your router forwards port %d" % port if ok else
               "Not reachable via your public IP from here. Many routers block this test even when port "
               "forwarding works - use the server list check below to be sure.")
-            if not ok:
+            if not ok and CONTAINER:
+                tips.append(CONTAINER_PORT_TIP % port)
+            elif not ok:
                 tips.append("Forward port %d (TCP and UDP) on your router to %s. Search for "
                             "\"<your router model> port forwarding\"." % (port, lip))
     else:
@@ -5478,7 +6212,7 @@ def network_check(cfg, status, deep):
                     tips.append("If you just started the server, wait 1-2 minutes and check again.")
             except Exception as e:
                 c("Public server list", "warn", "Couldn't download the server list (%s)" % e.__class__.__name__)
-    if not IS_WIN:
+    if not IS_WIN and not CONTAINER:
         fw = control("firewall-status", timeout=20)
         if fw.get("ok") and fw.get("data"):
             c("Firewall", "info", fw["data"])
@@ -5490,7 +6224,7 @@ def network_check(cfg, status, deep):
         APP.state.update({"reach_ok": reach})
     if relay_on():
         pip = None      # don't show the home address on a page that's about the relay
-    return {"port": port, "lan_ip": lip, "public_ip": pip, "checks": checks, "tips": tips,
+    return {"port": port, "lan_ip": "" if CONTAINER else lip, "public_ip": pip, "checks": checks, "tips": tips,
             "relay": fmt_addr(*game_address()[:2]) if relay_on() else None}
 
 
@@ -5632,6 +6366,7 @@ def health_report(deep=False):
                 " and is in the server list" if listed else ""))
         elif listed is False:
             c("external", "External connectivity", "fail", "The server isn't in the BeamMP server list.",
+              (CONTAINER_LIST_TIP % port) if CONTAINER else
               "Check the port forward (TCP and UDP %d to %s) and the AuthKey. Wait 2 minutes after starting." % (port, lan_ip()))
         else:
             c("external", "External connectivity", "warn",
@@ -5855,9 +6590,15 @@ def connection_doctor(player):
     else:
         pip = public_ip()
         dom = duck_host()
-        f("info", "The address to give friends", "%s%s. Friends at your home use %s:%d instead." % (
-            fmt_addr(dom or pip or "your public IP", port), (" (or %s)" % fmt_addr(pip, port)) if dom and pip else "", lan_ip(), port))
-        if pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
+        if CONTAINER:                 # no "friends at your home" address: lan_ip() is the container's own one
+            f("info", "The address to give friends", "%s." % fmt_addr(pip or "your public IP", port))
+        else:
+            f("info", "The address to give friends", "%s%s. Friends at your home use %s:%d instead." % (
+                fmt_addr(dom or pip or "your public IP", port), (" (or %s)" % fmt_addr(pip, port)) if dom and pip else "", lan_ip(), port))
+        if CONTAINER:
+            if st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
+                f("warn", "Port forwarding not confirmed", CONTAINER_PORT_TIP % port)
+        elif pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
             f("fail", "Your internet uses CGNAT", "Port forwarding can't work - ask your provider for a public IPv4 address, or use a relay (Settings → Hide your IP).")
         elif st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
             f("warn", "Port forwarding not confirmed", "Forward TCP and UDP port %d on your router to %s. (Some routers block this test even when it works.)" % (port, lan_ip()))
@@ -5967,7 +6708,10 @@ EASY_AUTO_RETRY = 20 * 3600
 
 def selfupdate_support(version=None):
     """Why EasyServer can't update itself here, or None when it can: "mac", "rolling", "old_installer",
-    or "needs_installer" (this one version needs admin rights; only known once it was downloaded)."""
+    or "needs_installer" (this one version needs admin rights; only known once it was downloaded).
+    "container": the Docker image is updated by pulling a new image, never by the dashboard."""
+    if CONTAINER:
+        return "container"
     if os.path.isfile(HOST_FILE) or on_mac():
         return "mac"
     if update_channel() != "stable":
@@ -6335,6 +7079,8 @@ def totp_code(secret_b32, counter):
 
 
 def ip_is_lan(ip):
+    if CONTAINER:
+        return False    # Docker's proxy, rootless Docker and hosting proxies make internet visitors look private
     try:
         a = ipaddress.ip_address(ip)
         if a.version == 6 and a.ipv4_mapped:
@@ -6395,7 +7141,40 @@ def at_server(ip):
     """True when the request really comes from the server computer itself. On a Mac the server runs in a
     small VM and EVERY connection (other devices included) arrives through the Mac's port forwarder as
     127.0.0.1 - so there, a local address proves nothing and gets no special trust."""
-    return ip_is_loopback(ip) and not on_mac()
+    return ip_is_loopback(ip) and not on_mac() and not CONTAINER
+
+
+# Docker / Pterodactyl: routes refused for every method (the host or panel does these, or they need root, or -
+# /api/remote - switching HTTPS or internet access off would lock the dashboard out), settings that can't be
+# switched on, and what a logged-in owner may do before two-step login is set up.
+CONTAINER_OFF = {"/api/servers/create", "/api/servers/delete", "/api/servers/limits",
+                 "/api/upnp", "/api/relay-check", "/api/duckdns", "/api/flood-status", "/api/power", "/api/power/helper",
+                 "/api/power/offline", "/api/power/sleep", "/api/power/wol", "/api/machines", "/api/pi",
+                 "/api/updates/easyinstall", "/api/remote"}
+CONTAINER_OFF_SETTINGS = ("upnp_on", "guard_on", "flood_protect", "sleep_on", "relay_enabled")
+CONTAINER_SETUP_API = {"/api/2fa/begin", "/api/2fa/confirm", "/api/logout", "/api/password", "/api/license/ok"}
+
+
+def container_game_port():
+    """Docker: the game port the panel gave this server (SERVER_PORT); the supervisor writes it into the config."""
+    try:
+        p = int(os.environ.get("SERVER_PORT") or 30814)
+    except ValueError:
+        p = 30814
+    return p if 1 <= p <= 65535 else 30814
+
+
+def authkey_note(was_running, has_key=True, waiting=True):
+    """The note after the AuthKey was saved. Docker: the supervisor keeps the key (not encrypted, it can't be with
+    one user) and starts a server that was waiting for a key by itself (waiting). A server that is off for
+    another reason (stopped on purpose, or it kept crashing) stays off, and the note says what to do."""
+    if not CONTAINER:
+        return "AuthKey saved encrypted. The server was restarted."
+    if was_running:
+        return "AuthKey saved. The server was restarted."
+    if not has_key:
+        return "AuthKey removed."
+    return "AuthKey saved. The server is starting." if waiting else "AuthKey saved. Start the server on the Overview page."
 
 
 # ============================================================================= the app
@@ -6431,7 +7210,7 @@ BACKUP_KEEP = 7
 STATS_EXPORT = ("allowlist.txt", "extras.txt", "moderation.txt", "bans.txt", "messages.txt")
 # a move also takes the stats, lap times, championships, drift and race results the plugin keeps
 GAMES_RE = re.compile(r"[\w.-]{1,64}\.(?:tsv|txt|log|json)")
-GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json"}
+GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signup.txt"}   # signup.txt: rebuilt by the dashboard
 GAMES_MAX = 64 * 1024 ** 2
 
 
@@ -6661,16 +7440,26 @@ def repo_latest(rid):
         html = r.read(3 * 1024 * 1024).decode("utf-8", "replace")
         url = r.geturl()
     vids = [int(v) for v in re.findall(r"/download\?version=(\d+)", html)]
+    if not vids and "CrowdSec" in html[:3000]:
+        raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     if not vids:
         return None
     ver = re.search(r"<h1[^>]*>.*?<span class=\"muted\">\s*([^<]{1,40}?)\s*</span>", html, re.S)
     return {"version_id": max(vids), "version": clean_msg(ver.group(1)) if ver else "", "url": url.split("?")[0]}
 
 
-def mod_updates_for(inst, force=False):
-    """{mod name: {...}} for this server's repository mods; cached per file and per mod page."""
+MODUPD_LOCK = threading.Lock()      # one mod update check at a time (the daily one or "Check for updates")
+MODUPD_FRESH = 600                  # "Check for updates" reuses a mod page read in the last 10 minutes
+
+
+def mod_updates_for(inst, force=False, run=None):
+    """{mod name: {...}} for this server's repository mods; cached per file and per mod page.
+    One page every MODB_BATCH_GAP seconds, like a batch. run (shared by the servers of one check): "halt" is set
+    when beamng.com asks us to slow down (429/503/502/504, two 403s in a row, its bot check); from then on no page
+    is read and the old answers stay."""
     use_server(inst.id)
     cache = APP.state.setdefault("mod_repo", {})
+    run = run if run is not None else {}
     out, t = {}, now()
     for m in list_mods():
         p = os.path.join(inst.CLIENT_DIR if m["enabled"] else inst.DISABLED_DIR, m["name"])
@@ -6687,13 +7476,27 @@ def mod_updates_for(inst, force=False):
             continue
         rk = "r:%d" % info["resource_id"]
         lat = cache.get(rk)
-        if force or not lat or t - lat.get("t", 0) > 12 * 3600:
+        age = t - (lat or {}).get("t", 0)
+        if not run.get("halt") and (not lat or age > 12 * 3600 or (force and age > MODUPD_FRESH)):
+            if run.get("asked"):
+                time.sleep(MODB_BATCH_GAP)     # be polite to beamng.com
+            run["asked"] = True
             try:
-                lat = dict(repo_latest(info["resource_id"]) or {}, t=t)
+                lat = dict(repo_latest(info["resource_id"]) or {}, t=now())
+                run["n403"] = 0
+            except RepoBotCheck:
+                run["halt"] = True
+            except urllib.error.HTTPError as e:
+                run["n403"] = run.get("n403", 0) + 1 if e.code == 403 else 0
+                if e.code in (429, 502, 503, 504) or run["n403"] >= 2:
+                    run["halt"] = True
+                else:
+                    lat = dict(lat or {}, t=now(), err=short_err(e))
             except Exception as e:
-                lat = dict(lat or {}, t=t, err=short_err(e))
-            cache[rk] = lat
-            time.sleep(1)                      # be polite to beamng.com
+                lat = dict(lat or {}, t=now(), err=short_err(e))
+            if not run.get("halt"):
+                cache[rk] = lat
+        lat = lat or {}
         newer_v = lat.get("version_id", 0) > info["version_id"]
         out[m["name"]] = {"title": info["title"], "have": info["version"], "have_id": info["version_id"],
                           "latest": lat.get("version") or "", "latest_id": lat.get("version_id"),
@@ -6777,6 +7580,11 @@ MODB_JOBS = {}
 REPO_ICON_DIR = os.path.join(DATA_DIR, "repo_icons")
 
 
+class RepoBotCheck(RuntimeError):
+    """beamng.com showed its bot check (CrowdSec) instead of a page. A RuntimeError, so the callers that catch
+    RuntimeError keep working; the batch runner tells it apart and stops (never retried, never worked around)."""
+
+
 def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600):
     with _REPO_LOCK:
         c = _REPO_CACHE.get(url)
@@ -6787,7 +7595,7 @@ def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600):
     with urllib.request.urlopen(req, timeout=25) as r:
         html = r.read(limit).decode("utf-8", "replace")
     if "CrowdSec" in html[:3000] and "resourceListItem" not in html:
-        raise RuntimeError("beamng.com asked for a browser check - try again in a while")
+        raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     with _REPO_LOCK:
         if len(_REPO_CACHE) > 300:
             _REPO_CACHE.clear()
@@ -6804,26 +7612,63 @@ def html_unescape(t):
     return _h.unescape(t)
 
 
+_REPO_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun",
+                                                  "jul", "aug", "sep", "oct", "nov", "dec"))}
+
+
+def _repo_date(text):
+    """'Sep 30, 2026' (or 'Sep 30, 2026 at 11:28 AM') from a beamng.com page -> Unix time of noon UTC that
+    day. A fixed English month table, not strptime (that depends on the locale). Anything else -> None."""
+    m = re.match(r"\s*([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})(?!\d)", str(text or ""))
+    if not m:
+        return None
+    mon, day, year = _REPO_MONTHS.get(m.group(1).lower()), int(m.group(2)), int(m.group(3))
+    if not mon or not 1990 <= year <= 2200 or not 1 <= day <= calendar.monthrange(year, mon)[1]:
+        return None
+    return calendar.timegm((year, mon, day, 12, 0, 0))
+
+
+def _repo_item_date(b):
+    """The 'updated' time of one list item: data-time (older pages, and recent dates on the current
+    ones), else the date text of the DateTime element in resourceUpdated (fallback: the first in the item)."""
+    upd = re.search(r'resourceUpdated.*?data-time="(\d+)"', b, re.S) or re.search(r'data-time="(\d+)"', b)
+    if upd:
+        return int(upd.group(1))
+    dt = (re.search(r'resourceUpdated.*?class="DateTime"([^>]*)>([^<]*)<', b, re.S)
+          or re.search(r'class="DateTime"([^>]*)>([^<]*)<', b))
+    if not dt:
+        return None
+    t = re.search(r'\stitle="([^"]*)"', dt.group(1))
+    return (_repo_date(html_unescape(t.group(1))) if t else None) or _repo_date(html_unescape(dt.group(2)))
+
+
 def parse_repo_list(html):
     """Mods on a beamng.com list page."""
     out = []
     for m in re.finditer(r'<li class="resourceListItem[^"]*" id="resource-(\d+)">(.*?)</li>\s*(?=<li class="resourceListItem|</ol>|$)', html, re.S):
         rid, b = int(m.group(1)), m.group(2)
-        title = re.search(r'<h3 class="title">.*?<a href="[^"]*">(.*?)</a>\s*(?:<span class="version">(.*?)</span>)?', b, re.S)
-        if not title:
+        # The title block alone: since 2026 the title link is written "<a" + line break + "href=", and a
+        # "Beta"/"Outdated" prefix link can come before it. Use the link to the item's own page.
+        h3 = re.search(r'<h3 class="title">(.*?)</h3>', b, re.S)
+        if not h3:
             continue
+        tl = re.findall(r'<a\s[^>]*href="(resources/[^"]*)"[^>]*>(.*?)</a>', h3.group(1), re.S)
+        if not tl:
+            continue
+        own = [x for x in tl if re.search(r"\.%d/$" % rid, x[0])]
+        ver = re.search(r'<span class="version">(.*?)</span>', h3.group(1), re.S)
+        title = (None, (own or tl)[-1][1], ver.group(1) if ver else "")
         det = re.search(r'<div class="resourceDetails muted">(.*?)</div>', b, re.S)
         links = re.findall(r'<a [^>]*>(.*?)</a>', det.group(1), re.S) if det else []
         dl = re.search(r'Downloads:</dt>\s*<dd>([\d,]+)', b)
         rating = re.search(r'itemprop="average">([\d.]+)', b)
-        upd = re.search(r'resourceUpdated.*?data-time="(\d+)"', b, re.S) or re.search(r'data-time="(\d+)"', b)
         icon = re.search(r'class="resourceIcon"><img src="([^"]+)"', b)
-        out.append({"id": rid, "title": _txt(title.group(1))[:120], "version": _txt(title.group(2))[:40],
+        out.append({"id": rid, "title": _txt(title[1])[:120], "version": _txt(title[2])[:40],
                     "author": _txt(links[0])[:60] if links else "", "category": _txt(links[-1])[:40] if len(links) > 2 else "",
                     "tagline": _txt((re.search(r'<div class="tagLine">(.*?)</div>', b, re.S) or [None, ""])[1])[:220],
                     "downloads": int(dl.group(1).replace(",", "")) if dl else 0,
                     "rating": round(float(rating.group(1)), 1) if rating else None,
-                    "updated": int(upd.group(1)) if upd else None,
+                    "updated": _repo_item_date(b),
                     "icon": bool(icon) and "/resource_icons/" in icon.group(1),
                     "page": REPO_PAGE % rid})
     return out
@@ -6845,14 +7690,144 @@ def repo_id_from(text):
     return int(m.group(1)) if m else None
 
 
-def installed_repo_ids():
-    ids = {}
+# ----------------------------------------------------------------------------- ready-made mod packs (data file)
+# dashboard/modpacks.json ships with EasyServer: lists of mod ids on the official BeamNG repository, with
+# titles and authors copied from beamng.com. No mod file is in it; a server downloads the mods it wants from
+# beamng.com (modb_install). The file is never trusted blindly: every entry is checked and cleaned here, a bad
+# one is left out, and page links are always built from the id (REPO_PAGE), never taken from the file.
+MODPACKS_FILE = os.path.join(HERE, "modpacks.json")
+MODPACKS_MAX, MODPACK_MODS_MAX, MODPACKS_BYTES = 12, 60, 1024 * 1024
+MODPACK_MB_MAX = 20000
+MODPACKS_ERROR = "The list of ready-made packs is missing or damaged. Update or reinstall EasyServer."
+_MODPACKS_CACHE = {}
+_PACK_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
+_PACK_DROP_RE = re.compile("[\x00-\x1f\x7f‎‏‪-‮⁦-⁩<>]")
+
+
+def pack_text(v, n):
+    """Text from the packs file: no control or bidi characters, no < >, one line, at most n characters."""
+    if not isinstance(v, str):
+        return ""
+    # (a lone surrogate - possible through a JSON "\ud800" escape - can't be written as UTF-8 later)
+    v = re.sub(r"\s+", " ", re.sub(r"[\ud800-\udfff]", "", _PACK_DROP_RE.sub("", v))).strip()
+    return v[:n].rstrip()
+
+
+def _modpack_mods(raw):
+    """The usable mods of one pack -> (mods, dropped)."""
+    mods, seen, dropped = [], set(), 0
+    for x in raw:
+        rid = x.get("id") if isinstance(x, dict) else None
+        title = pack_text(x.get("title"), 120) if isinstance(x, dict) else ""
+        if type(rid) is not int or not 0 < rid < 10 ** 7 or rid in seen or not title or len(mods) >= MODPACK_MODS_MAX:
+            dropped += 1
+            continue
+        seen.add(rid)
+        m = {"id": rid, "title": title, "author": pack_text(x.get("author"), 60), "note": pack_text(x.get("note"), 140)}
+        mb = x.get("mb")      # download size in MB on the day the list was made; optional, a bad one is left out
+        if type(mb) is int and 1 <= mb <= MODPACK_MB_MAX:
+            m["mb"] = mb
+        mods.append(m)
+    return mods, dropped
+
+
+def modpack_size(mods):
+    """(MB of the mods with a known size, True when every mod has one) - shown as "about" or "at least"."""
+    return sum(m.get("mb", 0) for m in mods), all("mb" in m for m in mods)
+
+
+def _modpacks_parse(d):
+    if not isinstance(d, dict) or d.get("format") != "easyserver-modpacks" or type(d.get("version")) is not int \
+            or d.get("version") != 1 or not isinstance(d.get("packs"), list):
+        return None
+    packs, ids, dropped = [], set(), 0
+    for p in d["packs"]:
+        if not isinstance(p, dict) or not isinstance(p.get("mods"), list):
+            dropped += 1
+            continue
+        pid, name = p.get("id"), pack_text(p.get("name"), 40)
+        try:
+            ok_name = clean_set_name(name) == name      # "Save as a mod pack" can use the name unchanged
+        except ValueError:
+            ok_name = False
+        if not isinstance(pid, str) or not _PACK_ID_RE.fullmatch(pid) or pid in ids or not ok_name \
+                or len(packs) >= MODPACKS_MAX:
+            dropped += 1
+            continue
+        mods, n = _modpack_mods(p["mods"])
+        dropped += n
+        if not mods:
+            dropped += 1
+            continue
+        ids.add(pid)
+        packs.append({"id": pid, "name": name, "desc": pack_text(p.get("desc"), 160),
+                      "theme": pack_text(p.get("theme"), 32), "mods": mods})
+    if not packs:
+        return None
+    upd = d.get("updated")
+    # a real day, ASCII digits only (Python's \d also takes other scripts' digits)
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", upd) if isinstance(upd, str) else None
+    y, mo, dy = (int(x) for x in m.groups()) if m else (0, 0, 0)
+    upd = upd if m and 2000 <= y and 1 <= mo <= 12 and 1 <= dy <= calendar.monthrange(y, mo)[1] else ""
+    return {"packs": packs, "updated": upd, "dropped": dropped, "error": ""}
+
+
+def load_modpacks(path=None):
+    """The ready-made mod packs -> {"packs": [...], "updated": "YYYY-MM-DD" or "", "dropped": n, "error": ""}.
+    A missing, too big or broken file gives packs=[] and the error sentence; the rest of the dashboard works
+    normally. Read once per (path, mtime, size): the file only changes with an EasyServer update."""
+    path = path or MODPACKS_FILE
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    res = _MODPACKS_CACHE.get(key) if key else None
+    if res is None:
+        if key and st.st_size <= MODPACKS_BYTES:
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read(MODPACKS_BYTES + 1)
+                if len(raw) <= MODPACKS_BYTES:
+                    res = _modpacks_parse(json.loads(raw.decode("utf-8-sig")))
+            except (OSError, ValueError, RecursionError):
+                res = None
+        if res is None:
+            res = {"packs": [], "updated": "", "dropped": 0, "error": MODPACKS_ERROR}
+        elif res["dropped"]:
+            print("modpacks.json: left out %d entries that did not pass the checks" % res["dropped"], file=sys.stderr)
+        if key:
+            _MODPACKS_CACHE.clear()
+            _MODPACKS_CACHE[key] = res
+    # a copy, so a caller that adds fields (state, page...) never changes the cached lists
+    return dict(res, packs=[dict(p, mods=[dict(m) for m in p["mods"]]) for p in res["packs"]])
+
+
+def repo_mod_states():
+    """{repository id: {"name": file name, "on": bool}} for the mods of this server that came from the BeamNG
+    repository (their mod_info/*/info.json says so). "on" = turned on, or parked by light mode (it comes back
+    with its map)."""
+    out = {}
     for m in list_mods():
         p = os.path.join(I().CLIENT_DIR if m["enabled"] else I().DISABLED_DIR, m["name"])
         info = modscan_info_cached(p)
-        if info:
-            ids[info["resource_id"]] = m["name"]
-    return ids
+        on = bool(m["enabled"] or m.get("parked"))
+        if info and not (out.get(info["resource_id"]) or {}).get("on"):     # a copy that is on wins over one that is off
+            out[info["resource_id"]] = {"name": m["name"], "on": on}
+    return out
+
+
+def modb_turn_on(names):
+    """Turn on these mods of the current server (one config change for all). Returns how many were turned on."""
+    moved = len([n for n in names if set_mod_enabled(n, True)])
+    if moved:
+        refresh_mod_desc()
+        APP.config_changed()
+    return moved
+
+
+def installed_repo_ids():
+    return {rid: v["name"] for rid, v in repo_mod_states().items()}
 
 
 _INFO_CACHE = {}
@@ -6871,14 +7846,55 @@ def modscan_info_cached(p):
     return _INFO_CACHE[key]
 
 
+# Every download from the repository (single installs, codes, packs) counts against one hourly cap, so no
+# route can make this dashboard hammer beamng.com. Mod updates of installed mods are not counted.
+MODB_HOUR_MAX = 120
+MODB_HOUR = collections.deque()         # start times of repository downloads in the last hour, guarded by LOCK
+
+
+def modb_hour_count():
+    with LOCK:
+        cut = time.time() - 3600
+        while MODB_HOUR and MODB_HOUR[0] < cut:
+            MODB_HOUR.popleft()
+        return len(MODB_HOUR)
+
+
+def modb_hour_load(times):
+    """The start times saved in state.json (save_state writes them): the last hour's are counted again."""
+    t = time.time()
+    good = sorted(x for x in (times if isinstance(times, list) else [])
+                  if isinstance(x, (int, float)) and not isinstance(x, bool) and t - 3600 < x <= t + 60)
+    with LOCK:
+        MODB_HOUR.clear()
+        MODB_HOUR.extend(good[-2 * MODB_HOUR_MAX:])
+
+
+def modb_hour_error():
+    n = modb_hour_count()
+    if n >= MODB_HOUR_MAX:
+        return ("That's %d downloads from beamng.com in the last hour. The limit is %d, to be kind to the site. "
+                "Try again later." % (n, MODB_HOUR_MAX))
+    return None
+
+
 def modb_install(job, inst_id, rid):
-    """Background job: download a repository mod, virus-check it, install it."""
+    """Background job: download a repository mod, virus-check it, install it.
+    job["park"] (batches): the mod goes into the turned-off folder and the batch turns all of them on at the end,
+    so the server restarts once. The job also gets flags the batch runner reads: "gone" (removed or paid), "halt"
+    ("slow" = beamng.com asked us to slow down, "space" = the disk is full), "http403", "stopped"."""
     use_server(inst_id)
     tdir = None
+    with LOCK:
+        modb_hour_count()
+        MODB_HOUR.append(time.time())
+    APP.save_state()                    # so a restart doesn't give a fresh hour
     try:
-        job.update(state="Looking up the newest version…")
+        job.update(state="Looking up the newest version…", alive=now())
         info = repo_mod_page(rid)
+        job["title"] = info["title"]
         if not info.get("version_id"):
+            job["gone"] = True
             raise RuntimeError("This mod has no download on beamng.com (it may be paid or removed).")
         url = REPO_DL % (rid, info["version_id"])
         tdir = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".up-")
@@ -6890,19 +7906,37 @@ def modb_install(job, inst_id, rid):
                 or safe_zip_name(re.sub(r"[^A-Za-z0-9]+", "_", info["title"]).strip("_")[:60] + ".zip") or "mod_%d.zip" % rid
             total = int(r.headers.get("Content-Length") or 0)
             job.update(name=name, total=total)
+            room = upload_room_error(total) if total else None
+            if room:
+                job["halt"] = "space"
+                raise RuntimeError(room)
             tmp = os.path.join(tdir, name)
             got = 0
             with open(tmp, "wb") as f:
                 while True:
+                    if job.get("stop"):
+                        job["stopped"] = True
+                        raise RuntimeError("Stopped.")
                     chunk = r.read(1024 * 1024)
                     if not chunk:
                         break
                     got += len(chunk)
                     if got > 4 * 1024 ** 3:
                         raise RuntimeError("too big (over 4 GB)")
+                    if not total and got % (256 * 1024 ** 2) < len(chunk):     # size unknown: check every 256 MB
+                        room = upload_room_error(got)
+                        if room:
+                            job["halt"] = "space"
+                            raise RuntimeError(room)
                     f.write(chunk)
-                    job.update(done=got, state="Downloading…")
+                    job.update(done=got, state="Downloading…", alive=now())
         if not zipfile.is_zipfile(tmp):
+            try:
+                with open(tmp, "rb") as f:
+                    if b"CrowdSec" in f.read(3000):
+                        job["halt"] = "slow"        # the bot check came instead of the file
+            except OSError:
+                pass
             raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % info["page"])
         mi = mod_repo_info(tmp)
         if mi and mi["resource_id"] != rid:
@@ -6916,22 +7950,284 @@ def modb_install(job, inst_id, rid):
             APP.alerts.raise_("mod:%s:%s" % (inst_id, name), "A mod from the mod browser failed the virus check: %s" % name,
                               "\n".join(result["reasons"]) + "\nIt was not installed.")
             raise RuntimeError("Blocked by the virus check: " + "; ".join(result["reasons"][:3]))
-        dest = os.path.join(I().CLIENT_DIR, name)
+        if job.get("stop"):            # stopped (or its server deleted) during the page lookup or the virus check
+            job["stopped"] = True
+            raise RuntimeError("Stopped.")
+        park = bool(job.get("park"))
+        if park:
+            os.makedirs(I().DISABLED_DIR, exist_ok=True)
+        dest = os.path.join(I().DISABLED_DIR if park else I().CLIENT_DIR, name)
         if not IS_WIN:
             os.chmod(tmp, 0o664)
         shutil.move(tmp, dest)
         modscan.remember(dest, result.get("sha256"))
+        maps = zip_maps(dest) or []
+        if park:
+            job.update(ok=True, finished=True, state="Installed", maps=maps,
+                       note="Added %s. It's turned on when the rest are in." % info["title"])
+            return
         refresh_mod_desc()
         APP.config_changed()
-        maps = zip_maps(dest) or []
         job.update(ok=True, finished=True, state="Installed", maps=maps,
                    note="Installed %s%s. %s" % (info["title"], " (" + info["version"] + ")" if info["version"] else "",
                                                ("It's a map - pick it on the Overview page. " if maps else "") + APP.applied_note()))
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            job["gone"] = True
+        elif e.code in (429, 502, 503, 504):
+            job["halt"] = "slow"
+        elif e.code == 403:
+            job["http403"] = True
+        job.update(ok=False, finished=True, state="Failed",
+                   error="This mod is no longer on beamng.com." if job.get("gone") else short_err(e))
+    except RepoBotCheck as e:
+        job["halt"] = "slow"
+        job.update(ok=False, finished=True, state="Failed", error=str(e))
     except Exception as e:
         job.update(ok=False, finished=True, state="Failed", error=str(e) if isinstance(e, RuntimeError) else short_err(e))
     finally:
         if tdir:
             shutil.rmtree(tdir, ignore_errors=True)
+
+
+# ----------------------------------------------------------------------------- batches of repository downloads
+# A ready-made pack or a share code is added as one batch: one batch at a time on the whole dashboard, one mod at a
+# time, MODB_BATCH_GAP seconds apart. The mods arrive turned off (job["park"]) and are turned on together at the
+# end, so the server restarts once. Batches live in memory like MODB_JOBS: a dashboard restart forgets them (the
+# mods already downloaded stay, turned off; adding the pack again turns them on without a download).
+MODB_BATCHES = {}            # batch id -> batch dict, guarded by LOCK
+MODB_BATCH_GAP = 3           # seconds between two mods (the research scraper's pace)
+MODB_BATCH_STALE = 1800      # a batch without progress for 30 minutes no longer blocks new ones
+MODPACK_GUESS = 50 * 1024 ** 2      # a guess at one mod's size: the list pages give none (not measured)
+MODB_NOT_STARTED = {"cancel": "Not started: you stopped it.",
+                    "slow": "Not started: beamng.com asked us to slow down. Add the rest later.",
+                    "space": "Not started: there's not enough space left.",
+                    "hour": "Not started: the limit of %d downloads an hour was reached.",
+                    "gone": "Not started: this server was deleted.",
+                    "fails": "Not started: the last %d mods in a row didn't work. Add the rest later."}
+MODB_FAILS_MAX = 3           # this many failures in a row (timeouts, no zip...) stop a batch: the site or the link is down
+
+
+def _batch_seen(b):
+    """The last sign of life of a batch: its own time, or the running download's last chunk."""
+    t = b["seen"]
+    for it in b["items"]:
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            t = max(t, j.get("alive") or 0)
+    return t
+
+
+def modb_batch_live(b):
+    return not b["finished"] and now() - _batch_seen(b) < MODB_BATCH_STALE
+
+
+def modb_batch_running():
+    """The batch that is running on this dashboard (any server), or None."""
+    with LOCK:
+        return next((b for b in MODB_BATCHES.values() if modb_batch_live(b)), None)
+
+
+def modb_cleanup():
+    """Forget finished batches and finished downloads after an hour."""
+    with LOCK:
+        t = now()
+        for k in [k for k, b in MODB_BATCHES.items() if b["finished"] and t - b["ended"] > 3600]:
+            MODB_BATCHES.pop(k, None)
+        for k in [k for k, j in MODB_JOBS.items()
+                  if j.get("finished") and t - j["t"] > 3600 and j.get("batch") not in MODB_BATCHES]:
+            MODB_JOBS.pop(k, None)
+
+
+def modb_batch_stop(b, halted=""):
+    """Ask a batch to stop (call with LOCK held): no further mod starts, and the download that runs is stopped."""
+    if halted:
+        b["halted"] = halted
+    else:
+        b["cancel"] = True
+    for it in b["items"]:
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            j["stop"] = True
+
+
+def modb_batch_halt_server(iid):
+    """A server is being deleted: its batches stop now, and nothing is turned on in it at the end."""
+    with LOCK:
+        for b in MODB_BATCHES.values():
+            if b["server"] == iid and not b["finished"]:
+                modb_batch_stop(b, "gone")
+
+
+def modb_batch_left(b):
+    return len([it for it in b["items"] if it["state"] in ("waiting", "running")])
+
+
+def modb_busy_msg(b):
+    return ("Mods are already being added on this dashboard (%d left). Wait for that to finish, or stop it."
+            % (modb_batch_left(b) if b else 0))
+
+
+def decode_modpack_code(code):
+    """The repository ids in an ES1- share code ("ES1-" + base64url(zlib(JSON {"v":1,"ids":[...]}))), at most 60.
+    Raises ValueError for anything else (also for a zip bomb: the output is capped at 64 KB)."""
+    code = re.sub(r"\s+", "", str(code or ""))
+    try:
+        if not code.startswith("ES1-") or len(code) > 20000:
+            raise ValueError("not a code")
+        dec = zlib.decompressobj()
+        raw = dec.decompress(base64.urlsafe_b64decode(code[4:] + "=" * (-len(code[4:]) % 4)), 65536)
+        if dec.unconsumed_tail:
+            raise ValueError("too big")
+        ids = json.loads(raw.decode("utf-8")).get("ids")
+        return [int(x) for x in ids if isinstance(x, int) and 0 < x < 10 ** 7][:60]
+    except (TypeError, AttributeError, zlib.error, binascii.Error, UnicodeDecodeError, RecursionError) as e:
+        raise ValueError(str(e))       # (RecursionError: deeply nested JSON fits in the 64 KB)
+
+
+def modb_batch_view(b):
+    """A batch as the Mods page gets it (the running mod with its download progress)."""
+    items = []
+    for it in b["items"]:
+        x = dict(it)
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            x.update(done=j.get("done") or 0, total=j.get("total") or 0)
+            if x["title"] == "Mod %d" % it["id"] and j.get("title") and j["title"] != x["title"]:
+                x["title"] = str(j["title"])[:120]     # a code's mod: its real name, known once its page was read
+        items.append(x)
+    out = {k: b[k] for k in ("id", "kind", "pack", "name", "t", "cancel", "halted", "finished", "ended",
+                             "turned_on", "already", "note")}
+    out.update(items=items, left=modb_batch_left(b), live=modb_batch_live(b))
+    return out
+
+
+def modb_batch_start(inst_id, kind, ids, pack=None, enable=None, already=0):
+    """Queue ids (kind "pack" or "code") as one batch and start its thread. None when a batch is running already
+    (the check and the insert are one locked step, so of two owners pressing Add at once one gets the 409)."""
+    titles = {m["id"]: m["title"] for m in (pack or {}).get("mods", [])}
+    with LOCK:
+        modb_cleanup()
+        if any(modb_batch_live(b) for b in MODB_BATCHES.values()):
+            return None
+        for b in MODB_BATCHES.values():
+            if not b["finished"]:       # stale (no progress for 30 min): if its thread wakes up, it stops there
+                modb_batch_stop(b)
+        bid, t = secrets.token_hex(6), now()
+        batch = {"id": bid, "server": inst_id, "kind": kind, "pack": (pack or {}).get("id", ""),
+                 "name": (pack or {}).get("name", ""), "t": t, "seen": t, "items": [], "enable": list(enable or []),
+                 "cancel": False, "halted": "", "finished": False, "ended": 0, "turned_on": 0, "already": already,
+                 "note": ""}
+        for rid in ids:
+            jid = secrets.token_hex(6)
+            title = titles.get(rid) or "Mod %d" % rid
+            MODB_JOBS[jid] = {"job": jid, "id": rid, "server": inst_id, "t": t, "state": "Waiting…", "done": 0,
+                              "total": 0, "finished": False, "name": "", "title": title, "batch": bid, "queued": True,
+                              "park": True}
+            batch["items"].append({"id": rid, "title": title, "job": jid, "state": "waiting", "error": ""})
+        MODB_BATCHES[bid] = batch
+    threading.Thread(target=modb_batch_run, args=(batch,), daemon=True).start()
+    return batch
+
+
+def modb_batch_run(batch):
+    """The batch thread. Whatever happens, the finally turns on what arrived, marks the batch finished and sends
+    one notification, so the queue always drains."""
+    inst_id, items = batch["server"], batch["items"]
+    with LOCK:
+        jobs = [MODB_JOBS.get(it["job"]) or {} for it in items]
+    try:
+        n403 = nfail = 0
+        for k, it in enumerate(items):
+            if batch["cancel"] or batch["halted"]:
+                break
+            if k and MODB_BATCH_GAP:
+                time.sleep(MODB_BATCH_GAP)
+                if batch["cancel"] or batch["halted"]:     # (halted: e.g. its server was deleted during the gap)
+                    break
+            job = jobs[k]
+            # one locked step with modb_batch_stop: a stop (or a server delete) either comes before it and is seen
+            # here, or after it and finds this item running and stops its job
+            with LOCK:
+                if batch["cancel"] or batch["halted"]:
+                    break
+                if inst_id not in INSTANCES:        # use_server would fall back to the main server
+                    batch["halted"] = "gone"
+                    break
+                if modb_hour_count() >= MODB_HOUR_MAX:
+                    batch["halted"] = "hour"
+                    break
+                job["queued"] = False
+                it["state"] = "running"
+            use_server(inst_id)
+            batch["seen"] = now()
+            modb_install(job, inst_id, it["id"])
+            batch["seen"] = now()
+            if it["title"] == "Mod %d" % it["id"] and job.get("title"):
+                it["title"] = str(job["title"])[:120]
+            n403 = n403 + 1 if job.get("http403") else 0
+            nfail = nfail + 1 if not job.get("ok") and not job.get("gone") and not job.get("stopped") else 0
+            err = str(job.get("error") or "")
+            if job.get("ok") and job.get("name"):
+                it["state"] = "installed"
+                batch["enable"].append(job["name"])
+            elif job.get("stopped"):
+                it.update(state="stopped", error="Stopped.")
+            elif job.get("gone"):
+                it.update(state="skipped", error=err)
+            else:
+                it.update(state="failed", error=err)
+                if job.get("halt"):
+                    batch["halted"] = batch["halted"] or job["halt"]
+                elif n403 >= 2:         # one 403 can be that mod; two in a row is the site
+                    batch["halted"] = "slow"
+                elif nfail >= MODB_FAILS_MAX:
+                    batch["halted"] = "fails"
+    except Exception as e:
+        sys.stderr.write("mod batch: %s\n" % short_err(e))
+        batch["halted"] = batch["halted"] or "error"
+    finally:
+        try:
+            why = MODB_NOT_STARTED.get("cancel" if batch["cancel"] else batch["halted"], "Stopped.")
+            why = why % (MODB_FAILS_MAX if batch["halted"] == "fails" else MODB_HOUR_MAX) if "%d" in why else why
+            for it, job in zip(items, jobs):
+                if it["state"] == "waiting":
+                    it.update(state="stopped", error=why)
+                elif it["state"] == "running":
+                    it.update(state="stopped", error="Stopped.")
+                if not job.get("finished"):
+                    job.update(finished=True, queued=False, ok=False, state="Not started", error=it["error"])
+            with LOCK:
+                here = inst_id in INSTANCES
+            on = 0
+            if here and batch["enable"] and batch["halted"] != "gone":   # (gone: the server is being deleted)
+                use_server(inst_id)
+                for n in batch["enable"]:
+                    try:
+                        on += 1 if set_mod_enabled(n, True) else 0
+                    except OSError:
+                        pass
+                if on:
+                    refresh_mod_desc()
+                    APP.config_changed()
+                    batch["note"] = APP.applied_note()
+            batch["turned_on"] = on
+        except Exception as e:
+            sys.stderr.write("mod batch: %s\n" % short_err(e))
+        finally:
+            batch.update(finished=True, ended=now(), seen=now())
+        try:
+            n = {s: len([it for it in items if it["state"] == s]) for s in ("installed", "skipped", "failed", "stopped")}
+            msg = "%s: %d added, %d already there, %d skipped, %d didn't work." % (
+                batch["name"] if batch["kind"] == "pack" else "Mod pack code", n["installed"], batch["already"],
+                n["skipped"], n["failed"])
+            if batch["turned_on"]:
+                msg += " " + batch["note"]
+            bad = n["failed"] or n["stopped"] or batch["halted"] or batch["cancel"]
+            APP.notifier.add("mod_update", "Mod pack added" if batch["kind"] == "pack" else "Mods from a code added",
+                             msg, "warning" if bad else "success", send=False)
+        except Exception as e:
+            sys.stderr.write("mod batch: %s\n" % short_err(e))
 
 
 # ----------------------------------------------------------------------------- phone push (ntfy)
@@ -7952,6 +9248,880 @@ def veh_preset_match(d):
     return None
 
 
+# ----------------------------------------------------------------------------- credits and garage (Games -> Money and garage)
+# Players earn credits in the game and spend them on the cars the owner put a price on. The plugin keeps the
+# wallets and the garage (wallet.tsv, garage.tsv) and is the only one that writes them. It reads two files
+# written here: money.txt (on/off, the rewards, the daily limits, the car prices) and walletops.tsv (the owner's
+# changes: give, take, a car, move, forget, reset). Each change has a number (seq); the plugin applies those
+# above the number it keeps in wallet.tsv (#ops) once each, in order, also when the server was stopped meanwhile.
+# Every rule here mirrors the plugin's (G.eco in main.lua), so both read the files the same way.
+MONEY_KEYS = {"minute": (1, 0, 20), "race_finish": (10, 0, 1000), "race_win": (25, 0, 1000), "race_podium": (10, 0, 1000),
+              "cnr_play": (10, 0, 1000), "cnr_bust": (15, 0, 1000), "cnr_escape": (25, 0, 1000), "party_play": (5, 0, 1000),
+              "party_win": (20, 0, 1000), "badge": (20, 0, 1000), "start": (0, 0, 10000), "cap_play": (240, 0, 100000),
+              "cap_games": (500, 0, 100000)}          # key: (default, lowest, highest)
+MONEY_PRICE_MAX, MONEY_PRICES_MAX = 1000000, 300    # the most a car can cost; how many cars can have a price
+MONEY_AMOUNT_MAX = 1000000                          # the most credits one owner's change gives or takes
+MONEY_FILE_MAX = 4 * 1024 * 1024                    # a bigger wallet.tsv / garage.tsv counts as damaged (as in the plugin)
+MONEY_CFG_MAX = 65536                               # the plugin reads no more of money.txt than this
+MONEY_OPS_MAX = 262144                              # ... nor of walletops.tsv
+MONEY_WALLETS_MAX, MONEY_CARS_MAX, MONEY_BAL_MAX = 5000, 200, 10 ** 9
+MONEY_WAITING_MAX = 500                             # owner's changes the plugin hasn't applied yet
+MONEY_OPS = ("give", "take", "car", "uncar", "move", "forget", "reset", "title", "untitle", "colour", "uncolour")
+MONEY_RESET = ("credits", "cars", "looks", "all")
+# titles and name colours (1.20): the same rules as the plugin's G.looks (main.lua), so both read money.txt and
+# cosmetics.tsv the same way. test_money.Looks pins the lists below to the plugin's.
+LOOK_TITLES_MAX, LOOK_ITEMS_MAX = 40, 60            # titles in the list; titles and colours one player may own
+LOOK_TITLE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 '!&.\-]{1,15}")
+LOOK_ID_RE = re.compile(r"[a-z0-9][a-z0-9\-]{0,23}")
+LOOK_COLOURS = {"1": "dark blue", "2": "dark green", "3": "teal", "4": "dark red", "5": "purple", "6": "orange", "7": "grey",
+                "8": "dark grey", "9": "blue", "a": "green", "b": "aqua", "c": "red", "d": "pink", "e": "yellow", "f": "white"}
+LOOK_ORDER = tuple("123456789abcdef")
+LOOK_STAFF = frozenset(("admin", "admins", "administrator", "mod", "mods", "moderator", "moderators", "owner", "staff", "server",
+                        "console", "system", "dev", "developer", "official", "support", "helper", "host", "op", "gm"))
+LOOK_STAFF_IN = ("admin", "modera", "beammp", "easyserver")
+LOOK_ERR_TEXT = "A title must be 2 to 16 characters: letters, digits, spaces and - ' ! & ."
+LOOK_ERR_STAFF = "That title looks like a staff title. Pick another."
+LOOK_ERR_FILTER = "That title has a word from your chat filter."
+_LUA_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")   # Lua's lower(): A-Z only
+_MONEY_LOCK = threading.RLock()                     # money.txt and walletops.tsv: one change at a time
+_MONEY_NUM_RE = re.compile(r"\s*[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?\s*")
+_MONEY_WS = " \t\n\r\f\v"                          # what Lua's %s is: no other spaces
+
+
+class MoneyRefused(Exception):
+    """An owner's change that can't be queued now (too many are waiting, or nothing could ever apply it)."""
+
+
+def _eco_int(x, lo, hi):
+    """A number from the files as the plugin reads it (G.eco.int): limited to lo..hi and rounded down, None for text."""
+    x = "" if x is None else str(x)
+    if not _MONEY_NUM_RE.fullmatch(x):
+        return None
+    try:
+        v = float(x)
+    except (ValueError, OverflowError):
+        return None
+    if v != v:
+        return None
+    return int(max(lo, min(hi, v)))         # lo is never below 0, so int() rounds down
+
+
+def _money_int(v, lo, hi):
+    """A whole number from a request body (a number, or digits in a string) when it is from lo to hi, else None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,7}", v.strip()):
+        v = int(v.strip())
+    return v if isinstance(v, int) and lo <= v <= hi else None
+
+
+def money_name(s):
+    """A player's name as the wallet and the garage keep it (G.eco.name), or None: no tabs or control characters,
+    at most 60 bytes, and never starting with # (that would be a header line)."""
+    s = re.sub(r"[\x00-\x1f\x7f]", "", str(s if s is not None else "")).strip(_MONEY_WS)
+    if not s or len(s.encode("utf-8")) > 60 or s.startswith("#"):
+        return None
+    return s
+
+
+def money_model(m):
+    """A car's model as the prices and the garage keep it (G.eco.model): lower case, or None."""
+    m = clean_jbm(str(m if m is not None else "").strip(_MONEY_WS))
+    return m.lower() if m else None
+
+
+def _money_path(name, inst=None):
+    return os.path.join((inst or I()).STATS_DIR, name)
+
+
+def _money_bytes(path, limit):
+    """Up to limit+1 bytes of a file: None when it isn't there (or is being swapped in), False when it can't be read."""
+    try:
+        with open_shared(path, "rb") as f:
+            return f.read(limit + 1)
+    except (FileNotFoundError, PermissionError):
+        # PermissionError: on Windows a file being deleted can't be opened for a moment
+        return None
+    except OSError:
+        return False
+
+
+def read_money_cfg(inst=None):
+    """money.txt: {"on", "admins_free", every key of MONEY_KEYS, "prices": {model: credits}, "looks",
+    "titles": [{"id", "text", "price", "problem"}] in file order, "colours": {code: credits}}, clamped like the plugin.
+    A title the plugin drops (bad id or text, a staff word, a second one with the same id or text, past 40) is
+    skipped here too; one that only has a word from the chat filter now is kept with "problem" set (the plugin
+    hides it), so the next save of anything doesn't delete it."""
+    d = {"on": False, "admins_free": True, "prices": {}, "looks": False, "titles": [], "colours": {}}
+    d.update({k: v[0] for k, v in MONEY_KEYS.items()})
+    ids, texts, codes, mod = set(), set(), set(), [None]
+    raw = _money_bytes(_money_path("money.txt", inst), MONEY_CFG_MAX) or b""
+    if len(raw) >= MONEY_CFG_MAX:
+        raw = raw[:MONEY_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a price
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.lower() == "on"
+        elif k == "admins_free":
+            d["admins_free"] = v.lower() != "off"
+        elif k == "price":
+            p = re.fullmatch(r"([^\t]+)\t\s*(\S+)", v)
+            model = p and money_model(p.group(1))
+            n = _eco_int(p.group(2), 0, MONEY_PRICE_MAX) if p else None
+            if model and n is not None and float(p.group(2)) >= 1 and model not in d["prices"] and len(d["prices"]) < MONEY_PRICES_MAX:
+                d["prices"][model] = n
+        elif k == "looks":
+            d["looks"] = v.lower() == "on"
+        elif k == "title":
+            p = v.split("\t")
+            tid, text = p[0], p[1] if len(p) > 1 else ""
+            if LOOK_ID_RE.fullmatch(tid) and tid not in ids and len(d["titles"]) < LOOK_TITLES_MAX \
+                    and look_title_problem(text, fixed=True) is None and text.lower() not in texts:
+                ids.add(tid)
+                texts.add(text.lower())
+                if mod[0] is None:
+                    mod[0] = read_mod(inst)
+                d["titles"].append({"id": tid, "text": text, "price": (_eco_int(p[2], 0, MONEY_PRICE_MAX) or 0) if len(p) > 2 else 0,
+                                    "problem": look_title_problem(text, mod[0])})
+        elif k == "colour":
+            p = v.split("\t")
+            n = _eco_int(p[1], 0, MONEY_PRICE_MAX) if len(p) > 1 else None
+            if p[0] in LOOK_COLOURS and p[0] not in codes:
+                codes.add(p[0])
+                if n:                                           # 0 or none: not for sale, only an admin gives it
+                    d["colours"][p[0]] = n
+        elif k in MONEY_KEYS:
+            dflt, lo, hi = MONEY_KEYS[k]
+            n = _eco_int(v, lo, hi)
+            d[k] = dflt if n is None else n
+    return d
+
+
+def write_money_cfg(d, inst=None):
+    lines = ["# Managed by the dashboard (Games -> Money and garage)", "on=%s" % ("on" if d.get("on") else "off")]
+    for k, (dflt, lo, hi) in MONEY_KEYS.items():
+        v = _money_int(d.get(k, dflt), lo, hi)
+        lines.append("%s=%d" % (k, dflt if v is None else v))
+    lines.append("admins_free=%s" % ("off" if d.get("admins_free") is False else "on"))
+    prices = []
+    for m, p in (d.get("prices") or {}).items():
+        m, p = money_model(m), _money_int(p, 1, MONEY_PRICE_MAX)
+        if m and p:
+            prices.append((m, p))
+    lines += ["price=%s\t%d" % mp for mp in sorted(set(prices))[:MONEY_PRICES_MAX]]
+    # titles and name colours: only once they were used, so a server that never did gets the 1.19 file
+    titles, ids, texts = [], set(), set()
+    for t in d.get("titles") or []:
+        if not isinstance(t, dict):
+            continue
+        tid, text = t.get("id"), t.get("text")
+        if not isinstance(tid, str) or not LOOK_ID_RE.fullmatch(tid) or tid in ids or look_title_problem(text, fixed=True) \
+                or text.lower() in texts or len(titles) >= LOOK_TITLES_MAX:
+            continue
+        ids.add(tid)
+        texts.add(text.lower())
+        titles.append("title=%s\t%s\t%d" % (tid, text, _money_int(t.get("price"), 0, MONEY_PRICE_MAX) or 0))
+    colours = d.get("colours") if isinstance(d.get("colours"), dict) else {}
+    colours = ["colour=%s\t%d" % (c, _money_int(colours[c], 1, MONEY_PRICE_MAX)) for c in LOOK_ORDER
+               if c in colours and _money_int(colours[c], 1, MONEY_PRICE_MAX)]
+    if d.get("looks") or titles or colours:
+        lines += ["looks=%s" % ("on" if d.get("looks") else "off")] + titles + colours
+    shared_write(_money_path("money.txt", inst), "\n".join(lines) + "\n")
+
+
+def _money_slurp(path):
+    """One of the plugin's files when it is complete: its text; None when it isn't there; False when it is damaged
+    (no #end line, or bigger than the plugin reads)."""
+    raw = _money_bytes(path, MONEY_FILE_MAX)
+    if raw is None or raw is False:
+        return raw
+    text = raw.decode("utf-8", "replace")
+    if len(raw) > MONEY_FILE_MAX or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
+        return False
+    return text
+
+
+def _money_open(path):
+    """Like the plugin's G.eco.open: the file, or its complete .tmp while the plugin swaps the new one in
+    (on Windows it removes the old file first). None when there is neither, False when it is damaged."""
+    for _ in range(10):
+        text = _money_slurp(path)
+        if text is not None:
+            return text
+        tmp = _money_slurp(path + ".tmp")
+        if tmp:
+            return tmp
+        if not os.path.exists(path + ".tmp"):
+            return None
+        time.sleep(0.05)
+    return None
+
+
+def _money_lines(text):
+    return [line.split("\t") for line in re.split(r"[\r\n]+", text or "") if line]
+
+
+def read_wallets(inst=None):
+    """wallet.tsv: (rows, {"ops": the last owner's change the plugin applied, "day", "missing": no file yet}).
+    rows is None when the file is damaged - then the plugin pauses credits. Each row:
+    {name, balance, from_play, from_games, from_owner, spent, day_play, day_games, last_seen}."""
+    text = _money_open(_money_path("wallet.tsv", inst))
+    meta = {"ops": 0, "day": "", "missing": text is None}
+    if text is False:
+        return None, meta
+    rows, seen = [], set()
+    for p in _money_lines(text):
+        if p[0] == "#ops":
+            meta["ops"] = _eco_int(p[1] if len(p) > 1 else "", 0, 2 ** 53) or 0
+        elif p[0] == "#day":
+            meta["day"] = p[1] if len(p) > 1 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", p[1]) else ""
+        elif not p[0].startswith("#"):
+            name = money_name(p[0])
+            if not name or name.lower() in seen or len(rows) >= MONEY_WALLETS_MAX:
+                continue
+            seen.add(name.lower())
+            n = [(_eco_int(p[i], 0, MONEY_BAL_MAX) or 0) if len(p) > i else 0 for i in range(1, 8)]
+            rows.append({"name": name, "balance": n[0], "from_play": n[1], "from_games": n[2], "from_owner": n[3], "spent": n[4],
+                         "day_play": n[5], "day_games": n[6],
+                         "last_seen": (_eco_int(p[8], 0, 10 ** 11) or 0) if len(p) > 8 else 0})
+    return rows, meta
+
+
+def read_garage(inst=None):
+    """garage.tsv: [{name, model, t, price, how}], or None when the file is damaged. No file: []."""
+    text = _money_open(_money_path("garage.tsv", inst))
+    if text is False:
+        return None
+    out, names, cars = [], {}, {}
+    for p in _money_lines(text):
+        name = money_name(p[0])
+        model = money_model(p[1]) if len(p) > 1 else None
+        if not name or not model:
+            continue
+        name = names.setdefault(name.lower(), name)   # the plugin keeps the first spelling of a name
+        mine = cars.setdefault(name.lower(), set())
+        if model in mine or len(mine) >= MONEY_CARS_MAX:
+            continue
+        mine.add(model)
+        out.append({"name": name, "model": model, "t": (_eco_int(p[2], 0, 10 ** 11) or 0) if len(p) > 2 else 0,
+                    "price": (_eco_int(p[3], 0, MONEY_PRICE_MAX) or 0) if len(p) > 3 else 0,
+                    "how": "buy" if len(p) > 4 and p[4] == "buy" else "gift"})
+    return out
+
+
+def _money_ops(inst=None, strict=False):
+    """walletops.tsv: [(seq, line)] for every line the plugin would apply (all seven columns, a whole seq).
+    strict: raise OSError when the file is there but can't be read, instead of seeing no lines (a change
+    queued then would rewrite the file without the waiting ones)."""
+    path = _money_path("walletops.tsv", inst)
+    raw = _money_bytes(path, MONEY_OPS_MAX)
+    if strict:
+        for _ in range(10):
+            if raw is not None or not os.path.lexists(path):
+                break
+            time.sleep(0.05)                    # Windows: a file can't be opened for a moment
+            raw = _money_bytes(path, MONEY_OPS_MAX)
+        if raw is False or (raw is None and os.path.lexists(path)):
+            raise OSError("walletops.tsv can't be read")
+    raw = raw or b""
+    if len(raw) >= MONEY_OPS_MAX:               # as the plugin: no more than this, and the last line may be half a line
+        raw = raw[:MONEY_OPS_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]
+    out = []
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        p = line.split("\t")
+        if len(p) >= 7 and re.fullmatch(r"[0-9]{1,15}", p[0]) and int(p[0]) >= 1:
+            out.append((int(p[0]), line))
+    return sorted(out)
+
+
+def _money_cursor(inst=None):
+    """The last owner's change the plugin applied (0 when it can't be read: then nothing counts as applied)."""
+    rows, meta = read_wallets(inst)
+    return meta["ops"] if rows is not None else 0
+
+
+def money_pending(inst=None):
+    """How many owner's changes are waiting for the plugin."""
+    cur = _money_cursor(inst)
+    return sum(1 for s, _ in _money_ops(inst) if s > cur)
+
+
+def queue_money_op(op, name, amount, text, by, inst=None):
+    """Add one owner's change to walletops.tsv and drop the ones the plugin already applied. Returns how many
+    are waiting now. Raises MoneyRefused when MONEY_WAITING_MAX are waiting already."""
+    inst = inst or I()
+    clean = lambda s, n: re.sub(r"[\x00-\x1f\x7f]", "", str(s if s is not None else ""))[:n]
+    with _MONEY_LOCK:
+        cur = _money_cursor(inst)
+        ops = _money_ops(inst, strict=True)
+        keep = [(s, l) for s, l in ops if s > cur]
+        if len(keep) >= MONEY_WAITING_MAX:
+            raise MoneyRefused("Too many changes are waiting - start the server first")
+        try:
+            seen = int(inst.meta.get("money_seq") or 0)
+        except (TypeError, ValueError):
+            seen = 0
+        # never a number the plugin may have passed: not even when the file was emptied or the wallet can't be read
+        seq = max([cur, seen] + [s for s, _ in ops]) + 1
+        line = "\t".join((str(seq), str(now()), op, clean(name, 60), str(amount) if amount else "", clean(text, 80),
+                          clean(by, 60) or "dashboard"))
+        keep.append((seq, line))
+        shared_write(_money_path("walletops.tsv", inst), "".join(l + "\n" for _, l in keep))
+        set_server_meta(inst.id, money_seq=seq)
+        return len(keep)
+
+
+def money_blocked(inst=None):
+    """A test for "the vehicle rules refuse this model", as the plugin's G.eco.blocked: only while the rules are on."""
+    d = read_veh(inst)
+    if not d["on"]:
+        return lambda m: False
+    block = {j.lower() for j, _ in veh_blocklist(d, inst)}
+    allow = {j.lower() for j in d["allow"]}
+    return lambda m: m in block or (d["only"] and m not in allow)
+
+
+def money_catalog(cfg, inst=None):
+    """Every car the owner can put a price on: [{jbm, label, kind, price (0 = free), blocked}], by label.
+    The base game's cars, the server's vehicle mods, and any model that already has a price."""
+    blocked = money_blocked(inst)
+    out = {j: {"jbm": j, "label": j, "kind": "car"} for j in BASE_CARS}
+    for k, v in server_mod_vehicles(inst).items():
+        if money_model(k):
+            out.setdefault(money_model(k), {"jbm": money_model(k), "label": str(v.get("name") or v["jbm"])[:80], "kind": v["kind"]})
+    for m in cfg["prices"]:
+        out.setdefault(m, {"jbm": m, "label": m, "kind": "other"})
+    for m, x in out.items():
+        x.update(price=cfg["prices"].get(m, 0), blocked=bool(blocked(m)))
+    return sorted(out.values(), key=lambda x: (x["label"].lower(), x["jbm"]))
+
+
+def look_alike(low):
+    """The lower-case text and the forms a look-alike would take (G.looks.alike): digits and ! as letters ("adm1n",
+    "m0d", "adm!n"), then also l as i and rn as m ("admln", "adrnin")."""
+    a = low.translate(str.maketrans("013457!", "oieasti"))
+    return [low, a, a.replace("l", "i").replace("rn", "m")]
+
+
+def _look_kick_word(low, kickwords):
+    """The plugin's kickWordIn: a kick word as a whole word (Lua's %w is ASCII letters and digits)."""
+    alnum = lambda ch: ch.isascii() and ch.isalnum()
+    for w in kickwords:
+        pat = re.escape(w)
+        if alnum(w[0]):
+            pat = r"(?<![A-Za-z0-9])" + pat
+        if alnum(w[-1]):
+            pat += r"(?![A-Za-z0-9])"
+        if re.search(pat, low):
+            return w
+    return None
+
+
+def look_title_problem(text, mod=None, fixed=False):
+    """None when a title may be shown and sold, else the error text (G.looks.okTitle, spec 3.2). fixed: only the
+    rules that never change (characters, length, staff words), not the chat filter and the kick words from the
+    Moderation page (mod: read_mod()'s dict, read when not given)."""
+    if not isinstance(text, str) or not LOOK_TITLE_RE.fullmatch(text) or not re.search(r"[A-Za-z]", text) \
+            or "  " in text or text.endswith(" "):
+        return LOOK_ERR_TEXT
+    for form in look_alike(text.lower()):
+        run = ""
+        for w in re.split(r"[^a-z0-9]", form):     # single letters in a row count as one word: "M o d", "G.M."
+            if len(w) == 1:
+                run += w
+            elif len(w) > 1:
+                if w in LOOK_STAFF or run in LOOK_STAFF:
+                    return LOOK_ERR_STAFF
+                run = ""
+        letters = re.sub(r"[^a-z]", "", form)
+        if run in LOOK_STAFF or letters in LOOK_STAFF or any(w in letters for w in LOOK_STAFF_IN):
+            return LOOK_ERR_STAFF
+    if fixed:
+        return None
+    mod = mod if mod is not None else read_mod()
+    low = text.lower()
+    # lower case as the plugin's splitList does (A-Z only): Python's lower() would make a filter word with a
+    # Kelvin sign match "k", which the game never does
+    words = [str(w).strip(_MONEY_WS).translate(_LUA_LOWER) for w in mod.get("words") or []]
+    kick = [str(w).strip(_MONEY_WS).translate(_LUA_LOWER) for w in mod.get("kickwords") or []]
+    if any(w and w in low for w in words) or _look_kick_word(low, [w for w in kick if w]):
+        return LOOK_ERR_FILTER
+    return None
+
+
+def look_id(text, taken=()):
+    """The id of a new title, made from its text: lower case, every run of other characters a -, then -2, -3 ...
+    when it is taken. The same text gives the same id again, so a title removed and added back is the players'
+    one again."""
+    base = re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-")[:24].strip("-") or "title"
+    tid, n = base, 1
+    while tid in taken:
+        n += 1
+        tid = "%s-%d" % (base[:24 - len(str(n)) - 1].strip("-"), n)
+    return tid
+
+
+def read_looks(inst=None):
+    """cosmetics.tsv as the plugin loads it (G.looks.parse): {lower-case name: {"name", "titles": {id: {t, price, how}},
+    "colours": {code: {...}}, "wear_title": id or None, "wear_colour": code or None, "ws"}}. None when the file is
+    damaged (then the plugin pauses credits), {} when there is none. Bad rows, doubles, rows past 60 items or 5000
+    players and a worn item the player doesn't own are skipped. The first spelling of a name is kept.
+    Players are told apart as the plugin does (Lua's lower() changes A-Z only), so a look-alike spelling such as
+    "Kelly" with a Kelvin sign for the K is another player whose items and worn title never go to "Kelly"; in the answer,
+    keyed by Python's lower(), the first of two such spellings in the file is the one kept."""
+    text = _money_open(_money_path("cosmetics.tsv", inst))
+    if text is False:
+        return None
+    k, wear = {}, []                            # k: keyed like the plugin's G.eco.k
+    for p in _money_lines(text):
+        if p[0] == "o":
+            name, kind, x = money_name(p[1]) if len(p) > 1 else None, p[2] if len(p) > 2 else "", p[3] if len(p) > 3 else ""
+            group = "titles" if kind == "title" and LOOK_ID_RE.fullmatch(x) else \
+                "colours" if kind == "colour" and x in LOOK_COLOURS else None
+            if not name or not group:
+                continue
+            l = name.translate(_LUA_LOWER)
+            r = k.get(l)
+            if r is None and len(k) < MONEY_WALLETS_MAX:
+                r = k[l] = {"name": name, "titles": {}, "colours": {}, "wear_title": None, "wear_colour": None, "ws": 0}
+            if r is not None and x not in r[group] and len(r["titles"]) + len(r["colours"]) < LOOK_ITEMS_MAX:
+                r[group][x] = {"t": (_eco_int(p[4], 0, 10 ** 11) or 0) if len(p) > 4 else 0,
+                               "price": (_eco_int(p[5], 0, MONEY_PRICE_MAX) or 0) if len(p) > 5 else 0,
+                               "how": "buy" if len(p) > 6 and p[6] == "buy" else "gift"}
+        elif p[0] == "w":
+            wear.append(p)
+    done = set()
+    for p in wear:
+        name = money_name(p[1]) if len(p) > 1 else None
+        l = name.translate(_LUA_LOWER) if name else None
+        r = k.get(l) if l else None
+        if r is None or l in done:
+            continue
+        done.add(l)
+        if len(p) > 2 and p[2] in r["titles"]:
+            r["wear_title"] = p[2]
+        if len(p) > 3 and p[3] in r["colours"]:
+            r["wear_colour"] = p[3]
+        r["ws"] = (_eco_int(p[4], 0, 10 ** 11) or 0) if len(p) > 4 else 0
+    out = {}
+    for r in k.values():                        # file order: the first spelling wins a Python lower-case key
+        out.setdefault(r["name"].lower(), r)
+    return out
+
+
+def look_worn(r, cfg, shown=False):
+    """(worn title's text, colour code) of a read_looks row; "" for none. shown: only what the game shows - a
+    title still in the list and not hidden by the chat filter."""
+    if not r:
+        return "", ""
+    t = next((x for x in cfg["titles"] if x["id"] == r["wear_title"]), None) if r["wear_title"] else None
+    return (t["text"] if t and not (shown and t["problem"]) else ""), (r["wear_colour"] or "")
+
+
+def money_titles(items, saved, mod=None):
+    """The title list from a save (POST /api/money {titles}: the whole list, in order) checked against the saved
+    one: (titles, None) or (None, error text). An id is kept only when it is in the saved list; a new title gets
+    look_id(). A new title, or one whose text changed, must pass every rule (spec 3.2); an unchanged one that the
+    chat filter hides now stays as it is (it comes back when the word leaves the filter)."""
+    if not isinstance(items, list):
+        return None, "Bad request"
+    if len(items) > LOOK_TITLES_MAX:
+        return None, "At most 40 titles."
+    old = {t["id"]: t for t in saved}
+    kept = set()
+    for t in items:
+        if not isinstance(t, dict):
+            return None, "Bad request"
+        if isinstance(t.get("id"), str) and t["id"] in old and t["id"] not in kept:
+            kept.add(t["id"])
+    out, taken, texts, used = [], set(kept), set(), set()
+    for t in items:
+        text = t.get("text")
+        if not isinstance(text, str):
+            return None, LOOK_ERR_TEXT
+        text = text.strip(_MONEY_WS)
+        v = t.get("price")
+        if v is None or (not isinstance(v, bool) and v in (0, "0", "")):
+            price = 0                                   # not for sale: only an admin gives it (a prize)
+        else:
+            price = _money_int(v, 1, MONEY_PRICE_MAX)
+            if price is None:
+                return None, "The price must be a number from 1 to 1000000"
+        tid = t.get("id") if isinstance(t.get("id"), str) and t.get("id") in kept and t.get("id") not in used else None
+        if tid and old[tid]["text"] == text:
+            problem = old[tid]["problem"]
+        else:
+            if mod is None:
+                mod = read_mod()
+            problem = look_title_problem(text, mod)
+            if problem:
+                return None, problem
+        if text.lower() in texts:
+            return None, "Two titles have the same text."
+        texts.add(text.lower())
+        if not tid:
+            tid = look_id(text, taken)
+            taken.add(tid)
+        used.add(tid)
+        out.append({"id": tid, "text": text, "price": price, "problem": problem})
+    return out, None
+
+
+def money_profile(lname, inst=None):
+    """One player's credits for the profile: {balance, cars, from_play, from_games, from_owner, spent,
+    looks: {title, colour, titles, colours}}, or None."""
+    wallets, _ = read_wallets(inst)
+    garage = read_garage(inst)
+    looks = read_looks(inst)
+    if wallets is None or garage is None or looks is None:
+        return None
+    w = next((r for r in wallets if r["name"].lower() == lname), None)
+    cars = sum(1 for g in garage if g["name"].lower() == lname)
+    lk = looks.get(lname)
+    if not w and not cars and not lk:
+        return None
+    w = w or {}
+    title, colour = look_worn(lk, read_money_cfg(inst)) if lk else ("", "")
+    return {"balance": w.get("balance", 0), "cars": cars, "from_play": w.get("from_play", 0), "from_games": w.get("from_games", 0),
+            "from_owner": w.get("from_owner", 0), "spent": w.get("spent", 0),
+            "looks": {"title": title, "colour": colour, "titles": len(lk["titles"]) if lk else 0,
+                      "colours": len(lk["colours"]) if lk else 0}}
+
+
+def money_set_aside(what, inst=None):
+    """A reset while a money file is damaged: the plugin can't apply it (credits are paused), so the damaged file
+    is moved aside (as wallet.damaged.tsv / garage.damaged.tsv / cosmetics.damaged.tsv) and the plugin starts that
+    part empty. Returns the files moved."""
+    wallets, _ = read_wallets(inst)
+    garage = read_garage(inst)
+    looks = read_looks(inst)
+    files = []
+    if wallets is None and what in ("credits", "all"):
+        files.append("wallet")
+        if what == "all":
+            files += ["garage", "cosmetics"]   # with no wallet the plugin skips the waiting changes: this reset too
+    if garage is None and what in ("cars", "all") and "garage" not in files:
+        files.append("garage")
+    if looks is None and what in ("looks", "all") and "cosmetics" not in files:
+        files.append("cosmetics")
+    moved = []
+    for f in files:
+        path = _money_path(f + ".tsv", inst)
+        for p in (path + ".tmp", path):
+            try:
+                if p == path:
+                    os.replace(p, _money_path(f + ".damaged.tsv", inst))
+                    moved.append(f + ".tsv")
+                else:
+                    os.unlink(p)
+            except OSError:
+                pass
+    return moved
+
+
+# ----------------------------------------------------------------------------- daily and weekly challenges
+# The plugin (G.chal in main.lua) picks a few challenges each day and each week and counts the players' progress
+# in challenges.tsv (the plugin is its only writer). The dashboard writes challenges.txt (on/off, how many, the
+# "admins' games only" rule, and each challenge's on/off, target and reward) and reads challenges.tsv for the
+# Games card and the profiles. Every rule here mirrors the plugin's, so both read the files the same way.
+CHAL_CAT = (  # id, period, kind, needs, target default, lowest, highest, reward default - the same as G.chal.CAT
+    ("d_km", "d", "km", "", 20, 1, 500, 30),
+    ("d_races", "d", "races", "race", 2, 1, 20, 30),
+    ("d_win", "d", "wins", "race", 1, 1, 10, 40),
+    ("d_party", "d", "party", "party", 2, 1, 20, 25),
+    ("d_derby", "d", "derby", "derby", 1, 1, 10, 25),
+    ("d_cnr", "d", "cnr", "cnr", 1, 1, 10, 25),
+    ("w_km", "w", "km", "", 150, 1, 5000, 150),
+    ("w_races", "w", "races", "race", 10, 1, 100, 120),
+    ("w_wins", "w", "wins", "race", 2, 1, 50, 150),
+    ("w_tracks", "w", "tracks", "race", 3, 2, 20, 120),
+    ("w_partywin", "w", "partywin", "party", 2, 1, 50, 120),
+    ("w_busts", "w", "busts", "cnr", 5, 1, 100, 120),
+)
+CHAL_BY_ID = {r[0]: r for r in CHAL_CAT}
+CHAL_REWARD_MAX = 1000
+CHAL_CFG_MAX = 16384                                # the plugin reads no more of challenges.txt than this
+CHAL_FILE_MAX = 2 * 1024 * 1024                     # a bigger challenges.tsv counts as damaged (as in the plugin)
+CHAL_PLAYERS_MAX, CHAL_TOTALS_MAX, CHAL_TRACKS_MAX, CHAL_N_MAX = 2000, 5000, 20, 2 ** 31
+CHAL_ITEMS_MAX = 50                                 # the most challenges one save may name
+_CHAL_LOCK = threading.RLock()                      # challenges.txt and "Start again": one change at a time
+_CHAL_DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_CHAL_PICK_RE = re.compile(r"([A-Za-z0-9_]+):([^:]*):([^:]*)")
+
+
+_CHAL_NUM_RE = re.compile(r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?")
+
+
+def _chal_int(x, lo, hi):
+    """A number from the challenge files exactly as the plugin reads it (G.chal.int): like _eco_int, but only
+    the spaces Lua knows (" \\t\\n\\v\\f\\r") may stand around it - Python would also take a no-break space, and
+    then a pick the plugin calls damaged would look fine here, so "Start again" could never clear it."""
+    x = ("" if x is None else str(x)).strip(_MONEY_WS)
+    if not _CHAL_NUM_RE.fullmatch(x):
+        return None
+    return _eco_int(x, lo, hi)
+
+
+def _chal_slurp(path):
+    """challenges.tsv (or its .tmp) as the plugin reads it: its text when complete, None when it isn't there, False
+    when damaged. On Windows the plugin opens it in text mode: the C library turns CR LF into LF (the plugin's own
+    writes put CR LF on disk) and stops at a Ctrl-Z byte, so the 2 MB limit and the #end line are checked on that."""
+    raw = _money_bytes(path, 2 * CHAL_FILE_MAX + 2 if IS_WIN else CHAL_FILE_MAX)
+    if raw is None or raw is False:
+        return raw
+    if IS_WIN:
+        raw = raw.split(b"\x1a", 1)[0].replace(b"\r\n", b"\n")
+    text = raw.decode("utf-8", "replace")
+    if len(raw) > CHAL_FILE_MAX or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
+        return False
+    return text
+
+
+def _chal_open(path):
+    """Like _money_open (the file, or its complete .tmp while the plugin swaps the new one in), with _chal_slurp."""
+    for _ in range(10):
+        text = _chal_slurp(path)
+        if text is not None:
+            return text
+        tmp = _chal_slurp(path + ".tmp")
+        if tmp:
+            return tmp
+        if not os.path.exists(path + ".tmp"):
+            return None
+        time.sleep(0.05)
+    return None
+
+
+def chal_defaults():
+    return {"on": False, "daily": 2, "weekly": 2, "count": "all",
+            "items": {r[0]: {"on": True, "target": r[4], "reward": r[7]} for r in CHAL_CAT}}
+
+
+def read_chal_cfg(inst=None):
+    """challenges.txt: {"on", "daily", "weekly", "count", "items": {id: {"on", "target", "reward"}}}, clamped like
+    the plugin (G.chal.readCfg). No file: off, and every challenge on with its defaults."""
+    d = chal_defaults()
+    raw = _money_bytes(_money_path("challenges.txt", inst), CHAL_CFG_MAX) or b""
+    if len(raw) >= CHAL_CFG_MAX:
+        raw = raw[:CHAL_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a line
+    seen = set()
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.lower() == "on"
+        elif k in ("daily", "weekly"):
+            n = _chal_int(v, 1, 3)
+            d[k] = 2 if n is None else n
+        elif k == "count":
+            d["count"] = "admins" if v.lower() == "admins" else "all"
+        elif k == "item":
+            p = v.split("\t")
+            r = CHAL_BY_ID.get(p[0])
+            if r and r[0] not in seen:            # the first line of an id counts, as in the plugin
+                seen.add(r[0])
+                t = _chal_int(p[2], r[5], r[6]) if len(p) > 2 else None
+                w = _chal_int(p[3], 0, CHAL_REWARD_MAX) if len(p) > 3 else None
+                d["items"][r[0]] = {"on": (p[1] if len(p) > 1 else "").lower() != "off",
+                                    "target": r[4] if t is None else t, "reward": r[7] if w is None else w}
+    return d
+
+
+def write_chal_cfg(d, inst=None):
+    """challenges.txt from settings shaped like read_chal_cfg's: every challenge, in the catalogue's order."""
+    def num(v, dflt, lo, hi):
+        v = _money_int(v, lo, hi)
+        return dflt if v is None else v
+    lines = ["# Managed by the dashboard (Games -> Daily and weekly challenges)", "on=%s" % ("on" if d.get("on") is True else "off"),
+             "daily=%d" % num(d.get("daily"), 2, 1, 3), "weekly=%d" % num(d.get("weekly"), 2, 1, 3),
+             "count=%s" % ("admins" if d.get("count") == "admins" else "all")]
+    items = d.get("items") if isinstance(d.get("items"), dict) else {}
+    for r in CHAL_CAT:
+        it = items.get(r[0]) if isinstance(items.get(r[0]), dict) else {}
+        lines.append("item=%s\t%s\t%d\t%d" % (r[0], "off" if it.get("on") is False else "on",
+                                              num(it.get("target"), r[4], r[5], r[6]), num(it.get("reward"), r[7], 0, CHAL_REWARD_MAX)))
+    shared_write(_money_path("challenges.txt", inst), "\n".join(lines) + "\n")
+
+
+def _chal_picks(per, s):
+    """"d_km:20:30,d_win:1:40" -> [{"id", "target", "reward"}], or None where the plugin (G.chal.readPicks) calls
+    the file damaged: an id of the other period or not in the catalogue, a repeat, more than 3, a bad number."""
+    out, seen = [], set()
+    if s == "":
+        return out
+    for x in s.split(","):
+        m = _CHAL_PICK_RE.fullmatch(x)
+        r = CHAL_BY_ID.get(m.group(1)) if m else None
+        if not r or r[1] != per or r[0] in seen or len(out) >= 3:
+            return None
+        t, w = _chal_int(m.group(2), r[5], r[6]), _chal_int(m.group(3), 0, CHAL_REWARD_MAX)
+        if t is None or w is None:
+            return None
+        seen.add(r[0])
+        out.append({"id": r[0], "target": t, "reward": w})
+    return out
+
+
+def _chal_empty():
+    return {"day": "", "week": "", "picks": {"d": [], "w": []}, "rows": [], "totals": {}, "missing": False}
+
+
+def read_chal(inst=None):
+    """challenges.tsv as the plugin loads it (G.chal.load): (state, damaged).
+    state = {"day", "week", "picks": {"d": [{"id", "target", "reward"}], "w": [...]},
+    "rows": [{"name", "period", "id", "progress", "done"}], "totals": {lname: {"name", "n", "last"}}, "missing"}.
+    A damaged file (too big, no #end line, a bad #day or #week line) gives an empty state and damaged True:
+    the plugin pauses challenges then. Bad rows are skipped, as in the plugin."""
+    state = _chal_empty()
+    text = _chal_open(_money_path("challenges.tsv", inst))
+    if text is False:
+        return state, True
+    state["missing"] = text is None
+    keys, picks, lines = {"d": "", "w": ""}, {"d": [], "w": []}, []
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t")
+        if p[0] in ("#day", "#week"):
+            per = "d" if p[0] == "#day" else "w"
+            key = p[1] if len(p) > 1 else ""
+            got = _chal_picks(per, p[2] if len(p) > 2 else "")
+            if (key != "" and not _CHAL_DATE_RE.fullmatch(key)) or got is None:
+                return _chal_empty(), True
+            keys[per], picks[per] = key, got
+        elif not p[0].startswith("#"):
+            lines.append(p)
+    picked = {per: {x["id"] for x in picks[per]} for per in picks}
+    rows, active, have, totals, first = [], set(), set(), {}, {}
+    for p in lines:
+        name, per, cid = p[0], p[1] if len(p) > 1 else "", p[2] if len(p) > 2 else ""
+        if money_name(name) != name or per not in ("d", "w", "t"):
+            continue
+        lname = name.lower()
+        shown = first.get(lname, name)           # the plugin keeps the first spelling of a name it keeps a row of
+        num = (_chal_int(p[3], 0, CHAL_N_MAX) or 0) if len(p) > 3 else 0
+        done = (_chal_int(p[4], 0, CHAL_N_MAX) or 0) if len(p) > 4 else 0
+        if per == "t":
+            if cid == "all" and lname not in totals and len(totals) < CHAL_TOTALS_MAX:
+                totals[lname] = {"name": shown, "n": num, "last": done}
+                first[lname] = shown
+        elif cid in picked[per] and (lname, per, cid) not in have and (lname in active or len(active) < CHAL_PLAYERS_MAX):
+            if CHAL_BY_ID[cid][2] == "tracks":    # progress is the number of different tracks
+                hashes = []
+                for h in (p[5] if len(p) > 5 else "").split(","):
+                    h = h.lower()
+                    if re.fullmatch(r"[0-9a-f]{8}", h) and h not in hashes and len(hashes) < CHAL_TRACKS_MAX:
+                        hashes.append(h)
+                num = len(hashes)
+            have.add((lname, per, cid))
+            first[lname] = shown
+            active.add(lname)
+            rows.append({"name": shown, "period": per, "id": cid, "progress": num, "done": done})
+    state.update(day=keys["d"], week=keys["w"], picks=picks, rows=rows, totals=totals)
+    return state, False
+
+
+def chal_keys(t=None):
+    """(today, this week's Monday) as the plugin names them (YYYY-MM-DD), in this computer's local time."""
+    import datetime
+    d = datetime.date.fromtimestamp(now() if t is None else t)
+    return d.isoformat(), (d - datetime.timedelta(days=d.weekday())).isoformat()
+
+
+def chal_current(state):
+    """{"d": today's picks in the file are still today's, "w": the same for the week}. The plugin starts the
+    next day or week only while the server runs, so a stopped server's file can hold a period that is over."""
+    day, week = chal_keys()
+    return {"d": bool(state["day"]) and state["day"] >= day, "w": bool(state["week"]) and state["week"] >= week}
+
+
+def chal_profile(lname, inst=None):
+    """One player's challenges for the profile: {"total", "day": [{"id", "kind", "target", "progress", "done"}],
+    "week": [...]} with every pick of today and this week (km progress in metres), or None when there is nothing."""
+    state, damaged = read_chal(inst)
+    if damaged:
+        return None
+    cur = chal_current(state)
+    mine = {(r["period"], r["id"]): r for r in state["rows"] if r["name"].lower() == lname}
+    out = {"total": state["totals"].get(lname, {}).get("n", 0), "day": [], "week": []}
+    for per, key in (("d", "day"), ("w", "week")):
+        if not cur[per]:
+            continue
+        for pk in state["picks"][per]:
+            r = mine.get((per, pk["id"]), {})
+            out[key].append({"id": pk["id"], "kind": CHAL_BY_ID[pk["id"]][2], "target": pk["target"],
+                             "progress": r.get("progress", 0), "done": r.get("done", 0)})
+    if not out["total"] and not any(x["progress"] or x["done"] for x in out["day"] + out["week"]):
+        return None
+    return out
+
+
+def chal_recent(days=7):
+    """The completions in events.log (the plugin's "chal" lines) of the last days, newest first, at most 200:
+    [{"t", "name", "id", "kind", "period", "goal", "reward"}]. Lines with an unknown challenge are left out."""
+    out = []
+    for e in reversed(read_events(now() - days * 86400)):
+        if e.get("ev") != "chal":
+            continue
+        r = CHAL_BY_ID.get(e.get("id")) if isinstance(e.get("id"), str) else None
+        name = e.get("name") if isinstance(e.get("name"), str) else None
+        goal = _eco_int(e.get("goal"), r[5], r[6]) if r else None
+        if not r or not name or money_name(name) != name or goal is None:   # " Bob" is not Bob (the plugin never logs it)
+            continue
+        out.append({"t": e["t"], "name": name, "id": r[0], "kind": r[2], "period": r[1], "goal": goal,
+                    "reward": _eco_int(e.get("reward"), 0, CHAL_REWARD_MAX) or 0})
+        if len(out) >= 200:
+            break
+    return out
+
+
+def chal_eligible(cfg, games=None):
+    """The challenges the plugin could pick now (G.chal.pick): switched on, and what they need is on in games.txt."""
+    g = games or read_games_cfg()
+    ok = {"": True, "race": bool(g.get("race")), "cnr": bool(g.get("cnr")), "derby": bool(g.get("derby")),
+          "party": any(g.get(k) for k in ("tag", "derby", "koth", "hide"))}
+    return [r for r in CHAL_CAT if cfg["items"][r[0]]["on"] and ok.get(r[3], False)]
+
+
+def chal_week_max(cfg, games=None):
+    """The most credits one player can get from challenges in a week with these settings: the biggest rewards
+    of the weekly ones, plus 7 days of the biggest daily ones."""
+    best = {"d": [], "w": []}
+    for r in chal_eligible(cfg, games):
+        best[r[1]].append(cfg["items"][r[0]]["reward"])
+    top = lambda per, n: sum(sorted(best[per], reverse=True)[:n])
+    return top("w", cfg["weekly"]) + 7 * top("d", cfg["daily"])
+
+
+def chal_set_aside(inst=None):
+    """"Start again": a damaged challenges.tsv is moved aside (as challenges.damaged.tsv, replacing an older one)
+    and its .tmp removed, so the plugin starts from zero. False when the file is not damaged - also while the
+    plugin is only swapping a new one in - and then nothing is touched."""
+    with _CHAL_LOCK:
+        if not read_chal(inst)[1]:
+            return False
+        path = _money_path("challenges.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("challenges.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
 def mod_advice(inst, days=30):
     """Mods players download but don't use: vehicle mods nobody spawned lately, map mods for maps that aren't
     played, and the same vehicle in two mods. With the size and joining time each one costs."""
@@ -8292,8 +10462,10 @@ def _move_new(src, dest):
         shutil.move(src, dest)
 
 
-def plugin_install(path, plan, rec_id, meta, inst=None, replace=False):
-    """Unpack a planned plugin. Client mods get the virus check. Returns the record."""
+def plugin_install(path, plan, rec_id, meta, inst=None, replace=False, off=False):
+    """Unpack a planned plugin. Client mods get the virus check. Returns the record.
+    off=True (a BeamMP server import): server folders go straight into plugins-off and client mods into
+    Client-disabled, recorded as turned off - the plugin's Lua never passes through Resources/Server."""
     inst = inst or I()
     sdir = plugin_server_dir(inst)
     recs = plugin_records(inst)
@@ -8302,8 +10474,12 @@ def plugin_install(path, plan, rec_id, meta, inst=None, replace=False):
         dest = os.path.join(sdir, f)
         if os.path.exists(dest) and not (replace and f in mine.get("server", [])):
             raise RuntimeError("A plugin folder named %s already exists in Resources/Server." % f)
+        if off and os.path.lexists(os.path.join(plugin_off_dir(inst), f)):
+            raise RuntimeError("A plugin folder named %s already exists (turned off)" % f)
     for _, c in plan["client"]:
         if os.path.exists(os.path.join(inst.CLIENT_DIR, c)) and not (replace and c in mine.get("client", [])):
+            raise RuntimeError("A mod named %s already exists (Mods page)." % c)
+        if off and os.path.lexists(os.path.join(inst.DISABLED_DIR, c)):
             raise RuntimeError("A mod named %s already exists (Mods page)." % c)
     tdir = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".plug-")
     try:
@@ -8338,6 +10514,8 @@ def plugin_install(path, plan, rec_id, meta, inst=None, replace=False):
                     raise RuntimeError("The plugin's client mod %s failed the virus check: %s" % (c, "; ".join(res["reasons"][:3])))
         if replace:
             plugin_remove(rec_id, inst, keep_record=True)
+        if off:
+            sdir = plugin_off_dir(inst)
         os.makedirs(sdir, exist_ok=True)
         for f in plan["server"]:
             src = os.path.join(tdir, "S", f)
@@ -8348,7 +10526,7 @@ def plugin_install(path, plan, rec_id, meta, inst=None, replace=False):
                         os.chmod(os.path.join(root, fn), 0o664)
             _move_new(src, os.path.join(sdir, f))
         for _, c in plan["client"]:
-            src, dest = os.path.join(tdir, "C", c), os.path.join(inst.CLIENT_DIR, c)
+            src, dest = os.path.join(tdir, "C", c), os.path.join(inst.DISABLED_DIR if off else inst.CLIENT_DIR, c)
             if not IS_WIN:
                 os.chmod(src, 0o664)
             _move_new(src, dest)
@@ -8358,11 +10536,11 @@ def plugin_install(path, plan, rec_id, meta, inst=None, replace=False):
                            "the folder permissions), then try again.")
     finally:
         shutil.rmtree(tdir, ignore_errors=True)
-    rec = dict(meta, server=sorted(plan["server"]), client=[c for _, c in plan["client"]], installed=now(), on=True)
+    rec = dict(meta, server=sorted(plan["server"]), client=[c for _, c in plan["client"]], installed=now(), on=not off)
     d = _plug_read()
     d.setdefault(inst.id, {})[rec_id] = rec
     _plug_write(d)
-    if plan["client"]:
+    if plan["client"] and not off:
         refresh_mod_desc()
         APP.config_changed()
     return rec
@@ -8850,12 +11028,22 @@ def public_status():
                  "asleep" if APP.sleeping else "down")
         up = uptime_summary(inst.id)
         upcoming = []
+        su = None                       # sign-ups, read once per server and only while sign-up is on: a count, never names
         for e in events_cfg(inst):
             if e.get("on", True):
                 t0 = event_next_start(e, now())
                 if t0:
+                    n = 0
+                    if signup_cfg(inst)["on"]:
+                        try:
+                            if su is None:
+                                su = read_signups(inst)[0]
+                            n = event_signup_count(inst, e, t0, su)
+                        except Exception as ex:
+                            sys.stderr.write("event sign-ups: %s\n" % short_err(ex))
                     upcoming.append({"name": e["name"], "t": t0, "map": map_name("/levels/%s/info.json" % e["map"]) if e.get("map") else "",
-                                     "game": EVENT_GAMES.get(e.get("game") or "", "").split(" (")[0], "text": e.get("text") or ""})
+                                     "game": EVENT_GAMES.get(e.get("game") or "", "").split(" (")[0], "text": e.get("text") or "",
+                                     "signed": n})
         upcoming.sort(key=lambda x: x["t"])
         nxt = upcoming[0] if upcoming else None
         lc = read_laps_cfg()
@@ -9025,9 +11213,11 @@ def render_status_page(d):
         evs = s.get("events") or ([s["next_event"]] if s.get("next_event") else [])
         if evs:
             parts.append('<div class="small" style="margin-top:8px"><b>📅 Coming up</b>%s</div>' % "".join(
-                '<div class="ev"><b>%s</b> · %s%s%s%s</div>' % (
+                '<div class="ev"><b>%s</b> · %s%s%s%s%s</div>' % (
                     e(ne["name"]), e(time.strftime("%a %d %b %H:%M", time.localtime(ne["t"]))), (" · " + e(ne["map"])) if ne.get("map") else "",
-                    (" · " + e(ne["game"])) if ne.get("game") else "", ('<br><span class="mute">%s</span>' % e(ne["text"])) if ne.get("text") else "")
+                    (" · " + e(ne["game"])) if ne.get("game") else "",
+                    (" · %d signed up" % ne["signed"]) if isinstance(ne.get("signed"), int) and ne["signed"] > 0 else "",
+                    ('<br><span class="mute">%s</span>' % e(ne["text"])) if ne.get("text") else "")
                 for ne in evs))
         j = s.get("join")
         if j and s["state"] == "up" and (j["listed"] or j["address"]):
@@ -9070,6 +11260,626 @@ def render_status_page(d):
         "__UPDATED__", e(time.strftime("%H:%M", time.localtime(d["updated"])))).replace(
         "__CREDIT__", ('Hosted with <a href="%s" rel="noopener" style="color:inherit">BeamMP EasyServer</a>' % e(SITE_URL))
         if APP.settings.get("credit_link") else "BeamMP EasyServer")
+
+
+# ----------------------------------------------------------------------------- public player pages
+# A page for each player who asked for one in the game (/profile on: the plugin keeps the answer in
+# profiles.tsv), while the owner has the pages on (server meta "profiles", which only the dashboard writes,
+# so the game server can't switch them on or show a hidden page). Like the status page they pass gate():
+# from outside the home network they only open once remote access is on. Only what _profile_card copies is
+# on a page - never an address, an id, Discord, bans, reports, notes, chat, when the player was last on,
+# the top speed or anything about credits.
+PROFILE_SLUG_RE = re.compile(r"[a-z2-9]{10}")
+PROFILE_URL_RE = re.compile(r"https?://[A-Za-z0-9.\-:\[\]]+")       # what the plugin accepts as url= (and 120 at most)
+PROFILE_TTL = 60            # seconds a snapshot of a server's pages is used
+PROFILE_DAYS = 180          # a player who hasn't played for this long has no page
+PROFILE_CARDS = 2000        # pages per server
+PROFILE_ROWS = 5000         # rows of profiles.tsv read
+PROFILE_HIDDEN_MAX = 2000
+PUBLIC_RATE_WINDOW, PUBLIC_RATE_PER, PUBLIC_RATE_ALL, PUBLIC_RATE_KEYS = 60, 40, 600, 2000
+PUBLIC_CSP = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+# C0 and C1 control characters and the ones that turn text around (bidi): never on a public page
+PUBLIC_CTRL_RE = re.compile("[\x00-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]")
+_PROFILE_CACHE = {}         # server id -> {"t", "on", "by_slug": {slug: card}, "board", "html": {(slug, lang): page}}
+_PROFILE_LOCK = threading.Lock()        # one snapshot is built at a time
+_PROFILE_CFG_LOCK = threading.Lock()    # the read-change-write of the server meta
+_PROFILE_TXT_LOCK = threading.Lock()    # one writer of profiles.txt at a time (it shares one .tmp name)
+_PUBLIC_RATE = {"t": 0.0, "keys": {}, "all": 0}
+_PUBLIC_RATE_LOCK = threading.Lock()
+# The English texts of the public pages (pt() looks them up; the languages come with the "public" section).
+PUBLIC_KEYS = (
+    "Playing here since {}", "{} hours played", "Badges", "Best lap times", "Speed traps", "Drift", "Games", "This season",
+    "All time", "Championship", "Season titles", "Track", "Time", "Place", "Car", "Map", "Points", "Races", "Wins", "Chases",
+    "Busts", "Escapes", "Timed laps", "Distance driven", "Party game wins", "{} of {}", "Place {} of {}", "Championships won",
+    "Nothing here yet.", "Leaderboard", "Most race wins", "Most busts", "Most escapes", "Most badges",
+    "Party game wins this season", "This page does not exist.", "Too many requests. Try again in a moment.", "Player page on {}",
+    "Language", "{} race wins", "{} badges", "{} lap records", "Challenges completed: {}",
+    # the names of the badges (BADGES) and of the season titles (SEASON_CATS) shown on a player's page
+    "First lap", "Lap regular", "Record breaker", "Race winner", "Champion", "Sheriff", "Getaway driver", "Speed demon",
+    "Flat out", "100 km club", "Road tripper", "Night owl", "Season champion", "Untouchable", "Last one standing",
+    "King of the hill", "Invisible", "Trophy winner", "Go-getter", "Never idle", "Fastest lap", "Speed trap",
+    "Fastest lap in a class",
+    # best lap times by car class (1.20): the section, its column and the built-in class names (CLASS_BUILTIN)
+    "Best lap times by class", "Class", "Everyday cars", "Sports cars", "Supercars", "Muscle and classics",
+    "Trucks and off-road", "Vans, buses and lorries", "Open (other cars)",
+)
+PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
+                  ("party", "Party game wins this season"))
+PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
+                     "champ_wins", "titles", "chal", "look", "class_laps")
+
+
+def profiles_cfg(inst=None):
+    """The owner's switches for this server: {"on", "board", "time", "hidden": [lower-case names]}."""
+    v = (inst or I()).meta.get("profiles")
+    v = v if isinstance(v, dict) else {}
+    hidden = v.get("hidden") if isinstance(v.get("hidden"), list) else []
+    return {"on": v.get("on") is True, "board": v.get("board") is True, "time": v.get("time") is True,
+            "hidden": [h[:64].lower() for h in hidden if isinstance(h, str) and h][:PROFILE_HIDDEN_MAX]}
+
+
+def public_base_url():
+    """Where the pages open from the internet ("https://host:port"), or "" while remote access is off: then
+    the pages only open at home and the plugin gives players no link."""
+    if not APP or not APP.settings.get("remote_enabled"):
+        return ""
+    host = duck_host() or public_ip() or ""
+    if not host:
+        return ""
+    if ":" in host:
+        host = "[%s]" % host
+    url = "https://%s:%s" % (host, APP.settings.get("port"))
+    return url if len(url) <= 120 and PROFILE_URL_RE.fullmatch(url) else ""
+
+
+def write_profiles_txt(inst=None):
+    """profiles.txt for the plugin: on or off, and the address the links start with. Written only when it
+    changes (the monitor checks it every pass), and not created for a server that never had the pages on."""
+    inst = inst or I()
+    cfg = profiles_cfg(inst)
+    url = public_base_url() if cfg["on"] else ""
+    text = ("# Managed by the BeamMP EasyServer dashboard (Games -> Public player pages).\nmode=%s\nurl=%s\n"
+            % ("on" if cfg["on"] else "off", url))
+    path = os.path.join(inst.STATS_DIR, "profiles.txt")
+    with _PROFILE_TXT_LOCK:         # the monitor and a click in the dashboard can both get here at once
+        if shared_read(path, 4096) == text or (not cfg["on"] and not os.path.exists(path)):
+            return False
+        shared_write(path, text)
+    return True
+
+
+def read_profiles(inst=None):
+    """profiles.tsv (written by the plugin): {lower-case name: {"name", "slug", "on", "t"}}. Bad rows, a second
+    row for a name or for a slug, and everything after the 5000th row are skipped."""
+    inst = inst or I()
+    out, slugs = {}, set()
+    for line in shared_read(os.path.join(inst.STATS_DIR, "profiles.tsv"), 2 * 1024 * 1024).splitlines():
+        if len(out) >= PROFILE_ROWS:
+            break
+        p = line.split("\t")
+        if len(p) != 5 or p[3] not in ("on", "off") or not PROFILE_SLUG_RE.fullmatch(p[2]) or p[2] in slugs \
+                or not re.fullmatch(r"[0-9]{1,12}", p[4]):
+            continue
+        name = PUBLIC_CTRL_RE.sub("", p[1]).strip()
+        k = name.lower()
+        if not name or len(name) > 64 or k in out or p[0].lower() != k:
+            continue
+        # a letter that .lower() turns into a plain one (the Kelvin sign U+212A: "Kevin" with it -> "kevin") is another
+        # player for the plugin, but here it would get that player's stats on its page
+        if lookalike_name(name):
+            continue
+        out[k] = {"name": name, "slug": p[2], "on": p[3] == "on", "t": int(p[4])}
+        slugs.add(p[2])
+    return out
+
+
+def profile_public(lname, inst=None):
+    """For the profile dialog: {"state": "on"|"off", "hidden", "slug"}, or None when the player never asked for a page."""
+    inst = inst or I()
+    r = read_profiles(inst).get(lname)
+    hidden = lname in profiles_cfg(inst)["hidden"]
+    if not r and not hidden:
+        return None
+    return {"state": "on" if r and r["on"] else "off", "hidden": hidden, "slug": r["slug"] if r else ""}
+
+
+def profile_visible(row, cfg, hidden, banned, last_seen, t_now):
+    """A page shows only while the pages are on, the player wants it, it isn't hidden, the player isn't banned
+    and played here in the last 180 days. Everything else gets the same "does not exist"."""
+    k = row["name"].lower()
+    return bool(cfg["on"] and row["on"] and k not in hidden and k not in banned
+                and last_seen.get(k, 0) >= t_now - PROFILE_DAYS * 86400)
+
+
+def profiles_reset(iid):
+    with _PROFILE_LOCK:
+        _PROFILE_CACHE.pop(iid, None)
+
+
+def public_profiles(inst):
+    """This server's pages: a snapshot built at most once a minute (one read of events.log and of each file).
+    Runs as that server and puts back the server the caller was on."""
+    c = _PROFILE_CACHE.get(inst.id)
+    if c and 0 <= now() - c["t"] < PROFILE_TTL:
+        return c
+    # before the lock: finding the public address can mean asking the internet (up to 12 s, once an hour)
+    base = public_base_url() if profiles_cfg(inst)["on"] else ""
+    with _PROFILE_LOCK:
+        c = _PROFILE_CACHE.get(inst.id)
+        if c and 0 <= now() - c["t"] < PROFILE_TTL:
+            return c
+        prev = getattr(_TL, "inst", None)
+        try:
+            use_server(inst.id)
+            c = _profile_snapshot(inst, base)
+        finally:
+            _TL.inst = prev
+        _PROFILE_CACHE[inst.id] = c
+        return c
+
+
+def _finite(v, hi=1e9):
+    return isinstance(v, (int, float)) and v == v and abs(v) < hi
+
+
+def _profile_snapshot(inst, base=""):
+    t_now = now()
+    cfg = profiles_cfg(inst)
+    snap = {"t": t_now, "on": cfg["on"], "by_slug": {}, "board": None, "html": {}, "base": base}
+    if not cfg["on"]:
+        return snap
+    rows = read_profiles(inst)
+    evs = read_events(t_now - 365 * 86400)
+    sessions, _ = event_sessions(evs, t_now)
+    first, last, secs = {}, {}, {}
+    for n, a, b in sessions:
+        k = n.lower()
+        first[k] = min(first.get(k, a), a)
+        last[k] = max(last.get(k, 0), b)
+        secs[k] = secs.get(k, 0) + max(0, b - a)
+    banned = {b["name"].lower() for b in read_bans()}
+    hidden = set(cfg["hidden"])
+    vis = sorted((r for r in rows.values() if profile_visible(r, cfg, hidden, banned, last, t_now)),
+                 key=lambda r: (-last.get(r["name"].lower(), 0), r["name"].lower()))[:PROFILE_CARDS]
+    slug_of = {r["name"].lower(): r["slug"] for r in vis}
+    want = set(slug_of)
+    # everything a page shows, read once and sorted by player
+    s0 = season_start()
+    party_all, party_season = {}, {}
+    for e in evs:
+        if e.get("ev") == "party" and e.get("mode") in PARTY_MODES:
+            for n in set(x.lower() for x in party_result(e)["winners"]):
+                party_all[n] = party_all.get(n, 0) + 1
+                if e["t"] >= s0:
+                    party_season[n] = party_season.get(n, 0) + 1
+    titles = dict((b[0], b[1]) for b in BADGES)
+    owners = read_badges()
+    laps, traps, drift = {}, {}, {}
+    times = read_laptimes()
+    for t in read_tracks():
+        tr = times.get(t["id"], [])
+        for i, r in enumerate(tr):
+            if r["name"].lower() in want:
+                laps.setdefault(r["name"].lower(), []).append({"track": t["name"], "time": fmt_lap(r["ms"]), "pos": i + 1,
+                                                                "of": len(tr), "car": r["car"]})
+    ccfg = read_classes_cfg()           # best lap times by class (1.20): only while car classes are on
+    class_laps = class_laps_by_player(want, ccfg, read_classlaps(), read_tracks()) if ccfg["on"] else {}
+    speeds = read_trap_speeds()
+    for t in read_traps():
+        tr = speeds.get(t["id"], [])
+        for i, r in enumerate(tr):
+            if r["name"].lower() in want and _finite(r["kmh"]):
+                traps.setdefault(r["name"].lower(), []).append({"trap": t["name"], "map": t["map"], "kmh": int(r["kmh"]),
+                                                                 "pos": i + 1, "of": len(tr), "car": r["car"]})
+    for r in read_drift():
+        k = r["name"].lower()
+        if k in want and r["score"] > drift.setdefault(k, {}).get(r["raw_map"], {"score": -1})["score"]:
+            drift[k][r["raw_map"]] = r
+    counts = {"all": {}, "season": {}}
+    season_rows = read_game_counts(True)
+    for key, src in (("all", read_game_counts(False)), ("season", season_rows)):
+        for r in src:
+            counts[key].setdefault(r["name"].lower(), r)
+    km = {}
+    for line in shared_read(os.path.join(inst.STATS_DIR, "records.tsv"), 2 * 1024 * 1024).splitlines():
+        p = line.split("\t")
+        if len(p) == 4 and p[0].lower() in want:
+            try:
+                v = float(p[2])
+            except ValueError:
+                continue
+            if _finite(v) and v >= 0:
+                km.setdefault(p[0].lower(), round(v, 1))
+    gcfg = read_games_cfg()
+    place = {}
+    if gcfg["champ"]:
+        f = champ_open(gcfg)
+        if f["rounds"]:
+            for i, r in enumerate(f["rows"]):
+                if r["name"].lower() in want and r["name"].lower() not in place:
+                    place[r["name"].lower()] = {"pos": i + 1, "of": len(f["rows"]), "points": r["points"],
+                                                "name": gcfg["champ_name"] or "Championship"}
+    champ_wins = {}
+    for h in read_champ_history():
+        champ_wins[h["winner"].lower()] = champ_wins.get(h["winner"].lower(), 0) + 1
+    season_titles = {}
+    for s in read_seasons():
+        for w in s["winners"]:
+            season_titles.setdefault(w["name"].lower(), []).append({"season": s["season"], "title": w["label"], "what": w["what"],
+                                                                    "shown": w["shown"]})
+    # challenges completed (lifetime): one read of challenges.tsv; a damaged or missing file gives 0 for everyone.
+    # read_chal joins names with Python's lower(), so a total kept under a look-alike spelling (the Kelvin sign,
+    # see read_profiles) is not given to the real player's page.
+    chal_state, chal_bad = read_chal(inst)
+    chal_n = {} if chal_bad else {k: v["n"] for k, v in chal_state["totals"].items()
+                                  if not any(ord(c) > 127 and c.lower().isascii() for c in v["name"])}
+    # titles and name colours (1.20): only while credits and titles are on and no money file is damaged (the
+    # plugin pauses credits then, so the game shows nothing either); a title only while it is in the list and
+    # not hidden by the chat filter. One read of cosmetics.tsv; a look-alike spelling never lends its look.
+    looks = {}
+    mcfg = read_money_cfg(inst)
+    if mcfg["on"] and mcfg["looks"]:
+        lk = read_looks(inst)
+        if lk is not None and read_wallets(inst)[0] is not None and read_garage(inst) is not None:
+            for k, x in lk.items():
+                if k in want and not any(ord(c) > 127 and c.lower().isascii() for c in x["name"]):
+                    title, colour = look_worn(x, mcfg, shown=True)
+                    if title or colour:
+                        looks[k] = {"title": title, "colour": colour}
+    for r in vis:
+        k = r["name"].lower()
+        b = (owners.get(k) or {}).get("badges") or {}
+        got = sorted(((bid, t) for bid, t in b.items() if bid in titles), key=lambda x: x[1])
+        games = {}
+        for key, party in (("all", party_all), ("season", party_season)):
+            c = counts[key].get(k)
+            games[key] = dict({g: (c[g] if c else 0) for g in GAME_COUNTS}, party=party.get(k, 0))
+        card = {
+            "slug": r["slug"], "name": r["name"], "server": inst.name,
+            "since": min([first[k]] + [t for _, t in got]) if k in first else None,
+            "hours": round(secs.get(k, 0) / 3600.0, 1) if cfg["time"] else None,
+            "badges": [{"id": bid, "title": titles[bid], "t": t} for bid, t in got],
+            "laps": sorted(laps.get(k, []), key=lambda x: (x["pos"], x["track"].lower()))[:10],
+            "traps": sorted(traps.get(k, []), key=lambda x: (x["pos"], -x["kmh"]))[:10],
+            "drift": [{"map": map_name(m) if m else "", "score": d["score"], "car": d["car"]}
+                      for m, d in sorted(drift.get(k, {}).items(), key=lambda kv: -kv[1]["score"])][:10],
+            "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
+            "titles": season_titles.get(k, [])[:24], "chal": chal_n.get(k, 0), "look": looks.get(k),
+            "class_laps": class_laps.get(k, [])[:10],
+        }
+        snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
+    if cfg["board"]:
+        vals = {"wins": {}, "busts": {}, "escapes": {}, "badges": {}, "party": {}}
+        names = {}
+        for r in season_rows:
+            for x in ("wins", "busts", "escapes"):
+                vals[x][r["name"].lower()] = r[x]
+            names.setdefault(r["name"].lower(), r["name"])
+        for k, o in owners.items():         # a season board: the badges earned since the season began
+            vals["badges"][k] = sum(1 for bid, t in o["badges"].items() if bid in titles and t >= s0)
+            names.setdefault(k, o["name"])
+        vals["party"] = dict(party_season)
+        for r in vis:
+            names[r["name"].lower()] = r["name"]
+        board = []
+        for bid, _title in PROFILE_BOARDS:
+            top = sorted(((k, n) for k, n in vals[bid].items() if n > 0), key=lambda kv: (-kv[1], kv[0]))[:10]
+            # places are counted over everyone; a name without a page is left out, the others keep their place
+            board.append({"id": bid, "rows": [{"place": i + 1, "name": names.get(k, k), "n": n, "slug": slug_of[k]}
+                                              for i, (k, n) in enumerate(top) if k in slug_of]})
+        snap["board"] = board
+    return snap
+
+
+def find_public_profile(slug):
+    """(server, snapshot, card) for a page address, or None. Servers with the pages off are not even looked at."""
+    if not PROFILE_SLUG_RE.fullmatch(slug or ""):
+        return None
+    with LOCK:
+        insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+    for inst in insts:
+        if not profiles_cfg(inst)["on"]:
+            continue
+        snap = public_profiles(inst)
+        card = snap["by_slug"].get(slug)
+        if card:
+            return inst, snap, card
+    return None
+
+
+def public_rate_ok(ip):
+    """At most 40 public pages a minute per address (an IPv6 /64 is one) and 600 for everyone together. The
+    table holds at most 2000 addresses a minute. The server computer itself is never held back."""
+    if at_server(ip):
+        return True
+    k, t = fail_key(ip), time.time()
+    with _PUBLIC_RATE_LOCK:
+        R = _PUBLIC_RATE
+        if not 0 <= t - R["t"] < PUBLIC_RATE_WINDOW:
+            R.update(t=t, keys={}, all=0)
+        n = R["keys"].get(k)
+        if n is None and len(R["keys"]) >= PUBLIC_RATE_KEYS:
+            return False
+        if (n or 0) >= PUBLIC_RATE_PER or R["all"] >= PUBLIC_RATE_ALL:
+            return False
+        R["keys"][k] = (n or 0) + 1
+        R["all"] += 1
+        return True
+
+
+_PUBLIC_LANG = {}          # path of lang/xx.json -> ((mtime, size), {English: translation}, language name)
+_PUBLIC_LANGS = {"t": -1e9, "dir": None, "v": []}    # the languages the pages offer, looked at every 10 s
+PUBLIC_TAG_RE = re.compile(r"[a-z]{2,3}(?:-[a-z0-9]{1,8}){0,3}")
+
+
+def _public_ok(key, text):
+    """A translation of a page text that may be used: same {} as the English (or numbered {1} {2}), no markup."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 300 or "<" in text or ">" in text:
+        return False
+    n = key.count("{}")
+    nums = [int(x) for x in re.findall(r"\{(\d+)\}", text)]
+    if nums:
+        return all(1 <= x <= n for x in nums) and "{}" not in text
+    return text.count("{}") == n
+
+
+def public_lang(code):
+    """The "public" section of dashboard/lang/<code>.json: {English text: translation}, only the texts the pages
+    use and only translations that keep their {}. {} for English, an unknown code or a file without the section.
+    A file is read again only when it changes."""
+    if not isinstance(code, str) or code == "en" or not LANG_PATH_RE.fullmatch("/lang/%s.json" % code):
+        return {}
+    path = os.path.join(LANG_DIR, code + ".json")
+    try:
+        st = os.stat(path)
+    except OSError:
+        _PUBLIC_LANG.pop(path, None)
+        return {}
+    sig = (st.st_mtime_ns, st.st_size)
+    c = _PUBLIC_LANG.get(path)
+    if c and c[0] == sig:
+        return c[1]
+    texts, name = {}, ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.loads(f.read(2 * 1024 * 1024))
+    except (OSError, ValueError):
+        d = None
+    if isinstance(d, dict):
+        sec = d.get("public")
+        if isinstance(sec, dict):
+            keys = set(PUBLIC_KEYS)
+            texts = {k: v.strip() for k, v in sec.items() if k in keys and _public_ok(k, v)}
+        if isinstance(d.get("language"), str):
+            name = PUBLIC_CTRL_RE.sub("", d["language"]).strip()[:40]
+    _PUBLIC_LANG[path] = (sig, texts, name or code)
+    return texts
+
+
+def public_langs():
+    """[(code, name)] of the languages the public pages are translated into (English not counted). Adding a
+    language is adding a "public" section to its file; dropping the sections leaves English pages."""
+    t = time.time()
+    L = _PUBLIC_LANGS
+    if L["dir"] == LANG_DIR and 0 <= t - L["t"] < 10:
+        return L["v"]
+    out = []
+    try:
+        names = sorted(os.listdir(LANG_DIR))
+    except OSError:
+        names = []
+    for n in names:
+        m = LANG_PATH_RE.fullmatch("/lang/" + n)
+        if m and public_lang(m.group(1)):
+            # .get: another request may have dropped the entry in between (the file was just removed)
+            out.append((m.group(1), (_PUBLIC_LANG.get(os.path.join(LANG_DIR, n)) or (0, 0, m.group(1)))[2]))
+    L.update(t=t, dir=LANG_DIR, v=out)
+    return out
+
+
+def pick_public_lang(header, q=None):
+    """The language of a public page: ?lang=xx when the pages are translated into it, else the first language
+    of the browser's Accept-Language that they are (only its first 200 characters and 8 entries are looked at),
+    else English. "pt" finds "pt-br" and "de-AT" finds "de"."""
+    have = [c for c, _ in public_langs()]
+
+    def match(tag):
+        tag = str(tag).strip().lower().replace("_", "-")
+        if not PUBLIC_TAG_RE.fullmatch(tag):
+            return None
+        parts = tag.split("-")
+        if parts[0] == "en":
+            return "en"
+        for c in (tag, "-".join(parts[:2]), parts[0]):
+            if c in have:
+                return c
+        return next((c for c in have if c.split("-")[0] == parts[0]), None)
+
+    want = (q or {}).get("lang")
+    if isinstance(want, str) and len(want) <= 16:
+        m = match(want)
+        if m:
+            return m
+    for part in str(header or "")[:200].split(",")[:8]:
+        tag, _, params = part.partition(";")
+        if re.fullmatch(r"\s*q\s*=\s*0(?:\.0*)?\s*", params):       # q=0: "not this one"
+            continue
+        m = match(tag)
+        if m:
+            return m
+    return "en"
+
+
+def pt(lang, key, *args):
+    """A text of the public pages in the page's language (English when it has no translation), with each {}
+    filled in order, or {1} {2} by number. Not escaped: the caller escapes the whole text (pub_text)."""
+    tr = public_lang(lang).get(key)
+    tpl = tr or key
+    i = [0]
+
+    def fill(m):
+        if m.group(1):
+            n = int(m.group(1)) - 1
+        else:
+            n = i[0]
+            i[0] += 1
+        return str(args[n]) if 0 <= n < len(args) else ""
+    # one pass: a value put in is never looked at again for {}
+    return re.sub(r"\{(\d{1,2})?\}" if tr else r"\{()\}", fill, tpl)
+
+
+def pub_text(s):
+    """Text for a public page: control and direction characters taken out, then escaped (quotes too)."""
+    return html_escape(PUBLIC_CTRL_RE.sub("", str(s if s is not None else "")))
+
+
+PROFILE_HTML = r"""<!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title><meta name="robots" content="noindex">__META__<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#5d6470;--line:#e3e6ea;--acc:#1f5fd6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--ink:#eceff3;--mute:#9aa3ae;--line:#272b33;--acc:#7aa7ff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 16px}h1{font-size:24px;margin:0 0 4px;overflow-wrap:anywhere}
+h2{font-size:16px;margin:0 0 6px}.mute{color:var(--mute)}.small{font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:14px;overflow-x:auto}
+table{border-collapse:collapse;width:100%}th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;padding:3px 8px 3px 0}
+td{padding:3px 8px 3px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.num{font-variant-numeric:tabular-nums}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.tags li{border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:13px}
+a{color:var(--acc)}.ttl{color:var(--mute);font-weight:600}
+.nc-1{color:#0000aa}.nc-2{color:#007a00}.nc-3{color:#007a7a}.nc-4{color:#aa0000}.nc-5{color:#aa00aa}.nc-6{color:#b86e00}
+.nc-7{color:#6b6b6b}.nc-8{color:#555555}.nc-9{color:#3a3aff}.nc-a{color:#1e8e1e}.nc-b{color:#0b8a8a}.nc-c{color:#d43a3a}
+.nc-d{color:#c03ac0}.nc-e{color:#8a7a00}.nc-f{color:inherit}
+@media (prefers-color-scheme:dark){.nc-1{color:#6b7dff}.nc-2{color:#3fcf3f}.nc-3{color:#33cccc}.nc-4{color:#ff5c5c}
+.nc-5{color:#d65cd6}.nc-6{color:#ffaa00}.nc-7{color:#aaaaaa}.nc-8{color:#9a9a9a}.nc-9{color:#7f7fff}.nc-a{color:#55ff55}
+.nc-b{color:#55ffff}.nc-c{color:#ff5555}.nc-d{color:#ff55ff}.nc-e{color:#ffff55}.nc-f{color:#ffffff}}
+</style></head><body><main>__BODY__<p class="small mute" style="margin-top:22px">__FOOT__</p></main></body></html>"""
+BOARD_HTML = PROFILE_HTML
+LOOK_CLASS = {c: "nc-" + c for c in LOOK_COLOURS}      # a name colour on a public page: only these class names
+
+
+def _public_html(tpl, lang, title, meta, body, foot):
+    # one pass over the template only: text put in is never looked at again for __PLACEHOLDERS__
+    vals = {"LANG": pub_text(lang), "TITLE": title, "META": meta, "BODY": body, "FOOT": foot}
+    return re.sub(r"__([A-Z]+)__", lambda m: vals.get(m.group(1), m.group(0)), tpl)
+
+
+def _public_foot(lang, server=None):
+    e = pub_text
+    credit = ('<a href="%s" rel="noopener">BeamMP EasyServer</a>' % e(SITE_URL)) if APP and APP.settings.get("credit_link") \
+        else "BeamMP EasyServer"
+    out = (e(pt(lang, "Player page on {}", server)) + " · " if server else "") + credit
+    langs = public_langs()
+    if langs:       # the other languages of this page: plain links that keep the address and change ?lang=
+        links = []
+        for code, name in [("en", "English")] + langs:
+            links.append('<b lang="%s">%s</b>' % (e(code), e(name)) if code == lang else
+                         '<a href="?lang=%s" hreflang="%s" lang="%s">%s</a>' % (e(code), e(code), e(code), e(name)))
+        out += "<br>%s: %s" % (e(pt(lang, "Language")), " · ".join(links))
+    return out
+
+
+def render_public_message(text, lang="en"):
+    """The page for "does not exist" and "too many requests"."""
+    return _public_html(PROFILE_HTML, lang, pub_text(text), "", '<h1>%s</h1>' % pub_text(text), _public_foot(lang))
+
+
+def render_player_page(card, inst, lang="en", base=""):
+    e = pub_text
+    T = lambda key, *a: e(pt(lang, key, *a))
+    def table(heads, rows):
+        return '<table><tr>%s</tr>%s</table>' % ("".join("<th>%s</th>" % T(h) if h else "<th></th>" for h in heads),
+                                                  "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in r) for r in rows))
+    def section(key, html_):
+        return '<section class="card"><h2>%s</h2>%s</section>' % (T(key), html_)
+    # a title and a name colour (1.20): the title is the owner's text, so it is only ever escaped (never through
+    # T()/pt(): a title like a badge's name would be translated); the colour is a class from a fixed table
+    look = card.get("look") if isinstance(card.get("look"), dict) else {}
+    ttl = ('<span class="ttl">[%s]</span> ' % e(look["title"])) if isinstance(look.get("title"), str) and look["title"] else ""
+    nc = LOOK_CLASS.get(look.get("colour")) if isinstance(look.get("colour"), str) else None
+    out = ['<h1>%s<bdi%s>%s</bdi></h1>' % (ttl, (' class="%s"' % nc) if nc else "", e(card["name"]))]
+    sub = [T("Player page on {}", card["server"])]
+    if card["since"]:
+        sub.append(T("Playing here since {}", time.strftime("%Y-%m-%d", time.localtime(card["since"]))))
+    if card["hours"] is not None:
+        sub.append(T("{} hours played", "%g" % card["hours"]))
+    out.append('<p class="mute" style="margin:0">%s</p>' % " · ".join(sub))
+    parts = []
+    if card["badges"]:
+        parts.append(section("Badges", '<ul class="tags">%s</ul>' % "".join("<li>%s</li>" % T(b["title"]) for b in card["badges"])))
+    if card["laps"]:
+        parts.append(section("Best lap times", table(("Track", "Time", "Place", "Car"), [
+            ("<bdi>%s</bdi>" % e(x["track"]), '<span class="num">%s</span>' % e(x["time"]), T("{} of {}", x["pos"], x["of"]), e(x["car"]))
+            for x in card["laps"]])))
+    if card.get("class_laps"):        # only while car classes are on (1.20): a built-in class's name is translated,
+        builtin = dict(CLASS_BUILTIN)   # an owner's own class name is only ever escaped
+        parts.append(section("Best lap times by class", table(("Track", "Class", "Time", "Place", "Car"), [
+            ("<bdi>%s</bdi>" % e(x["track"]), T(builtin[x["cls"]]) if x["cls"] in builtin else "<bdi>%s</bdi>" % e(x["class"]),
+             '<span class="num">%s</span>' % e(x["time"]), T("{} of {}", x["pos"], x["of"]), e(x["car"]))
+            for x in card["class_laps"]])))
+    if card["traps"]:
+        parts.append(section("Speed traps", table(("Track", "", "Place", "Car"), [
+            ("<bdi>%s</bdi>" % e(x["trap"]) + ((' <span class="mute small">%s</span>' % e(x["map"])) if x["map"] else ""),
+             '<span class="num">%d km/h</span>' % x["kmh"], T("{} of {}", x["pos"], x["of"]), e(x["car"])) for x in card["traps"]])))
+    if card["drift"]:
+        parts.append(section("Drift", table(("Map", "Points", "Car"), [
+            (e(x["map"]), '<span class="num">%d</span>' % x["score"], e(x["car"])) for x in card["drift"]])))
+    g = card["games"]
+    rows = [(key, k) for key, k in (("Races", "races"), ("Wins", "wins"), ("Chases", "cnr"), ("Busts", "busts"), ("Escapes", "escapes"),
+                                    ("Timed laps", "laps"), ("Party game wins", "party")) if g["all"][k] or g["season"][k]]
+    km = card["km"] if card["km"] else None
+    chal = card["chal"] if isinstance(card.get("chal"), int) and card["chal"] > 0 else 0
+    if rows or km or chal:
+        html_ = ""
+        if rows or km:
+            trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
+            if km:
+                trs.append((T("Distance driven"), "", '<span class="num">%s km</span>' % e("%g" % km)))
+            html_ = table(("", "This season", "All time"), trs)
+        if chal:        # daily and weekly challenges (1.20), only once the player completed one
+            html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Challenges completed: {}", chal))
+        parts.append(section("Games", html_))
+    if card["champ"] or card["champ_wins"]:
+        bits = []
+        c = card["champ"]
+        if c:
+            bits.append('<p style="margin:0"><b><bdi>%s</bdi></b> · %s · %s %d</p>' % (e(c["name"]), T("Place {} of {}", c["pos"], c["of"]),
+                                                                                   T("Points"), c["points"]))
+        if card["champ_wins"]:
+            bits.append('<p style="margin:4px 0 0">%s: <b class="num">%d</b></p>' % (T("Championships won"), card["champ_wins"]))
+        parts.append(section("Championship", "".join(bits)))
+    if card["titles"]:
+        parts.append(section("Season titles", table(("", "", "", ""), [
+            (e(x["season"]), T(x["title"]), "<bdi>%s</bdi>" % e(x["what"]) if x["what"] else "", '<span class="num">%s</span>' % e(x["shown"]))
+            for x in card["titles"]])))
+    out += parts or ['<p class="card mute">%s</p>' % T("Nothing here yet.")]
+    wins, records = card["games"]["all"]["wins"], sum(1 for x in card["laps"] if x["pos"] == 1)
+    desc = " · ".join((pt(lang, "{} race wins", wins), pt(lang, "{} badges", len(card["badges"])), pt(lang, "{} lap records", records)))
+    meta = ['<meta property="og:type" content="profile">', '<meta property="og:site_name" content="%s">' % e(card["server"]),
+            '<meta property="og:title" content="%s">' % e(card["name"]), '<meta property="og:description" content="%s">' % e(desc),
+            '<meta name="description" content="%s">' % e(desc), '<meta name="twitter:card" content="summary">']
+    if base:
+        meta += ['<meta property="og:url" content="%s">' % e(base + "/player/" + card["slug"]),
+                 '<meta property="og:image" content="%s">' % e(base + "/icon-512.png")]
+    title = "%s · %s" % (e(card["name"]), T("Player page on {}", card["server"]))
+    return _public_html(PROFILE_HTML, lang, title, "".join(meta), "".join(out), _public_foot(lang))
+
+
+def render_board_page(boards, lang="en", pinned=False):
+    """boards: [{"server", "boards": [{"id", "rows": [{"place", "name", "n", "slug"}]}]}]. pinned: the visitor picked
+    the language with ?lang=, so the links to the players' pages keep it."""
+    e = pub_text
+    T = lambda key, *a: e(pt(lang, key, *a))
+    keep = ("?lang=" + e(lang)) if pinned and PUBLIC_TAG_RE.fullmatch(lang) else ""
+    titles = dict(PROFILE_BOARDS)
+    out = ['<h1>%s</h1><p class="mute" style="margin:0">%s</p>' % (T("Leaderboard"), T("This season"))]
+    for s in boards:
+        out.append('<h2 style="margin-top:22px">%s</h2>' % e(s["server"]))
+        for b in s["boards"]:
+            rows = "".join('<tr><td class="mute num">%d</td><td><a href="/player/%s%s"><bdi>%s</bdi></a></td><td class="num">%d</td></tr>'
+                           % (r["place"], r["slug"], keep, e(r["name"]), r["n"]) for r in b["rows"] if PROFILE_SLUG_RE.fullmatch(r["slug"]))
+            out.append('<section class="card"><h2>%s</h2>%s</section>' % (
+                T(titles[b["id"]]), ("<table>%s</table>" % rows) if rows else '<p class="mute" style="margin:0">%s</p>' % T("Nothing here yet.")))
+    meta = '<meta property="og:type" content="website"><meta property="og:title" content="%s"><meta name="twitter:card" content="summary">' % T("Leaderboard")
+    return _public_html(BOARD_HTML, lang, T("Leaderboard"), meta, "".join(out), _public_foot(lang))
 
 
 # ----------------------------------------------------------------------------- timed announcements (fixed times)
@@ -9283,6 +12093,8 @@ def power_status(force=False):
             return _POWER["data"]
     if IS_WIN:
         d = win_power_status()
+    elif CONTAINER:
+        d = {"ok": False, "msg": "Not available in the Docker version.", "adapters": [], "can_sleep": False, "rtc": False}
     else:
         d = control("power-status", timeout=45)
         if not d.get("ok"):
@@ -9476,6 +12288,8 @@ def set_wake_timer(at):
                         % (time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(at)), WIN_WAKE_TASK))
             r = _ps(cmd)
             return "" if r.returncode == 0 else (r.stderr.strip()[-200:] or "failed")
+        if CONTAINER:
+            return "Not available in the Docker version."
         r = control("rtc-wake", at=int(at or 0), timeout=30)
         return "" if r.get("ok") else (r.get("msg") or "failed")
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -9660,10 +12474,22 @@ def upload_room_error(size):
     return None
 
 
+def modb_free():
+    """Free bytes where a download lands (the upload folder and the mods folder; the smaller), or None."""
+    free = None
+    for p in {UPLOAD_TMP, I().CLIENT_DIR}:
+        try:
+            f = shutil.disk_usage(p).free
+        except OSError:
+            continue
+        free = f if free is None else min(free, f)
+    return free
+
+
 def clean_set_name(n):
     n = re.sub(r"\s+", " ", str(n or "")).strip()
     if not n or len(n) > 40 or not re.fullmatch(r"[\w .,'!&()+#\-]+", n):
-        raise ValueError("Give the mod set a short name (up to 40 letters, numbers and spaces)")
+        raise ValueError("Give the mod pack a short name (up to 40 letters, numbers and spaces)")
     return n
 
 
@@ -9731,9 +12557,14 @@ EVENT_GAMES = {"race": "Races (/race)", "drift": "Drift points (/drift)", "cnr":
 
 
 def event_next_start(e, t):
-    """The next start time (local) of a weekly event, or of a one-off event (date), at or after t - 1 minute."""
+    """The next start time (local) of a weekly event, or of a one-off event (date), at or after t - 1 minute.
+    Dates in the event's "skip" list (local %Y-%m-%d, 1.20) are left out: a skipped day stays skipped when the
+    owner later changes the time."""
     h, m = (int(x) for x in e["at"].split(":"))
+    skip = set(x for x in (e.get("skip") or []) if isinstance(x, str))
     if e.get("date"):
+        if e["date"] in skip:
+            return None
         try:
             y, mo, d = (int(x) for x in e["date"].split("-"))
             st = int(time.mktime((y, mo, d, h, m, 0, 0, 0, -1)))
@@ -9741,14 +12572,587 @@ def event_next_start(e, t):
             return None
         return st if st >= t - 60 else None
     lt = time.localtime(t)
-    for add in range(0, 8):
+    # every skipped week needs one more week of room (a fixed 8 days would find nothing after a skipped week, and an
+    # event without a next start loses its sign-ups); without skips it is the 8 days of 1.19
+    span = min(7 * (2 + len(skip)) + 8, 400) if skip else 8
+    for add in range(0, span):
         day = time.localtime(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + add, 0, 0, 0, 0, 0, -1)))
         if day.tm_wday not in e["days"]:
+            continue
+        if skip and "%04d-%02d-%02d" % (day.tm_year, day.tm_mon, day.tm_mday) in skip:
             continue
         st = int(time.mktime((day.tm_year, day.tm_mon, day.tm_mday, h, m, 0, 0, 0, -1)))
         if st >= t - 60:
             return st
     return None
+
+
+def occ_date(st):
+    """The local date of a start, as the event's "skip" list keeps it. "" for a start the system can't turn into a
+    date (Windows refuses times after the year 3000; a hand-edited signups.tsv can hold one): it is on no skip list."""
+    try:
+        return time.strftime("%Y-%m-%d", time.localtime(st))
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def event_starts(e, t, n=3):
+    """The next n starts of an event (fewer for a one-off), for the "Next: ... Then: ..." preview."""
+    out = []
+    st = event_next_start(e, t)
+    while st and len(out) < n:
+        out.append(st)
+        st = event_next_start(e, st + 61)
+    return out
+
+
+def event_tz():
+    """This computer's UTC offset as "UTC+01:00": every event time is in this zone."""
+    z = time.strftime("%z")
+    return "UTC%s:%s" % (z[:3], z[3:5]) if re.fullmatch(r"[+-]\d{4}", z or "") else "UTC"
+
+
+# ----------------------------------------------------------------------------- event sign-up (1.20)
+# Players sign up in the game (/event join). The dashboard writes signup.txt (the open events, skipped and removed
+# sign-ups, the linked names) and the plugin writes signups.tsv (who signed up). Off until the owner turns it on
+# (server meta "event_signup"); while off nothing is written (an existing signup.txt is rewritten to mode=off).
+#   signup.txt   mode, link, max, event=<id> <start> <minutes> <map> <name>, skip=<id> <start>,
+#                removed=<id>@<start> <lower-case name>, linked=<lower-case name>   (tab between the fields)
+#   signups.tsv  #v 1, then <id> <start> <lower-case name> <name> <signed-up unix>, then #end
+SIGNUP_REMIND = (0, 10, 15, 30, 60)
+SIGNUP_ROWS = 4000
+SIGNUP_READ = 512 * 1024
+SIGNUP_OCC_RE = re.compile(r"[a-z0-9]{1,12}@[0-9]{9,11}")
+SIGNUP_UID_RE = re.compile(r"[0-9]{15,21}")
+_SIGNUP_TXT_LOCK = threading.Lock()      # the monitor and a click in the dashboard can both write signup.txt
+
+
+def signup_cfg(inst):
+    """Server meta "event_signup" with its defaults: {"on", "remind" (minutes, 0 = none), "max", "interested"}."""
+    s = inst.meta.get("event_signup")
+    s = s if isinstance(s, dict) else {}
+    remind = s.get("remind")
+    mx = s.get("max")
+    mx = mx if isinstance(mx, int) and not isinstance(mx, bool) else 50
+    return {"on": s.get("on") is True,
+            "remind": remind if isinstance(remind, int) and not isinstance(remind, bool) and remind in SIGNUP_REMIND else 0,
+            "max": max(2, min(200, mx)), "interested": s.get("interested") is True}
+
+
+def signup_link_on():
+    """Players can link their Discord: the bot is switched on, has a token and a Discord server."""
+    return bool(APP and APP.settings.get("discord_bot") and APP.secrets.has("DISCORD_BOT_TOKEN")
+                and APP.settings.get("discord_bot_guild"))
+
+
+def lua_lower(n):
+    """The plugin's lower(): A-Z only. signups.tsv and signup.txt keep names this way."""
+    return str(n).translate(_LUA_LOWER)
+
+
+def signup_name_ok(n):
+    """A name the dashboard can use for sign-up and pings: unchanged by clean_player_name and not a look-alike."""
+    return isinstance(n, str) and n != "?" and clean_player_name(n) == n and not lookalike_name(n)
+
+
+def signup_uid(name, links):
+    """The Discord user id to ping for this exact BeamMP name, or None. The link must be stored under exactly this
+    name (Python and Lua lower-case non-ASCII letters differently, so the key alone isn't enough), not marked as
+    gone from the Discord, and hold a real user id."""
+    v = links.get(str(name).lower()) if isinstance(links, dict) else None
+    if not isinstance(v, dict) or v.get("name") != name or v.get("member") is False:
+        return None
+    uid = str(v.get("uid") or "")
+    return uid if SIGNUP_UID_RE.fullmatch(uid) else None
+
+
+def uid_names(links):
+    """{Discord user id: BeamMP name} for every link signup_uid accepts (for Discord "Interested" users)."""
+    out = {}
+    for v in (links or {}).values():
+        if isinstance(v, dict) and signup_name_ok(v.get("name")) and signup_uid(v["name"], links):
+            out[str(v["uid"])] = v["name"]
+    return out
+
+
+def signup_open(inst, t=None):
+    """{event id: (event, open start)} for every event that is on and has a next start."""
+    t = now() if t is None else t
+    out = {}
+    for e in events_cfg(inst):
+        if not e.get("on", True) or not re.fullmatch(r"[a-z0-9]{1,12}", str(e.get("id") or "")):
+            continue
+        try:
+            st = event_next_start(e, t)
+        except (KeyError, ValueError, TypeError, OverflowError):
+            st = None
+        if st:
+            out[e["id"]] = (e, st)
+    return out
+
+
+def signup_removed(inst, t=None):
+    """The meta "signup_removed" list as {(occ key, lower-case name)}, without the ones a day after their start."""
+    t = now() if t is None else t
+    out = set()
+    for x in inst.meta.get("signup_removed") or []:
+        if isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) and SIGNUP_OCC_RE.fullmatch(x[0]) \
+                and int(x[0].split("@")[1]) + 86400 > t:
+            out.add((x[0], x[1]))
+    return out
+
+
+def write_signup_txt(inst=None, links=None):
+    """signup.txt for the plugin. Written only when it changes (the monitor checks it every pass), never created
+    while sign-up is off; an existing one is rewritten to mode=off."""
+    inst = inst or I()
+    cfg = signup_cfg(inst)
+    path = os.path.join(inst.STATS_DIR, "signup.txt")
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Events -> Let players sign up).",
+             "mode=%s" % ("on" if cfg["on"] else "off")]
+    if cfg["on"]:
+        t = now()
+        lines += ["link=%s" % ("on" if signup_link_on() else "off"), "max=%d" % cfg["max"]]
+        flat = lambda s, n: re.sub(r"\s", " ", clean_msg(s))[:n]
+        opened = sorted(signup_open(inst, t).values(), key=lambda x: (x[1], x[0]["id"]))[:20]
+        for e, st in opened:
+            lines.append("event=%s\t%d\t%d\t%s\t%s" % (e["id"], st, int(e.get("minutes") or 60), flat(e.get("map"), 80),
+                                                      flat(e.get("name"), 60)))
+        skips, skipped = [], {}
+        for e, st in opened:
+            h, m = (int(x) for x in e["at"].split(":"))
+            for d in sorted(x for x in (e.get("skip") or []) if isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x)):
+                y, mo, dd = (int(x) for x in d.split("-"))
+                skipped.setdefault(e["id"], set()).add(d)
+                try:
+                    skips.append("skip=%s\t%d" % (e["id"], int(time.mktime((y, mo, dd, h, m, 0, 0, 0, -1)))))
+                except (OverflowError, ValueError):
+                    pass
+        if skipped:
+            # The plugin knows a skipped start only by its exact time. Sign-ups made before the owner changed the
+            # event's time sit under the old time of the skipped day: name those starts too, or the plugin would
+            # move them to the next start and their players would be pinged for an event they never signed up for.
+            old = set()
+            for line in (_signup_file(inst) or "").split("\n"):
+                p = line.rstrip("\r").split("\t")
+                if len(p) == 5 and p[0] in skipped and re.fullmatch(r"[0-9]{9,11}", p[1]):
+                    try:
+                        if occ_date(int(p[1])) in skipped[p[0]]:
+                            old.add("skip=%s\t%d" % (p[0], int(p[1])))
+                    except (OverflowError, OSError, ValueError):
+                        pass
+            skips += sorted(old - set(skips))
+        lines += skips[:240]                     # the plugin reads at most 240
+        lines += ["removed=%s\t%s" % x for x in sorted(signup_removed(inst, t))[:500]]
+        links = dlinks() if links is None else links
+        lines += ["linked=" + n for n in sorted({lua_lower(v["name"]) for v in links.values() if isinstance(v, dict)
+                                                 and signup_name_ok(v.get("name")) and signup_uid(v["name"], links)})[:2000]]
+        # Discord's Events list: how many clicked Interested, and (only while they are pinged too) the BeamMP names
+        # of the linked ones, for /event and /event who. Never a Discord id or user name.
+        if discord_events_cfg(inst)["on"]:
+            ents, opened_at = dc_entries(inst), {e["id"]: st for e, st in opened}
+            by_uid = uid_names(links) if cfg["interested"] else {}
+            dc, dn = [], []
+            for eid, x in sorted(ents.items()):
+                if x["state"] not in ("sched", "active") or opened_at.get(eid) != x["st"]:
+                    continue
+                occ = "%s@%d" % (eid, x["st"])
+                dc.append("dc=%s\t%d" % (occ, discord_interested_count(inst, eid, x["st"])))
+                if by_uid and APP and getattr(APP, "bot", None):
+                    names = sorted({by_uid[u] for u in APP.bot.interested(inst.id, eid, x["st"]) if u in by_uid
+                                    and clean_player_name(by_uid[u]) == by_uid[u]})
+                    dn += ["dname=%s\t%s" % (occ, n) for n in names[:50]]
+            lines += dc[:20] + dn[:1000]
+    text = "\n".join(lines) + "\n"
+    with _SIGNUP_TXT_LOCK:
+        if shared_read(path, 1024 * 1024) == text or (not cfg["on"] and not os.path.exists(path)):
+            return False
+        os.makedirs(inst.STATS_DIR, exist_ok=True)
+        shared_write(path, text)
+    return True
+
+
+def write_signup_all(links=None):
+    """After a link or unlink: the linked= lines of every server with sign-up on (or an old signup.txt)."""
+    links = dlinks() if links is None else links
+    with LOCK:
+        insts = list(INSTANCES.values())
+    for inst in insts:
+        if signup_cfg(inst)["on"]:
+            try:
+                write_signup_txt(inst, links)
+            except OSError as e:
+                sys.stderr.write("signup.txt %s: %s\n" % (inst.id, short_err(e)))
+
+
+def _signup_file(inst):
+    """signups.tsv as the plugin keeps it: "" for no file, None for a damaged one (too big, no #end, unreadable)."""
+    try:
+        with open_shared(os.path.join(inst.STATS_DIR, "signups.tsv"), "rb") as f:
+            raw = f.read(SIGNUP_READ + 1)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        return None
+    text = raw.decode("utf-8", "replace")
+    if len(raw) > SIGNUP_READ or not re.search(r"(?:^|\n)#end[\r\n]*$", text):
+        return None
+    return text
+
+
+def read_signups(inst=None, keep=()):
+    """Who signed up: ({occ key "id@start": [{"name", "t"}] earliest first}, {occ key: rows dropped only for the name
+    rule}, damaged). Kept: rows of the open occurrence of an event that is on, rows of an occurrence in keep (the
+    one running now), and rows the plugin hasn't moved yet (the event's time changed: a future start, not on a
+    skipped date). Dropped: bad rows, names the dashboard can't use, removed or banned names, a second row for a
+    name, everything over the event's places."""
+    inst = inst or I()
+    text = _signup_file(inst)
+    if text is None:
+        return {}, {}, True
+    t = now()
+    cfg = signup_cfg(inst)
+    opened = signup_open(inst, t)
+    removed = signup_removed(inst, t)
+    keep = set(keep or ())
+    prev = getattr(_TL, "inst", None)
+    use_server(inst.id)                      # read_bans reads the current server's file
+    try:
+        banned = {b["name"].lower() for b in read_bans()}
+    finally:
+        _TL.inst = prev
+    out, bad, seen, n = {}, {}, set(), 0
+    for line in text.split("\n"):
+        line = line[:-1] if line.endswith("\r") else line
+        if not line or line.startswith("#"):
+            continue
+        n += 1
+        if n > SIGNUP_ROWS:
+            break
+        p = line.split("\t")
+        if len(p) != 5 or not SIGNUP_OCC_RE.fullmatch("%s@%s" % (p[0], p[1])) or not p[3] \
+                or not re.fullmatch(r"[0-9]{1,11}", p[4]) or lua_lower(p[3]) != p[2]:
+            continue
+        eid, start, name = p[0], int(p[1]), p[3]
+        occ = "%s@%d" % (eid, start)
+        if occ not in keep:
+            o = opened.get(eid)
+            if not o:
+                continue
+            e, st = o
+            if start != st:
+                skip = set(x for x in (e.get("skip") or []) if isinstance(x, str))
+                if start <= t or occ_date(start) in skip:
+                    continue                 # an old or a skipped occurrence: the plugin drops it on its next write
+                occ = "%s@%d" % (eid, st)    # moved: the event's time changed before it started
+        if not signup_name_ok(name):
+            bad[occ] = bad.get(occ, 0) + 1
+            continue
+        if (occ, p[2]) in removed or ("%s@%d" % (eid, start), p[2]) in removed or name.lower() in banned \
+                or (occ, p[2]) in seen:
+            continue
+        seen.add((occ, p[2]))               # one row per name as the plugin keys it (Lua's lower())
+        out.setdefault(occ, []).append({"name": name, "t": int(p[4])})
+    for occ, rows in out.items():
+        rows.sort(key=lambda r: (r["t"], r["name"]))
+        del rows[cfg["max"]:]
+    return out, bad, False
+
+
+def event_signup_count(inst, e, st, rows=None):
+    """How many signed up for this occurrence: in the game plus Interested in Discord (while that list is on). 0
+    while sign-up is off. rows: read_signups(inst)[0] when the caller already has it (one read for many events).
+    A count only - used by "If nobody is around", the announcements and the public status page."""
+    if not st or not signup_cfg(inst)["on"]:
+        return 0
+    occ = "%s@%d" % (e.get("id"), st)
+    if rows is None:
+        rows = read_signups(inst, keep={occ})[0]
+    return len(rows.get(occ) or []) + discord_interested_count(inst, e.get("id"), st)
+
+
+def signup_announce_text(n):
+    """The end of an event announcement in Discord while sign-up is on (n = game + Discord sign-ups)."""
+    return " Type /event join in the game to sign up - %d already did." % n if n > 0 else " Type /event join in the game to sign up."
+
+
+# ----------------------------------------------------------------------------- event pings (1.20, webhook)
+# At the start (and, if the owner picked one, at the reminder) one webhook post mentions exactly the players who
+# signed up and aren't on the server already. Mentions are added after discord_escape and only from real user ids,
+# allowed_mentions never parses @everyone, @here or roles, and no BeamMP name is put next to its mention.
+SIGNUP_PER_MSG = 40          # mentions in one message
+SIGNUP_MAX_MSGS = 5          # messages in one post
+SIGNUP_MAX_PINGS = SIGNUP_PER_MSG * SIGNUP_MAX_MSGS
+SIGNUP_MAX_NAMES = 30        # "Also signed up (no Discord link)" names
+SIGNUP_SENT_KEEP = 8 * 86400
+
+
+def signup_messages(kind, ev, server, uids, names):
+    """The webhook messages of one ping: [(content, the user ids mentioned in it)]. kind: "start", "offline" (the
+    server was off at the start: nobody is mentioned) or "remind"; ev: {"name", "map", "st"}; server: the server's
+    name, or "" with only one server; uids: Discord user ids to mention; names: players without a Discord link."""
+    esc = lambda s: discord_escape(clean_msg(s))
+    event, where = esc(ev.get("name") or "The event"), (esc(server) if server else "")
+    mp = esc(ev.get("map") or "")
+    if kind == "offline":
+        head = ("🏁 **%s** should start now, but %s is offline. The team has been told." % (event, where) if where else
+                "🏁 **%s** should start now, but the server is offline. The team has been told." % event)
+    elif kind == "remind":
+        head = ("⏰ **%s** starts <t:%d:R> on %s - map %s. You signed up!" % (event, int(ev["st"]), where, mp) if where else
+                "⏰ **%s** starts <t:%d:R> on the server - map %s. You signed up!" % (event, int(ev["st"]), mp))
+    else:
+        head = ("🏁 **%s** starts now on %s - map %s!" % (event, where, mp) if where else
+                "🏁 **%s** starts now on the server - map %s!" % (event, mp))
+    ids = []
+    for u in uids or []:
+        u = str(u)
+        if SIGNUP_UID_RE.fullmatch(u) and u not in ids:
+            ids.append(u)
+    plain = []
+    for n in names or []:
+        if isinstance(n, str) and n and n not in plain:
+            plain.append(n)
+    if not ids and not plain:
+        return []
+    if kind == "offline":
+        return [(head[:1900], [])]                  # pinging people to a server that is off is spam
+    more = max(0, len(ids) - SIGNUP_MAX_PINGS)
+    ids = ids[:SIGNUP_MAX_PINGS]
+    chunks = [ids[i:i + SIGNUP_PER_MSG] for i in range(0, len(ids), SIGNUP_PER_MSG)] or [[]]
+    mention = lambda c: " ".join("<@%s>" % u for u in c)
+    first = [head]
+    if chunks[0]:
+        first.append(mention(chunks[0]))            # mentions on a line of their own, never next to a name
+    if plain:
+        line, shown = "Also signed up (no Discord link): ", 0
+        room = 1900 - len("\n".join(first)) - 1 - 40   # 40: room for " and {} more."
+        for n in plain[:SIGNUP_MAX_NAMES]:
+            part = (", " if shown else "") + discord_escape(n)
+            if len(line) + len(part) > room:
+                break
+            line += part
+            shown += 1
+        if shown < len(plain):
+            line += (" and %d more." if shown else "and %d more.") % (len(plain) - shown)
+        first.append(line)
+    out = [("\n".join(first)[:1900], chunks[0])]
+    for c in chunks[1:]:
+        out.append(("More players for **%s**: %s" % (event, mention(c)), c))
+    if more:
+        c, u = out[-1]
+        out[-1] = (c + "\nand %d more." % more, u)
+    return out
+
+
+def signup_cancel_text(name, st, nxt=None):
+    """Told in Discord (no pings) when an occurrence people signed up for is skipped, paused or deleted."""
+    event = discord_escape(clean_msg(name) or "The event")
+    if nxt:
+        return "📅 **%s** on <t:%d:F> won't happen. Next: <t:%d:F>." % (event, int(st), int(nxt))
+    return "📅 **%s** on <t:%d:F> won't happen." % (event, int(st))
+
+
+def signup_banned(inst):
+    """Lower-case names banned on this server (read_bans reads the current server's file)."""
+    prev = getattr(_TL, "inst", None)
+    use_server(inst.id)
+    try:
+        return {str(b.get("name") or "").lower() for b in read_bans()}
+    finally:
+        _TL.inst = prev
+
+
+def signup_people(inst, occ, eid, st, rows, links=None, online=None):
+    """Who gets the ping for one occurrence: (Discord user ids, names without a link). Game sign-ups (rows from
+    read_signups) and, when the owner turned it on, people who clicked Interested in Discord; never players who are
+    on the server already, never a banned name, each Discord account once."""
+    links = dlinks() if links is None else links
+    on = set(online_names() if online is None else online)
+    uids, names = [], []
+    for r in rows or []:
+        n = r.get("name")
+        if not isinstance(n, str) or n in on:
+            continue
+        uid = signup_uid(n, links)
+        if uid:
+            if uid not in uids:
+                uids.append(uid)
+        elif n not in names:
+            names.append(n)
+    if discord_events_cfg(inst)["on"] and signup_cfg(inst)["interested"] and APP and getattr(APP, "bot", None):
+        by_uid, banned = uid_names(links), signup_banned(inst)
+        for uid in APP.bot.interested(inst.id, eid, st, DC_UIDS_FRESH):
+            n = by_uid.get(uid)
+            if not SIGNUP_UID_RE.fullmatch(uid) or uid in uids or (n and (n.lower() in banned or n in on)):
+                continue
+            uids.append(uid)
+    return uids, names
+
+
+EVENT_STEPS = ("say", "race", "derby", "tag", "hide")
+EVENT_STEP_GAMES = ("race", "derby", "tag", "hide")
+
+
+def event_step_room(s):
+    """How many minutes a game step keeps the server busy from its start: the minute to join, the head start and the
+    game itself (a race counts as 10 minutes). Hide and seek has a 60-second head start after the minute to join, so
+    it needs one minute more than the others. The next game step can't start before that."""
+    try:
+        mins = 10 if s.get("do") == "race" else max(0, int(s.get("minutes") or 0))
+    except (TypeError, ValueError):
+        mins = 0
+    return mins + (3 if s.get("do") == "hide" else 2)
+
+
+def event_step_times(steps, moved):
+    """When each step of a running event is due, in minutes after the start (None for a step that can't run).
+    After a map switch (moved) players need a few minutes to rejoin, so the first game starts 3 minutes in at the
+    earliest; a game that starts later than planned pushes the games after it back too, so none is sent while the
+    one before is still on (the plugin would skip it). Messages are never held back."""
+    out, free = [], 3 if moved else 0
+    for s in steps:
+        if not isinstance(s, dict) or s.get("do") not in EVENT_STEPS:
+            out.append(None)
+            continue
+        try:
+            after = max(0, int(s.get("after") or 0))
+        except (TypeError, ValueError):
+            after = 0
+        if s["do"] != "say":
+            after = max(after, free)
+            free = after + event_step_room(s)
+        out.append(after)
+    return out
+
+
+def clean_event(e, avail, allmods, tracks):
+    """One event as Config -> Events sends it, checked and cleaned: (event, None) or (None, error text).
+    avail: maps players can play; allmods: mod names; tracks: read_tracks()."""
+    if not isinstance(e, dict):
+        return None, "bad event"
+    name = clean_msg(e.get("name"))[:60]
+    if not name:
+        return None, "Give every event a name"
+    days = sorted({int(d) for d in (e.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
+    date = str(e.get("date") or "").strip()
+    if date:
+        try:
+            dt = time.strptime(date, "%Y-%m-%d")
+            assert 2020 <= dt.tm_year <= 2100
+        except (ValueError, AssertionError):
+            return None, "Enter the date of %s like 2026-12-31" % name
+        days = []
+    elif not days:
+        return None, "Pick at least one day for %s" % name
+    if e.get("every") not in (None, "", 1):          # every 2-4 weeks is not in 1.20.0 (owner decision D17)
+        return None, "bad repeat"
+    game = str(e.get("game") or "")
+    if game and game not in EVENT_GAMES:
+        return None, "bad game"
+    at = str(e.get("at") or "").strip()
+    if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", at):
+        return None, "Enter the start time of %s like 20:00" % name
+    try:
+        minutes = int(e.get("minutes") or 0)
+        assert 15 <= minutes <= 720
+    except (TypeError, ValueError, AssertionError):
+        return None, "%s must last 15 minutes to 12 hours" % name
+    mp = str(e.get("map") or "")
+    mods = [m for m in (e.get("mods") or []) if m in allmods][:20]
+    if mp not in avail and not mods:
+        return None, "Pick the map for %s" % name
+    try:
+        ann = int(e.get("announce") or 0)
+    except (TypeError, ValueError):
+        ann = -1
+    if ann not in (0, 10, 30, 60, 120, 1440):
+        return None, "bad announce time"
+    out = {"id": re.sub(r"[^a-z0-9]", "", str(e.get("id") or ""))[:12] or uuid.uuid4().hex[:8],
+           "name": name, "days": days, "at": "%02d:%s" % (int(at.split(":")[0]), at.split(":")[1]),
+           "minutes": minutes, "map": mp, "mods": mods, "announce": ann, "ping": bool(e.get("ping")),
+           "text": clean_msg(e.get("text"))[:200], "on": bool(e.get("on", True)),
+           "date": date, "game": game, "results": bool(e.get("results"))}
+    # skip once: local dates from today on, at most 12 (silently trimmed)
+    today = time.strftime("%Y-%m-%d")
+    skip = set()
+    for x in (e.get("skip") if isinstance(e.get("skip"), list) else []):
+        if isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x) and x >= today:
+            try:
+                time.strptime(x, "%Y-%m-%d")
+            except ValueError:
+                continue
+            skip.add(x)
+    if skip:
+        out["skip"] = sorted(skip)[:12]
+    # steps: what happens after the start, in order
+    raw = e.get("steps")
+    if raw in (None, ""):
+        raw = []
+    if not isinstance(raw, list):
+        return None, "bad step"
+    if len(raw) > 6:
+        return None, "At most 6 steps in %s" % name
+    names = {}
+    for tr in tracks:
+        if tr.get("map") in (mp, ""):
+            names.setdefault(tr["name"], tr)
+    steps = []
+    for n, s in enumerate(raw, 1):
+        if not isinstance(s, dict):
+            return None, "bad step"
+        try:
+            after = int(s.get("after"))
+        except (TypeError, ValueError):
+            after = -1
+        if isinstance(s.get("after"), bool) or not 0 <= after < minutes:
+            return None, "Step %d of %s must start before the event ends" % (n, name)
+        do = s.get("do")
+        if do not in EVENT_STEPS:
+            return None, "bad step"
+        st = {"after": after, "do": do}
+        if do == "say":
+            st["text"] = clean_msg(s.get("text"))[:150].strip()
+            if not st["text"]:
+                return None, "Write the message for step %d of %s" % (n, name)
+        elif do == "race":
+            track = str(s.get("track") or "")
+            if track not in names:
+                return None, "There's no race track called %s on the map of %s" % (clean_msg(track)[:40], name)
+            try:
+                laps = int(s.get("laps") if s.get("laps") not in (None, "") else 3)
+                assert 1 <= laps <= 20
+            except (TypeError, ValueError, AssertionError):
+                return None, "bad step"
+            st.update(track=track, laps=laps)
+        else:
+            try:
+                mins = int(s.get("minutes"))
+                assert 3 <= mins <= 30
+            except (TypeError, ValueError, AssertionError):
+                return None, "Game steps last 3 to 30 minutes"
+            st["minutes"] = mins
+        steps.append(st)
+    steps.sort(key=lambda s: s["after"])
+    free = None                                  # when the game before has ended (event_step_room)
+    for n, s in enumerate(steps, 1):
+        if s["do"] == "say":
+            continue
+        if free is not None and s["after"] < free:
+            return None, "Step %d of %s starts before the game before it ends" % (n, name)
+        free = s["after"] + event_step_room(s)
+    if steps:
+        out["steps"] = steps
+    for k, ok, dflt in (("empty", ("run", "skip"), "run"), ("power", ("leave", "start"), "leave")):
+        v = e.get(k)
+        if v in (None, ""):
+            v = dflt
+        if v not in ok:
+            return None, "bad setting"
+        if v != dflt:
+            out[k] = v
+    if e.get("discord") is False:
+        out["discord"] = False                   # hidden from Discord's Events list (WP3)
+    return out, None
 
 
 def event_results(act, end):
@@ -9831,7 +13235,7 @@ def discord_player_embed(name):
     return {"title": real, "description": "\n".join(x for x in lines if x)[:3900], "color": 0x22C55E if online else 0x3B82F6}
 
 
-def discord_leaderboard_embed(inst, what):
+def discord_leaderboard_embed(inst, what, cls=""):
     here = I().id
     use_server(inst.id)
     try:
@@ -9878,6 +13282,25 @@ def discord_leaderboard_embed(inst, what):
             title = "Most played - last 30 days" + suffix
             lines = ["%s **%s** - %s" % (_medal(i), discord_escape(p["name"]), fmt_hours(p["seconds"])) for i, p in enumerate(playtime_top(inst))]
             use_server(inst.id)
+        elif cls:                       # lap times of one car class (1.20); the player's text is never repeated back
+            ccfg = read_classes_cfg()
+            on = [c for c in ccfg["classes"] if c["on"]]
+            c = next((c for c in on if c["id"] == cls), None) if CLASS_ID_RE.fullmatch(cls) else None
+            if not ccfg["on"]:
+                return {"title": "Lap records" + suffix, "description": "Car classes are turned off on this server.", "color": 0xF5A524}
+            if not c:
+                return {"title": "Lap records" + suffix, "color": 0xF5A524,
+                        "description": "No class called that. Classes: %s." % ", ".join(x["id"] for x in on)}
+            title = "Lap records - %s%s" % (discord_escape(c["name"]), suffix)
+            cb = read_classlaps()
+            boards = []
+            for t in read_tracks():
+                b = next((x for x in class_boards(t["id"], ccfg, cb, 3) if x["id"] == c["id"]), None)
+                if b:
+                    boards.append((t, b))
+            for t, b in sorted(boards, key=lambda tb: -tb[1]["drivers"])[:6]:
+                lines.append("**%s**" % discord_escape(t["name"]))
+                lines += ["%s %s - %s" % (_medal(i), discord_escape(r["name"]), r["time"]) for i, r in enumerate(b["top"])]
         else:
             title = "Lap records" + suffix
             for t in sorted(laps_summary(3), key=lambda t: -t["drivers"])[:6]:
@@ -9895,6 +13318,7 @@ def upcoming_events_text():
     with LOCK:
         insts = list(INSTANCES.values())
     for inst in insts:
+        su = None                                  # sign-ups of this server, read once (only while sign-up is on)
         for e in events_cfg(inst):
             if not e.get("on", True):
                 continue
@@ -9905,8 +13329,17 @@ def upcoming_events_text():
                     discord_escape(e["name"]), discord_escape(inst.name), discord_escape(e["map"]),
                     time.strftime("%H:%M", time.localtime(act["end"])))))
             elif st:
-                rows.append((st, "📅 **%s** - <t:%d:F> (<t:%d:R>), %s, map %s" % (
-                    discord_escape(e["name"]), st, st, discord_escape(inst.name), discord_escape(e["map"]))))
+                n = 0
+                if signup_cfg(inst)["on"]:
+                    try:
+                        if su is None:
+                            su = read_signups(inst)[0]
+                        n = event_signup_count(inst, e, st, su)
+                    except Exception as ex:        # a count must never cost the list
+                        sys.stderr.write("event sign-ups: %s\n" % short_err(ex))
+                rows.append((st, "📅 **%s** - <t:%d:F> (<t:%d:R>), %s, map %s%s" % (
+                    discord_escape(e["name"]), st, st, discord_escape(inst.name), discord_escape(e["map"]),
+                    " - %d signed up" % n if n > 0 else "")))
     rows.sort()
     return "\n".join(r for _, r in rows[:10]) or "No events planned."
 
@@ -10058,6 +13491,162 @@ def discord_escape(s):
     return re.sub(r"([\\*_~`|>@#<\[\]()-])", r"\\\1", str(s))
 
 
+# ----------------------------------------------------------------------------- Discord's Events list (1.20)
+# With "Show events in Discord's Events list" on, the bot keeps one Discord scheduled event for the next start of
+# every planned event (DiscordBot.events_pass). Server meta "dc_events" = {event id: {"gid", "eid", "st", "en", "h",
+# "state", "n", "seen"}} is written by that worker only; it holds the ids of the guild and of the bot's own Discord
+# events and a count, never a person. Who clicked Interested is kept in the worker's memory only.
+DC_EVENT_AHEAD = 31 * 86400          # an event further away than this isn't put in Discord yet
+DC_EVENT_SOON = 120                  # Discord refuses a start in the past: no create this close to the start
+DC_LIST_EVERY = 120                  # seconds between two reads of the guild's event list (Interested counts)
+DC_PERM_RETRY = 1800
+DC_STEP_LABEL = {"derby": "derby", "tag": "infection", "hide": "hide and seek", "say": "message"}
+DC_PERM_NOTE = ("The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings -> Roles), "
+                "or invite it again from Settings -> Discord bot.")
+DC_FULL_NOTE = "Your Discord has too many events. Remove some old ones in Discord."
+DC_UIDS_FRESH = 300                  # a ping only uses an Interested list the worker looked at this recently
+DC_ORPHAN_KEEP = 7 * 86400           # Discord events of a deleted server: given up after a week
+INVITE_PERMS = 68608 + (1 << 44)     # View Channels, Send Messages, Read Message History + Create Events
+
+
+class DcStop(Exception):
+    """Ends this pass of the Discord events worker (rate limited, or out of budget)."""
+
+
+class DcError(Exception):
+    def __init__(self, status, code=0, msg=""):
+        Exception.__init__(self, "HTTP %s%s" % (status, (" (%s)" % code) if code else ""))
+        self.status, self.code, self.msg = status, code, str(msg or "")[:200]
+
+
+def discord_events_cfg(inst):
+    """Server meta "event_discord": {"on"} (off unless the owner turned it on)."""
+    s = inst.meta.get("event_discord")
+    return {"on": isinstance(s, dict) and s.get("on") is True}
+
+
+def dc_entries(inst):
+    """Server meta "dc_events", only well-formed entries."""
+    v = inst.meta.get("dc_events")
+    out = {}
+    for k, x in (v.items() if isinstance(v, dict) else []):
+        if re.fullmatch(r"[a-z0-9]{1,12}", str(k)) and isinstance(x, dict) and isinstance(x.get("st"), int) \
+                and re.fullmatch(r"\d{1,22}", str(x.get("eid") or "")) and re.fullmatch(r"\d{1,22}", str(x.get("gid") or "")) \
+                and x.get("state") in ("sched", "active", "done", "gone"):
+            out[k] = dict(x)
+    return out
+
+
+def discord_interested_count(inst, eid, st):
+    """How many clicked Interested on the Discord event of this occurrence (0 while Discord's Events list is off)."""
+    if not discord_events_cfg(inst)["on"]:
+        return 0
+    x = dc_entries(inst).get(str(eid))
+    n = x.get("n") if x and x["st"] == st and x["state"] in ("sched", "active") else 0
+    return n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 10 ** 6 else 0
+
+
+def dc_iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))
+
+
+def dc_time(s):
+    """The unix time of an ISO 8601 time as Discord sends it ("2026-12-08T18:00:00+00:00", also with fractions of a
+    second or a Z), or None."""
+    m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?", str(s or ""))
+    if not m:
+        return None
+    try:
+        t = calendar.timegm(tuple(int(x) for x in m.groups()[:6]) + (0, 0, 0))
+    except (ValueError, OverflowError):
+        return None
+    z = m.group(7)
+    if z and z != "Z":
+        d = z[1:].replace(":", "")
+        t -= (-1 if z[0] == "-" else 1) * (int(d[:2]) * 3600 + int(d[2:]) * 60)
+    return t
+
+
+def dc_plain(s):
+    """Text for the description of a Discord event, which the whole Discord sees under the bot's name: no masked
+    links like [free credits](https://phishing.example) that hide where they go. Only the brackets (and the
+    backslash) are escaped, so a map name like west_coast_usa reads the same wherever Discord shows the text as it
+    is."""
+    return re.sub(r"([\\\[\]])", r"\\\1", clean_msg(s))
+
+
+def dc_orphans():
+    """Discord events of servers that were deleted since (state "dc_orphans": [{"gid", "eid", "state", "t"}], the
+    ids of the guild and of the bot's own events, never a person). The events worker removes them from Discord."""
+    v = APP.state.get("dc_orphans") if APP else None
+    return [x for x in (v if isinstance(v, list) else [])
+            if isinstance(x, dict) and re.fullmatch(r"\d{1,22}", str(x.get("gid") or ""))
+            and re.fullmatch(r"[1-9]\d{0,21}", str(x.get("eid") or "")) and x.get("state") in ("sched", "active")
+            and isinstance(x.get("t"), int) and not isinstance(x.get("t"), bool)]
+
+
+def dc_event_body(inst, e, st):
+    """The Discord scheduled event for one start of a planned event. Never the server's address (the whole Discord
+    sees it); the server's name without BeamMP colour codes."""
+    prev = getattr(_TL, "inst", None)
+    use_server(inst.id)
+    try:
+        srv = server_name() or inst.name
+    finally:
+        _TL.inst = prev
+    srv = clean_msg(srv) or "BeamMP server"
+    name = clean_msg(e.get("name")) or "Event"
+    if len(INSTANCES) > 1:
+        name = "%s - %s" % (name, clean_msg(inst.name))
+    su = signup_cfg(inst)
+    lines = []
+    if e.get("text"):
+        lines.append(dc_plain(e["text"]))
+    lines.append("Map: %s." % (dc_plain(e.get("map")) or "-"))
+    steps = []
+    for s in sorted((s for s in e.get("steps") or [] if isinstance(s, dict) and s.get("do") in EVENT_STEPS),
+                    key=lambda s: s.get("after") or 0):
+        after = s.get("after") if isinstance(s.get("after"), int) else 0
+        if s["do"] == "race":
+            steps.append("race on %s at +%d min" % (dc_plain(s.get("track")), after))
+        else:
+            steps.append("%s at +%d min" % (DC_STEP_LABEL[s["do"]], after))
+    if steps:
+        lines.append("Then: %s." % ", ".join(steps))
+    lines.append("Join in BeamMP: find \"%s\" in the server list." % dc_plain(srv[:200]))
+    if su["on"] and su["interested"]:
+        lines.append("Click Interested to get a ping here when it starts.")
+    if su["on"]:
+        lines.append("In the game: type /event join to sign up.")
+    return {"name": name[:100], "privacy_level": 2, "entity_type": 3,
+            "scheduled_start_time": dc_iso(st), "scheduled_end_time": dc_iso(st + int(e.get("minutes") or 60) * 60),
+            "entity_metadata": {"location": ("BeamMP: %s" % srv[:90])[:100]},
+            "description": "\n".join(lines)[:1000]}
+
+
+def dc_hash(body):
+    return hashlib.sha1(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def discord_events_view(inst):
+    """For the Events card: {"on", "state": "ok" | "perm" | "error" | "botoff", "note"} (+ "err" with "error"). No ids."""
+    on = discord_events_cfg(inst)["on"]
+    bot = getattr(APP, "bot", None) if APP else None
+    s = APP.settings if APP else {}
+    if not bot or not (s.get("discord_bot") and APP.secrets.has("DISCORD_BOT_TOKEN") and s.get("discord_bot_guild")) \
+            or bot.state != "online":
+        return {"on": on, "state": "botoff", "note": "Discord events are paused while the bot is off."}
+    if bot.ev_state == "perm":
+        return {"on": on, "state": "perm", "note": DC_PERM_NOTE}
+    if bot.ev_state == "full":
+        return {"on": on, "state": "error", "note": DC_FULL_NOTE}
+    if bot.ev_state == "error":
+        err = str(bot.ev_err or "error")[:160]       # "err": the error alone, for the card's own sentence
+        return {"on": on, "state": "error", "err": err,
+                "note": "Discord events couldn't be updated: %s. Trying again in a few minutes." % err}
+    return {"on": on, "state": "ok", "note": "Up to date."}
+
+
 class DiscordBot:
     def __init__(self, app):
         self.app = app
@@ -10070,6 +13659,21 @@ class DiscordBot:
         self.busy = set()
         self.roles = {}               # guild id -> [{id, name}] (for "Discord members only")
         self.links_checked = 0
+        # Discord's Events list (1.20): the worker thread and what it keeps in memory only
+        self.user_id = ""
+        self.ev_wake = threading.Event()
+        self._ev_started = False
+        self.ev_state, self.ev_err = "", ""     # "" / "ok" / "perm" / "full" / "error"
+        self.ev_wait_until = 0.0              # rate limited (429) until then
+        self.ev_perm_retry = 0.0              # missing permission: next try (or right after Save events)
+        self.ev_list_at = 0.0                 # last read of the guild's event list
+        self.ev_uids = {}                     # (server id, event id, start) -> [Discord user id] who clicked Interested
+        self.ev_fetch = {}                    # (server id, event id, start) -> (count at the last users read, when)
+        self.ev_seen = {}                     # (server id, event id, start) -> when the worker last checked that list
+        self._ev_mine = None                  # this pass's list read: {(name, start): [ids of the bot's own events]}
+        self._ev_dead = set()                 # ids this pass deleted (still in that list read)
+        self.ev_400 = {}                      # (server id, event id) -> 400 replies in a row
+        self._ev_budget = {"w": 0, "u": 0}
 
     def info(self):
         s = self.app.settings
@@ -10082,8 +13686,9 @@ class DiscordBot:
                 "status_msg": bool(s.get("discord_status_msg")), "bridge": bool(s.get("discord_bridge")),
                 "bridge_server": s.get("discord_bridge_server") or "main", "has_webhook": bool(webhook_parts()[0]),
                 "servers": [{"id": i.id, "name": i.name} for i in sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))],
-                "invite": ("https://discord.com/oauth2/authorize?client_id=%s&scope=bot%%20applications.commands&permissions=68608"
-                           % self.app_id) if self.app_id else None}
+                "events_perm": {"ok": "ok", "perm": "missing"}.get(self.ev_state, "unknown"),
+                "invite": ("https://discord.com/oauth2/authorize?client_id=%s&scope=bot%%20applications.commands&permissions=%d"
+                           % (self.app_id, INVITE_PERMS)) if self.app_id else None}
 
     def reconnect(self):
         ws, self.ws = self.ws, None
@@ -10093,6 +13698,9 @@ class DiscordBot:
 
     # ---------- connection loop
     def run(self):
+        if not self._ev_started:              # Discord's Events list: its own thread (HTTP calls must not hold up beat())
+            self._ev_started = True
+            threading.Thread(target=self.events_loop, daemon=True).start()
         backoff = 5
         while True:
             token = self.app.secrets.get("DISCORD_BOT_TOKEN")
@@ -10180,6 +13788,7 @@ class DiscordBot:
                 self.app_id = str(d.get("application", {}).get("id") or "")
                 u = d.get("user") or {}
                 self.user = u.get("username")
+                self.user_id = str(u.get("id") or "")
                 with LOCK:
                     self.guilds = {str(g["id"]): self.guilds.get(str(g["id"]), "Discord server " + str(g["id"]))
                                    for g in d.get("guilds", [])}
@@ -10273,7 +13882,9 @@ class DiscordBot:
                           "choices": [{"name": "lap times", "value": "laps"}, {"name": "drift", "value": "drift"},
                                       {"name": "championship", "value": "champ"}, {"name": "most played", "value": "time"},
                                       {"name": "speed traps", "value": "traps"}, {"name": "cops and robbers", "value": "cnr"},
-                                      {"name": "party games", "value": "party"}]}] + opts},
+                                      {"name": "party games", "value": "party"}]},
+                         {"type": 3, "name": "class", "description": "Car class for lap times (like street or sport)",
+                          "required": False, "max_length": 12}] + opts},
             {"name": "results", "description": "The results of the latest race, cops and robbers or party game", "type": 1,
              "contexts": [0], "options": opts},
             {"name": "join", "description": "Open the server so you can join (it closes again once nobody plays)", "type": 1,
@@ -10285,7 +13896,7 @@ class DiscordBot:
              "contexts": [0], "options": [{"type": 3, "name": "code", "description": "The 6-letter code from the game",
                                            "required": True, "min_length": 6, "max_length": 6}]},
             {"name": "unlink", "description": "Unlink your BeamMP name from your Discord account", "type": 1, "contexts": [0]},
-        ] if any(dgate_cfg(i)["on"] for i in insts) else [])
+        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) else [])   # event sign-up pings linked names too
 
     def sync_commands(self, token):
         if not self.app_id:
@@ -10348,7 +13959,9 @@ class DiscordBot:
                 with LOCK:
                     inst = INSTANCES.get(str(opts.get("server") or "main")) or INSTANCES["main"]
                 discord_api("POST", cb, body={"type": 5})
-                return discord_api("PATCH", edit, body={"embeds": [discord_leaderboard_embed(inst, str(opts.get("what") or "laps"))],
+                what = str(opts.get("what") or "laps")
+                cls = str(opts.get("class") or "").strip().lower()[:12] if what == "laps" else ""
+                return discord_api("PATCH", edit, body={"embeds": [discord_leaderboard_embed(inst, what, cls)],
                                                         "allowed_mentions": {"parse": []}})
             if name == "results":
                 with LOCK:
@@ -10449,15 +14062,24 @@ class DiscordBot:
             return "❌ That code isn't known (or is older than 30 minutes). Try to join the server again for a new one."
         with LOCK:
             links = dlinks()
+            old = links.get(name.lower())
+            if old and old.get("uid") != uid and lua_lower(old.get("name") or "") != lua_lower(name):
+                # Python's lower() made two names one key that the game keeps apart ("ΟΔΟΣ" and "οδος"): never
+                # take the other player's link (and with event sign-up, their pings) away from them
+                return ("❌ **%s** can't be linked: it looks like a name that is already linked. Ask the server's team."
+                        % discord_escape(name))
             for k in [k for k, v in links.items() if v.get("uid") == uid and k != name.lower()]:
                 links.pop(k)                                   # one BeamMP name per Discord account
             links[name.lower()] = {"name": name, "uid": uid, "user": clean_player_name(user), "t": now(),
                                    "member": True, "roles": [str(r) for r in roles][:100], "checked": now()}
             write_json(DLINKS_FILE, links)
         write_dgate_all(links)
+        write_signup_all(links)
         activity(user, "Linked BeamMP name %s" % name, "discord")
         with LOCK:
             insts = [i for i in INSTANCES.values() if dgate_cfg(i)["on"]]
+        if not insts:                  # linked only for event sign-up (no server has "Discord members only" on)
+            return "✅ Linked **%s** to your Discord. You'll get a ping for the events you sign up for." % discord_escape(name)
         miss = [i.name for i in insts if not dgate_allowed(links[name.lower()], dgate_cfg(i))]
         if insts and len(miss) == len(insts):
             return ("🔗 Linked **%s** to your Discord. You don't have the role this server needs yet, so you can't join - "
@@ -10471,6 +14093,7 @@ class DiscordBot:
             links = {k: v for k, v in links.items() if v.get("uid") != uid}
             write_json(DLINKS_FILE, links)
         write_dgate_all(links)
+        write_signup_all(links)
         return ("Unlinked **%s**." % discord_escape(", ".join(gone))) if gone else "Your Discord isn't linked to a BeamMP name."
 
     def recheck_links(self, token):
@@ -10501,6 +14124,383 @@ class DiscordBot:
         if changed:
             write_dgate_all()
 
+    # ---------- Discord's Events list (1.20)
+    def interested(self, sid, eid, st, fresh=0):
+        """The Discord user ids who clicked Interested on this occurrence's Discord event (memory only). fresh
+        (seconds, for pings): only a list the worker checked that recently counts. While the worker isn't running
+        its passes (bot off, missing permission, rate limited, an error wait) the list in memory gets old, and
+        someone who un-clicked Interested since would still be mentioned."""
+        key = (sid, str(eid), int(st))
+        with LOCK:
+            if fresh and time.time() - self.ev_seen.get(key, 0) > fresh:
+                return []
+            return list(self.ev_uids.get(key) or [])
+
+    def ev_orphan(self, inst):
+        """A server was deleted: its events in Discord's Events list are handed to the worker, which removes them
+        (nothing else would: the worker only looks at the servers that exist). Kept in the dashboard's state file,
+        so a restart or a bot that is off right now doesn't lose them."""
+        t = now()
+        new = [{"gid": x["gid"], "eid": x["eid"], "state": x["state"], "t": t} for x in dc_entries(inst).values()
+               if x["state"] in ("sched", "active") and x["eid"] != "0"]
+        if not new:
+            return
+        with LOCK:
+            self.app.state["dc_orphans"] = (dc_orphans() + new)[-60:]
+        self.app.save_state()
+        self.ev_wake.set()
+
+    def ev_orphans(self, orphans):
+        """Removes the Discord events of deleted servers: a planned one is deleted, a running one is ended. Best
+        effort: one Discord refuses (or doesn't know any more) is forgotten; one that couldn't be sent stays for
+        the next pass, for a week at most."""
+        t = now()
+        for x in orphans:
+            if t - x["t"] <= DC_ORPHAN_KEEP:
+                path = "/guilds/%s/scheduled-events/%s" % (x["gid"], x["eid"])
+                try:
+                    if x["state"] == "sched":
+                        self.dc_try("DELETE", path)
+                    else:
+                        self.dc_try("PATCH", path, {"status": 3})
+                except DcError:
+                    pass
+            with LOCK:
+                left = [y for y in dc_orphans() if (y["gid"], y["eid"]) != (x["gid"], x["eid"])]
+                if left:
+                    self.app.state["dc_orphans"] = left
+                else:
+                    self.app.state.pop("dc_orphans", None)
+            self.app.save_state()
+
+    def ev_adopt(self, name, st):
+        """The id of a Discord event this bot made for this name and start that no server keeps track of, or None.
+        That is a create whose reply was lost (a timeout, a 502): Discord has the event, the dashboard doesn't know
+        its id, and a second create would show the event twice. Only in a pass that read the guild's list."""
+        ids = (self._ev_mine or {}).get((name, st))
+        if not ids:
+            return None
+        with LOCK:
+            used = {x["eid"] for i in INSTANCES.values() for x in dc_entries(i).values()}
+        while ids:
+            i = ids.pop(0)                            # never handed out twice in one pass
+            if i not in used and i not in self._ev_dead:
+                return i
+        return None
+
+    def events_loop(self):
+        """Every 30 s (sooner after Save events or a Discord bot setting): bring Discord's Events list in line."""
+        while True:
+            try:
+                self.events_pass()
+            except Exception as e:
+                sys.stderr.write("discord events: %s\n" % short_err(e))
+            self.ev_wake.wait(30)
+            self.ev_wake.clear()
+
+    def dc_call(self, method, path, body=None, kind="w"):
+        """One Discord REST call of the events worker, with the bot token, within this pass's budget (kind "w":
+        writes, "l": the event list, "u": Interested users). 429: the pass ends and the worker waits what Discord
+        asks (at most 5 minutes). Other HTTP errors: DcError."""
+        if self._ev_budget.get(kind, 0) <= 0:
+            raise DcStop()
+        self._ev_budget[kind] -= 1
+        if method == "DELETE":
+            self._ev_dead.add(path.rsplit("/", 1)[-1])
+        try:
+            return discord_api(method, path, self.app.secrets.get("DISCORD_BOT_TOKEN"), body)
+        except urllib.error.HTTPError as e:
+            try:
+                j = json.loads(e.read(65536) or b"{}")
+            except (ValueError, OSError):
+                j = {}
+            j = j if isinstance(j, dict) else {}
+            if e.code == 429:
+                try:
+                    ra = float(j.get("retry_after") or 5)
+                except (TypeError, ValueError):
+                    ra = 5.0
+                self.ev_wait_until = time.time() + min(max(ra, 1.0), 300.0)
+                raise DcStop()
+            code = j.get("code")
+            raise DcError(e.code, code if isinstance(code, int) and not isinstance(code, bool) else 0, j.get("message"))
+
+    def dc_try(self, method, path, body=None, kind="w"):
+        """dc_call that hands back a 404 (deleted by hand in Discord) or a plain 400 instead of raising it:
+        (True, reply) or (False, DcError). A missing permission, a full Discord and anything else still raise."""
+        try:
+            return True, self.dc_call(method, path, body, kind)
+        except DcError as e:
+            if e.status == 404 or (e.status == 400 and "maximum" not in e.msg.lower()):
+                return False, e
+            raise
+
+    def events_pass(self):
+        s = self.app.settings
+        gid = str(s.get("discord_bot_guild") or "")
+        if self.state != "online" or not re.fullmatch(r"\d{15,22}", gid) or not s.get("discord_bot") \
+                or not self.app.secrets.has("DISCORD_BOT_TOKEN"):
+            return                                    # bot off: nothing is sent, the entries stay
+        if time.time() < self.ev_wait_until or (self.ev_state == "perm" and time.time() < self.ev_perm_retry):
+            return
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        live = [i for i in insts if discord_events_cfg(i)["on"]]
+        work = [i for i in insts if discord_events_cfg(i)["on"] or i.meta.get("dc_events")]
+        with LOCK:                                    # Interested lists of servers that turned it off are forgotten
+            for d in (self.ev_uids, self.ev_fetch, self.ev_seen):
+                for k in [k for k in d if k[0] not in {i.id for i in live}]:
+                    d.pop(k, None)
+        orphans = dc_orphans()                        # Discord events of servers that were deleted
+        if not work and not orphans:
+            return
+        self._ev_budget = {"w": 10, "l": 1, "u": 5}
+        self._ev_mine, self._ev_dead = None, set()
+        prev = getattr(_TL, "inst", None)
+        try:
+            listed = None
+            if live and time.time() - self.ev_list_at >= DC_LIST_EVERY:
+                r = self.dc_call("GET", "/guilds/%s/scheduled-events?with_user_count=true" % gid, kind="l")
+                self.ev_list_at = time.time()
+                listed, mine = {}, {}
+                for x in r if isinstance(r, list) else []:
+                    if isinstance(x, dict) and x.get("id"):
+                        n = x.get("user_count")
+                        listed[str(x["id"])] = n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+                        # the bot's own planned events, for a create whose reply was lost (ev_adopt)
+                        st = dc_time(x.get("scheduled_start_time"))
+                        if self.user_id and str(x.get("creator_id") or "") == self.user_id and x.get("status") == 1 and st:
+                            mine.setdefault((str(x.get("name") or ""), st), []).append(str(x["id"]))
+                self._ev_mine = mine
+            for inst in work:
+                use_server(inst.id)
+                self.ev_server(inst, gid, listed)
+            self.ev_orphans(orphans)
+        except DcStop:
+            return
+        except DcError as e:
+            if e.status == 403 and e.code in (50013, 50001):
+                self.ev_state, self.ev_perm_retry = "perm", time.time() + DC_PERM_RETRY
+            elif e.status == 400 and "maximum" in e.msg.lower():
+                self.ev_state, self.ev_wait_until = "full", time.time() + 300
+            else:
+                self.ev_state, self.ev_err, self.ev_wait_until = "error", str(e), time.time() + 300
+            return
+        except (OSError, ValueError) as e:
+            self.ev_state, self.ev_err, self.ev_wait_until = "error", short_err(e), time.time() + 300
+            return
+        finally:
+            _TL.inst = prev
+        self.ev_state, self.ev_err = "ok", ""
+
+    def ev_bad400(self, sid, eid):
+        k = (sid, eid)
+        self.ev_400[k] = self.ev_400.get(k, 0) + 1
+        if self.ev_400[k] < 2:
+            return False
+        self.ev_400.pop(k, None)                      # twice in a row: give up on this start (no endless retries);
+        return True                                   # the next start begins counting again
+
+    def ev_server(self, inst, gid, listed):
+        """One server: at most one Discord event per planned event, for its next start (see the table in the
+        1.20 design, 9.3). Writes meta "dc_events" right after every change, so a crash never loses an event id."""
+        t = now()
+        on = discord_events_cfg(inst)["on"]
+        su = signup_cfg(inst)
+        ents = dc_entries(inst)
+        evs = {str(e["id"]): e for e in events_cfg(inst) if re.fullmatch(r"[a-z0-9]{1,12}", str(e.get("id") or ""))}
+        act = inst.meta.get("event_active")
+        run_id = run_st = None
+        run_end = 0
+        if isinstance(act, dict) and isinstance(act.get("st"), int) and t < (act.get("end") or 0):
+            run_id, run_st, run_end = str(act.get("id")), act["st"], int(act.get("end") or 0)
+        base = "/guilds/%s/scheduled-events" % gid
+        saved = [json.dumps(ents, sort_keys=True)]
+
+        def save():
+            cur = json.dumps(ents, sort_keys=True)
+            if cur != saved[0]:
+                saved[0] = cur
+                set_server_meta(inst.id, dc_events=dict(ents) or None)
+
+        if listed is not None and on:                 # Interested counts, and ours someone deleted by hand in Discord
+            for x in ents.values():
+                if x["gid"] == gid and x["state"] in ("sched", "active"):
+                    if x["eid"] not in listed:
+                        x["state"] = "gone"
+                    else:
+                        x["n"] = listed[x["eid"]]
+            save()
+        for eid in sorted(set(ents) | set(evs)):
+            ent, e = ents.get(eid), evs.get(eid)
+            if ent and ent["gid"] != gid:             # the bot answers in another Discord now: best effort there
+                if ent["state"] in ("sched", "active"):
+                    try:
+                        self.dc_call("DELETE", "/guilds/%s/scheduled-events/%s" % (ent["gid"], ent["eid"]))
+                    except DcError:
+                        pass
+                ents.pop(eid)
+                save()
+                ent = None
+            if not on:                                # switched off: remove ours once, then forget them
+                if ent:
+                    path = "%s/%s" % (base, ent["eid"])
+                    if ent["state"] == "sched":
+                        self.dc_try("DELETE", path)
+                    elif ent["state"] == "active":
+                        self.dc_try("PATCH", path, {"status": 3})
+                    ents.pop(eid)
+                    save()
+                continue
+            want = None
+            if e and e.get("on", True) and e.get("discord") is not False:
+                try:
+                    st = event_next_start(e, t)
+                except (KeyError, ValueError, TypeError, OverflowError):
+                    st = None
+                if st and st - t <= DC_EVENT_AHEAD:
+                    want = st
+            if ent and ent["state"] == "active":
+                if run_id == eid and run_st == ent["st"]:
+                    continue
+                self.dc_try("PATCH", "%s/%s" % (base, ent["eid"]), {"status": 3})
+                ent["state"] = "done"                 # a 400 (Discord ended it itself) or 404: done all the same
+                save()
+            elif ent and ent["state"] == "sched":
+                path = "%s/%s" % (base, ent["eid"])
+                if run_id == eid and (run_st == ent["st"] or ent["st"] < run_end):
+                    # the second case: the time was changed less than 2 minutes before the start, too late to tell
+                    # Discord (it refuses a start in the past). The Discord event still shows the old time, but it
+                    # is this start's event (the next start of an event is always after this one's end): it goes
+                    # live now instead of being deleted as "missed" at its old end.
+                    ok, r = self.dc_try("PATCH", path, {"status": 2})
+                    ent["state"] = "active" if ok else ("gone" if r.status == 404 else "done")
+                    if ent["st"] != run_st:
+                        ent.update(st=run_st, en=run_end)
+                    save()
+                    continue
+                skip = set(x for x in (e.get("skip") or []) if isinstance(x, str)) if e else set()
+                if not want or occ_date(ent["st"]) in skip:
+                    self.dc_try("DELETE", path)       # deleted, paused, hidden from Discord, or skipped once
+                    ents.pop(eid)
+                    save()
+                    ent = None
+                elif ent["st"] <= t:
+                    if t < int(ent.get("en") or ent["st"]):
+                        continue                      # its start passed and it didn't start (yet): wait for its end
+                    self.dc_try("DELETE", path)       # missed (overlap, nobody around, dashboard down)
+                    ent["state"] = "done"
+                    save()
+                else:
+                    if want - t >= DC_EVENT_SOON:
+                        body = dc_event_body(inst, e, want)
+                        h = dc_hash(body)
+                        if h != ent.get("h") or want != ent["st"]:
+                            ok, r = self.dc_try("PATCH", path, {k: v for k, v in body.items()
+                                                                 if k not in ("privacy_level", "entity_type")})
+                            if ok:
+                                self.ev_400.pop((inst.id, eid), None)
+                                ent.update(st=want, en=want + int(e.get("minutes") or 60) * 60, h=h)
+                            elif r.status == 404 or self.ev_bad400(inst.id, eid):
+                                ent.update(state="gone", st=want)
+                            save()
+                    continue
+            if ent and ent["state"] in ("done", "gone"):
+                if not e:
+                    ents.pop(eid)                     # the event was deleted: nothing more to remember
+                    save()
+                    continue
+                if ent["st"] == want:
+                    continue                          # never a second Discord event for one start
+            if not want or want - t < DC_EVENT_SOON:
+                continue
+            body = dc_event_body(inst, e, want)
+            en = want + int(e.get("minutes") or 60) * 60
+            twin = self.ev_adopt(body["name"], want)
+            if twin:                                  # made on an earlier pass, but its reply never arrived
+                ents[eid] = {"gid": gid, "eid": twin, "st": want, "en": en, "h": "", "state": "sched",
+                             "n": listed.get(twin, 0) if listed else 0, "seen": int(time.time())}
+                save()
+                continue                              # h "": the next pass sends the fields as they are now
+            try:
+                ok, r = self.dc_try("POST", base, body)
+            except DcStop:
+                raise                                 # not sent (out of budget) or refused (rate limited)
+            except Exception:
+                self.ev_list_at = 0                   # it may have reached Discord all the same: the next pass
+                raise                                 # reads the list first, and takes over what it finds there
+            if ok and isinstance(r, dict) and re.fullmatch(r"\d{1,22}", str(r.get("id") or "")):
+                self.ev_400.pop((inst.id, eid), None)
+                ents[eid] = {"gid": gid, "eid": str(r["id"]), "st": want, "en": en, "h": dc_hash(body), "state": "sched",
+                             "n": 0, "seen": int(time.time())}
+                save()
+            elif ok:
+                self.ev_list_at = 0                   # a reply without an id: look at the list before the next create
+            elif not ok and (r.status == 404 or self.ev_bad400(inst.id, eid)):
+                ents[eid] = {"gid": gid, "eid": "0", "st": want, "en": en, "h": "", "state": "gone", "n": 0,
+                             "seen": int(time.time())}
+                save()
+        # who clicked Interested: only while the owner wants them pinged too (default off: no users call at all)
+        keep = set()
+        if on and su["on"] and su["interested"]:
+            # soonest start first: when this pass's users budget runs out, the ping that comes next gets it
+            for eid, x in sorted(ents.items(), key=lambda kv: (kv[1]["st"], kv[0])):
+                if x["gid"] == gid and x["state"] in ("sched", "active"):
+                    keep.add((inst.id, eid, x["st"]))
+                    self.ev_users(inst, base, eid, x, su, t)
+            save()
+        with LOCK:
+            for d in (self.ev_uids, self.ev_fetch, self.ev_seen):
+                for k in [k for k in d if k[0] == inst.id and k not in keep]:
+                    d.pop(k, None)
+
+    def ev_users(self, inst, base, eid, x, su, t):
+        """Reads who clicked Interested when the count changed, or close to the start or the reminder (at most once
+        a minute then). Bots are left out. Kept in memory only."""
+        key = (inst.id, eid, x["st"])
+        n = x.get("n") if isinstance(x.get("n"), int) else 0
+        with LOCK:
+            last = self.ev_fetch.get(key)
+        if n <= 0:
+            with LOCK:
+                self.ev_uids[key], self.ev_fetch[key], self.ev_seen[key] = [], (0, time.time()), time.time()
+            return
+        near = -60 <= x["st"] - t <= 300 or (x["state"] == "active" and t - x["st"] <= 600) \
+            or (su["remind"] and -60 <= x["st"] - su["remind"] * 60 - t <= 300)
+        if last and last[0] == n and not (near and time.time() - last[1] > 60):
+            with LOCK:
+                self.ev_seen[key] = time.time()       # looked at: the count is the same, the list stands
+            return
+        uids, after = [], ""
+        for _ in range(5):
+            try:
+                ok, r = self.dc_try("GET", "%s/%s/users?limit=100%s" % (base, x["eid"], ("&after=" + after) if after else ""),
+                                    kind="u")
+            except DcStop:
+                if time.time() < self.ev_wait_until:
+                    raise                             # rate limited: this pass ends
+                return                                # this pass's users budget is spent: the old list stays, the
+                                                      # other events and servers still get their turn
+
+            if not ok:
+                if r.status == 404:
+                    x["state"] = "gone"
+                return
+            r = r if isinstance(r, list) else []
+            for it in r:
+                u = (it.get("user") if isinstance(it, dict) else None) or {}
+                uid = str(u.get("id") or "") if isinstance(u, dict) else ""
+                if isinstance(u, dict) and u.get("bot") is not True and SIGNUP_UID_RE.fullmatch(uid) and uid not in uids:
+                    uids.append(uid)
+            if len(r) < 100:
+                break
+            last_u = (r[-1].get("user") if isinstance(r[-1], dict) else None) or {}
+            after = str(last_u.get("id") or "") if isinstance(last_u, dict) else ""
+            if not re.fullmatch(r"\d{1,22}", after):
+                break
+        with LOCK:
+            self.ev_uids[key], self.ev_fetch[key], self.ev_seen[key] = uids[:500], (n, time.time()), time.time()
+
     def do_join(self, inst, who):
         """/join: anyone in the Discord server can open the port for a while ("Only when needed" mode)."""
         app = self.app
@@ -10509,7 +14509,7 @@ class DiscordBot:
         where = "BeamMP -> **Direct Connect** -> IP `%s` port `%s`" % (host, port)
         if inst.server.status().get("state") not in ("running", "starting"):
             return "😴 **%s** isn't running right now. Someone with Manage Server can /start it." % discord_escape(inst.name)
-        if via_relay or not app.settings.get("upnp_on") or app.settings.get("upnp_mode") != "needed":
+        if via_relay or not app.settings.get("upnp_on") or app.settings.get("upnp_mode") != "needed" or CONTAINER:
             return "✅ You can join right away: " + where
         last = getattr(self, "_join_t", 0)
         if now() - last < 20:
@@ -10556,7 +14556,7 @@ class DiscordBot:
             return "⏳ %s is already being started or stopped - try again in a minute." % label
         st = inst.server.status()["state"]
         if what == "start":
-            if not inst.meta.get("reviewed"):
+            if not first_look_done(inst):
                 return ("⚠️ %s has never been started. Open the dashboard once, check its settings and press Start there "
                         "- after that you can start it from Discord." % label)
             if st == "running":
@@ -10595,16 +14595,20 @@ USERS_FILE = os.path.join(DATA_DIR, "users.json")
 ROLES = {"viewer": 0, "moderator": 1, "admin": 2, "owner": 3}
 USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
-MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate"}         # what players wrote: not for read-only viewers
+MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles",
+           "/api/events/signups"}         # what players wrote: not for read-only viewers
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
-             "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note"}
+             "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide",
+             "/api/events/signups/remove"}
 VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/api/logs/explain", "/api/devices",
                 "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/2fa/disable",
                 "/api/me/discord/link", "/api/me/discord/unlink"}
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
-               "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall"}
+               "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall", "/api/profiles",
+               "/api/migrate", "/api/migrate/upload"}
+OWNER_GET = {"/api/migrate"}         # owner-only pages (import a BeamMP server): never grantable to another role
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
 
@@ -10640,6 +14644,8 @@ def api_handler_name(method, path):
 
 def required_role(method, path):
     if method in ("GET", "HEAD"):
+        if path in OWNER_GET:
+            return "owner"
         return "admin" if path in ADMIN_GET else "moderator" if path in MOD_GET else "viewer"
     if path in OWNER_WRITE:
         return "owner"
@@ -10726,7 +14732,7 @@ PERM_IDS = [g[0] for g in PERM_GROUPS]
 _PG_EXACT = {
     "/api/players/act": "players", "/api/players/clear": "players", "/api/bans/add": "players", "/api/bans/remove": "players",
     "/api/allowlist": "players", "/api/discordgate": "players", "/api/discordgate/unlink": "players", "/api/chat": "players", "/api/reports": "players", "/api/reports/close": "players",
-    "/api/players/profile": "players", "/api/players/note": "players", "/api/laps": "config",
+    "/api/players/profile": "players", "/api/players/note": "players", "/api/laps": "config", "/api/laps/classes": "config",
     "/api/games": "config", "/api/recap": "config", "/api/overlay": "config",
     "/api/server/action": "server", "/api/maintenance": "server", "/api/restarts": "server",
     "/api/map": "map", "/api/rotation": "map", "/api/mapvote": "map", "/api/events": "map", "/api/events/stop": "map",
@@ -10735,6 +14741,10 @@ _PG_EXACT = {
     "/api/template": "config", "/api/tools": "config", "/api/vehicles": "config", "/api/vehicles/preset": "config",
     "/api/vehicles/block": "config", "/api/moderation": "config", "/api/messages": "config", "/api/timed": "config",
     "/api/extras": "config", "/api/joinalerts": "config", "/api/invite": "config", "/api/resources": "config",
+    "/api/money": "config", "/api/money/op": "config", "/api/money/players": "players",
+    "/api/challenges": "config", "/api/challenges/reset": "config",
+    "/api/profiles": "players", "/api/profiles/hide": "players",
+    "/api/events/signups": "players", "/api/events/signups/remove": "players",
 }
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
@@ -11174,7 +15184,7 @@ def device_login(tok, ip):
         if user.lower() != "owner":
             u = find_user(user)
             local = not ip_is_remote(ip)
-            if not u or u.get("disabled") or (not local and not (u.get("remote") and u.get("totp"))):
+            if not u or u.get("disabled") or (not local and not (user_remote_ok(u) and u.get("totp"))):
                 return None
             user, role = u["name"], u["role"]
         t = now()
@@ -11212,11 +15222,18 @@ ACTION_LABELS = {
     "/api/power/sleep": "Put the computer to sleep", "/api/power/wol": "Turned on Wake-on-LAN", "/api/servers/create": "Created a server",
     "/api/servers/delete": "Deleted a server", "/api/servers/limits": "Changed server limits", "/api/users": "Users: {action} {name}",
     "/api/2fa/confirm": "Turned on two-step login", "/api/2fa/disable": "Turned off two-step login",
-    "/api/timed": "Changed timed announcements", "/api/tools": "Changed the in-game tools (/tp, /repair)", "/api/vehicles": "Changed the vehicle rules", "/api/vehicles/preset": "Vehicle rules preset: {preset}", "/api/vehicles/block": "Blocked/allowed vehicle {jbm}", "/api/plugins/install": "Installed a server plugin", "/api/plugins/toggle": "Turned a server plugin on/off: {id}", "/api/plugins/remove": "Removed the server plugin {id}", "/api/modpack/code": "Installed mods from a mod pack code", "/api/mods/light": "Light mode for map mods: {on}", "/api/maintenance": "Maintenance mode {state}", "/api/preset": "Applied the preset {preset}", "/api/servers/clone": "Cloned a server",
+    "/api/timed": "Changed timed announcements", "/api/tools": "Changed the in-game tools (/tp, /repair)", "/api/vehicles": "Changed the vehicle rules", "/api/vehicles/preset": "Vehicle rules preset: {preset}", "/api/vehicles/block": "Blocked/allowed vehicle {jbm}", "/api/plugins/install": "Installed a server plugin", "/api/plugins/toggle": "Turned a server plugin on/off: {id}", "/api/plugins/remove": "Removed the server plugin {id}", "/api/modpack/code": "Installed mods from a mod pack code",
+    "/api/mods/packs/add": "Added mods from the ready-made pack {name}", "/api/mods/packs/cancel": "Stopped adding mods", "/api/mods/light": "Light mode for map mods: {on}", "/api/maintenance": "Maintenance mode {state}", "/api/preset": "Applied the preset {preset}", "/api/servers/clone": "Cloned a server",
     "/api/config/restore": "Restored an older config", "/api/statuspage": "Changed the status page", "/api/joinalerts": "Changed join alerts",
-    "/api/laps": "Lap times: {action}", "/api/players/note": "Wrote a note about {name}",
+    "/api/laps": "Lap times: {action}", "/api/laps/classes": "Car classes: {action}", "/api/players/note": "Wrote a note about {name}",
     "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap", "/api/overlay": "Changed the stream overlay link",
     "/api/updates/install": "Installed a BeamMP update", "/api/duckdns": "Changed DuckDNS", "/api/integrations": "Changed notification integrations",
+    "/api/money": "Changed money and garage settings", "/api/money/op": "Money and garage: {action} {name}",
+    "/api/challenges": "Changed daily and weekly challenges",
+    "/api/challenges/reset": "Started daily and weekly challenges again from zero",
+    "/api/profiles": "Changed public player pages", "/api/profiles/hide": "Public page of {name}: {state}",
+    "/api/events/signups/remove": "Took a player off an event's sign-up list",
+    "/api/migrate": "Server import: {action}", "/api/migrate/upload": "Uploaded a server to import",
 }
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
@@ -11302,12 +15319,38 @@ class App:
         self.sleeping = False
         self.state = read_json(STATE_FILE, {})
         self.updates = self.state.get("updates", {})
+        modb_hour_load(self.state.get("modb_hour"))     # the hourly cap survives a restart
         self.easy_next = 0             # EasyServer updating itself: the next look (once a minute)
         self.easy_rel_next = 0
         self.easy_empty_since = None   # nobody has been online on any server since
         self.monitor_job = ""          # what the monitor loop is doing right now (see easy_busy)
         with open(os.path.join(HERE, "webui.html"), encoding="utf-8") as f:
             self.page = f.read()
+        if CONTAINER and os.environ.pop("EASY_LOGIN_RESET", "") == "1":
+            self.login_reset()
+        try:
+            migrate_cleanup()          # what an import left behind (no timer: also on every /api/migrate call)
+        except Exception as e:         # noqa: BLE001
+            sys.stderr.write("import cleanup: %s\n" % short_err(e))
+
+    def login_reset(self):
+        """Docker: the supervisor set the owner password again from the panel (EASY_RESET_LOGIN=1) and removed
+        two-step login. Every remembered device and session is logged out too."""
+        forget_devices()
+        with LOCK:
+            self.sessions = {}
+        self.notifier.add("login_failed", "Login was reset from the hosting panel",
+                          "The owner password was set again from the panel, two-step login was removed and every device "
+                          "was logged out. Set up two-step login again now.", "warning")
+
+    def device_locked(self, ip):
+        """The brake for a remembered-device login. Docker: only this address's own lock, not the global
+        'internet logins paused' one - every visitor counts as internet there, so strangers guessing passwords
+        would otherwise keep the owner out. A device token can't be guessed, so this doesn't help a guesser."""
+        if not CONTAINER:
+            return self.is_locked(ip)
+        with LOCK:
+            return self.locked.get(fail_key(ip), 0) > now()
 
     @property
     def server(self):
@@ -11316,6 +15359,7 @@ class App:
     def save_state(self):
         with LOCK:
             self.state["updates"] = self.updates
+            self.state["modb_hour"] = list(MODB_HOUR)
             try:
                 write_json(STATE_FILE, self.state)
             except OSError:
@@ -11607,7 +15651,7 @@ class App:
 
     def upnp_tick(self):
         """Keep the forwards in place: routers forget them after a reboot, and day-long ones need renewing."""
-        if not self.settings.get("upnp_on") or relay_on():
+        if not self.settings.get("upnp_on") or relay_on() or CONTAINER:
             return
         st = getattr(self, "upnp_state", None) or {}
         if self.settings.get("upnp_mode") == "needed":
@@ -11636,7 +15680,7 @@ class App:
         saved = 0
         while True:
             time.sleep(1)
-            if not self.settings.get("guard_on") or relay_on() or on_mac():
+            if not self.settings.get("guard_on") or relay_on() or on_mac() or CONTAINER:
                 if self.guard_applied != ((), ()):
                     self.guard_apply()
                 time.sleep(4)
@@ -11665,13 +15709,16 @@ class App:
 
     def guard_apply(self):
         """Hand the block list to the firewall (Linux root helper / Windows firewall task)."""
-        on = bool(self.settings.get("guard_on")) and not relay_on() and not on_mac()
+        on = bool(self.settings.get("guard_on")) and not relay_on() and not on_mac() and not CONTAINER
         with self.guard_lock:
             ports = tuple(self.guard_ports()) if on else ()
             ips = tuple(self.guard.block_list()) if on else ()
             write_json(GUARD_FILE, self.guard.state())
         key = (ports, ips)
         if key == self.guard_applied:
+            return
+        if CONTAINER:
+            self.guard_applied = key    # no firewall in the Docker version (the host does it)
             return
         if IS_WIN:
             try:
@@ -11701,7 +15748,7 @@ class App:
     def flood_tick(self):
         """Keep the flood rules in place (they're gone after a reboot and must
         follow port changes) and raise an alert when they block a flood."""
-        if IS_WIN:
+        if IS_WIN or CONTAINER:
             return
         with self.flood_lock:      # the monitor and a settings change can call this at the same time
             self._flood_tick()
@@ -12136,7 +16183,7 @@ class App:
         ips = [i for i in tlsgen.local_ips() if i != "127.0.0.1"]
         old_l, old_p = self.state.get("addr_lan"), self.state.get("addr_pub")
         changed = False
-        if ips:
+        if ips and not CONTAINER:      # Docker: that is the container's own bridge address, nobody uses it
             if old_l and old_l not in ips:
                 new = lan_ip()
                 self.notifier.add("network", "This computer's home network address changed",
@@ -12210,12 +16257,21 @@ class App:
                     ups[n]["update"] = False       # don't try again every 10 minutes; the next daily check brings it back
 
     def run_mod_check(self, force):
+        """Check every server's repository mods for updates. None when a check is running already."""
+        if not MODUPD_LOCK.acquire(blocking=False):
+            return None
+        try:
+            return self._run_mod_check(force)
+        finally:
+            MODUPD_LOCK.release()
+
+    def _run_mod_check(self, force):
         with LOCK:
             insts = list(INSTANCES.values())
-        found = {}
+        found, run = {}, {}
         for inst in insts:
             try:
-                ups = mod_updates_for(inst, force)
+                ups = mod_updates_for(inst, force, run)
             except Exception as e:
                 sys.stderr.write("mod updates %s: %s\n" % (inst.id, short_err(e)))
                 continue
@@ -12230,6 +16286,9 @@ class App:
                                   "\n".join("%s: %s -> %s" % (u["title"] or n, u["have"] or "?", u["latest"] or "new version")
                                             for n, u in new[:15]) + "\nUpdate them on the Mods page with one click.", "info")
         self.mod_updates = found
+        self.modupd_halted = bool(run.get("halt"))
+        if run.get("halt"):
+            sys.stderr.write("mod updates: beamng.com asked us to slow down - the check stopped\n")
         self.state["modupd_t"] = now()
         self.save_state()
         return found
@@ -12309,7 +16368,7 @@ class App:
 
     def sleep_tick(self):
         s, t = self.settings, now()
-        why = self.sleep_blockers() if s.get("sleep_on") else "auto-sleep is off"
+        why = self.sleep_blockers() if (s.get("sleep_on") and not CONTAINER) else "auto-sleep is off"
         self.sleep_busy_why = why
         if why or self.sleeping:
             if why:
@@ -12494,14 +16553,20 @@ class App:
         t = now()
         if isinstance(act, dict):
             if t < act.get("end", 0):
+                self._event_steps(inst, act, t)
                 return
             # the event is over: put the map, mods and games back, post the results
             for m in act.get("mods") or []:
                 set_mod_enabled(m, False)
-            if act.get("game") and act.get("game_prev") is False:
-                cfg = read_games_cfg()
-                cfg[act["game"]] = False
-                write_games_cfg(cfg)
+            back = [g for g in (act.get("on_games") or []) if g in GAME_SWITCHES]     # switched on for the event (1.20)
+            if act.get("game") in GAME_SWITCHES and act.get("game_prev") is False and act["game"] not in back:
+                back.append(act["game"])                                               # an event_active from 1.19
+            if back:
+                with GAMES_LOCK:
+                    cfg = read_games_cfg()
+                    for g in back:
+                        cfg[g] = False
+                    write_games_cfg(cfg)
             try:
                 res = event_results(act, min(t, act.get("end") or t))
             except Exception as ex:
@@ -12536,9 +16601,16 @@ class App:
             k = "%s@%d" % (e.get("id"), st)
             if 0 < left <= ann and k not in warned:
                 warned[k] = True
-                txt = "📅 **%s** starts <t:%d:R> on %s - map %s.%s" % (
+                su_on, n = signup_cfg(inst)["on"], 0
+                if su_on:
+                    try:
+                        n = event_signup_count(inst, e, st)
+                    except Exception as ex:        # a count must never cost the announcement
+                        sys.stderr.write("event sign-ups: %s\n" % short_err(ex))
+                txt = "📅 **%s** starts <t:%d:R> on %s - map %s.%s%s" % (
                     discord_escape(e["name"]), st, discord_escape(inst.name), discord_escape(e["map"]),
-                    (" " + discord_escape(e.get("text"))) if e.get("text") else "")
+                    (" " + discord_escape(e.get("text"))) if e.get("text") else "",
+                    signup_announce_text(n) if su_on else "")
                 if webhook_parts()[0]:
                     try:
                         webhook_call("POST", body={"username": "BeamMP events",
@@ -12547,40 +16619,212 @@ class App:
                     except Exception as ex:
                         sys.stderr.write("event announce: %s\n" % short_err(ex))
                 if online_names():
-                    chat_say("Event: %s starts in %s on map %s!" % (e["name"], fmt_secs(left), e["map"]))
+                    chat_say("Event: %s starts in %s on map %s!%s" % (
+                        e["name"], fmt_secs(left), e["map"],
+                        (" %d signed up - type /event join." % n if n > 0 else " Type /event join to sign up.") if su_on else ""))
             if left <= 0:
-                prev = current_map()
-                moved = [m for m in e.get("mods") or [] if set_mod_enabled(m, True)]
-                game, game_prev = e.get("game") or "", None
-                if game in EVENT_GAMES:
-                    cfg = read_games_cfg()
-                    game_prev = bool(cfg.get(game))
-                    if not game_prev:
-                        cfg[game] = True
-                        write_games_cfg(cfg)
-                set_server_meta(inst.id, event_active={"id": e.get("id"), "name": e["name"], "end": st + int(e["minutes"]) * 60,
-                                                        "prev_map": prev if prev != e["map"] else None, "mods": moved,
-                                                        "start": t, "game": game, "game_prev": game_prev,
-                                                        "results": bool(e.get("results")), "once": bool(e.get("date")),
-                                                        "online": [str(n)[:64] for n in online_names()][:50]})
-                if online_names():
-                    hint = {"race": " Type /race to start a race." if any(tr["map"] == e["map"] for tr in read_tracks())
-                            else " Races are on, but this map has no race track yet.",
-                            "drift": " Slide for drift points - /drift shows the best.",
-                            "cnr": " Type /cnr to start cops and robbers."}.get(game, "")
-                    chat_say("%s starts now!%s%s" % (
-                        e["name"], (" Switching to %s - rejoin in a moment." % e["map"]) if e["map"] != prev else "", hint))
-                    time.sleep(2)
-                if e["map"] != prev:
-                    ok, note = self.switch_map(e["map"])
-                else:
-                    ok, note = True, ""
-                    if moved:
-                        self.config_changed()
-                self.notifier.add("rotation", "Event started: %s" % e["name"], note or "Map %s." % e["map"], "info")
+                skipped = S.setdefault("ev_skipped", {})
+                if k in skipped:
+                    continue
+                if e.get("empty") == "skip" and not online_names() and not event_signup_count(inst, e, st):
+                    skipped[k] = True                        # once per occurrence
+                    self.notifier.add("rotation", "Event skipped: %s" % e["name"], "Nobody was on the server and nobody signed up.", "info")
+                    if e.get("date"):                        # a one-off event is done, as after a run
+                        set_server_meta(inst.id, events=[dict(x, on=False) if x.get("id") == e.get("id") else x for x in events_cfg(inst)])
+                    continue
+                self._event_start(inst, e, st, t)
                 return
-        for k in [k for k in warned if int(k.rsplit("@", 1)[1]) < t - 3600]:
-            warned.pop(k, None)
+        for d in (warned, S.get("ev_skipped") or {}):
+            for k in [k for k in d if int(k.rsplit("@", 1)[1]) < t - 3600]:
+                d.pop(k, None)
+
+    def _event_start(self, inst, e, st, t):
+        """Start one event now: mods, games, the map, and (with "If the server is off: Start the server") the server."""
+        prev = current_map()
+        moved = [m for m in e.get("mods") or [] if set_mod_enabled(m, True)]
+        steps = [s for s in (e.get("steps") or []) if isinstance(s, dict) and s.get("do") in EVENT_STEPS]
+        game, game_prev = e.get("game") or "", None
+        want = ([game] if game in EVENT_GAMES else []) + [s["do"] for s in steps if s["do"] in EVENT_STEP_GAMES]
+        on_games = []
+        if want:
+            with GAMES_LOCK:
+                cfg = read_games_cfg()
+                if game in EVENT_GAMES:
+                    game_prev = bool(cfg.get(game))
+                for g in want:
+                    if not cfg.get(g) and g not in on_games:
+                        cfg[g] = True
+                        on_games.append(g)
+                if on_games:
+                    write_games_cfg(cfg)
+        state = inst.server.status()["state"]
+        start, why = False, ""
+        if e.get("power") == "start" and state == "stopped":
+            if not first_look_done(inst):
+                # every other way to start (the Start button, Discord, another computer) waits for the owner's first
+                # look at the settings: an event (planned by any admin) must not be the first start either
+                why = "The server was never started from the dashboard, so the event didn't start it."
+            elif moved_note(inst):        # the monitor would stop it again: the server runs on another computer now
+                why = "The server runs on another computer now, so the event didn't start it."
+            elif maintenance_cfg(inst)["on"]:
+                why = "Maintenance mode is on, so the event didn't start the server."
+            else:
+                start = True
+        # decided now and kept: a map switch puts a running server into "restarting", which isn't "off"
+        off = state in ("stopped", "failed") and not start
+        set_server_meta(inst.id, event_active={"id": e.get("id"), "name": e["name"], "end": st + int(e["minutes"]) * 60,
+                                                "prev_map": prev if prev != e["map"] else None, "mods": moved,
+                                                "start": t, "st": st, "game": game, "game_prev": game_prev,
+                                                "results": bool(e.get("results")), "once": bool(e.get("date")),
+                                                "online": [str(n)[:64] for n in online_names()][:50],
+                                                "steps": steps, "done": [], "moved": e["map"] != prev,
+                                                "on_games": on_games, "off": off})
+        if online_names():
+            hint = {"race": " Type /race to start a race." if any(tr["map"] == e["map"] for tr in read_tracks())
+                    else " Races are on, but this map has no race track yet.",
+                    "drift": " Slide for drift points - /drift shows the best.",
+                    "cnr": " Type /cnr to start cops and robbers."}.get(game, "")
+            chat_say("%s starts now!%s%s" % (
+                e["name"], (" Switching to %s - rejoin in a moment." % e["map"]) if e["map"] != prev else "", hint))
+            time.sleep(2)
+        if e["map"] != prev:
+            ok, note = self.switch_map(e["map"])       # a stopped server: only its config is changed
+        else:
+            ok, note = True, ""
+            if moved and not start:
+                self.config_changed()
+        if start:
+            try:
+                r = inst.server.action("start") or {}
+            except Exception as ex:       # the event has started already: say so instead of losing the note
+                r = {"ok": False, "msg": short_err(ex)}
+            if r.get("ok", True):
+                self.notifier.add("rotation", "Event started the server: %s" % e["name"], note or "Map %s." % e["map"], "info")
+            else:
+                with LOCK:                # the start failed: the event runs with the server off after all
+                    cur = inst.meta.get("event_active")
+                    if isinstance(cur, dict) and cur.get("id") == e.get("id") and cur.get("start") == t:
+                        set_server_meta(inst.id, event_active=dict(cur, off=True))
+                self.notifier.add("rotation", "Event started with the server off: %s" % e["name"],
+                                  short_err(r.get("msg") or "The server didn't start."), "warning")
+            return
+        if why:
+            self.notifier.add("rotation", "Event started with the server off: %s" % e["name"], why, "warning")
+        self.notifier.add("rotation", "Event started: %s" % e["name"], note or "Map %s." % e["map"], "info")
+
+    def _event_steps(self, inst, act, t):
+        """The steps of the running event (Config -> Events -> Steps), in order, at most one per call. A step is marked
+        done before it runs, so a dashboard restart never runs it twice; a step that can't run is skipped, not retried."""
+        steps = act.get("steps")
+        if not isinstance(steps, list):
+            return                                         # an event_active from 1.19, or no steps
+        done = act.get("done") or []
+        # players need a few minutes to rejoin after a map switch: games start 3 minutes in at the earliest, and a
+        # game moved back that way moves the games after it back too (it would still be on when they are due)
+        times = event_step_times(steps, act.get("moved"))
+        for i, s in enumerate(steps):
+            if i in done or times[i] is None:
+                continue
+            due = int(act.get("start") or 0) + times[i] * 60
+            if t < due:
+                return                                     # steps run in order
+            state = inst.server.status()["state"]
+            if state in ("starting", "restarting") and t - due <= 300:
+                # the event's own map switch (or "Start the server") is still under way: wait for "running" rather
+                # than skip - otherwise a message at +0 on an event with a map switch could never run
+                return
+            # mark first, on the event as it is now: "End now" (post_events_stop) writes event_active from a request
+            # thread, and writing back the copy read at the top of _event_tick would undo it
+            with LOCK:
+                cur = inst.meta.get("event_active")
+                if not (isinstance(cur, dict) and cur.get("id") == act.get("id") and cur.get("start") == act.get("start")
+                        and t < cur.get("end", 0) and i not in (cur.get("done") or [])):
+                    return                                 # ended, replaced, or already done: run nothing
+                set_server_meta(inst.id, event_active=dict(cur, done=(cur.get("done") or []) + [i]))
+            name = act.get("name") or "The event"
+            why = ""
+            if state != "running":
+                why = "the server isn't running"
+            elif s["do"] != "say" and not online_names():
+                why = "nobody is online"
+            elif t - due > 300:
+                why = "the dashboard wasn't running"       # never run a step late
+            if why:
+                self.notifier.add("rotation", "Event step skipped: %s" % name, why, "info")
+                return
+            if s["do"] == "say":
+                chat_say(clean_msg(s.get("text"))[:150])
+            else:
+                num = s.get("laps") if s["do"] == "race" else s.get("minutes")
+                queue_action("game", name=s["do"], num=str(int(num)) if isinstance(num, int) and not isinstance(num, bool) else "",
+                             text=str(s.get("track") or "") if s["do"] == "race" else "")
+            return
+
+    def _signup_tick(self, inst):
+        """Event pings (Config -> Events -> Let players sign up): at the start of an event, and at the reminder the
+        owner picked, one webhook post mentions the players who signed up and aren't on the server already. Marked
+        in meta "signup_sent" before posting (a failed post isn't tried again); posted from a thread so a slow
+        Discord never holds up the monitor. Nothing at all while sign-up is off."""
+        cfg = signup_cfg(inst)
+        if not cfg["on"] or not webhook_parts()[0]:
+            return
+        t = now()
+        raw = inst.meta.get("signup_sent")
+        sent = {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
+                and v > t - SIGNUP_SENT_KEEP} if isinstance(raw, dict) else {}
+        jobs = []
+        act = inst.meta.get("event_active")
+        if isinstance(act, dict) and isinstance(act.get("st"), int) and isinstance(act.get("start"), int) \
+                and re.fullmatch(r"[a-z0-9]{1,12}", str(act.get("id") or "")) and 0 <= t - act["start"] <= 600:
+            occ = "%s@%d" % (act["id"], act["st"])
+            if occ + ":s" not in sent:
+                # offline was decided at the start (a map switch leaves a running server "restarting" for a while)
+                jobs.append(("offline" if act.get("off") else "start", act["id"], act["st"], occ, act.get("name")))
+        if cfg["remind"]:
+            for e, st in sorted(signup_open(inst, t).values(), key=lambda x: (x[1], x[0]["id"])):
+                occ = "%s@%d" % (e["id"], st)
+                if 0 < st - t <= cfg["remind"] * 60 and occ + ":r" not in sent:
+                    jobs.append(("remind", e["id"], st, occ, e.get("name")))
+        if not jobs:
+            return
+        # the running occurrence is kept: a minute after its start the event's next start is already next week
+        rows = read_signups(inst, keep={j[3] for j in jobs})[0]
+        links, online = dlinks(), online_names()
+        evs = {e.get("id"): e for e in events_cfg(inst)}
+        server = inst.name if len(INSTANCES) > 1 else ""
+        posts, marked = [], dict(sent)
+        for kind, eid, st, occ, name in jobs:
+            everyone = signup_people(inst, occ, eid, st, rows.get(occ), links, [])
+            if not everyone[0] and not everyone[1]:
+                continue                          # nobody signed up (yet): looked at again on the next pass
+            marked[occ + (":r" if kind == "remind" else ":s")] = t
+            uids, names = signup_people(inst, occ, eid, st, rows.get(occ), links, online)
+            e = evs.get(eid) or {}
+            ev = {"name": e.get("name") or name or "The event", "map": e.get("map") or "", "st": st}
+            if kind == "offline":
+                had = len(everyone[0]) + len(everyone[1])
+                self.notifier.add("rotation", "Event started with the server off: %s" % ev["name"],
+                                  "1 player had signed up. They weren't pinged." if had == 1 else
+                                  "%d players had signed up. They weren't pinged." % had, "warning")
+            # every ping has its own 5 messages: two events due in one pass must not share one limit (the later
+            # one would lose its last mentions and still be marked as sent)
+            posts += signup_messages(kind, ev, server, uids, names)[:SIGNUP_MAX_MSGS]
+        if marked != (raw if isinstance(raw, dict) else {}):       # only when something changed
+            set_server_meta(inst.id, signup_sent=marked or None)
+        if posts:
+            threading.Thread(target=self._signup_post, args=(posts,), daemon=True).start()
+
+    def _signup_post(self, posts):
+        """Posts the messages of this pass's pings (each ping was cut to its own 5 messages by _signup_tick)."""
+        for i, (content, uids) in enumerate(posts):
+            if i:
+                time.sleep(1)
+            try:
+                webhook_call("POST", body={"username": "BeamMP events", "content": content,
+                                           "allowed_mentions": {"parse": [], "users": list(uids)}})
+            except Exception as ex:
+                sys.stderr.write("event pings: %s\n" % short_err(ex))
+                return
 
     def _recap_tick(self, inst):
         """The weekly recap (Games page), once a week at the hour the owner picked."""
@@ -12597,7 +16841,7 @@ class App:
             set_server_meta(inst.id, recap_last=now())
 
     def _results_tick(self, inst):
-        """Post a results card to Discord for every race, chase and party game that finished since the last look."""
+        """Post a results card to Discord for every race, chase, party game and championship that finished since the last look."""
         if not results_post_cfg(inst)["on"] or not webhook_parts()[0]:
             return
         seen = inst.meta.get("results_seen")
@@ -12615,6 +16859,26 @@ class App:
                 webhook_call("POST", body={"username": "BeamMP results", "embeds": [result_embed(c, name)], "allowed_mentions": {"parse": []}})
             except Exception as e:
                 sys.stderr.write("results card: %s\n" % short_err(e))
+
+    def _champ_tick(self, inst):
+        """The championship's side of the hand-over with the plugin: a running one gets an id (one from before 1.19
+        has none), and one the plugin marked as finished (#done in champ.tsv) is put with the past championships and
+        switched off. If the plugin didn't finish it within CHAMP_FINISH_WAIT seconds of "End it" (the server
+        stopped, say), it is ended here, without a badge."""
+        with GAMES_LOCK:
+            cfg = read_games_cfg()
+            if not cfg["champ"]:
+                return
+            if not cfg["champ_id"]:
+                cfg["champ_id"] = new_champ_id()
+                write_games_cfg(cfg)
+            f = champ_open(cfg)
+            late = cfg["champ_finish"] > 0 and now() - cfg["champ_finish"] > CHAMP_FINISH_WAIT
+            if not f["done"] and not late:
+                return
+            end_champ(cfg)
+            cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
+            write_games_cfg(cfg)
 
     def _bridge_flag(self, inst, S):
         want = "on" if (self.settings.get("discord_bridge") and
@@ -12651,6 +16915,10 @@ class App:
         except Exception as e:
             sys.stderr.write("events %s: %s\n" % (inst.id, short_err(e)))
         try:
+            self._signup_tick(inst)
+        except Exception as e:
+            sys.stderr.write("event sign-up %s: %s\n" % (inst.id, short_err(e)))
+        try:
             self._recap_tick(inst)
         except Exception as e:
             sys.stderr.write("weekly recap %s: %s\n" % (inst.id, short_err(e)))
@@ -12658,6 +16926,20 @@ class App:
             self._results_tick(inst)
         except Exception as e:
             sys.stderr.write("results cards %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            self._champ_tick(inst)
+        except Exception as e:
+            sys.stderr.write("championship %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            if os.path.isdir(inst.STATS_DIR):
+                write_profiles_txt(inst)     # the link the plugin gives players follows the dashboard's address
+        except Exception as e:
+            sys.stderr.write("public player pages %s: %s\n" % (inst.id, short_err(e)))
+        try:
+            if os.path.isdir(inst.STATS_DIR):
+                write_signup_txt(inst)       # the open events and the linked names follow the clock and the links
+        except Exception as e:
+            sys.stderr.write("event sign-up %s: %s\n" % (inst.id, short_err(e)))
         try:
             self._rotation_tick(inst, S)
         except Exception as e:
@@ -12975,6 +17257,8 @@ class App:
         if self.bot.busy:                                   # a server is being started or stopped from Discord
             return True
         if self.monitor_job in ("backup", "mod updates"):   # the nightly backup or a mod update is being made
+            return True
+        if modb_batch_running():                            # mods of a pack or code wait turned off until the end
             return True
         return any(t.name in ("backup-copy", "backup-gdrive", "easy-update") for t in threading.enumerate())
 
@@ -13308,7 +17592,7 @@ class App:
             # checked for the address that logged in AND the one asking now: a session started on the
             # home Wi-Fi must not keep working from the internet for an account that isn't allowed there
             outside = ip_is_remote(s.get("ip", "")) or (ip is not None and ip_is_remote(ip))
-            if not u or u.get("disabled") or (outside and not (u.get("remote") and u.get("totp"))):
+            if not u or u.get("disabled") or (outside and not (user_remote_ok(u) and u.get("totp"))):
                 with LOCK:
                     self.sessions.pop(tok, None)
                 return None
@@ -13372,10 +17656,14 @@ class Handler(BaseHTTPRequestHandler):
     def headers_common(self, ctype, length, extra=None):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "no-store")
+        # Only a public player page may be kept by a browser (it says "public, ..." itself, as one header). Every other
+        # answer stays "no-store" whatever else it adds, as it always was: two headers, and no-store wins.
+        if not str((extra or {}).get("Cache-Control", "")).startswith("public"):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        if "Referrer-Policy" not in (extra or {}):
+            self.send_header("Referrer-Policy", "no-referrer")
         if self.https:
             self.send_header("Strict-Transport-Security", "max-age=31536000")
         for k, v in (extra or {}).items():
@@ -13470,7 +17758,13 @@ class Handler(BaseHTTPRequestHandler):
     def gate(self):
         """Network-level access rules. Returns True if the request may continue."""
         app = APP
-        if not ip_is_lan(self.ip):
+        if CONTAINER:
+            # Docker: every visitor counts as internet. HTTPS always; password + two-step login are checked after
+            # the login (dispatch), because the first login has to happen from outside to set two-step login up.
+            if not self.https:
+                self.send(403, "This dashboard only works over HTTPS. Open it with https://", "text/plain")
+                return False
+        elif not ip_is_lan(self.ip):
             if not (app.settings.get("remote_enabled") and self.https and app.secrets.has("TOTP_SECRET")):
                 self.send(403, "Remote access to this dashboard is turned off.", "text/plain")
                 return False
@@ -13553,6 +17847,10 @@ class Handler(BaseHTTPRequestHandler):
                 return getattr(self, "api_" + path[5:].replace("/", "_"))(q)
             if method in ("GET", "HEAD") and path in ("/status", "/status.json"):
                 return self.status_page(path)
+            if method in ("GET", "HEAD") and path.startswith("/player/"):
+                return self.player_page(path, q)
+            if method in ("GET", "HEAD") and path == "/leaderboard":
+                return self.board_page(q)
             if method in ("GET", "HEAD") and path.startswith("/overlay/"):
                 return self.overlay_page(path)
             if not path.startswith("/api/"):
@@ -13560,11 +17858,15 @@ class Handler(BaseHTTPRequestHandler):
             sess = self.authed(method != "GET")
             if not sess:
                 return
+            if CONTAINER and not APP.secrets.has("TOTP_SECRET") and path not in CONTAINER_SETUP_API:
+                return self.fail(403, "Set up two-step login first.")
             # one spelling per route (see api_handler_name): the role checks below look this same path up
             name = api_handler_name(method, path)
             fn = getattr(self, name, None) if name else None
             if not fn:
                 return self.fail(404, "not found")
+            if CONTAINER and path in CONTAINER_OFF:
+                return self.fail(400, "Not available in the Docker version.")
             _TL.user = sess.get("user", "owner")
             want = self.headers.get("X-ES-Server") or q.get("srv") or "main"
             with LOCK:
@@ -13688,6 +17990,49 @@ class Handler(BaseHTTPRequestHandler):
                   {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
                    "Cache-Control": "max-age=20"})
 
+    def public_page(self, code, html_):
+        extra = {"Content-Security-Policy": PUBLIC_CSP, "Cache-Control": "public, max-age=60" if code == 200 else "no-store",
+                 "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "Vary": "Accept-Language"}
+        if code == 429:
+            extra["Retry-After"] = "30"
+        self.send(code, html_.encode(), "text/html", extra)
+
+    def player_page(self, path, q):
+        """/player/<slug>: a player's public page (Games -> Public player pages). One answer for every page that
+        doesn't show - unknown, hidden, turned off, banned, not played lately - so nothing can be learned from it.
+        In the visitor's language when the pages are translated into it (the page cache is per language)."""
+        lang = pick_public_lang(self.headers.get("Accept-Language"), q)
+        if not public_rate_ok(self.ip):
+            return self.public_page(429, render_public_message(pt(lang, "Too many requests. Try again in a moment."), lang))
+        hit = find_public_profile(path[len("/player/"):])
+        if not hit:
+            return self.public_page(404, render_public_message(pt(lang, "This page does not exist."), lang))
+        inst, snap, card = hit
+        key = (card["slug"], lang)
+        page = snap["html"].get(key)
+        if page is None:
+            page = snap["html"][key] = render_player_page(card, inst, lang, snap["base"])
+        self.public_page(200, page)
+
+    def board_page(self, q):
+        """/leaderboard: the season boards of every server with the pages and the leaderboard on."""
+        lang = pick_public_lang(self.headers.get("Accept-Language"), q)
+        if not public_rate_ok(self.ip):
+            return self.public_page(429, render_public_message(pt(lang, "Too many requests. Try again in a moment."), lang))
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        boards = []
+        for inst in insts:
+            cfg = profiles_cfg(inst)
+            if cfg["on"] and cfg["board"]:
+                snap = public_profiles(inst)
+                if snap["board"] is not None:
+                    boards.append({"server": inst.name, "boards": snap["board"]})
+        if not boards:
+            return self.public_page(404, render_public_message(pt(lang, "This page does not exist."), lang))
+        pinned = bool((q or {}).get("lang")) and pick_public_lang(None, q) == lang
+        self.public_page(200, render_board_page(boards, lang, pinned))
+
     # ---------- public endpoints
     def session_server_roles(self, sess):
         """{server id: role} for an extra account (custom roles as their name), so the page shows the right tabs."""
@@ -13712,7 +18057,7 @@ class Handler(BaseHTTPRequestHandler):
         sess = app.session(self.cookie("es_session"), self.ip)
         extra = None
         if not sess and self.cookie(DEVICE_COOKIE) and app.secrets.has("MODS_PASSWORD"):
-            who = None if app.is_locked(self.ip) else device_login(self.cookie(DEVICE_COOKIE), self.ip)
+            who = None if app.device_locked(self.ip) else device_login(self.cookie(DEVICE_COOKIE), self.ip)
             if who:
                 tok = app.new_session(self.ip, who["user"], who["role"])
                 sess = app.session(tok, self.ip)
@@ -13736,6 +18081,8 @@ class Handler(BaseHTTPRequestHandler):
             "license_ok": bool(sess) and license_seen(sess.get("user", "owner")),
             "easy_required": (app.updates or {}).get("easy_required") if sess else None,
             "easy_auto": self.session_easy_auto() if sess else None,
+            "container": CONTAINER,
+            "authkey_from_panel": bool(sess) and AUTHKEY_FROM_PANEL,
         }, extra=extra)
 
     def session_easy_auto(self):
@@ -13823,8 +18170,10 @@ class Handler(BaseHTTPRequestHandler):
             app.login_failed(self.ip)
             activity(uname[:24], "Failed login", "dashboard", self.ip, "main", ok=False)
             return self.fail(401, "Wrong name, password or two-step code", need_code=True)
-        if not local and not (u.get("remote") and u.get("totp")):
+        if not local and not (user_remote_ok(u) and u.get("totp")):
             activity(u["name"], "Login refused (from the internet)", "dashboard", self.ip, "main", ok=False)
+            if CONTAINER:
+                return self.fail(403, CONTAINER_NO_2FA)
             return self.fail(403, "This account can only log in from the home network. The owner can allow internet "
                                   "access for it (Settings → Users), and it needs two-step login.")
         users = load_users()
@@ -13902,10 +18251,6 @@ class Handler(BaseHTTPRequestHandler):
             ports = {i.port() for i in INSTANCES.values()}
         if len(used) >= 20:
             return self.fail(400, "That's a lot of servers - 20 is the limit")
-        n = 2
-        while "s%d" % n in used or os.path.exists(os.path.join(SERVERS_DIR, "s%d" % n)):
-            n += 1
-        iid = "s%d" % n
         try:
             port = int(b.get("port") or 0)
             maxp = int(b.get("max_players") or 8)
@@ -13934,30 +18279,17 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in sets:
             text = toml_set(text, "General", k, v)
         start = bool(b.get("start", True))
-        if IS_WIN:
-            d = os.path.join(SERVERS_DIR, iid)
-            for sub in ("Resources/Client", "Resources/Client-disabled", "Resources/Quarantine",
-                        "Resources/Server/EasyServerStats"):
-                os.makedirs(os.path.join(d, sub), exist_ok=True)
-            with open(os.path.join(d, "ServerConfig.toml"), "w", encoding="utf-8", newline="\r\n") as f:
-                f.write(text)
-            src = os.path.join(SERVER_DIR, "Resources", "Server", "EasyServerStats", "main.lua")
-            if os.path.isfile(src):
-                shutil.copyfile(src, os.path.join(d, "Resources", "Server", "EasyServerStats", "main.lua"))
-            note = "Server created."
-        else:
-            r = control("create-server", server=iid, config=text, start=start, timeout=120)
-            if not r.get("ok") and not os.path.isdir(os.path.join(SERVERS_DIR, iid)):
-                return self.fail(500, r.get("msg") or "Could not create the server")
-            note = "Server created. " + (r.get("msg") or "").replace("created. ", "").replace("created, but", "But")
-        meta = {"name": name, "autostart": True}
+        meta = {}
         if src_inst:
             for k in ("events", "restart", "rotation", "limits"):
                 if k in src_inst.meta:
                     meta[k] = json.loads(json.dumps(src_inst.meta[k]))
-        with LOCK:
-            INSTANCES[iid] = Instance(iid, meta)
-        save_servers()
+        try:
+            iid, note = create_instance(name, port, text, start, autostart=True, meta_extra=meta)
+        except CreateLimitError as e:
+            return self.fail(400, str(e))
+        except RuntimeError as e:
+            return self.fail(500, str(e))
         if src_inst:
             copied = clone_server_files(src_inst, INSTANCES[iid])
             note = note.rstrip(" .") + ". Copied the settings, moderation, bans and messages from %s (%d files)." % (src_inst.name, copied)
@@ -13983,6 +18315,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "This server can't be deleted here")
         if str(b.get("confirm", "")).strip().lower() != inst.name.strip().lower():
             return self.fail(400, "Type the server's name to confirm")
+        modb_batch_halt_server(iid)         # mods being added to it from a pack or code: stop now
         use_server(iid)
         if IS_WIN:
             inst.server.action("stop")
@@ -14001,6 +18334,10 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             INSTANCES.pop(iid, None)
         save_servers()
+        try:
+            APP.bot.ev_orphan(inst)               # its events in Discord's Events list: the bot's worker removes them
+        except Exception as e:
+            sys.stderr.write("discord events %s: %s\n" % (iid, short_err(e)))
         self.send(200, {"ok": True, "note": "%s was deleted." % inst.name})
 
     def post_servers_limits(self, q):
@@ -14092,7 +18429,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {
             "status": st, "name": re.sub(r"\^.", "", str(g.get("Name", ""))),
             "map": map_name(g.get("Map")), "port": g.get("Port"), "max_players": g.get("MaxPlayers"),
-            "private": g.get("Private"), "online": online, "lan_ip": lan_ip(),
+            "private": g.get("Private"), "online": online, "lan_ip": "" if CONTAINER else lan_ip(),
             "relay": fmt_addr(*game_address()[:2]) if relay_on() else None,
             "reviewed": bool(I().meta.get("reviewed")),
             "config_errors": sum(1 for i in issues if i["level"] == "error"),
@@ -14459,6 +18796,8 @@ class Handler(BaseHTTPRequestHandler):
                 text = toml_set(text, sk[0], sk[1], v)
         if len(text) > 200000:
             return self.fail(400, "Config is too large")
+        if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
+            return self.fail(400, "The port is set by your hosting panel.")
         _, issues = validate_config(text, app.settings.get("port"), I().has_authkey())
         errors = [i for i in issues if i["level"] == "error"]
         if errors:
@@ -14469,7 +18808,7 @@ class Handler(BaseHTTPRequestHandler):
         data, issues = validate_config(text, app.settings.get("port"), I().has_authkey())
         new_port = (toml_parse(text)[0].get("General") or {}).get("Port")
         network = ""
-        if isinstance(new_port, int) and new_port != old_port:
+        if isinstance(new_port, int) and new_port != old_port and not CONTAINER:
             if IS_WIN:
                 network = "Windows firewall: the BeamMP server program is already allowed on any port."
             else:
@@ -14545,10 +18884,16 @@ class Handler(BaseHTTPRequestHandler):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))
         if key and not re.fullmatch(r"[A-Za-z0-9-]{8,128}", key):
             return self.fail(400, "That doesn't look like an AuthKey")
+        if CONTAINER and AUTHKEY_FROM_PANEL:
+            return self.fail(400, "Your AuthKey is set in the hosting panel. Change it there.")
+        # Docker: the supervisor only starts a server that is off because it had no key (asked before the save)
+        was = (container_status(I().id) or {}) if CONTAINER else {}
+        waiting = was.get("state") == "stopped" and was.get("why") == "no_key"
         I().set_authkey(key)
-        if APP.server.status()["state"] == "running":
+        running = APP.server.status()["state"] == "running"
+        if running:
             APP.server.action("restart")
-        self.send(200, {"ok": True, "note": "AuthKey saved encrypted. The server was restarted."})
+        self.send(200, {"ok": True, "note": authkey_note(running, bool(key), waiting)})
 
     # ---------- mods
     def get_mods(self, q):
@@ -14578,27 +18923,27 @@ class Handler(BaseHTTPRequestHandler):
         if act == "save":
             mods = mods_in_use(list_mods(), inst)
             if not mods:
-                return self.fail(400, "Turn some mods on first - a set saves the mods that are on now")
+                return self.fail(400, "Turn some mods on first - a pack saves the mods that are on now")
             if cur:
                 cur["mods"] = mods
                 cur["name"] = name
             elif len(sets) >= MODSET_MAX:
-                return self.fail(400, "You have %d mod sets - delete one first" % MODSET_MAX)
+                return self.fail(400, "You have %d mod packs - delete one first" % MODSET_MAX)
             else:
                 sets.append({"name": name, "mods": mods})
             set_server_meta(inst.id, mod_sets=sets)
-            return self.send(200, {"ok": True, "note": "Saved the mod set %s (%d mod%s)." % (name, len(mods), "" if len(mods) == 1 else "s")})
+            return self.send(200, {"ok": True, "note": "Saved the mod pack %s (%d mod%s)." % (name, len(mods), "" if len(mods) == 1 else "s")})
         if not cur:
-            return self.fail(404, "There's no mod set called %s" % name)
+            return self.fail(404, "There's no mod pack called %s" % name)
         if act == "delete":
             set_server_meta(inst.id, mod_sets=[x for x in sets if x is not cur] or None)
-            return self.send(200, {"ok": True, "note": "Deleted the mod set %s. The mods themselves are still there." % cur["name"]})
+            return self.send(200, {"ok": True, "note": "Deleted the mod pack %s. The mods themselves are still there." % cur["name"]})
         if act != "apply":
             return self.fail(400, "bad action")
         on, off, missing = apply_mod_set(inst, cur["mods"])
         note = "Switched to %s: %d mod%s turned on, %d turned off." % (cur["name"], len(on), "" if len(on) == 1 else "s", len(off))
         if missing:
-            note += " %d mod%s in this set %s no longer on the server: %s." % (
+            note += " %d mod%s in this pack %s no longer on the server: %s." % (
                 len(missing), "" if len(missing) == 1 else "s", "is" if len(missing) == 1 else "are", ", ".join(missing[:5]) + (" ..." if len(missing) > 5 else ""))
         if on or off:
             refresh_mod_desc()
@@ -14731,15 +19076,19 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(os.path.join(I().STATS_DIR, n))
             except OSError:
                 pass
+        profiles_reset(I().id)          # the public pages are made from events.log too
         self.send(200, {"ok": True})
 
     # ---------- lap times
     def get_laps(self, q):
         cfg = read_laps_cfg()
         g = toml_parse(APP.read_config_text())[0].get("General", {})
-        self.send(200, dict(cfg, radii=list(LAP_RADII), tracks=laps_summary(25), map=map_name(g.get("Map")) or "",
+        ccfg = read_classes_cfg()
+        self.send(200, dict(cfg, radii=list(LAP_RADII), tracks=laps_summary(25, classes=True), map=map_name(g.get("Map")) or "",
                             plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
-                            status_page=bool(APP.settings.get("statuspage_on"))))
+                            status_page=bool(APP.settings.get("statuspage_on")),
+                            classes={"on": ccfg["on"], "list": [{"id": c["id"], "name": c["name"]} for c in ccfg["classes"]
+                                                                if c["on"]] if ccfg["on"] else []}))
 
     def post_laps(self, q):
         b = self.body_json()
@@ -14763,11 +19112,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "note": ("Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - lap times are off.")
                                    + self._games_mod_note()})
         tid = str(b.get("id") or "")
+        cls = b.get("cls")
+        if act == "remove_time" and cls is not None and not (isinstance(cls, str) and CLASS_ID_RE.fullmatch(cls)):
+            return self.fail(400, "Unknown class")
+        if act in ("delete", "clear", "remove_time"):
+            with _CLASS_LOCK:           # classlaps.tsv is read, changed and written in one go
+                return self._post_laps(b, act, tid, cls)
+        return self._post_laps(b, act, tid, None)
+
+    def _post_laps(self, b, act, tid, cls):
         lines = read_track_lines()
         mine = [l for l in lines if l.split("\t", 1)[0] == tid]
         if not mine:
             return self.fail(404, "That track doesn't exist any more")
         times = read_laptimes()
+        # the class boards (1.20) are changed only when classlaps.tsv exists: no file is made while classes were never used
+        cb = None
+        if act in ("delete", "clear", "remove_time"):
+            cb = classlaps_for_change()
+            if cb is None:              # there, but not readable now: nothing is changed (not the All cars times either)
+                return self.fail(503, CLASSLAPS_BUSY)
+            if cb is False:
+                cb = None
         if act == "rename":
             name = re.sub(r"[\t\r\n;,]", " ", clean_msg(b.get("name") or "")).strip()[:40]
             if not name:
@@ -14782,20 +19148,135 @@ class Handler(BaseHTTPRequestHandler):
             shared_write(laps_file("tracks.tsv"), "".join(l + "\n" for l in lines if l is not mine[0]))
             times.pop(tid, None)
             write_laptimes(times)
+            if cb is not None:
+                cb.pop(tid, None)
+                write_classlaps(cb)
             note = "Track and its times deleted."
         elif act == "clear":
             times.pop(tid, None)
             write_laptimes(times)
+            if cb is not None:
+                cb.pop(tid, None)
+                write_classlaps(cb)
             note = "Times cleared - the next lap is a new record."
         elif act == "remove_time":
+            # the same name match as 1.19: lower-cased, never stripped, so a name with a space at the start can go too
             who = str(b.get("name") or "").lower()
-            times[tid] = [r for r in times.get(tid, []) if r["name"].lower() != who]
-            write_laptimes(times)
+            if cls is None:             # the All cars view: the time goes from every board of this track
+                times[tid] = [r for r in times.get(tid, []) if r["name"].lower() != who]
+                write_laptimes(times)
+            if cb is not None:
+                for c in ([cls] if cls is not None else list(cb.get(tid) or {})):
+                    if c in (cb.get(tid) or {}):
+                        cb[tid][c] = [r for r in cb[tid][c] if r["name"].lower() != who]
+                write_classlaps(cb)
             note = "Time removed."
         else:
             return self.fail(400, "Unknown action")
         _STATUS_CACHE["t"] = 0
         self.send(200, {"ok": True, "note": note})
+
+    # ---------- lap times per car class (1.20)
+    def get_laps_classes(self, q):
+        cfg = read_classes_cfg()
+        mods = server_mod_vehicles()
+        times = read_laptimes()
+        cb = classlaps_for_change()     # never "empty" while the plugin is putting a new file in place
+        can_fill = cfg["on"] and cb is not None and not any((cb or {}).values()) and any(times.values())
+        self.send(200, {"on": cfg["on"], "classes": cfg["classes"], "over": cfg["over"],
+                        "stock": [{"jbm": m, "cls": class_of_model(m, cfg), "base": CLASS_STOCK[m]} for m in sorted(CLASS_STOCK)],
+                        "mods": [{"jbm": j, "name": str(v.get("name") or j)[:80], "mod": v.get("mod") or "", "cls": class_of_model(j, cfg)}
+                                 for j, v in sorted(mods.items()) if j not in CLASS_STOCK],
+                        "can_fill": bool(can_fill), "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua"))})
+
+    def post_laps_classes(self, q):
+        b = self.body_json()
+        act = b.get("action")
+        if act == "save":
+            with _CLASS_LOCK:
+                return self._save_classes(b)
+        if act == "fill":
+            with _CLASS_LOCK:
+                cfg = read_classes_cfg()
+                times = read_laptimes()
+                have = classlaps_for_change()
+                if have is None:
+                    return self.fail(503, CLASSLAPS_BUSY)
+                if not cfg["on"] or any((have or {}).values()) or not any(times.values()):
+                    return self.fail(400, "The class boards already have times.")
+                cb, n = classes_fill(times, cfg, {t["id"] for t in read_tracks()})
+                write_classlaps(cb)
+            return self.send(200, {"ok": True, "note": "Copied 1 time into the classes." if n == 1 else
+                                   "Copied %d times into the classes." % n})
+        return self.fail(400, "Unknown action")
+
+    def _save_classes(self, b):
+        """Check the whole Car classes card and write classes.txt. An own class that is gone loses its times."""
+        old = read_classes_cfg()
+        builtin = dict(CLASS_BUILTIN)
+        taken = {class_name_key(n) for n in builtin.values()} | {class_name_key("track"), class_name_key("All cars")}
+        got = b.get("classes")
+        if not isinstance(got, list) or not all(isinstance(c, dict) for c in got) or len(got) > 50:
+            return self.fail(400, "Unknown class")
+        if "on" in b and not isinstance(b["on"], bool):
+            return self.fail(400, "Unknown action")
+        state, own, names = {}, [], set()
+        for c in got:
+            cid = c.get("id")
+            on = c.get("on", True)
+            if not isinstance(on, bool):
+                return self.fail(400, "Unknown class")
+            if cid in builtin:
+                if cid in state:
+                    return self.fail(400, "That class id is taken or not allowed")
+                state[cid] = True if cid == "open" else on
+                continue
+            if (not isinstance(cid, str) or not CLASS_ID_RE.fullmatch(cid) or cid in CLASS_RESERVED
+                    or any(x["id"] == cid for x in own)):
+                return self.fail(400, "That class id is taken or not allowed")
+            name = class_name_clean(clean_msg(c.get("name") or ""))
+            if not name:
+                return self.fail(400, "Give the class a name")
+            if len(name) > 24:
+                return self.fail(400, "That class name is taken or not allowed")
+            low = class_name_key(name)      # "Track", "ＴＲＡＣＫ", "Track​" and "Sports  cars" are all taken
+            if low in taken or low in names:
+                return self.fail(400, "That class name is taken or not allowed")
+            names.add(low)
+            own.append({"id": cid, "name": name, "builtin": False, "on": on})
+        if len(own) > CLASS_MAX_OWN:
+            return self.fail(400, "Too many classes - 5 of your own at most")
+        if any(cid not in state for cid in builtin):         # every built-in class must be there (it can be off)
+            return self.fail(400, "Unknown class")
+        ids = set(builtin) | {c["id"] for c in own}
+        over = b["over"] if "over" in b else {m: c for m, c in old["over"].items() if c in ids}   # left out: kept, minus removed classes
+        if not isinstance(over, dict):
+            return self.fail(400, "Unknown class")
+        if len(over) > CLASS_MAX_OVER:
+            return self.fail(400, "Too many cars moved - 500 at most")
+        clean_over = {}
+        for m, cid in over.items():
+            if not isinstance(m, str) or not JBM_RE.fullmatch(m) or not isinstance(cid, str) or cid not in ids:
+                return self.fail(400, "Unknown class")
+            clean_over[m.lower()] = cid
+        if len(clean_over) > CLASS_MAX_OVER:
+            return self.fail(400, "Too many cars moved - 500 at most")
+        cfg = {"on": b.get("on", old["on"]), "rev": old["rev"], "over": clean_over,
+               "classes": [{"id": c, "name": n, "builtin": True, "on": state[c]} for c, n in CLASS_BUILTIN] + own}
+        gone = {c["id"] for c in old["classes"] if not c["builtin"]} - {c["id"] for c in own}
+        cb = classlaps_for_change() if gone else False
+        if cb is None:
+            return self.fail(503, CLASSLAPS_BUSY)
+        if cb is not False:
+            for tb in cb.values():
+                for cid in gone:
+                    tb.pop(cid, None)
+            write_classes_cfg(cfg)          # first the settings, so the new rev also covers the rows that went
+            write_classlaps(cb)
+        else:
+            write_classes_cfg(cfg)
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." if cfg["on"]
+                               else "Saved - car classes are off."})
 
     def _games_mod_note(self):
         """Games and lap times are drawn on screen by the helper mod: add or remove it to match."""
@@ -14821,6 +19302,15 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body_json()
         act = b.get("action")
         if not act:
+            return self._games_save(b)
+        if act in ("champ_new", "champ_state", "champ_add", "champ_remove", "champ_fix", "champ_end", "champ_delete"):
+            with GAMES_LOCK:
+                return self._champ_action(act, b)
+        return self._games_action(act, b)
+
+    def _games_save(self, b):
+        """The rules of the games (no "action")."""
+        with GAMES_LOCK:
             cfg = read_games_cfg()
             for k in GAME_SWITCHES:
                 if k in b:
@@ -14831,8 +19321,9 @@ class Handler(BaseHTTPRequestHandler):
                 cfg["champ_points"] = b["champ_points"]
             if "champ_name" in b:
                 cfg["champ_name"] = re.sub(r"[\x00-\x1f]", "", str(b["champ_name"] or "")).strip()[:60]
-            if cfg["champ"] and not cfg["champ_started"]:
-                cfg["champ_started"] = now()
+            champ_switched_on(cfg)
+            if not cfg["champ"]:
+                cfg["champ_finish"] = 0           # an "End it" still waiting must not end it when it's switched on again
             for k in ("race_who", "cnr_who", "party_who"):
                 if k in b:
                     if b[k] not in ("everyone", "admins"):
@@ -14853,7 +19344,105 @@ class Handler(BaseHTTPRequestHandler):
                         return self.fail(400, "Pick a value from the list")
                     cfg[k] = v
             write_games_cfg(cfg)
-            return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." + self._games_mod_note()})
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds." + self._games_mod_note()})
+
+    def _champ_action(self, act, b):
+        """The championship: start one, start a tournament, add or remove a player, correct points, end it, delete a
+        past one. Called with GAMES_LOCK held: the monitor changes the same files (App._champ_tick)."""
+        cfg = read_games_cfg()
+        if act == "champ_new":
+            return self._champ_new(cfg, b)
+        if act == "champ_delete":
+            cid = str(b.get("id") or "").lower()
+            hist = _champ_hist_lines()
+            keep = [h for h in hist if h[2] != cid]
+            if not cid or len(keep) == len(hist):
+                return self.fail(404, "That championship doesn't exist any more")
+            shared_write(laps_file("champs.tsv"), "".join(h[0] + "\n" for h in keep))
+            final = read_champ_final()
+            if final.pop(cid, None) is not None:
+                write_champ_final(final)
+            return self.send(200, {"ok": True, "note": "Championship deleted."})
+        f = champ_open(cfg)
+        if not cfg["champ"] or (f["done"] and act != "champ_end"):
+            return self.fail(400, "No championship is running")
+        if act == "champ_end":
+            if I().server.status()["state"] == "running" and f["rounds"] > 0 and not f["done"]:
+                # the plugin finishes it: the winner in the chat and the badge. If it doesn't within
+                # CHAMP_FINISH_WAIT seconds, App._champ_tick ends it here.
+                if not cfg["champ_finish"]:
+                    cfg["champ_finish"] = now()
+                    write_games_cfg(cfg)
+                return self.send(200, {"ok": True, "note": "Ending - the winner is announced in the game within 15 seconds."})
+            winner = end_champ(cfg)
+            note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
+            note += "Ended. The game server is off, so no badge was given." if f["rounds"] > 0 and not f["done"] else "Championship ended."
+            cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
+            write_games_cfg(cfg)
+            return self.send(200, {"ok": True, "note": note})
+        if act == "champ_state":
+            if b.get("state") != "running":
+                return self.fail(400, "Pick a value from the list")
+            if cfg["champ_format"] != "cup" or cfg["champ_state"] != "signup":
+                return self.fail(400, "No tournament is waiting to start")
+            cfg["champ_state"] = "running"
+            write_games_cfg(cfg)
+            return self.send(200, {"ok": True, "note": "The tournament is running - rounds count now."})
+        name = re.sub(r"[\x00-\x1f\x7f]", "", str(b.get("name") or "")).strip()[:60]
+        if not name or name.startswith("#"):        # a name starting with # would be a header line of champ.tsv
+            return self.fail(400, "Which player?")
+        rows = f["rows"]
+        me = next((r for r in rows if r["name"].lower() == name.lower()), None)
+        if act == "champ_add":
+            if me:
+                return self.send(200, {"ok": True, "note": "Player added."})
+            if len(rows) >= CHAMP_ROWS[cfg["champ_format"]]:
+                return self.fail(400, "The tournament is full" if cfg["champ_format"] == "cup" else "The standings are full")
+            rows.append({"name": name, "points": 0, "races": 0, "wins": 0, "podiums": 0})
+            note = "Player added."
+        elif not me:
+            return self.fail(404, "That player isn't in the standings")
+        elif act == "champ_remove":
+            rows.remove(me)
+            note = "Player removed."
+        else:
+            pts = _int_in(b.get("points"), 0, 9999)
+            if pts is None:
+                return self.fail(400, "Pick a value in the allowed range")
+            me["points"] = pts
+            note = "Points corrected."
+        write_champ_file(rows, f["rounds"], f["id"])
+        return self.send(200, {"ok": True, "note": note})
+
+    def _champ_new(self, cfg, b):
+        """Start a championship: a league (everyone scores until it's ended) or a tournament ("cup": sign-up first,
+        then a fixed number of rounds). One that is running ends now, without a badge."""
+        name = re.sub(r"[\x00-\x1f]", "", str(b.get("name") or "")).strip()[:60]
+        if not name:
+            return self.fail(400, "Give the championship a name")
+        fmt = b.get("format", "league")
+        if fmt not in CHAMP_FORMATS:
+            return self.fail(400, "Pick a type from the list")
+        total = _int_in(b.get("total", 5), 2, 20) if fmt == "cup" else 0
+        if total is None:
+            return self.fail(400, "Pick a number of rounds from 2 to 20")
+        games = b.get("games", ["race"])
+        if not isinstance(games, list) or not games or any(not isinstance(g, str) or g not in CHAMP_GAMES for g in games):
+            return self.fail(400, "Pick at least one game")
+        least = _int_in(b.get("min", 3), 2, 8)
+        count, guests = b.get("count", "all"), b.get("guests", False)
+        if least is None or count not in CHAMP_COUNT or not isinstance(guests, bool):
+            return self.fail(400, "Pick a value from the list")
+        winner = end_champ(cfg)
+        note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
+        cfg.update(champ=True, champ_name=name, champ_started=now(), champ_id=new_champ_id(), champ_format=fmt, champ_total=total,
+                   champ_games=[g for g in CHAMP_GAMES if g in games], champ_min=least, champ_count=count, champ_guests=guests,
+                   champ_state="signup" if fmt == "cup" else "running", champ_finish=0)
+        write_games_cfg(cfg)
+        note += ("%s has started - players can sign up with /champ join." if fmt == "cup" else "%s has started - rounds count now.") % name
+        return self.send(200, {"ok": True, "note": note})
+
+    def _games_action(self, act, b):
         if act == "results_post":
             on = bool(b.get("on"))
             set_server_meta(I().id, results_post={"on": on}, results_seen=now())
@@ -14871,21 +19460,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.fail(400, "Discord didn't take it: %s" % short_err(e))
             return self.send(200, {"ok": True, "note": "Posted the latest results card to Discord."})
-        if act in ("champ_new", "champ_end"):
-            cfg = read_games_cfg()
-            winner = end_champ(cfg)
-            note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
-            if act == "champ_new":
-                name = re.sub(r"[\x00-\x1f]", "", str(b.get("name") or "")).strip()[:60]
-                if not name:
-                    return self.fail(400, "Give the championship a name")
-                cfg.update(champ=True, champ_name=name, champ_started=now())
-                note += "%s has started - every race with 2 or more drivers counts." % name
-            else:
-                cfg.update(champ=False, champ_started=0)
-                note += "Championship ended."
-            write_games_cfg(cfg)
-            return self.send(200, {"ok": True, "note": note})
         if act in ("clear_drift", "remove_drift"):
             m, who = str(b.get("map") or ""), str(b.get("name") or "").lower()
             rows = read_drift()
@@ -14915,6 +19489,323 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Unknown action")
         write_trap_speeds(speeds)
         self.send(200, {"ok": True, "note": note})
+
+    # ---------- credits and garage (Games -> Money and garage)
+    def get_money(self, q):
+        """Every dashboard account: the settings, the prices, the 10 richest players and the state of the files."""
+        cfg = read_money_cfg()
+        wallets, meta = read_wallets()
+        garage = read_garage()
+        cat = money_catalog(cfg)
+        cars = [x for x in cat if x["kind"] == "car" and not x["blocked"]]
+        top = sorted((r for r in wallets or [] if r["balance"] > 0), key=lambda r: (-r["balance"], r["name"].lower()))[:10]
+        limits = {k: [lo, hi] for k, (_, lo, hi) in MONEY_KEYS.items()}
+        limits.update(price=[1, MONEY_PRICE_MAX], prices=MONEY_PRICES_MAX, amount=[1, MONEY_AMOUNT_MAX],
+                      titles=LOOK_TITLES_MAX, title_len=[2, 16])
+        # titles and name colours: how many players own each one - counts only, never who (viewers get this route)
+        looks = read_looks()
+        owned = {}
+        for r in (looks or {}).values():
+            for group, kind in (("titles", "title"), ("colours", "colour")):
+                for x in r[group]:
+                    owned["%s:%s" % (kind, x)] = owned.get("%s:%s" % (kind, x), 0) + 1
+        self.send(200, {"on": cfg["on"], "cfg": cfg, "limits": limits, "catalog": cat,
+                        "top": [{"name": r["name"], "balance": r["balance"]} for r in top],
+                        "wallets": len(wallets or []), "pending": money_pending(),
+                        "damaged": wallets is None or garage is None or looks is None, "damaged_looks": looks is None,
+                        "looks_owned": owned, "colours": LOOK_COLOURS,
+                        "no_wallet": meta["missing"], "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
+                        "no_free_car": bool(cfg["prices"]) and bool(cars) and all(x["price"] for x in cars)})
+
+    def post_money(self, q):
+        """Admins: on/off, the rewards and limits, "Admins can drive every car" and the car prices."""
+        b = self.body_json()
+        with _MONEY_LOCK:
+            cfg = read_money_cfg()
+            for k in ("on", "admins_free", "looks"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, (_, lo, hi) in MONEY_KEYS.items():
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "prices" in b:
+                if not isinstance(b["prices"], dict) or len(b["prices"]) > 2000:
+                    return self.fail(400, "Bad request")
+                prices, blocked = dict(cfg["prices"]), None
+                for m, v in b["prices"].items():
+                    model = money_model(m)
+                    if not model:
+                        return self.fail(400, "Which car?")
+                    if v is None or (not isinstance(v, bool) and v in (0, "0", "")):
+                        prices.pop(model, None)           # free again
+                        continue
+                    v = _money_int(v, 1, MONEY_PRICE_MAX)
+                    if v is None:
+                        return self.fail(400, "The price must be a number from 1 to 1000000")
+                    if prices.get(model) != v:
+                        blocked = blocked or money_blocked()
+                        if blocked(model):
+                            return self.fail(400, "That car is blocked by vehicle rules, so it can't have a price")
+                    prices[model] = v
+                if len(prices) > MONEY_PRICES_MAX:
+                    return self.fail(400, "At most 300 cars can have a price")
+                cfg["prices"] = prices
+            if "titles" in b:
+                titles, err = money_titles(b["titles"], cfg["titles"])
+                if err:
+                    return self.fail(400, err)
+                cfg["titles"] = titles
+            if "colours" in b:
+                if not isinstance(b["colours"], dict) or len(b["colours"]) > 100:
+                    return self.fail(400, "Bad request")
+                colours = dict(cfg["colours"])
+                for c, v in b["colours"].items():
+                    if c not in LOOK_COLOURS:           # JSON keys are always strings
+                        return self.fail(400, "Pick a colour from the list.")
+                    if v is None or (not isinstance(v, bool) and v in (0, "0", "")):
+                        colours.pop(c, None)              # not for sale: only an admin gives it
+                        continue
+                    v = _money_int(v, 1, MONEY_PRICE_MAX)
+                    if v is None:
+                        return self.fail(400, "The price must be a number from 1 to 1000000")
+                    colours[c] = v
+                cfg["colours"] = colours
+            write_money_cfg(cfg)
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds."})
+
+    def get_money_players(self, q):
+        """Moderators: who has credits or cars (?q= part of a name), richest first."""
+        word = str(q.get("q") or "").strip().lower()[:60]
+        wallets, _ = read_wallets()
+        garage = read_garage()
+        people = {}
+        for r in wallets or []:
+            people[r["name"].lower()] = {"name": r["name"], "balance": r["balance"], "cars": 0, "last_seen": r["last_seen"]}
+        for g in garage or []:
+            x = people.setdefault(g["name"].lower(), {"name": g["name"], "balance": 0, "cars": 0, "last_seen": 0})
+            x["cars"] += 1
+        # titles and name colours: what each one wears (players who only own those are listed too)
+        looks, cfg = read_looks(), read_money_cfg()
+        for k, r in (looks or {}).items():
+            people.setdefault(k, {"name": r["name"], "balance": 0, "cars": 0, "last_seen": 0})
+        listed = {t["id"] for t in cfg["titles"]}
+        for k, x in people.items():
+            x["title"], x["colour"] = look_worn((looks or {}).get(k), cfg)
+            # titles the player still owns that left the list: "Remove a title" offers them (post_money_op takes them)
+            x["old_titles"] = sorted(set(((looks or {}).get(k) or {}).get("titles") or {}) - listed)
+        found = sorted((x for x in people.values() if word in x["name"].lower()), key=lambda x: (-x["balance"], x["name"].lower()))
+        self.send(200, {"players": found[:200], "total": len(found), "pending": money_pending(),
+                        "damaged": wallets is None or garage is None or looks is None})
+
+    def post_money_op(self, q):
+        """Admins: give or take credits, give or remove a car, move to another name, delete a player's money data,
+        or reset everyone. Queued in walletops.tsv: the plugin applies it within seconds, or at its next start."""
+        b = self.body_json()
+        act = b.get("action")
+        if act not in MONEY_OPS:
+            return self.fail(400, "Unknown action")
+        name, amount, text = "", 0, ""
+        if act == "reset":
+            text = b.get("what")
+            if text not in MONEY_RESET:
+                return self.fail(400, "Pick a value from the list")
+        else:
+            name = money_name(b.get("name"))
+            if not name:
+                return self.fail(400, "Which player?")
+            if act in ("give", "take"):
+                amount = _money_int(b.get("amount"), 1, MONEY_AMOUNT_MAX)
+                if amount is None:
+                    return self.fail(400, "Pick a value in the allowed range")
+            elif act in ("car", "uncar"):
+                text = money_model(b.get("model"))
+                if not text:
+                    return self.fail(400, "Which car?")
+            elif act == "move":
+                text = money_name(b.get("to"))
+                if not text or text.lower() == name.lower():
+                    return self.fail(400, "Which player?")
+            elif act in ("title", "untitle"):
+                # a title in the list; to remove, also one the player still owns that left the list
+                item = b.get("item")
+                ok = {t["id"] for t in read_money_cfg()["titles"]}
+                if act == "untitle":
+                    ok |= set(((read_looks() or {}).get(name.lower()) or {}).get("titles") or {})
+                if not isinstance(item, str) or item not in ok:
+                    return self.fail(400, "Which title?")
+                text = item
+            elif act in ("colour", "uncolour"):
+                if not isinstance(b.get("item"), str) or b["item"] not in LOOK_COLOURS:
+                    return self.fail(400, "Which colour?")
+                text = b["item"]
+        running = I().server.status()["state"] == "running"
+        with _MONEY_LOCK:
+            wallets, meta = read_wallets()
+            if meta["missing"] and not running:
+                # with no wallet.tsv the plugin starts its count after the changes already in the file, so a change
+                # made now would never apply. Once the server runs, the plugin reads changes as they come.
+                return self.fail(409, "Start the server first - the first change to credits must be made while it is running.")
+            try:
+                waiting = queue_money_op(act, name, amount, text, getattr(_TL, "user", "owner") or "owner")
+            except MoneyRefused as e:
+                return self.fail(409, str(e))
+            if act == "reset":
+                money_set_aside(text)
+        return self.send(200, {"ok": True, "pending": waiting,
+                               "note": "Done - it shows in the game within a few seconds." if running
+                               else "Saved - it applies when the server next starts."})
+
+    # ---------- daily and weekly challenges (Games -> Daily and weekly challenges)
+    def get_challenges(self, q):
+        """Every dashboard account: the settings, the list of challenges, today's and this week's picks with who
+        finished them, the last 7 days of completions and who completed the most."""
+        cfg = read_chal_cfg()
+        state, damaged = read_chal()
+        cur = chal_current(state)
+        by = {}
+        for r in state["rows"]:
+            x = by.setdefault((r["period"], r["id"]), {"done": [], "going": 0})
+            if r["done"]:
+                x["done"].append((r["done"], r["name"].lower(), r["name"]))
+            elif r["progress"] > 0:
+                x["going"] += 1
+
+        def period(per, key):
+            picks = []
+            for pk in state["picks"][per]:
+                x = by.get((per, pk["id"]), {"done": [], "going": 0})
+                names = [n for _, _, n in sorted(x["done"])]          # who finished first, first
+                picks.append({"id": pk["id"], "kind": CHAL_BY_ID[pk["id"]][2], "target": pk["target"], "reward": pk["reward"],
+                              "done": names[:100], "n_done": len(names), "n_going": x["going"]})
+            # current False: the server was stopped since, so these are an earlier day's (week's) challenges
+            return {"key": key, "current": cur[per], "picks": picks}
+
+        top = sorted((t for t in state["totals"].values() if t["n"] > 0), key=lambda t: (-t["n"], t["name"].lower()))[:10]
+        catalog = [{"id": r[0], "period": r[1], "kind": r[2], "needs": r[3], "target": [r[5], r[6]], "reward": [0, CHAL_REWARD_MAX],
+                    "default_target": r[4], "default_reward": r[7]} for r in CHAL_CAT]
+        self.send(200, {"on": cfg["on"], "cfg": cfg, "catalog": catalog, "credits": read_money_cfg()["on"],
+                        "week_max": chal_week_max(cfg), "day": period("d", state["day"]), "week": period("w", state["week"]),
+                        "recent": chal_recent()[:50], "top": [{"name": t["name"], "n": t["n"]} for t in top],
+                        "damaged": damaged, "plugin": os.path.exists(os.path.join(I().STATS_DIR, "main.lua"))})
+
+    def post_challenges(self, q):
+        """Admins: on/off, how many a day and a week, whether only admins' games count, and each challenge's
+        on/off, target and reward. A key that isn't sent keeps its value."""
+        b = self.body_json()
+        with _CHAL_LOCK:
+            cfg = read_chal_cfg()
+            if "on" in b:
+                if not isinstance(b["on"], bool):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["on"] = b["on"]
+            for k in ("daily", "weekly"):
+                if k in b:
+                    v = _money_int(b[k], 1, 3)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "count" in b:
+                if b["count"] not in ("all", "admins"):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["count"] = b["count"]
+            if "items" in b:
+                items = b["items"]
+                if not isinstance(items, dict) or len(items) > CHAL_ITEMS_MAX:
+                    return self.fail(400, "Bad request")
+                for cid, it in items.items():
+                    r = CHAL_BY_ID.get(cid)
+                    if not r:
+                        return self.fail(400, "Unknown challenge")
+                    if not isinstance(it, dict):
+                        return self.fail(400, "Bad request")
+                    x = dict(cfg["items"][cid])
+                    if "on" in it:
+                        if not isinstance(it["on"], bool):
+                            return self.fail(400, "Pick a value from the list")
+                        x["on"] = it["on"]
+                    for k, lo, hi in (("target", r[5], r[6]), ("reward", 0, CHAL_REWARD_MAX)):
+                        if k in it:
+                            v = _money_int(it[k], lo, hi)
+                            if v is None:
+                                return self.fail(400, "Pick a value in the allowed range")
+                            x[k] = v
+                    cfg["items"][cid] = x
+            write_chal_cfg(cfg)
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds. New targets and rewards apply from the next day or week."})
+
+    def post_challenges_reset(self, q):
+        """Admins: "Start again" - a damaged challenges.tsv is moved aside, so the game starts challenges from zero."""
+        self.body_json()
+        if not chal_set_aside():
+            return self.fail(409, "The challenges file is fine - nothing to do.")
+        return self.send(200, {"ok": True, "note": "Moved the damaged file aside - challenges start again from zero."})
+
+    # ---------- public player pages (Games -> Public player pages)
+    def get_profiles(self, q):
+        """Moderators: the owner's switches, where the links start, and every player who turned a page on."""
+        inst = I()
+        cfg = profiles_cfg(inst)
+        rows = read_profiles(inst)
+        hidden = set(cfg["hidden"])
+        base = public_base_url()
+        shown = set(public_profiles(inst)["by_slug"]) if cfg["on"] else set()
+        players = sorted(({"name": r["name"], "slug": r["slug"], "t": r["t"], "hidden": k in hidden, "visible": r["slug"] in shown}
+                          for k, r in rows.items() if r["on"]), key=lambda x: (-x["t"], x["name"].lower()))
+        lan = "%s://%s:%s" % ("https" if APP.settings.get("https") else "http", lan_ip(), APP.settings.get("port"))
+        self.send(200, {"on": cfg["on"], "board": cfg["board"], "time": cfg["time"], "hidden": cfg["hidden"],
+                        "remote": bool(base), "base": base or lan, "players": players[:PROFILE_CARDS], "total": len(players),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
+
+    def post_profiles(self, q):
+        """The owner: the pages on or off, the leaderboard page, and whether pages show the time played."""
+        b = self.body_json()
+        inst = I()
+        with _PROFILE_CFG_LOCK:
+            cfg = profiles_cfg(inst)
+            was = cfg["on"]
+            for k in ("on", "board", "time"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            set_server_meta(inst.id, profiles=cfg)
+        profiles_reset(inst.id)
+        write_profiles_txt(inst)
+        if cfg["on"] and not was:
+            note = "Player pages are public now - anyone with a link can see them."
+        elif was and not cfg["on"]:
+            note = "Player pages are off. Nobody can open them now."
+        else:
+            note = "Saved."
+        self.send(200, {"ok": True, "note": note})
+
+    def post_profiles_hide(self, q):
+        """Moderators: hide a player's page (this wins over the player's own choice), or show it again."""
+        b = self.body_json()
+        name = PUBLIC_CTRL_RE.sub("", str(b.get("name") or "")).strip()[:64]
+        if not name:
+            return self.fail(400, "Which player?")
+        state = b.get("state")
+        if state not in ("hidden", "shown"):
+            return self.fail(400, "Pick a value from the list")
+        inst = I()
+        with _PROFILE_CFG_LOCK:
+            cfg = profiles_cfg(inst)
+            hidden = [h for h in cfg["hidden"] if h != name.lower()]
+            if state == "hidden":
+                if len(hidden) >= PROFILE_HIDDEN_MAX:
+                    return self.fail(400, "Too many hidden players")
+                hidden.append(name.lower())
+            cfg["hidden"] = hidden
+            set_server_meta(inst.id, profiles=cfg)
+        profiles_reset(inst.id)
+        write_profiles_txt(inst)
+        self.send(200, {"ok": True, "note": ("%s's page is hidden." if state == "hidden" else "%s's page is visible again.") % name})
 
     def get_overlay(self, q):
         key = overlay_key()
@@ -15184,7 +20075,8 @@ class Handler(BaseHTTPRequestHandler):
             out = {"on": bool(app.settings.get("guard_on")), "relay": relay_on(), "blocked": blocked, "count": len(g.blocked),
                    "total": g.total, "players_known": len(g.good), "error": app.guard_err,
                    "strikes": guard.STRIKES, "window": guard.WINDOW, "stay": guard.STAY,
-                   "platform": "mac" if on_mac() else "windows" if IS_WIN else "linux", "mac": on_mac()}
+                   "platform": "mac" if on_mac() else "windows" if IS_WIN else "linux", "mac": on_mac(),
+                   "container": bool(CONTAINER)}
         out.update(app.guard_status())
         self.send(200, out)
 
@@ -15509,13 +20401,15 @@ class Handler(BaseHTTPRequestHandler):
                     "every": max(msg["every"], 15)})
         write_messages(msg)
         if tp.get("games"):                      # the games that fit (Games page) and lap times
-            cfg = read_games_cfg()
-            cfg.update(tp["games"])
-            if tp.get("champ_name") and not cfg["champ_name"]:
-                cfg["champ_name"] = tp["champ_name"]
-            if cfg["champ"] and not cfg["champ_started"]:
-                cfg["champ_started"] = now()
-            write_games_cfg(cfg)
+            with GAMES_LOCK:
+                cfg = read_games_cfg()
+                cfg.update(tp["games"])
+                if tp.get("champ_name") and not cfg["champ_name"]:
+                    cfg["champ_name"] = tp["champ_name"]
+                champ_switched_on(cfg)          # a league, as before 1.19 - not the settings of the last tournament
+                if not cfg["champ"]:
+                    cfg["champ_finish"] = 0       # as on the Games page: an old "End it" must not end the next one
+                write_games_cfg(cfg)
             laps = read_laps_cfg()
             laps["on"] = bool(tp.get("laps"))
             write_laps_cfg(laps)
@@ -15567,7 +20461,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not names:
                     notes.append("The invite list is still empty, so it stays off - add your friends in Players → Who can join, then turn it on.")
             write_allowlist(bool(p["allowlist"] and names), names)
-        if p.get("flood") is not None and not IS_WIN and bool(APP.settings.get("flood_protect")) != p["flood"]:
+        if p.get("flood") is not None and not IS_WIN and not CONTAINER and bool(APP.settings.get("flood_protect")) != p["flood"]:
             APP.settings.update({"flood_protect": p["flood"]})
             threading.Thread(target=APP.flood_tick, daemon=True).start()
         if p.get("config"):
@@ -15675,6 +20569,8 @@ class Handler(BaseHTTPRequestHandler):
             toml_parse(text)
         except Exception:
             return self.fail(400, "That saved version can't be read")
+        if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
+            text = toml_set(text, "General", "Port", container_game_port())     # Docker: the panel's port wins
         APP.write_config_text(text, why="restored the version from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(v["t"])))
         self.send(200, {"ok": True, "note": "Restored. " + APP.applied_note()})
 
@@ -15907,37 +20803,32 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"code": code, "count": len(set(ids)), "not_included": other})
 
     def post_modpack_code(self, q):
-        code = re.sub(r"\s+", "", str(self.body_json().get("code") or ""))
         try:
-            if not code.startswith("ES1-") or len(code) > 20000:
-                raise ValueError
-            dec = zlib.decompressobj()
-            raw = dec.decompress(base64.urlsafe_b64decode(code[4:] + "=" * (-len(code[4:]) % 4)), 65536)
-            if dec.unconsumed_tail:
-                raise ValueError("too big")
-            ids = json.loads(raw.decode("utf-8")).get("ids")
-            ids = [int(x) for x in ids if isinstance(x, int) and 0 < x < 10 ** 7][:60]
-        except (ValueError, TypeError, AttributeError, zlib.error, binascii.Error):
+            ids = decode_modpack_code(self.body_json().get("code"))
+        except ValueError:
             return self.fail(400, "That isn't an EasyServer mod pack code (they start with ES1-)")
-        have = installed_repo_ids()
-        todo = [i for i in ids if i not in have]
+        # each id once: the "already installed" check comes after the download, so a code with one big mod
+        # 60 times would otherwise download it 60 times from beamng.com
+        ids = list(dict.fromkeys(ids))
+        states = repo_mod_states()
+        # here but off (e.g. a batch cut off by a restart left them parked): turned on now, or with the new ones
+        off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
+        todo = [i for i in ids if i not in states]
         if not todo:
-            return self.send(200, {"ok": True, "jobs": [], "note": "You already have all %d mods from that code." % len(ids)})
-        jobs = []
-        with LOCK:
-            for i in todo:
-                jid = secrets.token_hex(6)
-                job = {"job": jid, "id": i, "server": I().id, "t": now(), "state": "Waiting…", "done": 0, "total": 0,
-                       "finished": False, "name": "", "title": "Mod %d" % i}
-                MODB_JOBS[jid] = job
-                jobs.append(job)
-        inst_id = I().id
-
-        def run():
-            for job in jobs:                    # one at a time - kind to beamng.com
-                modb_install(job, inst_id, job["id"])
-        threading.Thread(target=run, daemon=True).start()
-        self.send(200, {"ok": True, "jobs": [j["job"] for j in jobs],
+            moved = modb_turn_on(off)
+            note = ("Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
+                    if moved else "You already have all %d mods from that code." % len(ids))
+            return self.send(200, {"ok": True, "jobs": [], "note": note})
+        busy = modb_batch_running()
+        if busy:
+            return self.fail(409, modb_busy_msg(busy))
+        hour = modb_hour_error()
+        if hour:
+            return self.fail(429, hour)
+        batch = modb_batch_start(I().id, "code", todo, enable=off, already=len(ids) - len(todo))   # one at a time
+        if not batch:
+            return self.fail(409, modb_busy_msg(modb_batch_running()))
+        self.send(200, {"ok": True, "jobs": [it["job"] for it in batch["items"]], "batch": batch["id"],
                         "note": "Downloading %d mod%s from the BeamNG repository, one after another (%d you already have). "
                                 "Each gets the virus check. Watch the progress on this page."
                                 % (len(todo), "" if len(todo) == 1 else "s", len(ids) - len(todo))})
@@ -15976,7 +20867,8 @@ class Handler(BaseHTTPRequestHandler):
                         "map": bool(s.get("statuspage_map")),
                         "address": bool(s.get("statuspage_address")), "relay": relay_on(),
                         "title": s.get("statuspage_title") or "", "about": s.get("statuspage_about") or "",
-                        "discord": s.get("statuspage_discord") or "", "url": base + "/status", "lan_url": "http://%s:%s/status" % (lan_ip(), s.get("port")),
+                        "discord": s.get("statuspage_discord") or "", "url": base + "/status",
+                        "lan_url": "" if CONTAINER else "http://%s:%s/status" % (lan_ip(), s.get("port")),
                         "remote": bool(s.get("remote_enabled")), "credit": bool(s.get("credit_link")), "preview": public_status()})
 
     def post_statuspage(self, q):
@@ -16123,7 +21015,7 @@ class Handler(BaseHTTPRequestHandler):
                     z.write(pth, "mods/" + m["name"])
                     man["mods"].append({"name": m["name"], "size": m["size"], "sha256": h.hexdigest(), "maps": m["maps"]})
                 z.writestr("modpack.json", json.dumps(man, indent=1))
-                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer -> Mods -> Import modpack.\r\n"
+                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer -> Mods -> Your mod packs -> Import a .zip.\r\n"
                            "Players: you don't need this - BeamMP downloads the mods when you join. To save time on slow internet,\r\n"
                            "copy the files from the mods folder into  Documents\\BeamNG.drive\\mods\\multiplayer  before joining.\r\n"
                            "modpack.json lists every file with its SHA-256 checksum.\r\n" % (I().name, len(mods)))
@@ -16164,6 +21056,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "Unknown place for the copies")
             if _TL.user != "owner":
                 return self.fail(403, "Only the owner can choose where copies of the backups go.")
+            if CONTAINER and kind == "computer":
+                return self.fail(400, "Not available in the Docker version.")
             upd["backup_copy"] = kind
             if kind == "folder":
                 path = str(b.get("copy_path") or "").strip().strip('"')[:400]
@@ -16523,12 +21417,17 @@ class Handler(BaseHTTPRequestHandler):
         if now() - getattr(APP, "modupd_manual", 0) < 30:
             return self.fail(429, "Just checked - try again in a moment")
         APP.modupd_manual = now()
-        found = APP.run_mod_check(True).get(I().id, {})
+        found = APP.run_mod_check(True)
+        if found is None:
+            return self.fail(409, "A check for mod updates is running already. Try again in a few minutes.")
+        found = found.get(I().id, {})
         n = sum(1 for u in found.values() if u["update"])
-        self.send(200, {"ok": True, "mods": found,
-                        "note": ("%d update%s available." % (n, "" if n == 1 else "s")) if n else
-                                ("All %d repository mods are up to date." % len(found) if found else
-                                 "None of your mods come from the BeamNG repository, so they can't be checked.")})
+        note = (("%d update%s available." % (n, "" if n == 1 else "s")) if n else
+                ("All %d repository mods are up to date." % len(found) if found else
+                 "None of your mods come from the BeamNG repository, so they can't be checked."))
+        if getattr(APP, "modupd_halted", False):
+            note = "beamng.com asked us to slow down, so not every mod was checked. Try again later."
+        self.send(200, {"ok": True, "mods": found, "note": note})
 
     def post_mods_update(self, q):
         """Download the newest version of a repository mod, virus-check it and replace the old file."""
@@ -16643,13 +21542,18 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < rid < 10 ** 7:
             return self.fail(400, "bad mod id")
         with LOCK:
-            busy = [j for j in MODB_JOBS.values() if not j.get("finished")]
+            # mods waiting in a batch (pack or code) are not downloading yet
+            busy = [j for j in MODB_JOBS.values() if not j.get("finished") and not j.get("queued")]
             if len(busy) >= 3:
                 return self.fail(429, "Three downloads are already running - wait for one to finish")
             if any(j["id"] == rid and j["server"] == I().id for j in busy):
                 return self.fail(409, "That mod is already downloading")
-            for k in [k for k, j in MODB_JOBS.items() if j.get("finished") and now() - j["t"] > 3600]:
-                MODB_JOBS.pop(k, None)
+            if any(j["id"] == rid and j["server"] == I().id and not j.get("finished") for j in MODB_JOBS.values()):
+                return self.fail(409, "That mod is already waiting to be added from a pack or code")
+            hour = modb_hour_error()
+            if hour:
+                return self.fail(429, hour)
+            modb_cleanup()
             jid = secrets.token_hex(6)
             job = {"job": jid, "id": rid, "server": I().id, "t": now(), "state": "Starting…", "done": 0, "total": 0,
                    "finished": False, "name": "", "title": str(self.body_json().get("title") or "")[:120]}
@@ -16665,6 +21569,124 @@ class Handler(BaseHTTPRequestHandler):
             j["seen"] = True
         self.send(200, j)
 
+    # ---------- ready-made mod packs (dashboard/modpacks.json)
+    def _pack(self, pid):
+        return next((p for p in load_modpacks()["packs"] if isinstance(pid, str) and p["id"] == pid), None)
+
+    def _packs_can_add(self):
+        """May this account add mods from a pack? From self.sess only: dispatch sets it on every request
+        (sess_real is not cleared between requests on a kept-alive connection)."""
+        s = self.sess
+        u = s.get("user", "owner")
+        if u == "owner" or s.get("role") == "owner":
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES["admin"]
+        return team_allows(find_user(u) or {}, I().id, "POST", "/api/mods/packs/add")[0]
+
+    def get_mods_packs(self, q):
+        """The ready-made packs (no network request), or one pack with the state of each of its mods."""
+        data = load_modpacks()
+        states = repo_mod_states() if data["packs"] else {}
+
+        def head(p):
+            mb, mb_all = modpack_size(p["mods"])
+            return {"id": p["id"], "name": p["name"], "desc": p["desc"], "theme": p["theme"], "count": len(p["mods"]),
+                    "have": len([m for m in p["mods"] if m["id"] in states]), "mb": mb, "mb_all": mb_all}
+        if q.get("pack") is not None:
+            p = self._pack(q.get("pack"))
+            if not p:
+                return self.fail(404, "There's no ready-made pack called that. Reload the page.")
+            out = head(p)
+            out["mods"] = [dict({"id": m["id"], "title": m["title"], "author": m["author"], "note": m.get("note", ""),
+                                 "page": REPO_PAGE % m["id"],
+                                 "state": ("on" if states[m["id"]]["on"] else "off") if m["id"] in states else ""},
+                                **({"mb": m["mb"]} if "mb" in m else {}))
+                           for m in p["mods"]]
+            free = modb_free()
+            out["free"] = max(0, free - UPLOAD_SPARE) if free is not None else None
+            return self.send(200, out)
+        me = I().id
+        with LOCK:
+            mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
+            batch = modb_batch_view(mine[-1]) if mine else None
+            busy = any(modb_batch_live(b) and b["server"] != me for b in MODB_BATCHES.values())
+        self.send(200, {"packs": [head(p) for p in data["packs"]], "updated": data["updated"], "error": data["error"],
+                        "can_add": self._packs_can_add(), "max": MODPACK_MODS_MAX, "batch": batch,
+                        "busy_elsewhere": busy, "auto_apply": not IS_WIN})
+
+    def get_mods_packs_batch(self, q):
+        """The newest batch (pack or code) of this server, running or finished in the last hour."""
+        me = I().id
+        with LOCK:
+            mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
+            batch = modb_batch_view(mine[-1]) if mine else None
+        self.send(200, {"batch": batch})
+
+    def post_mods_packs_add(self, q):
+        """Add the ticked mods of one ready-made pack: turn on the ones that are here but off, download the rest
+        (only ids that are in the shipped pack, so this route is no general downloader)."""
+        b = self.body_json()
+        # the activity log reads self._json after the handler: only the server's own pack name goes in there
+        self._json = {"pack": str(b.get("pack") or "")[:40], "name": ""}
+        pack = self._pack(b.get("pack"))
+        if not pack:
+            return self.fail(404, "There's no ready-made pack called that. Reload the page.")
+        self._json["name"] = pack["name"]
+        ids = b.get("ids")
+        if not isinstance(ids, list) or any(type(x) is not int for x in ids):
+            return self.fail(400, "Some of those mods aren't in this pack. Reload the page.")
+        if not ids:
+            return self.fail(400, "Tick at least one mod.")
+        want = set(ids)
+        if len(want) > MODPACK_MODS_MAX or not want <= {m["id"] for m in pack["mods"]}:
+            return self.fail(400, "Some of those mods aren't in this pack. Reload the page.")
+        ids = [m["id"] for m in pack["mods"] if m["id"] in want]           # the pack's own order
+        states = repo_mod_states()
+        on = [i for i in ids if i in states and states[i]["on"]]
+        off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
+        todo = [i for i in ids if i not in states]
+        if not todo:
+            moved = modb_turn_on(off)
+            if moved:
+                note = "Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
+            else:
+                note = "You already have all %d ticked mods on the server." % len(ids)
+            return self.send(200, {"ok": True, "batch": None, "note": note})
+        busy = modb_batch_running()
+        if busy:
+            return self.fail(409, modb_busy_msg(busy))
+        hour = modb_hour_error()
+        if hour:
+            return self.fail(429, hour)
+        note = ("Downloading %d mod%s from the BeamNG repository, one after another. Each gets the virus check. They "
+                "are turned on together when the last one is in. You can leave this page: it carries on."
+                % (len(todo), "" if len(todo) == 1 else "s"))
+        free = modb_free()
+        if free is not None:
+            if free < UPLOAD_SPARE + MODPACK_GUESS:
+                moved = modb_turn_on(off)      # these need no space
+                return self.fail(507, "Not enough space on this computer: only %s is free. Delete mods you don't play, "
+                                      "or use a bigger drive." % fmt_bytes(max(0, free - UPLOAD_SPARE))
+                                 + (" Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") if moved else ""))
+            if free < len(todo) * MODPACK_GUESS + UPLOAD_SPARE:
+                note += (" There's about %s free; %d mods may need more. Adding stops by itself if space runs out."
+                         % (fmt_bytes(max(0, free - UPLOAD_SPARE)), len(todo)))
+        batch = modb_batch_start(I().id, "pack", todo, pack=pack, enable=off, already=len(on) + len(off))
+        if not batch:
+            return self.fail(409, modb_busy_msg(modb_batch_running()))
+        self.send(200, {"ok": True, "batch": batch["id"], "note": note})
+
+    def post_mods_packs_cancel(self, q):
+        """Stop the running batch of this server after the mod that is downloading (that one is stopped too)."""
+        me = I().id
+        with LOCK:
+            b = max((b for b in MODB_BATCHES.values() if b["server"] == me and not b["finished"]),
+                    key=lambda b: b["t"], default=None)
+            if b:
+                modb_batch_stop(b)
+        if not b:
+            return self.fail(404, "Nothing is being added right now.")
+        self.send(200, {"ok": True, "note": "Stopping. Mods that are already in stay."})
+
     # ---------- phone app
     def get_phoneapp(self, q):
         """The link the Android app opens (via a QR code) to connect to this dashboard."""
@@ -16673,7 +21695,7 @@ class Handler(BaseHTTPRequestHandler):
         hosts = []
         if duck_host() and st.get("remote_enabled"):
             hosts.append(duck_host())
-        hosts.append(lan_ip())
+        hosts.append((CONTAINER and public_ip()) or lan_ip())     # Docker: lan_ip() is the container's own address
         base = "%s://%s:%s/" % ("https" if https_ else "http", hosts[-1], st.get("port"))
         fp = cert_sha256() if https_ else ""
         args = {"url": base, "fp": fp}
@@ -16843,6 +21865,12 @@ class Handler(BaseHTTPRequestHandler):
         u = next((x for x in users if x["name"].lower() == name.lower()), None)
         role = b.get("role")
         kick = False
+        if CONTAINER and act in ("add", "remote", "reset_2fa"):
+            # Docker: every account logs in "from the internet", which needs two-step login, and that can only be
+            # set up while accepting an invite (there is no home network to do it from afterwards)
+            raise ValueError({"add": "In the Docker version, invite people with a link instead.",
+                              "reset_2fa": "In the Docker version, delete this account and send a new invite instead."
+                              }.get(act, "Not available in the Docker version."))
         if act == "add":
             if u:
                 raise ValueError("That name is taken")
@@ -16963,7 +21991,9 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             hours = INVITE_HOURS
         tok = secrets.token_urlsafe(32)
-        inv = {"id": secrets.token_hex(4), "hash": invite_hash(tok), "role": role, "servers": sv, "remote": bool(b.get("remote")),
+        # Docker: there is no home network, so every invite is an internet one (two-step login from the start)
+        inv = {"id": secrets.token_hex(4), "hash": invite_hash(tok), "role": role, "servers": sv,
+               "remote": bool(b.get("remote")) or bool(CONTAINER),
                "created": now(), "expires": now() + hours * 3600, "by": self.sess.get("user", "owner"),
                "note": clean_msg(b.get("note"))[:60]}
         with _TEAM_LOCK:
@@ -16975,6 +22005,15 @@ class Handler(BaseHTTPRequestHandler):
         st = APP.settings
         lan = "%s://%s:%s/#team=%s" % ("https" if st.get("https") else "http", lan_ip(), st.get("port"), tok)
         net = (dashboard_url().split("?")[0].rstrip("/") + "/#team=" + tok) if st.get("remote_enabled") else ""
+        if CONTAINER:
+            # lan_ip() is the container's own address there, so there is no home-network link: the link is this
+            # server's public address or, when that can't be found, the address the owner's own browser is using
+            hdr = (self.headers.get("Host") or "").strip().lower()
+            if public_ip():
+                net = "https://%s/#team=%s" % (fmt_addr(public_ip(), st.get("port")), tok)
+            elif re.fullmatch(r"[a-z0-9.\-]+(:\d{1,5})?|\[[0-9a-f:.]+\](:\d{1,5})?", hdr):
+                net = "https://%s/#team=%s" % (hdr, tok)
+            lan = ""
         self.send(200, {"ok": True, "link": net if inv["remote"] and net else lan, "lan_link": lan, "internet_link": net,
                         "expires": inv["expires"],
                         "note": "Send the link to them now. It works once and stops working in %d hour%s." % (hours, "" if hours == 1 else "s")})
@@ -16989,6 +22028,8 @@ class Handler(BaseHTTPRequestHandler):
             APP.login_failed(self.ip)
             self.fail(404, "This invite link doesn't work any more (used, revoked or expired). Ask for a new one.")
             return None
+        if CONTAINER:
+            inv = dict(inv, remote=True)         # also an invite made before a move into Docker
         if ip_is_remote(self.ip) and not inv.get("remote"):
             self.fail(403, "This invite only works on the server's home network.")
             return None
@@ -17176,11 +22217,11 @@ class Handler(BaseHTTPRequestHandler):
             app.login_failed(self.ip)
             return self.send(403, {"ok": False, "error": "No dashboard account is linked to this Discord account. Log in with "
                                    "your name and password, then link Discord under My account."}, extra={"Set-Cookie": clear})
-        if not local and not (u.get("remote") and u.get("totp")):
+        if not local and not (user_remote_ok(u) and u.get("totp")):
             with LOCK:
                 Handler._DLOGIN_PENDING.pop(nonce, None)
             activity(u["name"], "Login refused (from the internet)", "dashboard", self.ip, "main", ok=False)
-            return self.fail(403, "This account can only log in from the home network.")
+            return self.fail(403, CONTAINER_NO_2FA if CONTAINER else "This account can only log in from the home network.")
         if u.get("totp") and not user_totp_ok(u, b.get("code")):
             if b.get("code"):
                 time.sleep(0.7)
@@ -17211,7 +22252,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.sess.get("user", "owner") == "owner":
             return self.send(200, {"owner": True})
         u = self._me()
-        self.send(200, {"name": u["name"], "totp": bool(u.get("totp")), "remote": bool(u.get("remote")),
+        self.send(200, {"name": u["name"], "totp": bool(u.get("totp")), "remote": user_remote_ok(u),
                         "discord": (u.get("discord") or {}).get("name"), "discord_login": self.session_discord_on(),
                         "remote_enabled": bool(APP.settings.get("remote_enabled")), "roles": self.session_server_roles(self.sess_real)})
 
@@ -17256,6 +22297,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_me_2fa_disable(self, q):
         u = self._me()
+        if CONTAINER:               # without it the account could never log in again: there is no home network
+            raise ValueError("Two-step login can't be turned off in the Docker version.")
         if not check_password(str(self.body_json().get("password") or ""), u.get("pw", "")):
             time.sleep(0.7)
             APP.login_failed(self.ip)
@@ -17355,15 +22398,30 @@ class Handler(BaseHTTPRequestHandler):
         avail = BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS]
         act = I().meta.get("event_active")
         evs = []
+        t = now()
         for e in events_cfg(I()):
-            st = event_next_start(e, now()) if e.get("on", True) else None
-            evs.append(dict(e, next=st))
+            try:
+                nxt = event_starts(e, t, 3) if e.get("on", True) else []
+            except (KeyError, ValueError, TypeError, OverflowError):
+                nxt = []
+            # next_date: the local date of the next start, as "Skip next" stores it (the browser's zone never matters)
+            evs.append(dict(e, next=nxt[0] if nxt else None, next3=nxt, next_date=occ_date(nxt[0]) if nxt else ""))
+        # sign-up: counts only (every role sees this page; the names are in GET /api/events/signups)
+        su = signup_cfg(I())
+        rows, bad, damaged = read_signups(I()) if su["on"] else ({}, {}, False)
+        for e in evs:
+            occ = "%s@%d" % (e.get("id"), e["next"]) if e["next"] else ""
+            e["signed"], e["bad_names"] = len(rows.get(occ) or []), bad.get(occ, 0)
+            e["interested"] = discord_interested_count(I(), e.get("id"), e["next"]) if e["next"] else 0
         last = I().meta.get("event_last")
         self.send(200, {"events": evs, "maps": avail, "mods": [m["name"] for m in list_mods()],
                         "days": list(EVENT_DAYS), "active": act if isinstance(act, dict) else None,
                         "games": [{"id": k, "label": v} for k, v in EVENT_GAMES.items()],
                         "last": last if isinstance(last, dict) else None, "today": time.strftime("%Y-%m-%d"),
-                        "has_webhook": bool(webhook_parts()[0])})
+                        "has_webhook": bool(webhook_parts()[0]), "tz": event_tz(),
+                        "signup": dict(su, damaged=damaged), "has_bot": signup_link_on(),
+                        "discord": discord_events_view(I()),
+                        "tracks": [{"name": tr["name"], "map": tr["map"], "kind": tr["kind"]} for tr in read_tracks()]})
 
     def post_events(self, q):
         b = self.body_json()
@@ -17372,49 +22430,95 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "At most 20 events")
         avail = set(BUILTIN_MAPS) | set(enabled_mod_maps())
         allmods = {m["name"] for m in list_mods()}
+        tracks = read_tracks()
         out = []
         for e in raw:
-            if not isinstance(e, dict):
-                return self.fail(400, "bad event")
-            name = clean_msg(e.get("name"))[:60]
-            if not name:
-                return self.fail(400, "Give every event a name")
-            days = sorted({int(d) for d in (e.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
-            date = str(e.get("date") or "").strip()
-            if date:
-                try:
-                    dt = time.strptime(date, "%Y-%m-%d")
-                    assert 2020 <= dt.tm_year <= 2100
-                except (ValueError, AssertionError):
-                    return self.fail(400, "Enter the date of %s like 2026-12-31" % name)
-                days = []
-            elif not days:
-                return self.fail(400, "Pick at least one day for %s" % name)
-            game = str(e.get("game") or "")
-            if game and game not in EVENT_GAMES:
-                return self.fail(400, "bad game")
-            at = str(e.get("at") or "").strip()
-            if not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", at):
-                return self.fail(400, "Enter the start time of %s like 20:00" % name)
-            try:
-                minutes = int(e.get("minutes") or 0)
-                assert 15 <= minutes <= 720
-            except (TypeError, ValueError, AssertionError):
-                return self.fail(400, "%s must last 15 minutes to 12 hours" % name)
-            mp = str(e.get("map") or "")
-            mods = [m for m in (e.get("mods") or []) if m in allmods][:20]
-            if mp not in avail and not mods:
-                return self.fail(400, "Pick the map for %s" % name)
-            ann = int(e.get("announce") or 0)
-            if ann not in (0, 10, 30, 60, 120, 1440):
-                return self.fail(400, "bad announce time")
-            out.append({"id": re.sub(r"[^a-z0-9]", "", str(e.get("id") or ""))[:12] or uuid.uuid4().hex[:8],
-                        "name": name, "days": days, "at": "%02d:%s" % (int(at.split(":")[0]), at.split(":")[1]),
-                        "minutes": minutes, "map": mp, "mods": mods, "announce": ann, "ping": bool(e.get("ping")),
-                        "text": clean_msg(e.get("text"))[:200], "on": bool(e.get("on", True)),
-                        "date": date, "game": game, "results": bool(e.get("results"))})
+            ev, err = clean_event(e, avail, allmods, tracks)
+            if err:
+                return self.fail(400, err)
+            out.append(ev)
+        # "If the server is off: Start the server" starts a stopped server at the time the event names. Only an
+        # account that may also press Start can plan that: with "Maps & events" alone the setting stays on an event
+        # that already has it and keeps its time, and can't be put on any other.
+        role = (getattr(self, "sess", None) or {}).get("role", "owner")
+        if any(e.get("power") == "start" for e in out) \
+                and not team_allows({"role": role}, I().id, "POST", "/api/server/action")[0]:
+            old = {e.get("id"): e for e in events_cfg(I())}
+            when = lambda e: (list(e.get("days") or []), e.get("date") or "", e.get("at"), bool(e.get("on", True)))
+            for e in out:
+                o = old.get(e["id"])
+                if e.get("power") == "start" and not (o and o.get("power") == "start" and when(o) == when(e)):
+                    return self.fail(403, "Your role can't plan an event that starts the server - ask the owner.")
+        # Let players sign up (optional; absent = unchanged). Nothing is stored while it is off and was never on.
+        su, was = b.get("signup"), signup_cfg(I())
+        meta = {"events": out}
+        if su is not None:
+            if not isinstance(su, dict):
+                return self.fail(400, "bad setting")
+            remind, mx = su.get("remind", 0), su.get("max", 50)
+            if not isinstance(remind, int) or isinstance(remind, bool) or remind not in SIGNUP_REMIND:
+                return self.fail(400, "bad reminder time")
+            if not isinstance(mx, int) or isinstance(mx, bool):
+                return self.fail(400, "bad setting")
+            on = su.get("on") is True
+            if on and not webhook_parts()[0]:
+                return self.fail(400, "Add your Discord webhook under Settings -> Notifications first")
+            if on or isinstance(I().meta.get("event_signup"), dict):
+                meta["event_signup"] = {"on": on, "remind": remind, "max": max(2, min(200, mx)),
+                                        "interested": su.get("interested") is True}
+        # Show events in Discord's Events list (optional; absent = unchanged, nothing stored while it was never on)
+        dc = b.get("discord")
+        if dc is not None:
+            if not isinstance(dc, dict):
+                return self.fail(400, "bad setting")
+            dc_on = dc.get("on") is True
+            info = APP.bot.info()
+            if dc_on and not discord_events_cfg(I())["on"] and not (info["state"] == "online" and info["guild"]):
+                return self.fail(400, "Set up the Discord bot first")
+            if dc_on or isinstance(I().meta.get("event_discord"), dict):
+                meta["event_discord"] = {"on": dc_on}
+        # sign-ups of occurrences this save cancels (skipped once, paused, deleted): told in Discord without pings
+        t = now()
+        had = {}
+        if signup_cfg(I())["on"]:
+            rows = read_signups(I())[0]
+            for e, st in signup_open(I(), t).values():
+                n = len(rows.get("%s@%d" % (e["id"], st)) or []) + discord_interested_count(I(), e["id"], st)
+                if n:
+                    had[e["id"]] = (e, st)
         before = {e.get("id") for e in events_cfg(I())}
-        set_server_meta(I().id, events=out)
+        set_server_meta(I().id, **meta)
+        try:
+            write_signup_txt(I())
+        except OSError as e:
+            sys.stderr.write("signup.txt %s: %s\n" % (I().id, short_err(e)))
+        if signup_cfg(I())["on"] != was["on"] and APP.secrets.has("DISCORD_BOT_TOKEN"):
+            # /link and /unlink in Discord are there while a server has sign-up (or "Discord members only") on
+            threading.Thread(target=lambda: APP.bot.sync_commands(APP.secrets.get("DISCORD_BOT_TOKEN")), daemon=True).start()
+        APP.bot.ev_perm_retry = 0                 # Discord's Events list: try again now (also after a missing permission)
+        APP.bot.ev_wake.set()
+        gone = []
+        if had and signup_cfg(I())["on"] and webhook_parts()[0]:
+            now_open = signup_open(I(), t)
+            for eid, (e, st) in sorted(had.items(), key=lambda x: x[1][1]):
+                o = now_open.get(eid)
+                if o and o[1] == st:
+                    continue                      # still on (a changed time moves the sign-ups along)
+                new = next((x for x in out if x["id"] == eid), None)
+                if new and new.get("on", True) and occ_date(st) not in (new.get("skip") or []):
+                    continue                      # moved, not cancelled
+                gone.append(signup_cancel_text(e.get("name"), st, o[1] if o else None))
+        if gone:
+            def tell(msgs=gone):
+                for i, m in enumerate(msgs[:SIGNUP_MAX_MSGS]):
+                    if i:
+                        time.sleep(1)
+                    try:
+                        webhook_call("POST", body={"username": "BeamMP events", "content": m, "allowed_mentions": {"parse": []}})
+                    except Exception as ex:
+                        sys.stderr.write("event cancelled: %s\n" % short_err(ex))
+                        return
+            threading.Thread(target=tell, daemon=True).start()
         note = "Saved %d event%s." % (len(out), "" if len(out) == 1 else "s")
         new = [e for e in out if e["id"] not in before and e["on"]]
         if new and APP.settings.get("event_ads"):
@@ -17444,6 +22548,69 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "No event is running")
         set_server_meta(I().id, event_active=dict(act, end=0))
         self.send(200, {"ok": True, "note": "Ending the event - the map switches back within a few seconds."})
+
+    def get_events_signups(self, q):
+        """Who signed up for each open event (and the one running now). Moderators and roles with "Players": the
+        names players use in the game, whether a name has a Discord link - never Discord ids or user names."""
+        inst, t = I(), now()
+        su = signup_cfg(inst)
+        if not su["on"]:
+            return self.send(200, {"on": False, "damaged": False, "events": []})
+        occs, keep = [], set()
+        act = inst.meta.get("event_active")
+        if isinstance(act, dict) and isinstance(act.get("st"), int) and t < (act.get("end") or 0) \
+                and re.fullmatch(r"[a-z0-9]{1,12}", str(act.get("id") or "")):
+            keep.add("%s@%d" % (act["id"], act["st"]))         # running now: its list stays after the start
+            occs.append(("%s@%d" % (act["id"], act["st"]), act["id"], act["st"], str(act.get("name") or "")))
+        for e, st in sorted(signup_open(inst, t).values(), key=lambda x: (x[1], x[0]["id"])):
+            occ = "%s@%d" % (e["id"], st)
+            if all(o[0] != occ for o in occs):
+                occs.append((occ, e["id"], st, e.get("name") or ""))
+        rows, bad, damaged = read_signups(inst, keep=keep)
+        links = dlinks()
+        # people who clicked Interested in Discord (only while they are pinged too): linked ones by BeamMP name,
+        # the others as a count; never a Discord id or user name
+        pinged = discord_events_cfg(inst)["on"] and su["interested"]
+        by_uid = uid_names(links) if pinged else {}
+        out = []
+        for occ, eid, st, name in occs:
+            players = [{"name": r["name"], "t": r["t"], "linked": bool(signup_uid(r["name"], links)), "discord": False}
+                       for r in rows.get(occ) or []]
+            unlinked = 0
+            if pinged:
+                have = {p["name"] for p in players}
+                for u in APP.bot.interested(inst.id, eid, st):
+                    n = by_uid.get(u)
+                    if not n:
+                        unlinked += 1
+                    elif n not in have:
+                        have.add(n)
+                        players.append({"name": n, "t": 0, "linked": True, "discord": True})
+            out.append({"id": eid, "st": st, "name": name, "bad_names": bad.get(occ, 0), "interested_unlinked": unlinked,
+                        "interested": discord_interested_count(inst, eid, st), "players": players})
+        self.send(200, {"on": True, "damaged": damaged, "events": out})
+
+    def post_events_signups_remove(self, q):
+        """Takes a player off one open event's list; they can't sign up for it again (the next one is fine)."""
+        b = self.body_json()
+        inst, occ, name = I(), str(b.get("action") or ""), b.get("name")
+        o = None
+        if SIGNUP_OCC_RE.fullmatch(occ) and signup_cfg(inst)["on"]:
+            o = signup_open(inst).get(occ.split("@")[0])
+        if not o or "%s@%d" % (o[0]["id"], o[1]) != occ:
+            return self.fail(400, "No such event")
+        if not isinstance(name, str) or not signup_name_ok(name) \
+                or name not in [r["name"] for r in read_signups(inst)[0].get(occ) or []]:
+            return self.fail(400, "That player isn't signed up")
+        with LOCK:
+            t = now()
+            live = signup_removed(inst, t)      # oldest first, without the ones a day after their start
+            cur = [list(x) for x in inst.meta.get("signup_removed") or [] if isinstance(x, list) and all(isinstance(y, str) for y in x) and tuple(x) in live]
+            if [occ, lua_lower(name)] not in cur:
+                cur.append([occ, lua_lower(name)])
+            set_server_meta(inst.id, signup_removed=cur[-500:])
+        write_signup_txt(inst)
+        self.send(200, {"ok": True, "note": "Removed %s from %s." % (name, o[0].get("name") or "")})
 
     # ---------- Discord bot
     def get_discordbot(self, q):
@@ -17516,6 +22683,8 @@ class Handler(BaseHTTPRequestHandler):
             app.save_state()
         if upd.get("discord_status_msg"):
             app.status_next = 0
+        app.bot.ev_perm_retry = 0              # Discord's Events list: look again now
+        app.bot.ev_wake.set()
         if "token" in b or "enabled" in b or bridge_changed:
             app.bot.reconnect()
         elif "guild" in b:
@@ -17541,6 +22710,11 @@ class Handler(BaseHTTPRequestHandler):
     def post_settings(self, q):
         app = APP
         b = self.body_json()
+        # Docker: refused before anything is checked or saved (the host / panel does these, or they need root)
+        if CONTAINER and (any(b.get(k) for k in CONTAINER_OFF_SETTINGS) or b.get("backup_copy") == "computer"):
+            return self.fail(400, "Not available in the Docker version.")
+        if CONTAINER and "port" in b and str(b.get("port")) != str(app.settings.get("port")):
+            return self.fail(400, "The port is set by your hosting panel.")
         upd = clean_settings(b)
         owner = self.sess.get("role", "owner") == "owner"
         smtp_lan_mark(upd, owner)
@@ -17618,14 +22792,30 @@ class Handler(BaseHTTPRequestHandler):
         step = now() // 30
         if not any(hmac.compare_digest(totp_code(secret, c), code) for c in (step - 1, step, step + 1)):
             return self.fail(400, "That code is wrong - check the time on your phone and try again")
+        first = bool(CONTAINER) and not APP.secrets.has("TOTP_SECRET")
         APP.secrets.set("TOTP_SECRET", secret)
         with LOCK:
             APP.totp_last = step + 1
         self.sess.pop("pending_totp", None)
-        self.send(200, {"ok": True})
+        extra = None
+        if first:
+            # Docker: until now a password alone was enough to log in (first start, or after EASY_RESET_LOGIN=1).
+            # Owner sessions and remembered devices made in that time would keep full access without ever
+            # giving a code: only this session stays. (Extra accounts logged in with their own two-step code.)
+            mine = self.cookie("es_session")
+            with LOCK:
+                APP.sessions = {k: v for k, v in APP.sessions.items() if k == mine or v.get("user", "owner") != "owner"}
+            had = device_login(self.cookie(DEVICE_COOKIE), self.ip) if self.cookie(DEVICE_COOKIE) else None
+            forget_devices("owner")
+            if had and had["user"] == "owner":   # this browser ticked "Remember this device": it gets a new one
+                dev = remember_device("owner", self.ip, self.headers.get("User-Agent"))
+                extra = {"Set-Cookie": self.cookie_header(dev, name=DEVICE_COOKIE, max_age=DEVICE_DAYS * 86400)}
+        self.send(200, {"ok": True}, extra=extra)
 
     def post_2fa_disable(self, q):
         app = APP
+        if CONTAINER:
+            return self.fail(400, "Two-step login can't be turned off in the Docker version.")
         if app.settings.get("remote_enabled"):
             return self.fail(400, "Turn off internet access first")
         # asks for the owner's password, so it gets the same brake as the login page: otherwise it
@@ -17857,11 +23047,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "report": report, "note": "Added %d mod%s from the modpack." % (
                 len(report["mods_added"]), "" if len(report["mods_added"]) == 1 else "s") + (" " + app.applied_note() if report["mods_added"] else "")})
         old_port = (toml_parse(app.read_config_text())[0].get("General") or {}).get("Port")
+        if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
+            text = toml_set(text, "General", "Port", container_game_port())     # the panel's port wins
+            report["port_kept"] = True
+        if CONTAINER and AUTHKEY_FROM_PANEL:
+            text = toml_set(text, "General", "AuthKey", "")     # Docker: the panel's key wins, a key in the file is dropped
         text = app.move_plaintext_authkey(text)
         app.write_config_text(text)
         report["config"] = True
         new_port = (toml_parse(text)[0].get("General") or {}).get("Port")
-        if isinstance(new_port, int) and new_port != old_port and not IS_WIN:
+        if isinstance(new_port, int) and new_port != old_port and not IS_WIN and not CONTAINER:
             control("firewall-game", old=old_port if isinstance(old_port, int) else None, new=new_port, timeout=30)
             app.notifier.add("network", "Server port changed", "Import changed the port %s -> %d. "
                              "Remember to forward the new port on your router." % (old_port, new_port))
@@ -17870,6 +23065,1587 @@ class Handler(BaseHTTPRequestHandler):
         if undo:
             note = "Backup restored. How things were just before is saved as a backup too, if you want it back. " + note
         self.send(200, {"ok": True, "report": report, "note": note, "undo": undo})
+
+    # ---------- import an existing BeamMP server (owner only: OWNER_GET / OWNER_WRITE; spec-120/import.md 5)
+    def get_migrate(self, q):
+        migrate_cleanup()
+        with LOCK:
+            n = len(INSTANCES)
+        self.send(200, {"platform": migrate_platform(), "container": bool(CONTAINER), "lan": migrate_from_home(self.ip),
+                        "job": migrate_job_public(), "inbox": [] if IS_WIN else migrate_inbox(),
+                        "servers": n, "max_servers": 20})
+
+    def _migrate_job(self, source, label, src):
+        try:
+            migrate_new_job(source, label, src, (getattr(self, "sess", None) or {}).get("user", "owner"))
+        except MigrateBusy as e:
+            return self.fail(409, str(e))
+        return self.send(200, {"ok": True, "job": migrate_job_public()})
+
+    def put_migrate_upload(self, q):
+        migrate_cleanup()
+        with _MIGRATE_LOCK:
+            busy = bool(MIGRATE["job"] and MIGRATE["job"].get("state") in MIGRATE_WORKING)
+        if busy:
+            return self.fail(409, MIGRATE_BUSY)
+        n = self.content_length()
+        if n > MIGRATE_UPLOAD_MAX:
+            raise ValueError("file too large")
+        migrate_dirs()
+        try:
+            free = shutil.disk_usage(MIGRATE_DIR).free
+        except OSError:
+            free = 0
+        if n * 2 + UPLOAD_SPARE > free:
+            return self.fail(400, "Not enough space on this computer for the import: it needs %s and only %s is free."
+                             % (fmt_bytes(n * 2 + UPLOAD_SPARE), fmt_bytes(free)))
+        label = _migrate_clean(os.path.basename(str(q.get("name") or "").replace("\\", "/")), 120).strip() or "upload.zip"
+        path = os.path.join(MIGRATE_DIR, secrets.token_hex(6) + ".zip")
+        with _MIGRATE_LOCK:
+            MIGRATE_UPLOADS.add(os.path.basename(path))      # the cleanup leaves it alone while it is written
+        try:
+            self.body_to_file(path, MIGRATE_UPLOAD_MAX)
+            if not IS_WIN:
+                os.chmod(path, 0o600)
+            with MigrateZip(path) as src:
+                migrate_new_job("upload", label, src, (getattr(self, "sess", None) or {}).get("user", "owner"))
+        except MigrateBusy as e:
+            _migrate_drop(path)
+            return self.fail(409, str(e))
+        except BaseException:
+            _migrate_drop(path)
+            raise
+        finally:
+            with _MIGRATE_LOCK:
+                MIGRATE_UPLOADS.discard(os.path.basename(path))
+        self.send(200, {"ok": True, "job": migrate_job_public()})
+
+    def post_migrate(self, q):
+        b = self.body_json()
+        migrate_cleanup()
+        act = b.get("action")
+        if act in ("folder", "find"):
+            if not IS_WIN:
+                return self.fail(400, "Importing from a folder only works on Windows. On Linux run: sudo beammp import FOLDER. "
+                                      "On a Mac, upload a .zip.")
+            if not migrate_from_home(self.ip):
+                return self.fail(400, "Importing from a folder only works from your home network. Upload a .zip instead.")
+            if act == "find":
+                return self.send(200, {"ok": True, "found": migrate_find()})
+            p, err = migrate_folder_ok(b.get("path"))
+            if err:
+                return self.fail(400, err)
+            return self._migrate_job("folder", p, MigrateDir(p))
+        if act in ("inbox", "delete_inbox"):
+            p = migrate_inbox_path(b.get("file"))
+            if not p:
+                return self.fail(404, "No such file")
+            if act == "delete_inbox":
+                with _MIGRATE_LOCK:
+                    job = MIGRATE["job"]
+                    if job and job.get("_path") == p:
+                        if job.get("state") in MIGRATE_WORKING:
+                            return self.fail(409, MIGRATE_BUSY)
+                        MIGRATE["job"] = None
+                _migrate_drop(p)
+                return self.send(200, {"ok": True, "inbox": migrate_inbox()})
+            frm = migrate_inbox_from(p)
+            with MigrateZip(p) as src:
+                return self._migrate_job("inbox", "Sent with beammp import from %s" % frm if frm else "Sent with beammp import", src)
+        if act == "apply":
+            try:
+                job = migrate_start_apply(str(b.get("job") or ""), b)
+            except LookupError as e:
+                return self.fail(404, str(e.args[0]) if e.args else MIGRATE_GONE)
+            except MigrateBusy as e:
+                return self.fail(409, str(e))
+            return self.send(200, {"ok": True, "job": job})
+        if act == "target":
+            return self._migrate_retarget(b)
+        if act == "cancel":
+            with _MIGRATE_LOCK:
+                job = MIGRATE["job"]
+                if not job or job.get("job") != str(b.get("job") or ""):
+                    return self.fail(404, MIGRATE_GONE)
+                state = job.get("state")
+                if state in ("placing", "starting"):
+                    return self.fail(409, "The import can't be stopped any more - it is almost done.")
+                if state == "checking":
+                    job["_cancel_inbox"] = b.get("delete") is True
+                    job["_cancel"].set()
+                    return self.send(200, {"ok": True, "note": "Import cancelled.", "job": migrate_public(job)})
+                MIGRATE["job"] = None
+            _migrate_drop_staging(job, inbox=b.get("delete") is True)
+            return self.send(200, {"ok": True, "note": "Import cancelled.", "job": None})
+        return self.fail(400, "bad action")
+
+    def _migrate_retarget(self, b):
+        """The owner picked another 'Where to': the preview is read again for that server (mods already there,
+        AuthKey replaced, port), after the same is-it-unchanged check Import does."""
+        with _MIGRATE_LOCK:
+            job = MIGRATE["job"]
+            if not job or job.get("job") != str(b.get("job") or "") or job.get("state") != "preview":
+                return self.fail(404, MIGRATE_GONE)
+        target = str(b.get("target") or "")
+        with LOCK:
+            ok = target == "new" or target in INSTANCES
+        if not ok:
+            return self.fail(400, "That server doesn't exist any more")
+        src = migrate_reopen(job)
+        try:
+            preview, private = migrate_preview(src, target)
+        finally:
+            src.close()
+        with _MIGRATE_LOCK:
+            if MIGRATE["job"] is not job or job.get("state") != "preview":
+                return self.fail(409, MIGRATE_BUSY)
+            job.update(private, preview=preview, defaults=migrate_default_opts(preview))
+        return self.send(200, {"ok": True, "job": migrate_job_public()})
+
+
+# ----------------------------------------------------------------------------- import an existing BeamMP server
+# (1.20, spec-120/import.md) A plain BeamMP server folder, or a zip of it, is read and shown as a preview. Only the
+# owner's Import changes anything (the routes and the apply thread come in WP2). The old folder is only ever read.
+# The AuthKey never leaves this section: no preview, job, log line or exception text holds it - the preview only
+# says found / not found / unreadable.
+MIGRATE_DIR = os.path.join(DATA_DIR, "migrate")                 # an uploaded <job>.zip waits here
+MIGRATE_INBOX = os.path.join(MIGRATE_DIR, "inbox")              # "sudo beammp import" (Linux) writes here
+MIGRATE_INBOX_RE = re.compile(r"import-\d{8}-\d{6}\.zip")
+MIGRATE_PART_RE = re.compile(r"\.import-\d{8}-\d{6}\.part")
+MIGRATE_UPLOAD_RE = re.compile(r"[0-9a-f]{12}\.zip")
+MIGRATE_MAX_FILES = 20000
+MIGRATE_ZIP_DIR_MAX = MIGRATE_MAX_FILES * 400   # bytes of a zip's own list of files: 20000 long names fit in 8 MB
+MIGRATE_MAX_DEPTH = 12
+MIGRATE_CFG_MAX = 200000
+MIGRATE_MOD_MAX = 4 * 1024 ** 3
+MIGRATE_MODS_MAX = 40 * 1024 ** 3
+MIGRATE_PLUGIN_MAX = 1024 ** 3
+MIGRATE_PLUGIN_FILES = 5000
+MIGRATE_UPLOAD_MAX = 20 * 1024 ** 3
+MIGRATE_UPLOAD_AGE = 24 * 3600
+MIGRATE_INBOX_AGE = 3 * 24 * 3600
+MIGRATE_PART_AGE = 24 * 3600
+MIGRATE_IGNORE = {".ds_store", "thumbs.db", "desktop.ini"}
+MIGRATE_WORKING = ("checking", "placing", "starting")
+MIGRATE_CHANGED = "The files changed since the preview - look again."
+MIGRATE_NET = "Use a folder on this computer's own drives (like D:\\BeamMP-Server), not a network folder."
+MIGRATE_NO_CFG = "There's no ServerConfig.toml in that folder. Pick the folder the BeamMP server runs from."
+MIGRATE_LINK = "A link or a OneDrive file that isn't downloaded"
+MIGRATE = {"job": None}             # the one import job, memory only (WP2); see migrate_public()
+_MIGRATE_LOCK = threading.Lock()
+_CREATE_LOCK = threading.Lock()     # create_instance: picking a new server id and registering it
+_REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+class CreateLimitError(RuntimeError):
+    """create_instance: the 20-server limit."""
+
+
+def create_instance(name, port, text, start, autostart=True, meta_extra=None):
+    """Make a new extra server: its folders and ServerConfig.toml (Windows: here; Linux: the root helper builds
+    it), then register it. Returns (id, note); raises RuntimeError with a text for the owner. The id choice,
+    the 20-server check and the registration run under _CREATE_LOCK, so two creates never pick the same id."""
+    with _CREATE_LOCK:
+        with LOCK:
+            used = set(INSTANCES)
+        if len(used) >= 20:
+            raise CreateLimitError("That's a lot of servers - 20 is the limit")
+        n = 2
+        while "s%d" % n in used or os.path.exists(os.path.join(SERVERS_DIR, "s%d" % n)):
+            n += 1
+        iid = "s%d" % n
+        if IS_WIN:
+            d = os.path.join(SERVERS_DIR, iid)
+            for sub in ("Resources/Client", "Resources/Client-disabled", "Resources/Quarantine",
+                        "Resources/Server/EasyServerStats"):
+                os.makedirs(os.path.join(d, sub), exist_ok=True)
+            with open(os.path.join(d, "ServerConfig.toml"), "w", encoding="utf-8", newline="\r\n") as f:
+                f.write(text)
+            lua = os.path.join(SERVER_DIR, "Resources", "Server", "EasyServerStats", "main.lua")
+            if os.path.isfile(lua):
+                shutil.copyfile(lua, os.path.join(d, "Resources", "Server", "EasyServerStats", "main.lua"))
+            note = "Server created."
+        else:
+            r = control("create-server", server=iid, config=text, start=start, timeout=120)
+            if not r.get("ok") and not os.path.isdir(os.path.join(SERVERS_DIR, iid)):
+                raise RuntimeError(r.get("msg") or "Could not create the server")
+            note = "Server created. " + (r.get("msg") or "").replace("created. ", "").replace("created, but", "But")
+        meta = dict({"name": name, "autostart": autostart}, **(meta_extra or {}))
+        with LOCK:
+            INSTANCES[iid] = Instance(iid, meta)
+        save_servers()
+    return iid, note
+
+
+def migrate_dirs():
+    """The private folders an import uses (0700 on Linux)."""
+    for d in (MIGRATE_DIR, MIGRATE_INBOX):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        if not IS_WIN:
+            try:
+                os.chmod(d, 0o700)
+            except OSError:
+                pass
+
+
+def _migrate_clean(s, n=200):
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(s))[:n]
+
+
+def _migrate_is_link(st, folder=False):
+    """A link, a junction or another reparse point. A folder that OneDrive (or another Files On-Demand provider)
+    keeps is a reparse point too, but is read like any other: its tag is IO_REPARSE_TAG_CLOUD_0..F (0x9000?01A).
+    Every other reparse point counts as a link - also filters like DFS or HSM that may fetch from another computer.
+    A file that is any reparse point (a OneDrive file that isn't downloaded, too) is never opened."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    if not (getattr(st, "st_file_attributes", 0) or 0) & _REPARSE:
+        return False
+    tag = getattr(st, "st_reparse_tag", None)
+    return not (folder and tag is not None and tag & 0xFFFF0FFF == 0x9000001A)
+
+
+def _migrate_ignored(rel):
+    parts = rel.split("/")
+    return parts[0] == "__MACOSX" or parts[-1].startswith("._") or parts[-1].lower() in MIGRATE_IGNORE
+
+
+def _migrate_skip(lst, rel, why):
+    lst.append({"path": _migrate_clean(rel), "why": why})
+
+
+def _migrate_text(raw):
+    """ServerConfig.toml bytes as text: not-UTF-8 bytes replaced, a leading BOM (Notepad) removed."""
+    text = raw.decode("utf-8", "replace")
+    return text[1:] if text.startswith("\ufeff") else text
+
+
+def _migrate_zip_too_many(path):
+    """True when a zip's end record names more than MIGRATE_MAX_FILES files, or a list of files (the central
+    directory) bigger than that many could need. zipfile.ZipFile() reads and parses the whole list - some 300 bytes
+    of memory for every 46 in the file - before anybody can count it, so a small hostile zip could eat all the
+    memory. This looks first and reads 64 KB. It uses zipfile's own reader of that record, so both see the same
+    one; what that can't read is left to ZipFile, which then says what is wrong."""
+    try:
+        with open(path, "rb") as f:
+            rec = zipfile._EndRecData(f)        # [.., 4: files, 5: bytes of the list, ..] - zip64 already counted in
+        return bool(rec) and (rec[4] > MIGRATE_MAX_FILES or rec[5] > MIGRATE_ZIP_DIR_MAX)
+    except Exception:           # noqa: BLE001
+        return False
+
+
+def migrate_res_folder(text):
+    """The old server's ResourceFolder when it is a plain folder name, otherwise Resources."""
+    v = toml_parse(text)[0].get("General", {}).get("ResourceFolder")
+    return v if isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", v) else "Resources"
+
+
+class MigrateZip:
+    """An uploaded zip, or one "beammp import" put in the inbox. Read only."""
+    kind = "zip"
+
+    def __init__(self, path):
+        self.path = path
+        self.skipped = []
+        self._files = None
+        self._by = {}
+        if _migrate_zip_too_many(path):
+            raise ValueError("That zip has more than 20000 files - zip only the server folder.")
+        try:
+            self.z = zipfile.ZipFile(path)
+        except (zipfile.BadZipFile, OSError, ValueError, EOFError):
+            raise ValueError("That isn't a .zip file")
+
+    def close(self):
+        self.z.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+    def files(self):
+        """[(name, size)] of the regular members; refused ones go to .skipped with the reason."""
+        if self._files is not None:
+            return self._files
+        infos = self.z.infolist()
+        if len(infos) > MIGRATE_MAX_FILES:
+            raise ValueError("That zip has more than 20000 files - zip only the server folder.")
+        out = []
+        for zi in infos:
+            rel = zi.filename.replace("\\", "/")
+            if zi.is_dir() or rel.endswith("/") or _migrate_ignored(rel):
+                continue
+            if not _zip_member_ok(zi) or rel in self._by:
+                _migrate_skip(self.skipped, rel, "Unsafe file name or a link")
+                continue
+            if zi.flag_bits & 0x1:
+                _migrate_skip(self.skipped, rel, "Password-protected")
+                continue
+            if zi.file_size > 50 * 1024 ** 2 and zi.file_size > 200 * max(zi.compress_size, 1):
+                _migrate_skip(self.skipped, rel, "Unpacks to far more than its size (zip bomb?)")
+                if APP:
+                    APP.alerts.raise_("import-bomb", "A server zip to import contained a zip bomb",
+                                      "%s unpacks to %d MB from %d KB. It was skipped. Only import files you trust."
+                                      % (_migrate_clean(rel, 80), zi.file_size // 2 ** 20, zi.compress_size // 1024))
+                continue
+            self._by[rel] = zi
+            out.append((rel, zi.file_size))
+        self._files = out
+        return out
+
+    def _info(self, rel, cap):
+        self.files()
+        zi = self._by.get(rel)
+        if zi is None or zi.file_size > cap:
+            raise ValueError("Couldn't be read from the zip")
+        return zi
+
+    def read(self, rel, cap):
+        zi = self._info(rel, cap)
+        try:
+            with self.z.open(zi) as f:
+                data = f.read(cap + 1)
+        except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError, ValueError):
+            raise ValueError("Couldn't be read from the zip")
+        if len(data) > cap:
+            raise ValueError("Couldn't be read from the zip")
+        return data
+
+    def copy(self, rel, dest, cap):
+        """Stream one member to a new file (never through an existing one). Returns the size."""
+        zi = self._info(rel, cap)
+        n = 0
+        w = open(dest, "xb")                    # refuses a file (or link) that is already there
+        try:
+            with w, self.z.open(zi) as f:
+                while True:
+                    try:
+                        b = f.read(1024 * 1024)
+                    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError, ValueError):
+                        raise ValueError("Couldn't be read from the zip")
+                    if not b:
+                        break
+                    n += len(b)
+                    if n > cap:
+                        raise ValueError("Couldn't be read from the zip")
+                    w.write(b)
+        except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, EOFError):
+            _migrate_drop(dest)
+            raise ValueError("Couldn't be read from the zip")
+        except BaseException:
+            _migrate_drop(dest)
+            raise
+        return n
+
+    def stamp(self):
+        st = os.stat(self.path)
+        return [st.st_size, st.st_mtime_ns]
+
+
+def _migrate_drop(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+class MigrateDir:
+    """A BeamMP server folder on this computer (Windows). Only ServerConfig.toml and the resource folder's Client
+    and Server parts are looked at. Links, junctions and other reparse points are never followed or opened:
+    opening a link to \\\\host\\share would make Windows log in to that computer. Every open checks that the
+    file is still the one that was looked at (there is no O_NOFOLLOW on Windows)."""
+    kind = "dir"
+
+    def __init__(self, root):
+        self.path = self.root = root
+        self.skipped = []
+        self._files = None
+        self._stamp = None
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def _full(self, rel):
+        return os.path.join(self.root, *rel.split("/"))
+
+    def _open(self, rel):
+        try:
+            p = self._full(rel)
+            st = os.lstat(p)
+            if _migrate_is_link(st) or not stat.S_ISREG(st.st_mode):
+                raise ValueError(MIGRATE_LINK)
+            fd = os.open(p, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                         | getattr(os, "O_NONBLOCK", 0))
+        except OSError:
+            raise ValueError("The file changed while it was read")
+        try:
+            st2 = os.fstat(fd)
+            if not stat.S_ISREG(st2.st_mode) or (st2.st_dev, st2.st_ino, st2.st_size) != (st.st_dev, st.st_ino, st.st_size):
+                raise ValueError("The file changed while it was read")
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def read(self, rel, cap):
+        with self._open(rel) as f:
+            try:
+                data = f.read(cap + 1)
+            except OSError:
+                raise ValueError("The file changed while it was read")
+        if len(data) > cap:
+            raise ValueError("The file changed while it was read")
+        return data
+
+    def copy(self, rel, dest, cap):
+        """Copy one file to a new file (never through an existing one). Returns the size."""
+        n = 0
+        with self._open(rel) as f:
+            w = open(dest, "xb")                # refuses a file (or link) that is already there
+            try:
+                with w:
+                    while True:
+                        b = f.read(1024 * 1024)
+                        if not b:
+                            break
+                        n += len(b)
+                        if n > cap:
+                            raise ValueError("The file changed while it was read")
+                        w.write(b)
+            except BaseException:
+                _migrate_drop(dest)
+                raise
+        return n
+
+    def files(self):
+        """[(name with "/", size)] of ServerConfig.toml and the resource folder's Client and Server parts."""
+        if self._files is not None:
+            return self._files
+        out, seen, self.skipped = [], {}, []
+
+        def add(rel, st):
+            if len(out) >= MIGRATE_MAX_FILES:
+                raise ValueError("That folder has more than 20000 files - pick only the server folder.")
+            out.append((rel, st.st_size))
+            seen[rel] = (st.st_size, st.st_mtime_ns)
+
+        def walk(rel, depth):
+            try:
+                with os.scandir(self._full(rel)) as it:
+                    entries = sorted(it, key=lambda e: e.name)
+            except OSError:
+                return
+            for e in entries:
+                r = rel + "/" + e.name
+                if _migrate_ignored(r):
+                    continue
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                isdir = stat.S_ISDIR(st.st_mode)
+                if _migrate_is_link(st, folder=isdir):
+                    _migrate_skip(self.skipped, r, MIGRATE_LINK)
+                elif isdir:
+                    if depth < MIGRATE_MAX_DEPTH:
+                        walk(r, depth + 1)
+                elif stat.S_ISREG(st.st_mode):
+                    add(r, st)
+
+        for name in ("ServerConfig.toml", "easyserver-export.json"):
+            try:
+                st = os.lstat(self._full(name))
+            except OSError:
+                continue
+            if _migrate_is_link(st):
+                _migrate_skip(self.skipped, name, MIGRATE_LINK)
+            elif stat.S_ISREG(st.st_mode):
+                add(name, st)
+        res = "Resources"
+        if seen.get("ServerConfig.toml", (MIGRATE_CFG_MAX + 1,))[0] <= MIGRATE_CFG_MAX:
+            try:
+                res = migrate_res_folder(_migrate_text(self.read("ServerConfig.toml", MIGRATE_CFG_MAX)))
+            except ValueError:
+                pass
+        ok = True
+        for rel in (res,):
+            try:
+                st = os.lstat(self._full(rel))
+            except OSError:
+                ok = False
+                continue
+            if _migrate_is_link(st, folder=True):
+                _migrate_skip(self.skipped, rel, MIGRATE_LINK)
+                ok = False
+            elif not stat.S_ISDIR(st.st_mode):
+                ok = False
+        if ok:
+            for part in ("Client", "Server"):
+                rel = res + "/" + part
+                try:
+                    st = os.lstat(self._full(rel))
+                except OSError:
+                    continue
+                if _migrate_is_link(st, folder=True):
+                    _migrate_skip(self.skipped, rel, MIGRATE_LINK)
+                elif stat.S_ISDIR(st.st_mode):
+                    walk(rel, 2)
+        self._files = out
+        self._stamp = hashlib.sha256(json.dumps(sorted([r, s, m] for r, (s, m) in seen.items())).encode()).hexdigest()
+        return out
+
+    def stamp(self):
+        self.files()
+        return self._stamp
+
+
+def _win_drive_type(root):
+    try:
+        import ctypes
+        return int(ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root)))
+    except (AttributeError, OSError, ValueError):
+        return 0
+
+
+def migrate_folder_ok(path, win=None, drive_type=None):
+    """Check a folder path the owner typed. Returns (clean path, "") or ("", the reason). win=False is only for
+    the tests on Linux (the dashboard reads folders on Windows only). Nothing is opened before the path is known
+    to be on a local drive: a UNC path or a link to one would make Windows log in to that computer."""
+    win = IS_WIN if win is None else win
+    if not isinstance(path, str) or not 3 <= len(path.strip()) <= 400 or re.search(r"[\x00-\x1f\x7f]", path):
+        return "", MIGRATE_NET
+    p = path.strip()
+    if win:
+        import ntpath as pmod
+        p = p.replace("/", "\\")
+        if p.startswith("\\") or not re.match(r"^[A-Za-z]:\\", p) or ":" in p[2:]:
+            return "", MIGRATE_NET
+        p = pmod.normpath(p)
+        root, rest = p[:3], p[3:]
+        if (drive_type or _win_drive_type)(root) not in (2, 3):         # 2 removable, 3 fixed; 4 = network
+            return "", MIGRATE_NET
+    else:
+        import posixpath as pmod
+        if not p.startswith("/") or p.startswith("//"):
+            return "", MIGRATE_NET
+        p = pmod.normpath(p)
+        root, rest = "/", p[1:]
+    cur = root
+    for part in [x for x in rest.split(pmod.sep) if x]:
+        cur = pmod.join(cur, part)
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            return "", MIGRATE_NO_CFG
+        if _migrate_is_link(st, folder=True):
+            return "", MIGRATE_NET
+        if not stat.S_ISDIR(st.st_mode):
+            return "", MIGRATE_NO_CFG
+    real, own = os.path.normcase(os.path.realpath(p)), os.path.normcase(os.path.realpath(SERVER_DIR))
+    if real == own or real.startswith(own.rstrip(os.sep) + os.sep):
+        return "", "That is a server EasyServer already runs."
+    try:
+        st = os.lstat(os.path.join(p, "ServerConfig.toml"))
+    except OSError:
+        return "", MIGRATE_NO_CFG
+    if _migrate_is_link(st) or not stat.S_ISREG(st.st_mode):
+        return "", MIGRATE_NO_CFG
+    return p, ""
+
+
+def migrate_layout(src):
+    """Where the server is inside a source and what it holds (spec 6.2). Raises ValueError with a text for the
+    owner. The returned "text" is the old ServerConfig.toml (it may hold the AuthKey): use it and drop it."""
+    files = src.files()
+    sizes = dict(files)
+    if "easyserver-export.json" in sizes:
+        raise ValueError("This is an EasyServer backup. Import it under Settings → Backup / move to another computer.")
+    none = "No ServerConfig.toml in it. Zip the folder that holds ServerConfig.toml and Resources."
+    cfgs = [r for r in sizes if r.rsplit("/", 1)[-1] == "ServerConfig.toml"]
+    if not cfgs or min(r.count("/") for r in cfgs) > 2:
+        raise ValueError(none)
+    depth = min(r.count("/") for r in cfgs)
+    top = [r for r in cfgs if r.count("/") == depth]
+    if len(top) > 1:
+        raise ValueError("This file holds more than one server. Zip one server folder at a time.")
+    cfg = top[0]
+    prefix = cfg[:-len("ServerConfig.toml")]
+    if sizes[cfg] > MIGRATE_CFG_MAX:
+        raise ValueError("ServerConfig.toml is too large")
+    raw = src.read(cfg, MIGRATE_CFG_MAX)
+    text = _migrate_text(raw)
+    res = migrate_res_folder(text)
+    base = prefix + res
+    cdir, sdir = base + "/Client/", base + "/Server/"
+    skipped = [s for s in src.skipped if s["path"].startswith((cdir, sdir)) or s["path"] == base]
+    mods, seen, total, plugins = [], set(), 0, {}
+    for rel, size in sorted(files, key=lambda f: f[0].lower()):
+        if rel.startswith(cdir):
+            name = rel[len(cdir):]
+            if "/" in name or not name.lower().endswith(".zip"):
+                _migrate_skip(skipped, rel, "Not a mod at the top of Resources/Client")
+                continue
+            clean = safe_zip_name(name)
+            if clean and clean.lower() == TOOLS_MOD:
+                _migrate_skip(skipped, rel, "EasyServer adds its own copy")
+            elif not clean:
+                _migrate_skip(skipped, rel, "Unsafe file name or a link")
+            elif clean.lower() in seen:
+                _migrate_skip(skipped, rel, "Same name as another mod")
+            elif size > MIGRATE_MOD_MAX:
+                _migrate_skip(skipped, rel, "Larger than 4 GB")
+            elif total + size > MIGRATE_MODS_MAX:
+                _migrate_skip(skipped, rel, "All mods together are larger than 40 GB")
+            else:
+                seen.add(clean.lower())
+                total += size
+                mods.append({"name": clean, "rel": rel, "size": size, "note": "" if clean == name else "renamed to %s" % clean})
+        elif rel.startswith(sdir):
+            rest = rel[len(sdir):]
+            if "/" not in rest:
+                _migrate_skip(skipped, rel, "Not inside a plugin folder")
+            else:
+                plugins.setdefault(rest.split("/", 1)[0], []).append((rel, size))
+    cat = None
+    out = []
+    for folder in sorted(plugins, key=str.lower):
+        fl = plugins[folder]
+        own = folder.lower() == OWN_PLUGIN.lower()
+        if not own and not (PLUGIN_FOLDER_RE.fullmatch(folder) and not folder.endswith(".")
+                            and not WIN_RESERVED_RE.fullmatch(folder)):
+            _migrate_skip(skipped, sdir + folder, "Unsafe file name or a link")
+            continue
+        size = sum(s for _, s in fl)
+        too_big = size > MIGRATE_PLUGIN_MAX or len(fl) > MIGRATE_PLUGIN_FILES
+        note = ""
+        if own:
+            note = "EasyServer's own plugin - not imported"
+        elif too_big:
+            note = "Too large to import (more than 1 GB or 5000 files)"
+        else:
+            if cat is None:
+                try:
+                    cat = plugin_catalog()
+                except Exception:           # noqa: BLE001 - the catalog only adds a note
+                    cat = []
+            note = next((e["notes"][0] for e in cat if str(e.get("folder") or "").lower() == folder.lower()
+                         and e.get("notes")), "")
+        out.append({"folder": folder, "files": fl, "lua": sum(1 for r, _ in fl if r.lower().endswith(".lua")),
+                    "size": size, "note": note, "own": own, "too_big": too_big})
+    return {"prefix": prefix, "res": res, "config": cfg, "text": text, "sha": hashlib.sha256(raw).hexdigest(),
+            "mods": mods, "plugins": out, "skipped": skipped}
+
+
+def schema_value_error(typ, opt, key, v):
+    """The validate_config check for one CONFIG_SCHEMA value: an error text (never holding the value) or ""."""
+    label = next((lb for _s, k, _t, lb, _h, _o in CONFIG_SCHEMA if k == key), key)
+    if typ == "int":
+        if isinstance(v, bool) or not isinstance(v, int):
+            return "%s must be a whole number" % label
+        if v < opt.get("min", v) or v > opt.get("max", v):
+            return "%s must be between %d and %d" % (label, opt["min"], opt["max"])
+    elif typ == "bool":
+        if not isinstance(v, bool):
+            return "%s must be true or false" % label
+    else:
+        if not isinstance(v, str):
+            return "%s must be text in \"quotes\"" % label
+        if opt.get("required") and not v.strip():
+            return "%s can't be empty" % label
+        if len(v) > opt.get("max", 10 ** 6):
+            return "%s is too long (max %d characters)" % (label, opt["max"])
+        if typ == "ip":
+            try:
+                ipaddress.ip_address(v)
+            except ValueError:
+                return "%s must be an IP address like :: or 0.0.0.0" % label
+        if typ == "map" and not map_name(v):
+            return 'Map must look like "/levels/NAME/info.json"'
+        if key == "ResourceFolder" and not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", v):
+            return "Resource folder must be a simple folder name next to the server (normally Resources)"
+        if key == "UpdateReminderTime" and v and not re.fullmatch(r"\d+\s*(s|min|h|d)?", v.strip()):
+            return "Update reminder interval should look like 30s or 5min"
+    return ""
+
+
+def _migrate_key(sec, key):
+    sec, key = _migrate_clean(sec, 40), _migrate_clean(key, 80)
+    return key if sec in ("General", "") else "[%s] %s" % (sec, key)
+
+
+def migrate_config(text):
+    """What an old ServerConfig.toml gives: (sets [(section, key, value)], dropped [{key, why}], authkey found,
+    authkey line unreadable). Only CONFIG_SCHEMA keys with good values are taken (not ResourceFolder: EasyServer's
+    folders are fixed; not the AuthKey: it goes to encrypted storage on its own). A line that can't be read is
+    reported by its number only: toml_parse's own text can hold 40 characters of the value - a whole AuthKey."""
+    data, _pos, issues = toml_parse(text)
+    sets, dropped, unreadable = [], [], False
+    lines = _toml_lines(text)
+    for iss in issues:
+        n = iss.get("line") or 0
+        if not iss.get("field") and 0 < n <= len(lines) and re.match(r"\s*AuthKey\s*=", lines[n - 1]):
+            iss = dict(iss, field="AuthKey")                # e.g. a stray control character in the AuthKey line
+        if iss.get("field") == "AuthKey":
+            unreadable = True
+        if iss.get("line"):
+            dropped.append({"key": _migrate_clean(iss.get("field") or "", 80), "why": "Line %d couldn't be read" % iss["line"]})
+    for sec, key, typ, _label, _h, opt in CONFIG_SCHEMA:
+        if key == "ResourceFolder" or key not in data.get(sec, {}):
+            continue
+        v = data[sec][key]
+        if key == "Name" and isinstance(v, str) and not v.strip():
+            continue                                    # an empty name becomes "Imported server"
+        err = schema_value_error(typ, opt, key, v)
+        if err:
+            dropped.append({"key": _migrate_key(sec, key), "why": err})
+        else:
+            sets.append((sec, key, v))
+    for sec, keys in data.items():
+        for k in keys:
+            if (sec, k) not in KNOWN_KEYS:
+                dropped.append({"key": _migrate_key(sec, k), "why": "EasyServer doesn't use this setting"})
+    ak = data.get("General", {}).get("AuthKey")
+    return sets, dropped, isinstance(ak, str) and bool(ak.strip()), unreadable
+
+
+def migrate_build_text(base_text, sets, port, name):
+    """The new ServerConfig.toml: the target's text (or main's, for a new server) with the imported settings,
+    the port and name, an empty AuthKey and ResourceFolder = Resources. Raises RuntimeError if it isn't valid."""
+    text = base_text
+    for sec, key, v in sets:
+        if (sec, key) not in (("General", "Port"), ("General", "AuthKey"), ("General", "ResourceFolder")):
+            text = toml_set(text, sec, key, v)
+    if name:
+        text = toml_set(text, "General", "Name", name)
+    text = toml_set(text, "General", "Port", int(port))
+    text = toml_set(text, "General", "AuthKey", "")
+    text = toml_set(text, "General", "ResourceFolder", "Resources")
+    if len(text) >= 60000:                  # the Linux root helper refuses a longer config
+        raise RuntimeError("ServerConfig.toml is too large")
+    _, issues = validate_config(text, APP.settings.get("port") if APP else None, True)
+    for i in issues:
+        if i["level"] == "error":
+            raise RuntimeError("Line %s couldn't be read" % i.get("line") if i.get("field") == "AuthKey" else i["message"])
+    return text
+
+
+def migrate_used_ports(target):
+    """{port: server name} of every server except an existing target. Not other_ports(): that one leaves out
+    the server of the current thread, which is main in a thread that never called use_server()."""
+    with LOCK:
+        insts = [i for k, i in INSTANCES.items() if k != target]
+    return {p: i.name for i in insts for p in [i.port()] if p}
+
+
+def migrate_pick_port(from_file, target):
+    """(port, note): the old server's port when it is free here, otherwise the next free one (spec 3.4)."""
+    if CONTAINER:
+        return container_game_port(), ""                # the panel owns the port
+    used = migrate_used_ports(target)
+    dash = APP.settings.get("port") if APP else None
+    mac = on_mac()
+    why = ""
+    if isinstance(from_file, int) and not isinstance(from_file, bool) and 1024 <= from_file <= 65535:
+        if from_file == dash:
+            why = "it is EasyServer's dashboard port"
+        elif from_file in used:
+            why = "your server \"%s\" uses it" % used[from_file]
+        elif mac and not (30814 <= from_file <= 30830 and from_file != 30815):
+            why = "a Mac only passes ports 30814-30830 to EasyServer"
+        else:
+            return from_file, ""
+    # into an existing server: it keeps the port it has, rather than moving to the first free one
+    tinst = INSTANCES.get(target) if target != "new" else None
+    own = [tinst.port()] if tinst and tinst.port() else []
+    cands = own + (list(range(30814, 30831)) if mac else list(range(30814, 65536, 10)))
+    for p in cands:
+        if p != 30815 and p != dash and p not in used and (not mac or 30814 <= p <= 30830):
+            break
+    else:
+        raise ValueError("All 16 game ports this Mac passes to EasyServer are in use. Delete a server first." if mac
+                         else "There is no free port left")
+    return p, ("Port %d was changed to %d: %s" % (from_file, p, why)) if why else ""
+
+
+def migrate_port_busy(port, target):
+    """Something holds the port right now (the old server, probably) - not counting a running target itself."""
+    try:
+        busy = any(listening(port))
+    except Exception:           # noqa: BLE001 - a warning only
+        busy = False
+    if busy and target != "new":
+        inst = INSTANCES.get(target)
+        if inst and inst.port() == port:
+            try:
+                busy = inst.server.status().get("state") != "running"
+            except Exception:   # noqa: BLE001
+                pass
+    return busy
+
+
+def migrate_names(cfg_name, target):
+    """(Name for ServerConfig.toml - colour codes kept, name for the dashboard - colour codes removed)."""
+    cfg = cfg_name if isinstance(cfg_name, str) and cfg_name.strip() else "Imported server"
+    dash = _migrate_clean(re.sub(r"\s+", " ", re.sub(r"\^.", "", cfg)).strip(), 60).strip() or "Imported server"
+    if target == "new":
+        with LOCK:
+            insts = list(INSTANCES.values())
+        if dash.lower() in {i.name.strip().lower() for i in insts}:
+            dash = dash[:49].rstrip() + " (imported)"
+    return cfg, dash
+
+
+def migrate_main_unused():
+    """Main looks unused: no mods (on or off) and no plugin records. Then an import goes into main by default."""
+    main = INSTANCES.get("main")
+    if not main:
+        return False
+    for d in (main.CLIENT_DIR, main.DISABLED_DIR):
+        try:
+            if any(n.lower().endswith(".zip") and n.lower() != TOOLS_MOD for n in os.listdir(d)):
+                return False
+        except OSError:
+            pass
+    return not plugin_records(main)
+
+
+def migrate_free_space(inst):
+    """Free bytes on the emptier of the two disks an import writes to (temp folder, target server)."""
+    free = []
+    for p in (UPLOAD_TMP, inst.SERVER_DIR if inst else SERVERS_DIR):
+        while p and not os.path.isdir(p) and os.path.dirname(p) != p:
+            p = os.path.dirname(p)
+        try:
+            free.append(shutil.disk_usage(p).free)
+        except OSError:
+            free.append(0)
+    return min(free)
+
+
+def migrate_preview(src, target=None):
+    """Read a source into (preview, private): the preview the owner sees (spec 4.3) and what Import needs later.
+    Nothing is written anywhere. Neither part holds the AuthKey or the old config text."""
+    lay = migrate_layout(src)
+    sets, dropped, ak, ak_bad = migrate_config(lay.pop("text"))
+    g = {k: v for s, k, v in sets if s == "General"}
+    with LOCK:
+        ids = set(INSTANCES)
+    can_new = len(ids) < 20 and not CONTAINER
+    default = "main" if migrate_main_unused() or not can_new else "new"
+    target = default if target is None else target
+    if target == "new" and not can_new:
+        raise ValueError("You already have 20 servers - that's the limit.")
+    if target != "new" and target not in ids:
+        raise ValueError("That server doesn't exist any more")
+    tinst = INSTANCES.get(target) if target != "new" else None
+    cfg_name, dash_name = migrate_names(g.get("Name"), target)
+    port, port_note = migrate_pick_port(g.get("Port"), target)
+    have = set()
+    for d in ((tinst.CLIENT_DIR, tinst.DISABLED_DIR) if tinst else ()):
+        try:
+            have |= {n.lower() for n in os.listdir(d)}
+        except OSError:
+            pass
+    mods = [{"name": m["name"], "size": m["size"], "dup": m["name"].lower() in have, "note": m["note"]} for m in lay["mods"]]
+    plugins = [{k: (len(v) if k == "files" else v) for k, v in p.items()} for p in lay["plugins"]]
+    usable = [p for p in lay["plugins"] if not p["own"] and not p["too_big"]]
+    mods_size = sum(m["size"] for m in mods)
+    mp = map_name(g.get("Map"))
+    preview = {
+        "target": target, "target_default": default, "can_new": can_new,
+        "name": cfg_name, "dash_name": dash_name,
+        "port": port, "port_from_file": g.get("Port"), "port_note": port_note,
+        "port_busy": migrate_port_busy(port, target), "other_running": bool(IS_WIN and win_server_pids().get("_other")),
+        "settings": [{"key": _migrate_key(s, k), "value": v} for s, k, v in sets if (s, k) not in (("General", "Port"), ("General", "Name"))],
+        "dropped": dropped,
+        "authkey": ak, "authkey_unreadable": ak_bad, "authkey_replaces": bool(tinst and tinst.has_authkey()),
+        "mods": mods, "mods_size": mods_size,
+        "plugins": plugins,
+        "skipped": lay["skipped"][:50], "skipped_count": len(lay["skipped"]),
+        "space_needed": mods_size + sum(p["size"] for p in usable) + UPLOAD_SPARE, "space_free": migrate_free_space(tinst),
+        "map": mp, "map_ok": not mp or mp in BUILTIN_MAPS,
+    }
+    private = {"_kind": src.kind, "_path": src.path, "_prefix": lay["prefix"], "_res": lay["res"], "_cfg": lay["config"],
+               "_stamp": src.stamp(), "_cfg_sha": lay["sha"],
+               "_sets": [(s, k, v) for s, k, v in sets if (s, k) not in (("General", "Port"), ("General", "Name"))],
+               "_mods": [(m["name"], m["rel"], m["size"]) for m in lay["mods"]],
+               "_plugins": {p["folder"]: list(p["files"]) for p in usable}}
+    return preview, private
+
+
+def migrate_default_opts(preview):
+    """The ticks the preview starts with: no plugin, the AuthKey unless it would replace one (D13), and
+    'start when done' only when the port is free and the server will have an AuthKey (D10)."""
+    ak = bool(preview["authkey"] and not preview["authkey_replaces"])
+    return {"target": preview["target"], "name": preview["dash_name"], "port": preview["port"], "settings": True,
+            "authkey": ak, "mods": True, "plugins": [], "trust": False,
+            "start": bool(not preview["port_busy"] and (ak or preview["authkey_replaces"]))}
+
+
+def migrate_reopen(priv):
+    """Open the source again for Import and check it is what the preview showed (spec 3.3 step 1): same zip size
+    and time or the same folder listing, and the same ServerConfig.toml bytes. Returns the open source.
+    A folder's path is checked again first: a folder on the way may have become a link (to a network share)."""
+    if priv["_kind"] != "zip":
+        p, err = migrate_folder_ok(priv["_path"])
+        if err or os.path.normcase(p) != os.path.normcase(os.path.normpath(priv["_path"])):
+            raise ValueError(MIGRATE_CHANGED)
+    try:
+        src = MigrateZip(priv["_path"]) if priv["_kind"] == "zip" else MigrateDir(priv["_path"])
+    except (ValueError, OSError):
+        raise ValueError(MIGRATE_CHANGED)
+    try:
+        src.files()
+        if src.stamp() != priv["_stamp"]:
+            raise ValueError(MIGRATE_CHANGED)
+        if hashlib.sha256(src.read(priv["_cfg"], MIGRATE_CFG_MAX)).hexdigest() != priv["_cfg_sha"]:
+            raise ValueError(MIGRATE_CHANGED)
+    except (ValueError, OSError):
+        src.close()
+        raise ValueError(MIGRATE_CHANGED)
+    return src
+
+
+def migrate_public(job):
+    """A job without its private parts (keys starting with "_")."""
+    return {k: v for k, v in job.items() if not str(k).startswith("_")} if job else None
+
+
+def migrate_plugin_rec_id(folder, used):
+    """A plugin record id for an imported folder: import-<slug>, then -2, -3 ... until it is free."""
+    base = "import-" + re.sub(r"[^a-z0-9_\-]", "-", folder.lower())[:28]
+    rid, n = base, 2
+    while rid in used:
+        rid, n = "%s-%d" % (base, n), n + 1
+    return rid
+
+
+def _migrate_rm(path, st):
+    try:
+        if _migrate_is_link(st) or not stat.S_ISDIR(st.st_mode):
+            try:
+                os.remove(path)
+            except OSError:
+                os.rmdir(path)              # a junction or a link to a folder (Windows)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def migrate_cleanup():
+    """Delete what an import left behind (spec 4.1; no timer: runs when the import card asks, and at start-up).
+    Uploaded zips: after 24 h or when no job uses them. Inbox zips: after 3 days. Half-written ones: after a day.
+    Temp folders of no live job. Anything else in these folders (a link, a strange name) is removed."""
+    t = time.time()
+    # (WP2) all of it under the job lock: an upload being written (MIGRATE_UPLOADS) or a job's temp folder is
+    # never taken half-way, and the job looked at is the one of this moment
+    with _MIGRATE_LOCK:
+        job = MIGRATE["job"] or {}
+        working = job.get("state") in MIGRATE_WORKING
+        live = os.path.basename(job.get("_path") or "") if job.get("source") == "upload" else ""
+        live_inbox = os.path.basename(job.get("_path") or "") if job.get("source") == "inbox" else ""
+        for base in (MIGRATE_DIR, MIGRATE_INBOX):
+            try:
+                names = os.listdir(base)
+            except OSError:
+                continue
+            for n in names:
+                p = os.path.join(base, n)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                age, reg, link = t - st.st_mtime, stat.S_ISREG(st.st_mode), _migrate_is_link(st)
+                if not link and base == MIGRATE_DIR:
+                    if n == "inbox" and stat.S_ISDIR(st.st_mode):
+                        continue
+                    if reg and MIGRATE_UPLOAD_RE.fullmatch(n) and n == live and (working or age < MIGRATE_UPLOAD_AGE):
+                        continue
+                    if reg and n in MIGRATE_UPLOADS:
+                        continue
+                if not link and base == MIGRATE_INBOX and reg:
+                    if MIGRATE_INBOX_RE.fullmatch(n) and (age < MIGRATE_INBOX_AGE or (working and n == live_inbox)):
+                        continue
+                    if MIGRATE_PART_RE.fullmatch(n) and age < MIGRATE_PART_AGE:
+                        continue
+                _migrate_rm(p, st)
+        live_tmp = {os.path.basename(p) for p in job.get("_tmp") or []}
+        try:
+            names = os.listdir(UPLOAD_TMP)
+        except OSError:
+            names = []
+        for n in names:
+            if n.startswith(".mig-") and n not in live_tmp:
+                p = os.path.join(UPLOAD_TMP, n)
+                try:
+                    _migrate_rm(p, os.lstat(p))
+                except OSError:
+                    pass
+
+
+# --- WP2: the job, "Find servers on this computer" and Import (spec 3.3, 4.2, 5, 6.5, 6.7)
+MIGRATE_BUSY = "Another import is in progress - finish or cancel it first."
+MIGRATE_UPLOADS = set()             # names of uploads being written into MIGRATE_DIR (under _MIGRATE_LOCK)
+MIGRATE_GONE = "That import is gone - start again."
+MIGRATE_FIND_SKIP = {"windows", "programdata", "$recycle.bin", "system volume information", "recovery", "$windows.~bt",
+                     "$windows.~ws", "appdata", "node_modules", ".git"}
+
+
+class MigrateBusy(Exception):
+    """A job is checking, placing or starting: the request gets 409."""
+
+
+class _MigrateCancelled(Exception):
+    pass
+
+
+def migrate_platform():
+    return "windows" if IS_WIN else "mac" if on_mac() else "linux"
+
+
+def migrate_from_home(ip):
+    """Reading a folder by its path needs a request from the home network (D4); a zip upload works from anywhere."""
+    return bool(ip_is_lan(ip))
+
+
+def migrate_inbox_path(name):
+    """The path of an inbox zip the owner picked, or None: the name must follow the rule and the file must be a
+    plain file (not a link) - checked before it is opened or deleted."""
+    if not isinstance(name, str) or not MIGRATE_INBOX_RE.fullmatch(name):
+        return None
+    p = os.path.join(MIGRATE_INBOX, name)
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return None
+    return p if stat.S_ISREG(st.st_mode) and not _migrate_is_link(st) else None
+
+
+def migrate_inbox_from(path):
+    """The 'from: <folder>' comment beammp import puts in its zip, cleaned (it is shown in the page)."""
+    try:
+        if _migrate_zip_too_many(path):
+            return ""
+        with zipfile.ZipFile(path) as z:
+            c = z.comment.decode("utf-8", "replace")
+    except (zipfile.BadZipFile, OSError, ValueError, EOFError):
+        return ""
+    c = _migrate_clean(c, 400).strip()
+    return (c[5:].strip() if c.lower().startswith("from:") else c)[:200]
+
+
+def migrate_inbox():
+    """[{file, size, t, from}] of the zips "beammp import" left, newest first."""
+    out = []
+    try:
+        names = os.listdir(MIGRATE_INBOX)
+    except OSError:
+        return out
+    for n in names:
+        p = migrate_inbox_path(n)
+        if not p:
+            continue
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        out.append({"file": n, "size": st.st_size, "t": int(st.st_mtime), "from": migrate_inbox_from(p)})
+    return sorted(out, key=lambda x: -x["t"])[:50]
+
+
+def migrate_job_public():
+    with _MIGRATE_LOCK:
+        job = MIGRATE["job"]
+        return json.loads(json.dumps(migrate_public(job), default=str)) if job else None
+
+
+def _migrate_drop_staging(job, inbox=False):
+    """Delete what a job waited on: an uploaded zip always, an inbox zip only when asked; and its temp folders."""
+    if not job:
+        return
+    p = job.get("_path") or ""
+    if job.get("source") == "upload" and os.path.dirname(p) == MIGRATE_DIR and MIGRATE_UPLOAD_RE.fullmatch(os.path.basename(p)):
+        _migrate_drop(p)
+    elif job.get("source") == "inbox" and inbox and migrate_inbox_path(os.path.basename(p)) == p:
+        _migrate_drop(p)
+    for t in job.get("_tmp") or []:
+        try:
+            _migrate_rm(t, os.lstat(t))
+        except OSError:
+            pass
+
+
+def migrate_new_job(source, label, src, by, target=None):
+    """Read a source into a job in state preview and make it THE job. A job that is working refuses (MigrateBusy);
+    one that only shows a preview or a result is replaced (its uploaded zip is deleted, an inbox zip is kept)."""
+    with _MIGRATE_LOCK:
+        old = MIGRATE["job"]
+        if old and old.get("state") in MIGRATE_WORKING:
+            raise MigrateBusy(MIGRATE_BUSY)
+    preview, private = migrate_preview(src, target)
+    job = dict(private, job=secrets.token_hex(6), source=source, label=_migrate_clean(label, 300), created=now(),
+               by=str(by or "owner")[:60], state="preview", step="", done=0, total=0, preview=preview,
+               defaults=migrate_default_opts(preview), result=None, error="", _tmp=[], _cancel=threading.Event(),
+               _cancel_inbox=False)
+    with _MIGRATE_LOCK:
+        old = MIGRATE["job"]
+        if old and old.get("state") in MIGRATE_WORKING:
+            raise MigrateBusy(MIGRATE_BUSY)
+        MIGRATE["job"] = job
+    if old and old.get("_path") != job.get("_path"):
+        _migrate_drop_staging(old)
+    return job
+
+
+def migrate_find(roots=None, limit_s=4.0, max_dirs=3000):
+    """Folders that look like a BeamMP server (ServerConfig.toml next to BeamMP-Server.exe or Resources), from the
+    usual places: the user's Desktop, Documents and Downloads (3 deep) and the top of every fixed drive (2 deep).
+    Links, junctions and EasyServer's own folder are never entered. [{path, name, port}], at most 20."""
+    if roots is None:
+        roots = []
+        home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        for sub in ("Desktop", "Documents", "Downloads", "OneDrive\\Desktop", "OneDrive\\Documents"):
+            roots.append((os.path.join(home, sub), 3))
+        try:
+            import ctypes
+            mask = int(ctypes.windll.kernel32.GetLogicalDrives())
+        except (AttributeError, OSError, ValueError):
+            mask = 0
+        for i in range(26):
+            root = "%s:\\" % chr(65 + i)
+            if mask & (1 << i) and _win_drive_type(root) == 3:
+                roots.append((root, 2))
+    own = os.path.normcase(os.path.realpath(SERVER_DIR))
+    end = time.monotonic() + limit_s
+    found, seen, count = [], set(), [0]
+
+    def look(d, depth):
+        if len(found) >= 20 or count[0] >= max_dirs or time.monotonic() > end:
+            return
+        count[0] += 1
+        try:
+            with os.scandir(d) as it:
+                entries = list(it)
+        except OSError:
+            return
+        names = {e.name.lower(): e for e in entries}
+        cfg = names.get("serverconfig.toml")
+        if cfg is not None and ("beammp-server.exe" in names or "resources" in names):
+            try:
+                st = cfg.stat(follow_symlinks=False)
+            except OSError:
+                st = None
+            if st is not None and stat.S_ISREG(st.st_mode) and not _migrate_is_link(st):
+                p, err = migrate_folder_ok(d)
+                key = os.path.normcase(p)
+                if p and not err and key not in seen:
+                    seen.add(key)
+                    name, port = "", None
+                    try:
+                        g = toml_parse(_migrate_text(MigrateDir(p).read("ServerConfig.toml", MIGRATE_CFG_MAX)))[0].get("General", {})
+                        name = _migrate_clean(re.sub(r"\^.", "", g.get("Name") or "") if isinstance(g.get("Name"), str) else "", 60).strip()
+                        port = g.get("Port") if isinstance(g.get("Port"), int) and not isinstance(g.get("Port"), bool) else None
+                    except (ValueError, OSError):
+                        pass
+                    found.append({"path": p, "name": name, "port": port})
+            return                                      # a server folder: its own subfolders are not searched
+        if depth <= 0:
+            return
+        for e in sorted(entries, key=lambda e: e.name.lower()):
+            n = e.name.lower()
+            if n in MIGRATE_FIND_SKIP or n.startswith(("program files", "$", ".")):
+                continue
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(st.st_mode) or _migrate_is_link(st, folder=True):
+                continue
+            full = os.path.normcase(os.path.realpath(e.path))
+            if full == own or full.startswith(own.rstrip(os.sep) + os.sep):
+                continue
+            look(e.path, depth - 1)
+
+    for root, depth in roots:
+        try:
+            st = os.lstat(root)
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode) and not _migrate_is_link(st, folder=True):
+            look(root, depth)
+    return found[:20]
+
+
+def migrate_check_opts(job, b):
+    """The owner's Import choices, checked (spec 3.3 step 2). Raises ValueError with the text for the owner."""
+    pv = job["preview"]
+    target = str(b.get("target") or "")
+    with LOCK:
+        ids = set(INSTANCES)
+    if target == "new":
+        if CONTAINER:
+            raise ValueError("Not available in the Docker version.")
+        if len(ids) >= 20:
+            raise ValueError("You already have 20 servers - that's the limit.")
+    elif target not in ids:
+        raise ValueError("That server doesn't exist any more")
+    if target != pv.get("target"):
+        # the preview (mods already there, "replaces the AuthKey", port) was made for another server: the page
+        # asks for it again with action=target first (D13: an AuthKey replaced by surprise can't be brought back)
+        raise ValueError("The preview was made for another server - look at it again.")
+    name = re.sub(r"\s+", " ", _migrate_clean(b.get("name") if isinstance(b.get("name"), str) else "", 200)).strip()[:60].strip()
+    name = name or pv["dash_name"]
+    try:
+        port = int(b.get("port"))
+    except (TypeError, ValueError):
+        raise ValueError("Pick a port between 1024 and 65535")
+    if isinstance(b.get("port"), bool) or not 1024 <= port <= 65535:
+        raise ValueError("Pick a port between 1024 and 65535")
+    if CONTAINER:
+        if port != container_game_port():
+            raise ValueError("The port is set by your hosting panel.")
+    else:
+        if port in migrate_used_ports(target) or port == (APP.settings.get("port") if APP else None):
+            raise ValueError("Port %d is already used - every server needs its own port" % port)
+        if on_mac() and not (30814 <= port <= 30830 and port != 30815):
+            raise ValueError("A Mac only passes ports 30814-30830 to EasyServer - pick one of those (not 30815).")
+    plugins = b.get("plugins") or []
+    if not isinstance(plugins, list) or len(plugins) > 200:
+        raise ValueError("Unknown plugin folder")
+    picked = []
+    for f in plugins:
+        if not isinstance(f, str) or f not in job["_plugins"]:
+            raise ValueError("Unknown plugin folder")
+        if f not in picked:
+            picked.append(f)
+    if picked and b.get("trust") is not True:
+        raise ValueError("Tick that you trust the plugins' authors first")
+    return {"target": target, "name": name, "port": port, "settings": b.get("settings", True) is not False,
+            "authkey": b.get("authkey") is True and bool(pv["authkey"]), "mods": b.get("mods", True) is not False,
+            "plugins": picked, "trust": b.get("trust") is True, "start": b.get("start") is True}
+
+
+def migrate_start_apply(job_id, b):
+    """Check the choices and start the Import thread. Returns the public job."""
+    with _MIGRATE_LOCK:
+        job = MIGRATE["job"]
+        if not job or job.get("job") != job_id:
+            raise LookupError(MIGRATE_GONE)
+        if job.get("state") in MIGRATE_WORKING:
+            raise MigrateBusy(MIGRATE_BUSY)
+        if job.get("state") != "preview":
+            raise LookupError(MIGRATE_GONE)
+    opts = migrate_check_opts(job, b)
+    with _MIGRATE_LOCK:
+        if MIGRATE["job"] is not job or job.get("state") != "preview":
+            raise MigrateBusy(MIGRATE_BUSY)
+        job.update(state="checking", step="Checking mods for viruses…", done=0, total=0, opts=opts, error="")
+        job["_cancel"] = threading.Event()
+    threading.Thread(target=migrate_apply, args=(job, opts), daemon=True, name="migrate-apply").start()
+    return migrate_job_public()
+
+
+def _migrate_open_member(src, rel, cap):
+    """A readable file object for one member of a source (a zip member or a checked folder file)."""
+    if src.kind == "zip":
+        return src.z.open(src._info(rel, cap))
+    return src._open(rel)
+
+
+def _migrate_plugin_zip(src, job, folder, dest):
+    """A temporary zip with one plugin folder as Resources/Server/<folder>/..., for plugin_plan and plugin_install."""
+    sdir = job["_prefix"] + job["_res"] + "/Server/"
+    total = 0
+    with zipfile.ZipFile(dest, "x", zipfile.ZIP_STORED, allowZip64=True) as z:
+        for rel, size in job["_plugins"][folder]:
+            if job["_cancel"].is_set():
+                raise _MigrateCancelled()
+            if not rel.startswith(sdir + folder + "/"):
+                continue
+            total += size
+            if total > MIGRATE_PLUGIN_MAX:
+                raise RuntimeError("Too large to import (more than 1 GB or 5000 files)")
+            zi = zipfile.ZipInfo("Resources/Server/" + rel[len(sdir):])
+            zi.file_size = size
+            n = 0
+            try:
+                with _migrate_open_member(src, rel, MIGRATE_PLUGIN_MAX) as r, z.open(zi, "w", force_zip64=size > 2 ** 31) as w:
+                    while True:
+                        chunk = r.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        n += len(chunk)
+                        if n > size:
+                            raise ValueError("The file changed while it was read")
+                        w.write(chunk)
+            except (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, OSError):
+                raise ValueError("Couldn't be read from the zip" if src.kind == "zip" else "The file changed while it was read")
+            if n != size:
+                raise ValueError("The file changed while it was read")
+
+
+def _migrate_step(job, step, done=0, total=0, state=None):
+    with _MIGRATE_LOCK:
+        job.update(step=step, done=done, total=total)
+        if state:
+            job["state"] = state
+
+
+def _migrate_cfg_name(job, opts):
+    """The Name for ServerConfig.toml: the old one with its colour codes, unless the owner typed another name."""
+    pv = job["preview"]
+    return pv["name"] if opts["name"] == pv["dash_name"] else opts["name"]
+
+
+def _migrate_authkey(src, job, inst):
+    """Step 7: read the AuthKey from the source again, at this moment, and store it. Returns "" or a note.
+    The key is in one local variable only; no text that leaves here can hold it."""
+    if CONTAINER and AUTHKEY_FROM_PANEL:
+        return "Your AuthKey is set in the hosting panel. Change it there."
+    try:
+        raw = src.read(job["_cfg"], MIGRATE_CFG_MAX)
+        if hashlib.sha256(raw).hexdigest() != job["_cfg_sha"]:
+            return "Couldn't save the AuthKey"
+        key = toml_parse(_migrate_text(raw))[0].get("General", {}).get("AuthKey")
+        raw = None
+        key = key.strip() if isinstance(key, str) else ""
+        if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", key):
+            key = None
+            return "The AuthKey in the old file looked wrong, so it wasn't saved."
+        inst.set_authkey(key, start=False)      # Docker: no start because a key arrived - phase C starts it, or nobody
+        key = None
+        return ""
+    except Exception:           # noqa: BLE001 - no exception text: it could hold the key
+        return "Couldn't save the AuthKey"
+
+
+def _migrate_start(job, inst, target, start):
+    """Phase C: start the server when the owner asked for it. Returns (started, the result's note).
+    Windows changes nothing in a server that runs (Linux and Docker restart it by themselves when its files
+    change), so a running target is restarted there; without the tick the note says a restart is needed."""
+    win_up = False
+    if IS_WIN and not CONTAINER and target != "new":
+        try:
+            win_up = inst.server.status().get("state") in ("running", "starting")
+        except Exception:               # noqa: BLE001 - then it counts as stopped
+            pass
+    started = False
+    if start:
+        _migrate_step(job, "Starting the server…", state="starting")
+        try:
+            if win_up:
+                started = bool((inst.server.action("restart") or {}).get("ok"))
+            elif IS_WIN and not CONTAINER:
+                started = inst.server._win_start() is not False
+            else:
+                started = bool((inst.server.action("start") or {}).get("ok"))
+        except Exception as e:          # noqa: BLE001 - imported fine, only the start failed
+            sys.stderr.write("import start: %s\n" % short_err(e))
+    if started:
+        return True, "Imported. The server is restarting." if win_up else "Imported. The server is starting."
+    if win_up:
+        return False, "Imported. Restart the server to use what was imported."
+    return False, "Imported. Start it on the Overview page when your old server is stopped."
+
+
+def migrate_apply(job, opts):
+    """The Import thread (spec 3.3). Phase A checks everything and can be cancelled; phase B puts it in place;
+    phase C starts the server when asked. A failure stops where it is and is reported with what was done."""
+    res = {"server": "", "name": opts["name"], "settings": 0, "authkey": False, "mods_added": [], "mods_blocked": [],
+           "mods_kept": [], "mods_skipped": [], "plugins": [], "map_note": "", "undo": "", "started": False, "note": "",
+           "notes": []}
+    src = None
+    phase = "a"
+    final = {}
+    clean, plugin_zips = [], []
+    try:
+        use_server("main")
+        src = migrate_reopen(job)
+        target = opts["target"]
+        tinst = INSTANCES.get(target) if target != "new" else None
+        if target != "new" and not tinst:
+            raise ValueError("That server doesn't exist any more")
+        mods = list(job["_mods"]) if opts["mods"] else []
+        have = set()
+        for d in ((tinst.CLIENT_DIR, tinst.DISABLED_DIR) if tinst else ()):
+            try:
+                have |= {n.lower() for n in os.listdir(d)}
+            except OSError:
+                pass
+        res["mods_kept"] = [n for n, _r, _s in mods if n.lower() in have]
+        mods = [m for m in mods if m[0].lower() not in have]
+        need = sum(s for _n, _r, s in mods) + sum(s for f in opts["plugins"] for _r, s in job["_plugins"][f]) + UPLOAD_SPARE
+        free = migrate_free_space(tinst)
+        if need > free:
+            raise ValueError("Not enough space on this computer for the import: it needs %s and only %s is free."
+                             % (fmt_bytes(need), fmt_bytes(free)))
+        tmp = os.path.join(UPLOAD_TMP, ".mig-" + secrets.token_hex(8))
+        with _MIGRATE_LOCK:                             # the cleanup looks at the temp folders under this lock
+            job["_tmp"].append(tmp)
+            os.makedirs(os.path.join(tmp, "m"), mode=0o700)
+            os.makedirs(os.path.join(tmp, "p"), mode=0o700)
+        # 4. each mod copied out and virus-checked
+        for i, (name, rel, size) in enumerate(mods):
+            if job["_cancel"].is_set():
+                raise _MigrateCancelled()
+            _migrate_step(job, "Checking mods for viruses: %d of %d" % (i + 1, len(mods)), i, len(mods))
+            dest = os.path.join(tmp, "m", "%d.zip" % i)
+            try:
+                src.copy(rel, dest, MIGRATE_MOD_MAX)
+            except (ValueError, OSError) as e:
+                res["mods_skipped"].append({"name": name, "why": str(e) if isinstance(e, ValueError) else "Couldn't be read from the zip"})
+                _migrate_drop(dest)
+                continue
+            r = modscan.scan(dest)
+            if job["_cancel"].is_set():
+                raise _MigrateCancelled()
+            if r.get("verdict") == "blocked":
+                _migrate_drop(dest)
+                res["mods_blocked"].append({"name": name, "reasons": list(r.get("reasons") or [])[:10]})
+                APP.alerts.raise_("mod:%s:%s" % (target, name), "A mod failed the virus check: %s" % name,
+                                  "\n".join(r.get("reasons") or []) + "\nIt was not imported.")
+                continue
+            clean.append((name, dest, r.get("sha256")))
+        # 5. one zip per ticked plugin, planned like an uploaded plugin
+        for i, folder in enumerate(opts["plugins"]):
+            if job["_cancel"].is_set():
+                raise _MigrateCancelled()
+            _migrate_step(job, "Checking server plugins: %d of %d" % (i + 1, len(opts["plugins"])), i, len(opts["plugins"]))
+            pz = os.path.join(tmp, "p", "%d.zip" % i)
+            try:
+                _migrate_plugin_zip(src, job, folder, pz)
+                plan = plugin_plan(pz)
+                if set(plan["server"]) != {folder} or plan["client"]:
+                    raise RuntimeError("Unknown plugin folder")
+                plugin_zips.append((folder, pz, plan))
+            except (ValueError, RuntimeError, zipfile.BadZipFile, OSError) as e:
+                res["plugins"].append({"folder": folder, "ok": False,
+                                       "note": str(e) if isinstance(e, (ValueError, RuntimeError)) else "Couldn't be read from the zip"})
+        if job["_cancel"].is_set():
+            raise _MigrateCancelled()
+
+        # Phase B - nothing can be cancelled from here on
+        phase = "b"
+        with _MIGRATE_LOCK:     # Cancel looks at the state under this lock too: it either stops phase A or gets 409
+            if job["_cancel"].is_set():
+                raise _MigrateCancelled()
+            job.update(step="Putting everything in place…", done=0, total=0, state="placing")
+        sets = [tuple(s) for s in job["_sets"]] if opts["settings"] else []
+        cfg_name = _migrate_cfg_name(job, opts)
+        if target == "new":
+            use_server("main")
+            text = migrate_build_text(APP.read_config_text(), sets, opts["port"], cfg_name)
+            iid, _note = create_instance(opts["name"], opts["port"], text, False, autostart=opts["start"])
+            inst = INSTANCES[iid]
+            use_server(iid)
+        else:
+            inst = tinst
+            iid = inst.id
+            res["undo"] = make_backup(inst, False)
+            use_server(iid)
+            old_port = inst.port()
+            text = migrate_build_text(APP.read_config_text(), sets, opts["port"], cfg_name)
+            APP.write_config_text(text, why="import")
+            if old_port != opts["port"] and not IS_WIN and not CONTAINER:
+                control("firewall-game", old=old_port if isinstance(old_port, int) else None, new=opts["port"], timeout=30)
+        res["server"] = iid
+        res["settings"] = len(sets)
+        # 7. the AuthKey
+        if opts["authkey"]:
+            note = _migrate_authkey(src, job, inst)
+            res["authkey"] = not note
+            if note:
+                res["notes"].append(note)
+        # 8. mods: an existing name (on or off) is kept
+        for i, (name, path, sha) in enumerate(clean):
+            _migrate_step(job, "Putting everything in place…", i, len(clean))
+            on, off = os.path.join(inst.CLIENT_DIR, name), os.path.join(inst.DISABLED_DIR, name)
+            try:
+                have = {n.lower() for d in (inst.CLIENT_DIR, inst.DISABLED_DIR) for n in (os.listdir(d) if os.path.isdir(d) else [])}
+            except OSError:
+                have = set()
+            if os.path.lexists(on) or os.path.lexists(off) or name.lower() in have:
+                res["mods_kept"].append(name)
+                continue
+            try:
+                if not IS_WIN:
+                    os.chmod(path, 0o664)
+                os.makedirs(inst.CLIENT_DIR, exist_ok=True)
+                _move_new(path, on)
+            except (RuntimeError, OSError) as e:    # one mod that can't be put in place doesn't stop the rest
+                res["mods_skipped"].append({"name": name, "why": str(e) if isinstance(e, RuntimeError) else short_err(e)})
+                continue
+            modscan.remember(on, sha)
+            res["mods_added"].append(name)
+        if res["mods_added"]:
+            refresh_mod_desc()
+            APP.config_changed()
+        # 9. a mod map that didn't come along
+        cur = map_name((toml_parse(APP.read_config_text())[0].get("General") or {}).get("Map"))
+        if ("General", "Map") in [(s, k) for s, k, _v in sets] and cur and cur not in BUILTIN_MAPS and cur not in enabled_mod_maps():
+            APP.write_config_text(toml_set(APP.read_config_text(), "General", "Map", "/levels/gridmap_v2/info.json"), why="import")
+            res["map_note"] = "The map %s needs a mod that wasn't imported, so the map was set to gridmap_v2." % cur
+        # 10. plugins: straight into the off folder, never through Resources/Server
+        used = set(plugin_records(inst))
+        for folder, pz, plan in plugin_zips:
+            rid = migrate_plugin_rec_id(folder, used)
+            used.add(rid)
+            meta = {"name": folder, "author": "", "page": "", "license": "", "version": "imported", "sha256": "",
+                    "catalog": False, "url": ""}
+            try:
+                plugin_install(pz, plan, rid, meta, inst=inst, off=True)
+                res["plugins"].append({"folder": folder, "ok": True, "note": "Installed, turned off"})
+            except (RuntimeError, ValueError, OSError, zipfile.BadZipFile) as e:   # reported, not fatal (spec 3.3 step 10)
+                res["plugins"].append({"folder": folder, "ok": False,
+                                       "note": str(e) if isinstance(e, (RuntimeError, ValueError)) else short_err(e)})
+        # 11.
+        set_server_meta(iid, name=opts["name"], reviewed=True)
+        res["name"] = inst.name
+        APP.notifier.add("backup", "A BeamMP server was imported",
+                         "%s was imported from %s. Your old folder was not changed." % (opts["name"], job.get("label") or "?"), "info")
+        # 12. what waited for this import goes
+        src.close()
+        src = None
+        _migrate_drop_staging(job, inbox=True)
+        # Phase C
+        phase = "c" if opts["start"] else phase
+        res["started"], res["note"] = _migrate_start(job, inst, target, opts["start"])
+        if target == "new" and not IS_WIN and not CONTAINER and not opts["start"]:
+            res["notes"].append("It also starts when this computer starts - stop your old server before then.")
+        final = dict(state="done", step="", result=res, error="")
+    except _MigrateCancelled:
+        final = dict(state="cancelled", step="", error="", result=dict(res, note="Import cancelled."))
+    except Exception as e:      # noqa: BLE001 - reported to the owner; never the AuthKey (step 7 has its own)
+        msg = str(e) if isinstance(e, (ValueError, RuntimeError, LookupError)) and str(e) else short_err(e)
+        if not isinstance(e, (ValueError, RuntimeError, LookupError)):
+            sys.stderr.write("import: %s\n" % short_err(e))
+        final = dict(state="failed", step="", error=msg, result=res if phase != "a" else None)
+    finally:
+        # tidy up first, so a job that shows as finished has nothing left behind
+        if src is not None:
+            try:
+                src.close()
+            except Exception:   # noqa: BLE001
+                pass
+        if final.get("state") == "cancelled":
+            _migrate_drop_staging(job, inbox=job.get("_cancel_inbox"))
+        for t in list(job.get("_tmp") or []):
+            try:
+                _migrate_rm(t, os.lstat(t))
+            except OSError:
+                pass
+        with _MIGRATE_LOCK:
+            job.update(final or dict(state="failed", step="", error="The import stopped.", result=None))
+        _TL.inst = None
 
 
 def clean_settings(b):
@@ -18097,12 +24873,27 @@ class Server(ThreadingHTTPServer):
         pass
 
 
+def container_settings():
+    """Docker: HTTPS and internet access always on, and the dashboard port is the panel's DASHBOARD_PORT. Checked on
+    every start: an imported dashboard.json or a hand edit through the panel's file manager could switch them back."""
+    if not CONTAINER:
+        return False
+    want = {"https": True, "remote_enabled": True, "port": int(os.environ.get("DASHBOARD_PORT") or 30815)}
+    changed = any(APP.settings.get(k) != v for k, v in want.items())
+    if changed:
+        APP.settings.update(want)
+    if not os.path.exists(os.path.join(TLS_DIR, "cert.pem")):
+        tlsgen.generate(TLS_DIR, [x for x in (public_ip(),) if x])
+    return changed
+
+
 def main():
     global APP
     load_servers()
     APP = App()
     if not IS_WIN:
         os.umask(0o002)
+    container_settings()
     port = int(os.environ.get("DASHBOARD_PORT") or APP.settings.get("port") or 30815)
     ctx = None
     if APP.settings.get("https"):

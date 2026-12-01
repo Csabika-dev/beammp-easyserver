@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { $, S, val, chk, lines, commas, TIME, DAYS, clock, Pill, Mono, Toggle, Warn, Head, everyText, warnText, useLoad, post, SkelCard, SkelPage, CardWait, PageWait } from "./ui.jsx";
+import { canModerate } from "./players.jsx";
 
 /* ---------------- problems found in the config */
 const Issues = ({ list }) => list.length ? list.map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">{i.level === "error" ? "!" : i.level === "warning" ? "⚠" : "i"}</span><span>{i.message}</span>{i.line ? <span className="ln">{`line ${i.line}`}</span> : null}</div>)
@@ -20,6 +21,8 @@ function Field({ f, maps }) {
     </select><small>{f.help}</small></label>;
   }
   const t = f.type === "int" ? { type: "number", min: f.min ?? "", max: f.max ?? "" } : { type: "text", maxLength: f.max ?? 500 };
+  // Docker: the game port belongs to the hosting panel (SERVER_PORT); the dashboard refuses another one
+  if (f.key === "Port" && S().SESSION.container) return <label className="f"><span>{f.label}</span><input {...t} id={id} defaultValue={f.value ?? ""} readOnly /><small>{"Set by your hosting panel."}</small></label>;
   return <label className="f"><span>{f.label}</span><input {...t} id={id} defaultValue={f.value ?? ""} /><small>{f.help}</small></label>;
 }
 
@@ -55,7 +58,7 @@ function WhoCanJoin() {
 
 /* ---------------- how the server looks in BeamMP's server list */
 // BeamMP's formatting codes: ^0-^f colours, ^l bold, ^m strike, ^n underline, ^o italic, ^r reset
-const BMP_COLORS = { 0: "#000000", 1: "#0000aa", 2: "#00aa00", 3: "#00aaaa", 4: "#aa0000", 5: "#aa00aa", 6: "#ffaa00", 7: "#aaaaaa",
+export const BMP_COLORS = { 0: "#000000", 1: "#0000aa", 2: "#00aa00", 3: "#00aaaa", 4: "#aa0000", 5: "#aa00aa", 6: "#ffaa00", 7: "#aaaaaa",
   8: "#555555", 9: "#5555ff", a: "#55ff55", b: "#55ffff", c: "#ff5555", d: "#ff55ff", e: "#ffff55", f: "#ffffff" };
 function bmpText(text) {
   const out = []; let st = {}, buf = "", k = 0;
@@ -387,28 +390,153 @@ function Messages() {
 
 /* ---------------- scheduled events */
 const LASTS = [30, 60, 90, 120, 180, 240, 360], ANNOUNCE = [[0, "Only when it starts"], [10, "10 min before"], [30, "30 min before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const daily = e => !e.date && ALL_DAYS.every(k => (e.days || []).includes(k));
+const dayText = t => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
+const dateText = s => { const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
+const STEP_KINDS = [["say", "Message in the chat"], ["race", "Race"], ["derby", "Demolition derby"], ["tag", "Infection"], ["hide", "Hide and seek"]];
+function EventSteps({ e, d, setSteps }) {
+  const steps = e.steps || [];
+  const map = e.map || d.maps[0];
+  const tracks = (d.tracks || []).filter(t => t.map === map || t.map === "");
+  const put = (k, patch) => setSteps(steps.map((s, j) => j === k ? { ...s, ...patch } : s));
+  const kind = (k, what) => {
+    const base = { after: steps[k].after, do: what };
+    setSteps(steps.map((x, j) => j !== k ? x : what === "say" ? { ...base, text: "" } : what === "race" ? { ...base, track: tracks[0] ? tracks[0].name : "", laps: 3 } : { ...base, minutes: 10 }));
+  };
+  const add = () => { const last = steps[steps.length - 1]; setSteps([...steps, { after: last ? Math.min(Number(last.after) + 15, (e.minutes || 120) - 1) : 5, do: "derby", minutes: 10 }]); };
+  return (<div style={{ marginTop: 8 }}>
+    <div className="small"><b>{"Steps"}</b></div>
+    <p className="small muted" style={{ margin: "2px 0 4px" }}>{"Steps run in order after the start. Players need a few minutes to rejoin after a map switch, so games start 3 minutes in at the earliest."}</p>
+    {steps.map((s, k) => <div key={k} className="row" style={{ flexWrap: "wrap", gap: 6, alignItems: "flex-end", marginTop: 4 }}>
+      <label className="f" style={{ margin: 0, width: 110 }}><span>{"After (minutes)"}</span><input type="number" min={0} max={(e.minutes || 120) - 1} value={s.after} onChange={x => put(k, { after: Number(x.target.value) })} /></label>
+      <label className="f" style={{ margin: 0, minWidth: 150 }}><span>{"Step"}</span><select value={s.do} onChange={x => kind(k, x.target.value)}>{STEP_KINDS.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></label>
+      {s.do === "say" ? <label className="f" style={{ margin: 0, flex: "1 1 180px" }}><span>{"Message"}</span><input type="text" maxLength={150} value={s.text || ""} onChange={x => put(k, { text: x.target.value })} placeholder="Welcome to derby night!" /></label>
+        : s.do === "race" ? <>
+          <label className="f" style={{ margin: 0, minWidth: 150 }}><span>{"Track"}</span><select value={s.track || ""} onChange={x => put(k, { track: x.target.value })} data-notr>{!tracks.some(t => t.name === s.track) && <option value={s.track || ""}>{s.track || "-"}</option>}{tracks.map(t => <option key={t.name} value={t.name}>{t.name}</option>)}</select></label>
+          <label className="f" style={{ margin: 0, width: 80 }}><span>{"Laps"}</span><input type="number" min={1} max={20} value={s.laps ?? 3} onChange={x => put(k, { laps: Number(x.target.value) })} /></label></>
+          : <label className="f" style={{ margin: 0, width: 90 }}><span>{"Minutes"}</span><input type="number" min={3} max={30} value={s.minutes ?? 10} onChange={x => put(k, { minutes: Number(x.target.value) })} /></label>}
+      <button className="btn sm danger" onClick={() => setSteps(steps.filter((_, j) => j !== k))}>Remove</button>
+    </div>)}
+    {steps.length < 6 && <button className="btn sm" style={{ marginTop: 6 }} onClick={add}>Add step</button>}
+  </div>);
+}
+/* sign-up and Discord's Events list (1.20) */
+// ---- plain logic (event sign-up): no JSX, run in node by tests/test_events120.py
+export const SU_REMIND = [[0, "Don't remind"], [10, "10 minutes before"], [15, "15 minutes before"], [30, "30 minutes before"], [60, "1 hour before"]];
+export const SU_DEFAULT = { on: false, remind: 0, max: 50, interested: false };
+// The settings block as Save events sends it (only the keys post_events reads).
+export const signupBody = su => ({ on: !!su.on, remind: Number(su.remind) || 0, max: Math.max(2, Math.min(200, Math.round(Number(su.max) || 50))), interested: !!su.interested });
+// Turning sign-up on unticks "Ping @everyone" on every event in the edited list (owner decision D18): only the
+// players who signed up get a ping. Returns [new list, how many were unticked]. Turning it off changes nothing back.
+export const untickPings = list => [list.map(e => e.ping ? { ...e, ping: false } : e), list.filter(e => e.ping).length];
+// The sign-up line under an event: counts only (every role sees it). Two parts, each drawn as its own text node,
+// so each is one whole text for translation ("{} signed up" and " · {} interested in Discord"); "" = nothing.
+export const signedText = (n, k) => [n > 1 ? `${n} signed up` : n === 1 ? "1 signed up" : "Nobody signed up yet.",
+  k > 1 ? ` · ${k} interested in Discord` : k === 1 ? " · 1 interested in Discord" : ""];
+// After a name was taken off a list: the new counts from GET /api/events, put into the edited list by event id,
+// so unsaved changes in the editor stay.
+export const patchCounts = (list, evs) => list.map(e => {
+  const x = e.id ? evs.find(y => y.id === e.id) : null;
+  return x ? { ...e, signed: x.signed || 0, interested: x.interested || 0, bad_names: x.bad_names || 0 } : e;
+});
+// The line under "Show events in Discord's Events list" (discord_events_view's state).
+export const dcStateText = dc => dc.state === "botoff" ? "Discord events are paused while the bot is off."
+  : dc.state === "perm" ? `The bot can't make Discord events. Give its role "Create Events" (Discord: Server Settings -> Roles), or invite it again from Settings -> Discord bot.`
+    : dc.state === "error" ? (dc.err ? `Discord events couldn't be updated: ${dc.err}. Trying again in a few minutes.` : "Your Discord has too many events. Remove some old ones in Discord.")
+      : "Up to date.";
+export const badNamesText = n => n === 1 ? "1 sign-up has a name the dashboard can't use." : `${n} sign-ups have names the dashboard can't use.`;
+// ---- end of the plain logic (event sign-up)
+function DiscordState({ dc }) {
+  if (!dc) return null;
+  const txt = dcStateText(dc);
+  return <p className="small" style={{ margin: "2px 0 6px", color: dc.state === "ok" ? "var(--muted)" : "var(--warn-ink)" }}>{txt}</p>;
+}
+function EventSignupSettings({ d, su, setSu, dc, setDc, notice }) {
+  const botReady = d.discord && d.discord.state !== "botoff";
+  return (<div className="card tight" style={{ padding: "10px 14px", marginTop: 10 }}>
+    <label className="toggle"><input type="checkbox" checked={!!su.on} disabled={!d.has_webhook && !su.on} onChange={x => setSu({ ...su, on: x.target.checked })} />
+      <span><b>{"Let players sign up in the game"}</b><small>{"Players type /event in the game to see what's coming and /event join 1 to sign up. When the event starts, everyone who signed up gets a ping in your Discord."}</small></span></label>
+    {!d.has_webhook && !su.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Add your Discord webhook in Settings first."}</p>}
+    {notice && <div className="issue info"><span className="ic">i</span><span>{`Only players who signed up get a ping now. "Ping @everyone" was turned off on your events - turn it on again if you still want it.`}</span></div>}
+    {su.on && <>
+      <div className="grid g2" style={{ gap: 10, marginTop: 4 }}>
+        <label className="f" style={{ margin: 0 }}><span>{"Remind them before it starts"}</span><select value={su.remind || 0} onChange={x => setSu({ ...su, remind: Number(x.target.value) })}>{SU_REMIND.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
+        <label className="f" style={{ margin: 0 }}><span>{"Places per event"}</span><input type="number" min={2} max={200} value={su.max ?? 50} onChange={x => setSu({ ...su, max: x.target.value })} /></label>
+      </div>
+      {!d.has_bot && <p className="small muted" style={{ margin: "6px 0 0" }}>{"Players can sign up, but they need the Discord bot to link their account and get a ping. Set it up in Settings -> Discord bot."}</p>}
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Pinged players must be able to see the webhook's channel."}</p>
+      {d.signup && d.signup.damaged && <Warn>{"The sign-up list can't be read. Delete signups.tsv in the server's stats folder to start a new one."}</Warn>}
+    </>}
+    <label className="toggle" style={{ marginTop: 8 }}><input type="checkbox" checked={!!dc.on} disabled={!botReady && !dc.on} onChange={x => setDc({ ...dc, on: x.target.checked })} />
+      <span><b>{"Show events in Discord's Events list"}</b></span></label>
+    {!botReady && !dc.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Set up the Discord bot first (Settings -> Discord bot)."}</p>}
+    {dc.on && d.discord && d.discord.on && <DiscordState dc={d.discord} />}
+    {su.on && dc.on && <label className="toggle"><input type="checkbox" checked={!!su.interested} onChange={x => setSu({ ...su, interested: x.target.checked })} />
+      <span><b>{"Also ping people who clicked Interested in Discord"}</b></span></label>}
+  </div>);
+}
+// Who signed up for one event (moderators and roles with "Players"; viewers only see the counts).
+function EventSignups({ e, d, mayList, after }) {
+  const [rows, setRows] = useState(null);
+  if (!d.signup || !d.signup.on || !e.id || !e.next) return null;
+  const occ = `${e.id}@${e.next}`;
+  const [sa, sb] = signedText(e.signed || 0, e.interested || 0);
+  const load = async () => { try { const r = await L.api("/api/events/signups"); setRows((r.events || []).find(x => x.id === e.id && x.st === e.next) || { players: [] }); } catch (x) { L.toast(x.message); } };
+  const remove = async name => { try { const r = await L.api("/api/events/signups/remove", { json: { action: occ, name } }); L.toast(r.note); load(); after(); } catch (x) { L.toast(x.message, 6000); } };
+  return (<div className="small" style={{ marginTop: 6 }}>
+    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><span className="muted"><span>{sa}</span>{sb ? <span>{sb}</span> : null}</span>
+      {mayList && ((e.signed || 0) + (e.interested || 0) > 0 || rows) ? <button className="btn sm ghost" onClick={() => rows ? setRows(null) : load()}>{rows ? "Hide" : "Show"}</button> : null}</div>
+    {e.bad_names > 0 && <div className="muted">{badNamesText(e.bad_names)}</div>}
+    {rows && <div style={{ marginTop: 4 }}>{rows.players.map(p => <div key={p.name} className="row" style={{ gap: 8, padding: "2px 0" }}>
+      <span className="mono" data-notr>{p.name}</span>
+      {p.discord ? <span className="muted">{`(Discord)`}</span> : !p.linked ? <span className="muted">{"no Discord link"}</span> : null}
+      {!p.discord && <button className="btn sm danger" style={{ marginLeft: "auto" }} onClick={() => remove(p.name)}>Remove</button>}</div>)}</div>}
+  </div>);
+}
 function Events() {
   const [d, again, v, dErr] = useLoad("/api/events");
   const [list, setList] = useState([]);
-  useEffect(() => { if (d) setList(d.events.map((e, i) => ({ ...e, _k: i }))); }, [d, v]);
+  const [su, setSuRaw] = useState(SU_DEFAULT), [dc, setDc] = useState({ on: false }), [notice, setNotice] = useState(false);
+  useEffect(() => {
+    if (!d) return;
+    setList(d.events.map((e, i) => ({ ...e, _k: i })));
+    setSuRaw({ ...SU_DEFAULT, ...(d.signup || {}) });
+    setDc({ on: !!(d.discord && d.discord.on) });
+  }, [d, v]);
   if (!d) return <CardWait err={dErr} retry={again} />;
   const set = (i, patch) => setList(xs => xs.map((x, j) => j === i ? { ...x, ...patch } : x));
   const flip = (arr, x, on) => on ? [...(arr || []), x] : (arr || []).filter(y => y !== x);
-  const save = () => post("/api/events", { events: list.map(({ _k, ...e }) => ({ ...e, map: e.map || d.maps[0] })) }, undefined, again);
+  const setSu = next => {
+    if (next.on && !su.on) {
+      const [l, n] = untickPings(list);
+      if (n) { setList(l); setNotice(true); }
+    }
+    setSuRaw(next);
+  };
+  const mayList = canModerate();
+  // after a removal: only the counts are refreshed (again() would throw away unsaved changes in the editor)
+  const recount = async () => { try { const r = await L.api("/api/events"); setList(xs => patchCounts(xs, r.events || [])); } catch (x) { /* the counts update on the next load */ } };
+  const save = () => post("/api/events", { events: list.map(({ _k, ...e }) => ({ ...e, map: e.map || d.maps[0] })), signup: signupBody(su), discord: { on: !!dc.on } },
+    undefined, () => { setNotice(false); again(); });
   const stop = async () => { try { const r = await L.api("/api/events/stop", { method: "POST" }); L.toast(r.note); setTimeout(again, 4000); } catch (e) { L.toast(e.message); } };
   return (<div className="card" style={{ marginTop: 16 }}>
     <Head title="Events" on={list.some(e => e.on !== false)} pill={list.length ? `${list.length} planned` : "None"} />
     <p className="small muted">{`Weekly or one-off events like "Friday 20:00 drift night": announced in Discord${d.has_webhook ? "" : " (add a webhook in Settings)"} and the game chat, then the server switches to the event's map and mods, and back to your normal map when it's over. Players can type `}<Mono>/events</Mono> in Discord to see what's coming.</p>
     {d.last && d.last.results && <div className="small muted" style={{ margin: "6px 0" }}>{`Last event: ${d.last.name} · ${d.last.results.players.length} players`}{d.last.results.laps[0] ? ` · fastest lap ${d.last.results.laps[0].name} ${d.last.results.laps[0].time}` : ""}{d.last.results.drifts[0] ? ` · best drift ${d.last.results.drifts[0].name} ${d.last.results.drifts[0].score}` : ""}</div>}
+    {d.tz && <p className="small muted" style={{ margin: "4px 0" }}>{`Times are this computer's time: ${d.tz}.`}</p>}
+    <EventSignupSettings d={d} su={su} setSu={setSu} dc={dc} setDc={setDc} notice={notice} />
     {d.active && <div className="issue info"><span className="ic">★</span><span><b>{d.active.name}</b>{` is running until ${L.fmtTime(d.active.end)}.`}</span><button className="btn sm" style={{ marginLeft: "auto" }} onClick={stop}>End now</button></div>}
     <div>{list.map((e, i) => <div key={e._k} className="card tight" style={{ padding: "12px 14px", marginTop: 10 }}>
       <div className="row"><input type="text" value={e.name || ""} onChange={x => set(i, { name: x.target.value })} placeholder="Friday drift night" style={{ flex: 1, fontWeight: 600 }} />
         <label className="toggle" style={{ margin: "0 0 0 10px" }}><input type="checkbox" checked={e.on !== false} onChange={x => set(i, { on: x.target.checked })} /><span><b>On</b></span></label>
         <button className="btn sm danger" style={{ marginLeft: 8 }} onClick={() => setList(list.filter((_, j) => j !== i))}>Remove</button></div>
       <div className="row" style={{ flexWrap: "wrap", gap: 6, margin: "8px 0" }}>
-        <div className="seg"><button className={e.date ? "" : "on"} onClick={() => set(i, { date: "", days: (e.days || []).length ? e.days : [4] })}>Every week</button><button className={e.date ? "on" : ""} onClick={() => set(i, { date: e.date || d.today })}>One date</button></div>
+        <div className="seg"><button className={!e.date && !daily(e) ? "on" : ""} onClick={() => set(i, { date: "", days: (e.days || []).length && !daily(e) ? e.days : [4] })}>Every week</button>
+          <button className={!e.date && daily(e) ? "on" : ""} onClick={() => set(i, { date: "", days: ALL_DAYS })}>Every day</button>
+          <button className={e.date ? "on" : ""} onClick={() => set(i, { date: e.date || d.today })}>One date</button></div>
         {e.date ? <input type="date" value={e.date} min={d.today} onChange={x => set(i, { date: x.target.value })} style={TIME} />
-          : d.days.map((n, k) => <label key={k} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(e.days || []).includes(k)} onChange={x => set(i, { days: flip(e.days, k, x.target.checked).sort() })} /> {n}</label>)}</div>
+          : daily(e) ? null : d.days.map((n, k) => <label key={k} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(e.days || []).includes(k)} onChange={x => set(i, { days: flip(e.days, k, x.target.checked).sort() })} /> {n}</label>)}</div>
       <div className="grid g3" style={{ gap: 10 }}>
         <label className="f" style={{ margin: 0 }}><span>Starts at</span><input type="time" value={e.at || "20:00"} onChange={x => set(i, { at: x.target.value })} style={TIME} /></label>
         <label className="f" style={{ margin: 0 }}><span>Lasts</span><select value={e.minutes || 120} onChange={x => set(i, { minutes: Number(x.target.value) })}>{LASTS.map(m => <option key={m} value={m}>{m < 60 ? m + " min" : m / 60 + " h"}</option>)}</select></label>
@@ -423,7 +551,22 @@ function Events() {
       </div>
       <label className="toggle"><input type="checkbox" checked={!!e.results} onChange={x => set(i, { results: x.target.checked })} /><span><b>Post the results in Discord afterwards</b><small>Who came, the fastest laps and the best drifts during the event</small></span></label>
       <label className="toggle"><input type="checkbox" checked={!!e.ping} onChange={x => set(i, { ping: x.target.checked })} /><span><b>Ping @everyone in Discord</b><small>Only in the announcement</small></span></label>
-      {e.next ? <div className="small muted">{`Next: ${L.fmtTime(e.next)}`}</div> : null}
+      {dc.on && <label className="toggle"><input type="checkbox" checked={e.discord !== false} onChange={x => set(i, { discord: x.target.checked })} /><span><b>{"Show in Discord's Events list"}</b></span></label>}
+      {/^02:/.test(e.at || "") && <p className="small muted" style={{ margin: "4px 0" }}>{"Daylight saving time can move a start between 02:00 and 03:00 by an hour."}</p>}
+      <EventSteps e={e} d={d} setSteps={steps => set(i, { steps })} />
+      <div className="grid g2" style={{ gap: 10, marginTop: 8 }}>
+        <label className="f" style={{ margin: 0 }}><span>{"If nobody is around"}</span><select value={e.empty || "run"} onChange={x => set(i, { empty: x.target.value })}><option value="run">Run it anyway</option><option value="skip">Skip this time</option></select>
+          {e.empty === "skip" && <small className="muted">{"Skips only when nobody is on the server and nobody signed up."}</small>}</label>
+        <label className="f" style={{ margin: 0 }}><span>{"If the server is off"}</span><select value={e.power || "leave"} onChange={x => set(i, { power: x.target.value })}><option value="leave">Leave it off</option><option value="start">Start the server</option></select></label>
+      </div>
+      <div className="row small muted" style={{ flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+        {e.next ? <span>{`Next: ${L.fmtTime(e.next)}`}</span> : null}
+        {(e.next3 || []).length > 1 ? <span>{`Then: ${e.next3.slice(1).map(dayText).join(", ")}`}</span> : null}
+        {e.next_date && !(e.skip || []).includes(e.next_date) ? <button className="btn sm" onClick={() => set(i, { skip: [...(e.skip || []), e.next_date].sort() })}>Skip next</button> : null}
+      </div>
+      {(e.skip || []).filter(s => s >= d.today).map(s => <div key={s} className="row small muted" style={{ gap: 8, marginTop: 4 }}><span>{`Skipped: ${dateText(s)}`}</span>
+        <button className="btn sm ghost" onClick={() => set(i, { skip: (e.skip || []).filter(x => x !== s) })}>Undo</button></div>)}
+      <EventSignups e={e} d={d} mayList={mayList} after={recount} />
     </div>)}</div>
     <div className="row" style={{ marginTop: 12 }}><button className="btn" onClick={() => setList([...list, { name: "", days: [4], at: "20:00", minutes: 120, map: d.maps[0], announce: 30, on: true, _k: Date.now() }])}>Add event</button>
       <button className="btn primary" onClick={save}>Save events</button></div>
@@ -561,8 +704,9 @@ export function Config({ reload }) {
         <div><div className="card"><h2>Basics</h2>{basic.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div><ListPreview d={d} /></div>
         <div className="grid" style={{ alignContent: "start" }}>
           <div className="card"><h2>Options</h2>{toggles.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div>
-          <div className="card"><h2>AuthKey</h2><p className="small muted">{d.has_authkey ? "✓ An AuthKey is saved (encrypted). Paste a new one to replace it." : "No AuthKey yet. Get one free at keymaster.beammp.com (Keys → +)."}</p>
-            <div className="row"><input type="password" id="ak" placeholder="Paste AuthKey" autoComplete="off" /><button className="btn" onClick={saveKey}>Save key</button></div></div>
+          {S().SESSION.authkey_from_panel ? <div className="card"><h2>AuthKey</h2><p className="small muted">Your AuthKey is set in the hosting panel.</p></div>
+            : <div className="card"><h2>AuthKey</h2><p className="small muted">{d.has_authkey ? (S().SESSION.container ? "✓ An AuthKey is saved. Paste a new one to replace it." : "✓ An AuthKey is saved (encrypted). Paste a new one to replace it.") : "No AuthKey yet. Get one free at keymaster.beammp.com (Keys → +)."}</p>
+            <div className="row"><input type="password" id="ak" placeholder="Paste AuthKey" autoComplete="off" /><button className="btn" onClick={saveKey}>Save key</button></div></div>}
           <details className="card"><summary><b>Advanced</b></summary><div style={{ marginTop: 14 }}>{adv.map(f => <Field key={f.key} f={f} maps={d.maps} />)}</div></details>
         </div>
       </div>

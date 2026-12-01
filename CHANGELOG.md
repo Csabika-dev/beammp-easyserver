@@ -1,5 +1,116 @@
 # Changelog
 
+## 1.21.0 - Ready-made mod packs
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Ready-made mod packs: Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses.
+Your own mod packs: Put the mods you want on the server, type a name and click Save as a mod pack. One click brings that mix back later.
+Mod packs on the website: A new page lists every pack. Tick mods from any pack and get one code to paste into your dashboard.
+-->
+
+- **Ready-made mod packs** (Mods → Ready-made mod packs): ten lists of mods from the official BeamNG repository.
+  - The packs: Everyday traffic, Factory extras (OEM+), JDM and tuners, American muscle and classics, European roads, Supercars and track day, Off-road and overland, Rally and rallycross, Trucks, buses and service, and Fun and odd. Each has 26 to 50 mods: complete cars, and parts and add-ons for the game's own cars.
+  - A pack is only a list. EasyServer ships no mod files. Open a pack, tick the mods you want and click **Add … mods**: your server downloads each one from beamng.com, checks it for viruses and turns them all on together at the end, so the server restarts once.
+  - Nothing is ticked until you tick it. Every mod shows its size, and the card adds up what you ticked. Players download every mod that is on when they join, and a full pack is 1.5 to 9 GB, so pick what you need.
+  - Mods you already have are marked. A mod that is gone from beamng.com is skipped with a note. You can stop a download at any time.
+  - To go easy on beamng.com, one mod downloads at a time with a short pause, at most 120 an hour, and a download stops by itself when the site asks to slow down. The daily check for mod updates follows the same pace.
+  - We picked the mods by rating and by how recently they were updated, and left out the ones beamng.com marks as outdated. None of them was driven by us, so untick anything you don't want.
+- **Your mod packs** (Mods → Your mod packs): put the mods you want on the server, type a name and click **Save as a mod pack**. **Switch to this pack** brings that mix back in one click; mods outside it are turned off, not deleted.
+  - "Mod sets" are now called mod packs. Your saved sets are still there.
+  - The .zip download, **Import a .zip…** and **Share code…** are on the same card now.
+  - A pasted mod pack code now downloads with a progress bar and a Stop button.
+- **Mod packs on the website**: a new Mod packs page lists every pack with a link to each mod on beamng.com and a code per pack. Tick mods from any pack and click **Make the code** to get one code (up to 60 mods) for **Share code…** on your dashboard. The page offers no downloads of its own and loads nothing from beamng.com.
+- **Fixed**: the mod browser showed the author instead of the mod's name, and no dates, since beamng.com changed its pages.
+
+## 1.20.0 - Events with sign-up, challenges, titles, car classes, Docker and server import
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Events with sign-up: Players sign up for your events in the game and get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself every week.
+Daily and weekly challenges: The server picks a few goals every day and week, like driving a distance or winning a race. Players who finish them get credits.
+Titles and name colours: Players spend credits on a chat title like [Drifter] and a colour for their name. You make the list and set the prices.
+Lap times per car class: Every track gets a board for each car class, so a hatchback no longer races a supercar for the record.
+Docker and Pterodactyl: EasyServer now comes as a Docker image and a Pterodactyl egg for hosting panels.
+Import your old server: Bring a BeamMP server you already run into EasyServer with its settings, AuthKey and mods. Your old folder is not changed.
+-->
+
+Everything new is off until you turn it on.
+
+- **Events with sign-up** (Config → Events → **Let players sign up in the game**, needs the Discord webhook):
+  - Players type `/event` to see the next events, `/event join 1` to sign up, `/event leave 1` to take their name off and `/event who 1` to see who is in. Times are shown as "in 2h 10m", because players live in different time zones. Guests can't sign up.
+  - When the event starts, one Discord post mentions exactly the players who signed up and linked their Discord (`/event link`). Players without a link are listed by name. It never pings @everyone, @here or a role. You can also send a reminder 10, 15, 30 or 60 minutes before.
+  - A player can sign up for 5 events at once, and an event has 50 places (you can set 2 to 200). Moderators see the names and can remove a player; viewers see only the count.
+  - If the server is off at the start, the post says so and pings nobody. When you skip, pause or delete an event people signed up for, one post tells them.
+- **Discord's Events list** (Config → Events → **Show events in Discord's Events list**, needs the Discord bot): the bot adds the next start of every planned event to your Discord server's Events list, moves it when you change the time, marks it live at the start and ended when it's over.
+  - The bot needs the **Create Events** permission: invite it again from Settings → Discord bot, or turn the permission on for the bot's role in Discord. Without it the Events card tells you; sign-up pings still work.
+  - **Also ping people who clicked Interested in Discord**: when on, they get the start ping too, even without a linked BeamMP name.
+  - Events you make by hand in Discord are left alone.
+- **Automatic events**: an event can now do things by itself after it starts, in order (up to 6 steps): a chat message, a race, a demolition derby, infection or hide and seek. Example: every Tuesday 19:00, a derby after 5 minutes and a race after 20.
+  - Events can repeat every day as well as every week. **Skip next** skips one date of a repeating event.
+  - You choose what happens when nobody is online (run it anyway, or skip this time) and when the server is off (leave it off, or start it).
+  - The Events card shows the next three dates and this computer's time zone.
+- **Daily and weekly challenges** (Games → Daily and weekly challenges): the server picks a few goals each day and each week from a list of 12, such as driving a distance, finishing or winning races, playing party games or busting robbers.
+  - Players see them with `/challenges`, `/daily` and `/weekly`. Everyone in the chat is told when someone finishes one.
+  - When credits are on, each challenge pays credits on top of the daily limits. You set the target and reward of every challenge and how many are picked (1 to 3 a day and a week).
+  - The card shows who finished what, the last 7 days and the top players. Two new badges: **Go-getter** (10 challenges) and **Never idle** (50).
+  - Guests take no part. A week starts on Monday, server time.
+- **Titles and name colours** (Games → Money and garage → **Sell titles and name colours**, needs credits): players spend credits on a chat title, like `[Drifter] Bob: hi`, and a colour for their name.
+  - You make the title list and set the prices of the titles and the 15 colours. A title without a price can only be given by an admin, for example as a prize.
+  - Players use `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, `/title` and `/colour`.
+  - A title that looks like a staff tag (admin, mod, owner, also written as Adm1n) can't be sold or shown, and a title with a word from your chat filter is hidden.
+  - The title and colour also show on the player's public page. Discord keeps the plain name.
+- **Lap times per car class** (Games → Car classes): every track gets a board for each car class next to the board for all cars.
+  - Seven classes are built in: Everyday cars, Sports cars, Supercars, Muscle and classics, Trucks and off-road, Vans, buses and lorries, and Open. You can add 5 of your own and move any car, also mod cars, into another class.
+  - With classes on, a lap only counts when it is driven in the same car from start to finish.
+  - Players use `/laps <track> <class>` and `/class`. A new class record is told to everyone.
+  - **Fill classes from old times** copies each player's old best lap into the class of the car it was driven in.
+  - Profiles and public player pages list best lap times by class. Guests' times only go on the board for all cars.
+- **Docker image and Pterodactyl egg** (new, please report problems): EasyServer can run in a container on a hosting panel. See "Docker and Pterodactyl" in the README.
+  - The Pterodactyl egg is `docker/pterodactyl/egg-beammp-easyserver.json`. The AuthKey, the dashboard password and the ports are set in the panel.
+  - The BeamMP server is downloaded on the first start. The dashboard always uses HTTPS and two-step login there.
+  - Things that need the computer itself are not in the Docker version: extra servers, UPnP, the firewall and flood protection, sleep and wake-up, other computers, DuckDNS and updating itself. To update, update the image.
+- **Import a BeamMP server you already run** (Servers → Import a BeamMP server, owner only): it takes over the settings, the AuthKey (stored encrypted), the mods (each one virus-checked) and, only if you tick them, its plugins. Imported plugins arrive turned off.
+  - Windows: type the folder or press **Find servers on this computer**, or upload a .zip. Linux: run `sudo beammp import /path/to/your/old/server`. Mac: compress the folder and upload the .zip.
+  - You see what will be imported before anything changes. Your old folder is never changed.
+- **Fixes**:
+  - Discord linking: a link code is no longer accepted for a name that only looks like another player's name, so nobody can take over another player's link.
+  - Chat lines the plugin sends again itself now reach the Discord chat bridge and the chat history.
+  - Windows: updating or removing EasyServer no longer stops BeamMP servers that EasyServer doesn't run. A plain BeamMP server in another folder is no longer counted as EasyServer's main server.
+  - Two servers created at the same moment can no longer get the same id.
+
+## 1.19.0 - Tournaments, credits and garage, public player pages, Mac in Stable
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Tournaments: The championship can now be a tournament with sign-up and a fixed number of rounds. Demolition derby and king of the hill can give points too, and the winner gets a badge.
+Credits and garage: Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. It is off until you turn it on.
+Player pages: Players can get a public page with their stats, badges and best times, and a link to share. It is off until you turn it on, and every player chooses for themselves.
+-->
+
+- **Tournaments** (Games → Championship): when you start a championship you now pick a type.
+  - **League** works as before: everyone can score, and it runs until you end it.
+  - **Tournament**: players sign up with `/champ join`, you press **Start the tournament**, and it finishes by itself after the number of rounds you set (2 to 20).
+  - You choose which games give points: races, demolition derby and king of the hill. You can also count only games started by an admin, and set how many players a round needs (3 for new championships).
+  - Players are told in the chat when a game counts. Tied players get the points of the lower place.
+  - The winner gets the new **Trophy winner** badge, the final standings go to Discord with the results cards, and past championships keep their full standings.
+  - You can add or remove a player and correct points from the dashboard.
+- **Fairer races**: leaving a race with `/race leave` now counts as "didn't finish". A driver who is more than 150 m from the start line at GO, finishes in under 3 seconds a lap, or whose game clock runs much slower than real time gets no championship points and no credits for that race.
+- **Credits and garage** (Games → Money and garage, off by default): players earn credits and spend them on cars.
+  - Credits come from driving (1 a minute), finishing and winning races, cops and robbers, party games and badges. You set every amount, and a daily limit for driving (240) and for games (500).
+  - Put a price on any car. Cars without a price stay free. A player who spawns a car they haven't unlocked gets a message with the price.
+  - Players use `/money`, `/shop`, `/buy pickup` and `/garage`. All answers are private.
+  - Drift scores, speed traps and solo laps never pay. Guests never earn and can only drive free cars.
+  - On the dashboard you can give or take credits, give or remove a car, move a player's credits to another name, delete a player's money data, or reset everyone. Changes made while the server is off apply when it starts.
+  - Positions come from each player's game, so a modified game can still earn up to the daily limits. A locked car is a game rule, not a security wall.
+- **Public player pages** (Games → Public player pages, off by default): a page for each player with stats, badges, best lap times, speed traps, drift scores and championship place.
+  - Each player turns their own page on with `/profile on` and off with `/profile off`. Guests can't have one.
+  - **Public leaderboard page** (off by default) lists the top players and links to their pages. Players without a page are not listed.
+  - Pages never show addresses, Discord names, bans, reports, notes, chat or when someone was last online. Moderators can hide a page.
+  - A page disappears while the player is banned and after 180 days without playing.
+  - Like the status page, these links open from outside your home network only when remote access is on. Until then players are told to ask you for the link.
+  - The pages are shown in the visitor's language (all 10).
+- **Mac is now in Stable.** The Mac installer is no longer experimental. It has been tested on an Apple Silicon Mac (M1 Max); Intel Macs are less tested, so please tell us if something doesn't work.
+- **Installers**: the Linux and Mac installers no longer say "Server is running!" when the server has no AuthKey yet (without one it stops after 10 seconds); they tell you how to add it. The Mac installer no longer asks for the admin password for the sleep setting when it can't show a prompt.
+- **Windows**: the dashboard now retries for a moment when the game plugin is reading a file it wants to replace, so a championship round or setting is no longer lost to that.
+
 ## 1.18.0 - Automatic updates and security fixes
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

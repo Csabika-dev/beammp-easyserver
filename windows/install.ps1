@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # makes downloads much faster
-$EasyVersion  = '1.18.0'
+$EasyVersion  = '1.21.0'
 $DefaultDir   = 'C:\BeamMP-Server'
 $StateFile    = Join-Path $env:ProgramData 'BeamMP-EasyServer\install-dir.txt'
 $ServerUrl    = 'https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe'
@@ -81,11 +81,25 @@ function Get-InstallDir {
     return $DefaultDir
 }
 
+# Stops only the BeamMP servers EasyServer runs from $dir (main and the extra servers all use its exe).
+# A plain BeamMP server the user still runs from another folder keeps running.
+function Stop-OwnServer($dir) {
+    # Path comes from the process itself and can be empty (another account's or a 64-bit process seen from a
+    # 32-bit PowerShell); then Windows' process list (CIM) is asked, so EasyServer's own server is still stopped
+    # before its exe is replaced.
+    $exe = Join-Path $dir 'BeamMP-Server.exe'
+    Get-Process -Name 'BeamMP-Server' -ErrorAction SilentlyContinue | Where-Object {
+        $p = $_.Path
+        if (-not $p) { try { $p = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction Stop).ExecutablePath } catch { } }
+        $p -and ($p -ieq $exe)
+    } | Stop-Process -Force
+}
+
 function Download-Server($dir) {
     Step 'Downloading the latest BeamMP server'
     $tmp = Join-Path $env:TEMP 'BeamMP-Server.exe.download'
     Invoke-WebRequest -Uri $ServerUrl -OutFile $tmp -UseBasicParsing
-    Get-Process -Name 'BeamMP-Server' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Stop-OwnServer $dir
     Start-Sleep -Milliseconds 500
     Move-Item -Force $tmp (Join-Path $dir 'BeamMP-Server.exe')
     Ok 'Server downloaded'
@@ -804,6 +818,9 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     # the "New in" cards on the Overview after an update
     $news = Join-Path $src 'whatsnew.json'
     if (Test-Path $news) { Copy-Item -Force $news (Join-Path $dst 'whatsnew.json') }
+    # the ready-made mod packs (Mods page)
+    $packs = Join-Path $src 'modpacks.json'
+    if (Test-Path $packs) { Copy-Item -Force $packs (Join-Path $dst 'modpacks.json') }
     # player statistics plugin, runs inside the BeamMP server
     $plug = Join-Path $dir 'Resources\Server\EasyServerStats'
     New-Item -ItemType Directory -Force -Path $plug | Out-Null
@@ -861,7 +878,7 @@ try { Clear-EsForeignState } catch { Warn $_.Exception.Message; $script:EsFailed
 if ($Uninstall) {
     $dir = Get-InstallDir
     Step 'Removing BeamMP EasyServer'
-    Get-Process -Name 'BeamMP-Server' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Stop-OwnServer $dir
     Stop-Dashboard
     Unregister-ScheduledTask -TaskName $DashTask -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $GuardTask -Confirm:$false -ErrorAction SilentlyContinue
@@ -1311,6 +1328,7 @@ UpdateReminderTime = "30s"
     Write-Host '  Add mods:            drag .zip files onto "Drop BeamMP Mods Here" on your desktop'
     Write-Host '  Mods folder:         ' -NoNewline; Write-Host (Join-Path $cfg.Dir 'Resources\Client')
     Write-Host '  Update later:        Update-BeamMP-Server.bat'
+    Write-Host '  Already run a BeamMP server on this PC? Dashboard -> Servers -> Import a BeamMP server.'
     Write-Host '  Remove:              Uninstall-BeamMP-Server.bat'
 } catch {
     Write-Host ''

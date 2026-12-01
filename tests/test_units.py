@@ -216,7 +216,7 @@ class WindowsStartOnce(unittest.TestCase):
         self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp))
 
     def cim(self, *a, **k):
-        out = "".join("%d|0|0|%s|%s\n" % p for p in self.procs)
+        out = "".join("%d|0|0|%s||%s\n" % p for p in self.procs)      # no exe path: Windows hid it (stays main)
         return mock.Mock(stdout=out, returncode=0)
 
     def mark(self, pid, iid="main"):

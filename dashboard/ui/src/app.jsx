@@ -8,7 +8,7 @@ import { Health } from "./health.jsx";
 import { Players } from "./players.jsx";
 import { Mods } from "./mods.jsx";
 import { Config } from "./config.jsx";
-import { Settings } from "./settings.jsx";
+import { Settings, TwoStep } from "./settings.jsx";
 import { cacheGet, cachedApi, cacheClear, prefetch, PageWait } from "./ui.jsx";
 import { Checklist, QuickSearch } from "./extras.jsx";
 import { Games } from "./games.jsx";
@@ -17,7 +17,7 @@ import { Games } from "./games.jsx";
 const PREFETCH = ["/api/overview", "/api/config", "/api/allowlist", "/api/mapvote", "/api/restarts", "/api/vehicles", "/api/tools", "/api/preset", "/api/timed",
   "/api/config/history", "/api/templates", "/api/rotation", "/api/messages", "/api/events", "/api/moderation", "/api/extras", "/api/joinalerts",
   "/api/mods", "/api/mods/updates", "/api/plugins", "/api/players", "/api/bans", "/api/updates", "/api/notifications", "/api/settings", "/api/supporter",
-  "/api/phoneapp", "/api/ntfy", "/api/discordbot", "/api/integrations", "/api/statuspage", "/api/users", "/api/devices", "/api/guard", "/api/backups", "/api/resources", "/api/laps", "/api/checklist", "/api/resources?range=day", "/api/games"];
+  "/api/phoneapp", "/api/ntfy", "/api/discordbot", "/api/integrations", "/api/statuspage", "/api/users", "/api/devices", "/api/guard", "/api/backups", "/api/resources", "/api/laps", "/api/laps/classes", "/api/checklist", "/api/resources?range=day", "/api/games"];
 
 const S = () => L.state();
 const Icon = ({ n }) => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: L.I[n] }} />;
@@ -45,6 +45,12 @@ function AuthCard({ onLang, children }) {
 
 function Setup({ onLang, boot }) {
   const [p1, setP1] = useState(""), [p2, setP2] = useState(""), [busy, setBusy] = useState(false);
+  // Docker: there is no screen on the server, so the first password comes from the hosting panel
+  if (S().SESSION.container) return (
+    <AuthCard onLang={onLang}><h1>{"Set a password in your hosting panel"}</h1>
+      <p className="sub">Put a password of at least 12 characters in EASY_OWNER_PASSWORD (Pterodactyl: the "Dashboard password" field on the Startup tab), then restart the server.</p>
+    </AuthCard>
+  );
   if (!S().SESSION.setup_allowed) return (
     <AuthCard onLang={onLang}><h1>Almost ready</h1>
       <p className="sub">Open this dashboard once on the server computer itself (<span className="mono">http://localhost:{location.port || 30815}</span>) to create the password.</p>
@@ -156,6 +162,19 @@ function TeamInvite({ onLang, tok, boot }) {
       </>}
       <button className="btn primary" disabled={busy} onClick={go}>Create my login</button><p className="small muted">{err}</p>
     </AuthCard>
+  );
+}
+
+// Docker: two-step login is required before anything else (the dashboard refuses everything else until then),
+// so after the first login with the panel's password only this screen shows.
+function TwoStepFirst({ onLang, boot, logout }) {
+  return (
+    <div className="center"><div style={{ width: "100%", maxWidth: 560 }}>
+      <div className="card authcard" style={{ maxWidth: "none" }}><div className="row"><Logo /><span className="spacer" /><LangSelect onChange={onLang} /></div>
+        <h1>Set up two-step login</h1><p className="sub">In the Docker version two-step login is required before you can use the dashboard.</p></div>
+      <TwoStep s={{ totp: false }} reloadPage={boot} />
+      <div className="row" style={{ marginTop: 12 }}><span className="spacer" /><button className="btn ghost sm" onClick={logout}>Log out</button></div>
+    </div></div>
   );
 }
 
@@ -390,7 +409,7 @@ function Overview({ reload }) {
   return (<>
     <div className="row">
       <div><h1>{d.name || "BeamMP server"}</h1>
-        <p className="sub"><Ip>{d.lan_ip + ":" + d.port}</Ip>{" · " + (d.map || "?") + " · "}{d.private ? "Private" : "Public"}{d.relay && <>{" · players join via "}<Ip>{d.relay}</Ip></>}</p></div>
+        <p className="sub">{d.lan_ip && <><Ip>{d.lan_ip + ":" + d.port}</Ip>{" · "}</>}{(d.map || "?") + " · "}{d.private ? "Private" : "Public"}{d.relay && <>{" · players join via "}<Ip>{d.relay}</Ip></>}</p></div>
       <span className="spacer" />
       <button className="btn sm" title="A ready-to-paste message with the address" onClick={() => L.openInvite()}>Copy invite</button><StatePill state={s.state} />
     </div>
@@ -413,7 +432,7 @@ function Overview({ reload }) {
       <div className="card"><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
         <div className="row">
           {s.state === "running" ? <><button className="btn" onClick={act("restart")}>Restart</button><button className="btn danger" onClick={act("stop")}>Stop</button></> : <button className="btn primary" onClick={act("start")}>Start server</button>}
-          {L.myTabs().some(t => t[0] === "settings") && <><span className="spacer" />
+          {L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container && <><span className="spacer" />
             <button className="btn" disabled={sleeping} title="Put the server computer to sleep - wake it with the phone app's Wake up button or its power button" onClick={async () => { if (await L.sleepComputer()) setSleeping(true); }}>{sleeping ? "Going to sleep…" : "Sleep PC"}</button></>}
         </div></div>
       <div className="card"><h2>Map</h2><p className="muted small">Switch the map in one click. The server restarts, so players are disconnected for a moment and reconnect on the new map.</p>
@@ -475,6 +494,7 @@ export function App() {
       } else return finishDiscord(h.slice(4));
     }
     if (!ses.logged_in) return setScreen({ kind: "login" });
+    if (ses.container && !ses.totp) return setScreen({ kind: "twostep" });
     try { L.setServers((await L.api("/api/servers")).servers); } catch (e) { L.setServers([{ id: "main", name: "Main server" }]); }
     const { SERVERS, SERVER } = S();
     if (!SERVERS.some(x => x.id === SERVER)) L.setServer(SERVERS[0] ? SERVERS[0].id : "main"); else L.setServer(SERVER);
@@ -516,6 +536,7 @@ export function App() {
     case "login": return <Login key={k + (screen.msg || "")} onLang={onLang} boot={boot} msg={screen.msg} />;
     case "dccode": return <DiscordCode key={k} onLang={onLang} retry={screen.retry} onCode={c => finishDiscord(screen.note, c)} />;
     case "team": return <TeamInvite key={k} onLang={onLang} tok={screen.tok} boot={boot} />;
+    case "twostep": return <TwoStepFirst key={k} onLang={onLang} boot={boot} logout={logout} />;
     default: return <Shell key={k} tab={tab} reload={reload} unread={unread} onLang={onLang} logout={logout} epoch={epoch} />;
   }
 }

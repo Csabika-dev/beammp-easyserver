@@ -1,7 +1,7 @@
 #!/bin/bash
 # =============================================================================
-#  BeamMP EasyServer for macOS (Apple Silicon and Intel Macs, macOS 13+) - EXPERIMENTAL,
-#  only in the Rolling release (main branch), not part of Stable yet.
+#  BeamMP EasyServer for macOS (Apple Silicon and Intel Macs, macOS 13+).
+#  In Stable since 1.19.0 (tested on an Apple Silicon Mac). This file on the main branch is the Rolling release.
 #
 #  BeamMP has no macOS server, so EasyServer runs the official Linux server in
 #  a small Linux VM (Lima, free and open source) that starts with your Mac.
@@ -15,8 +15,8 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.18.0"
-BRANCH="main"            # the stable branch sets this to "stable"
+EASY_VERSION="1.21.0"
+BRANCH="stable"          # the stable branch sets this to "stable"
 REPO_RAW="https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/$BRANCH"
 VM="easyserver"
 ES_HOME="$HOME/.beammp-easyserver"
@@ -96,7 +96,7 @@ fi
 
 cat <<EOF
 
-${B}  BeamMP EasyServer $EASY_VERSION for macOS (experimental)${N}
+${B}  BeamMP EasyServer $EASY_VERSION for macOS${N}
   BeamMP has no Mac server, so this runs the official Linux server in a small
   Linux VM that starts with your Mac (about 2 GB of memory, 20 GB of disk at most).
 EOF
@@ -269,7 +269,7 @@ EOF
 ok "\"BeamMP Dashboard\" shortcut is on your desktop"
 
 # ---- 6. sleep ------------------------------------------------------------------
-if [ "$MODE" = "install" ] && [ "$(pmset -g custom 2>/dev/null | awk '/AC Power/{f=1} f && $1=="sleep" {print $2; exit}')" != "0" ]; then
+if [ "$MODE" = "install" ] && has_tty && [ "$(pmset -g custom 2>/dev/null | awk '/AC Power/{f=1} f && $1=="sleep" {print $2; exit}')" != "0" ]; then
   echo
   echo "  A sleeping Mac can't host. Players are kicked when it goes to sleep."
   if ask_yn "Keep this Mac awake while it's plugged in? (the screen can still turn off; asks for your password)" "y"; then

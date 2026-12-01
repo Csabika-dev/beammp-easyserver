@@ -24,7 +24,22 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "Infection", "Demolition derby", "King of the hill", "Hide and seek", "A race", "Cops and robbers", "a game",
          "left their car and is out", "stopped moving and is out", "reset and is out",
          "Untouchable", "stay free in a game of infection", "Last one standing", "win a demolition derby",
-         "win king of the hill", "Invisible", "stay hidden in hide and seek"]
+         "win king of the hill", "Invisible", "stay hidden in hide and seek",
+         "Trophy winner", "win a championship or tournament",
+         "race", "party game", "badge",
+         # daily and weekly challenges: their titles are filled into the chat lines
+         "Drive {} km", "Finish a race", "Finish {} races", "Win a race", "Win {} races", "Play a party game",
+         "Play {} party games", "Finish a demolition derby", "Finish {} demolition derbies",
+         "Play a round of cops and robbers", "Play {} rounds of cops and robbers", "Finish races on {} different tracks",
+         "Win a party game", "Win {} party games", "Bust a robber", "Bust {} robbers",
+         "challenge", "Daily and weekly challenges", "Go-getter", "complete 10 challenges", "Never idle",
+         "complete 50 challenges",
+         # titles and name colours: the colour names are filled into the chat lines one by one
+         "dark blue", "dark green", "teal", "dark red", "purple", "orange", "grey", "dark grey", "blue", "green",
+         "aqua", "red", "pink", "yellow", "white",
+         # lap boards per car class: the built-in class names are filled into the chat lines
+         "Everyday cars", "Sports cars", "Supercars", "Muscle and classics", "Trucks and off-road",
+         "Vans, buses and lorries", "Open (other cars)"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

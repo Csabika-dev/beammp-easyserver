@@ -407,3 +407,41 @@ kbd{font:600 11px/1 var(--mono);padding:3px 5px;border-radius:5px;border:1px sol
 .rv.lic h3{margin:16px 0 4px;font-size:15px}.lic-good{color:var(--good-ink,var(--good))}.lic-warn{color:var(--warning)}.lic-bad{color:var(--crit-ink,var(--critical))}
 .lic-list{margin:0;padding-left:20px;line-height:1.5}.lic-list li{margin:2px 0}
 html[data-look=glass] .secbar .btn{background:#fff;color:#8b1a1a;border-color:#fff}
+/* Mods page: ready-made mod packs, batch progress, your mod packs (modpacks.jsx, mods.jsx) */
+.mp-packs{margin-top:10px;border-top:1px solid var(--line)}
+.mp-pack{border-bottom:1px solid var(--line)}
+.mp-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;width:100%;padding:10px 2px;background:none;border:0;text-align:left;cursor:pointer;border-radius:6px}
+.mp-row:hover{background:var(--surface-2)}
+.mp-row:focus-visible,.mp-batch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mp-name{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.mp-pack .badge{display:inline-block;padding:1px 8px;border-radius:99px;min-width:0}
+.mp-name .badge{margin:0 8px 0 0}
+.mp-count{white-space:nowrap}
+.mp-arrow{flex:none;color:var(--muted)}
+.mp-open{padding:4px 0 14px}
+.mp-tools{margin:4px 0 6px}
+.mp-cars{list-style:none;margin:0;padding:0}
+.mp-car{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:7px 0;border-top:1px solid var(--line)}
+.mp-pick{display:flex;align-items:baseline;gap:8px;flex:1 1 240px;min-width:0;cursor:pointer}
+.mp-pick input{flex:none;margin:0;transform:translateY(1px)}
+.mp-title{min-width:0;overflow-wrap:anywhere}
+.mp-size{flex:none;white-space:nowrap}
+.mp-size::before{content:" · "}
+.mp-side{display:flex;align-items:baseline;gap:8px;margin-left:auto;white-space:nowrap}
+.mp-side .badge{margin:0}
+.mp-by{flex-basis:100%;order:3;padding-left:24px;overflow-wrap:anywhere}
+.mp-add{margin-top:10px}
+.mp-save{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;margin-top:10px}
+.mp-save label.f{margin:0;flex:1 1 220px}
+.mp-save label.f>span{font-weight:550;margin-bottom:3px}
+.mp-line{margin:0;flex-basis:100%}
+.mp-share{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
+.mp-share .btn{justify-self:start}
+.mp-odd{margin:6px 0 0;padding-left:18px;overflow-wrap:anywhere}
+@media (max-width:520px){
+  .mp-side{order:4;margin-left:24px}
+  .mp-add{width:100%}
+  .mp-share{grid-template-columns:1fr}
+  .mp-share .small{margin-bottom:6px}
+}
+.mp-jump:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
