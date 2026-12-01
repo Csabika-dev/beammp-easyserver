@@ -286,6 +286,7 @@ html[data-look=glass] th{background:rgba(127,140,170,.08)}
 html[data-look=glass] .btn{border-radius:999px;padding:7px 15px;background:var(--glass-2);border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--glass-edge);transition:transform .12s,background-color .15s,box-shadow .15s}
 html[data-look=glass] .btn.sm{padding:4px 12px}
 html[data-look=glass] .btn:hover{border-color:var(--glass-edge);background:var(--glass)}
+html[data-look=glass] .btn.on{background:var(--accent-soft);border-color:var(--accent)}
 html[data-look=glass] .btn:active:not(:disabled){transform:scale(.97)}
 html[data-look=glass] .btn.primary{background:linear-gradient(180deg,#4a92ec,#2a78d6);border-color:rgba(255,255,255,.35);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 6px 18px rgba(42,120,214,.35)}
 html[data-look=glass] .btn.ghost{background:transparent;box-shadow:none;border-color:transparent}
@@ -388,11 +389,11 @@ kbd{font:600 11px/1 var(--mono);padding:3px 5px;border-radius:5px;border:1px sol
 @media (max-width:700px){.livemap .mapbox{height:360px}}
 .howto summary{cursor:pointer}
 .badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
-.badge{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;background:var(--surface-2);min-width:0}
-.badge .bi{font-size:20px;width:26px;text-align:center;flex:none}
-.badge > span:nth-child(2){display:flex;flex-direction:column;min-width:0;flex:1}
-.badge .bn{flex:none}
-.badge.none{opacity:.6}
+.badges .badge{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;background:var(--surface-2);min-width:0}
+.badges .badge .bi{font-size:20px;width:26px;text-align:center;flex:none}
+.badges .badge > span:nth-child(2){display:flex;flex-direction:column;min-width:0;flex:1}
+.badges .badge .bn{flex:none}
+.badges .badge.none{opacity:.6}
 .recap{background:var(--surface-2);border-radius:10px;padding:10px 14px;line-height:1.7;font-size:14px;overflow-wrap:anywhere}
 .recap b{display:block;margin-bottom:2px}
 

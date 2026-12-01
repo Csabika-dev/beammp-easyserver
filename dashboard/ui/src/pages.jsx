@@ -6,6 +6,8 @@ import { cacheGet, cachedApi, Empty, PageWait, Skel } from "./ui.jsx";
 import { AllComputers, RaspberryPi, canSetUpPi } from "./pi.jsx";
 
 const S = () => L.state();
+// 1.21.1: a read-only account (built-in role "viewer") doesn't get buttons the server only refuses
+const isViewer = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
 export const Ip = ({ children }) => <span className="ipb" title="Hidden - click to show">{children}</span>;
 
 // IP addresses inside text are blurred until clicked, like a password
@@ -29,7 +31,8 @@ export function useApi(path, reload, deps = []) {
   return [state.d, state.err, load];
 }
 const Wait = ({ err, retry }) => <PageWait err={err} retry={retry} />;
-const Pill = ({ ok, yes, no }) => <span className={"pill " + (ok ? "good" : "warn")}><span className="dot" />{ok ? yes : no}</span>;
+const Pill = ({ ok, yes, no, known = true }) => known ? <span className={"pill " + (ok ? "good" : "warn")}><span className="dot" />{ok ? yes : no}</span>
+  : <span className="pill"><span className="dot" />{"Not checked yet"}</span>;
 
 /* ------------------------------------------------------------------ Updates */
 const isNew = (a, b) => { if (!a || !b) return false; const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; };
@@ -140,13 +143,13 @@ export function Updates({ reload }) {
     <div className="grid g2">
       <div className="card"><h2>BeamMP server</h2>
         <div className="row"><Stat label="Installed" v={d.installed} /><span className="spacer" /><Stat label="Newest" v={d.latest} /></div>
-        <p><Pill ok={!srvNew} yes="Up to date" no="Update available" /></p>
+        <p><Pill ok={!srvNew} known={!!d.latest} yes="Up to date" no="Update available" /></p>
         {srvNew && <><p className="small muted">Installing stops the server for a moment (players are disconnected), then starts it again.</p>
           <button className="btn primary" disabled={busy === "install"} onClick={install}>{busy === "install" ? "Installing…" : "Install " + d.latest}</button></>}
       </div>
       <div className="card"><h2>BeamMP EasyServer (this dashboard)</h2>
         <div className="row"><Stat label="Installed" v={d.easy_installed} /><span className="spacer" /><Stat label="Newest" v={d.easy_latest} /></div>
-        <p><Pill ok={!esNew} yes="Up to date" no="Update available" /></p>
+        <p><Pill ok={!esNew} known={!!d.easy_latest} yes="Up to date" no="Update available" /></p>
         {esNew && canInstall && <p><button className="btn primary" disabled={busy === "easy"} onClick={() => esInstall(d.easy_latest)}>{`Install ${newest} now`}</button></p>}
         {esNew && S().SESSION.container && <p className="small">{"Update the image to get it."} <a href={`https://github.com/${d.repo}#docker-and-pterodactyl`} target="_blank" rel="noopener noreferrer">How to update the Docker version</a></p>}
         {esNew && !canInstall && !(au && au.pending) && !S().SESSION.container && <p className="small">Download it from <a href={`https://github.com/${d.repo}/releases/latest`} target="_blank" rel="noopener noreferrer">GitHub</a> and run the installer again - your settings and mods are kept.</p>}
@@ -187,7 +190,7 @@ export function Notifications({ reload }) {
   };
   return (<>
     <div className="row"><div><h1>Notifications</h1><p className="sub">Crashes, updates, blocked mods and security events. Choose where they're sent under Settings.</p></div><span className="spacer" />
-      <button className="btn" onClick={read}>Mark all read</button><button className="btn danger" onClick={clear} disabled={!items.length}>Clear</button></div>
+      <button className="btn" onClick={read}>Mark all read</button>{!isViewer() && <button className="btn danger" onClick={clear} disabled={!items.length}>Clear</button>}</div>
     <div className="card tight">
       {items.length ? items.map((n, i) => (
         <div key={i} className={"notif" + (n.read ? "" : " unread")}><span className={"lv " + n.level} /><div><b>{n.title}</b>

@@ -1,6 +1,7 @@
 // Mods page: the ready-made mod packs (lists of mods on the official BeamNG repository, shipped in
 // dashboard/modpacks.json) and the progress of a batch of downloads (from a pack or a share code).
-// Pack names, descriptions and mod titles come from beamng.com: they are only ever shown as React text.
+// Mod titles come from beamng.com: they are only ever shown as React text, never translated. The packs' own names,
+// descriptions and themes are ours (modpacks.json) and are translated like the rest of the page (1.21.1).
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 
@@ -114,7 +115,7 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
       const isOpen = open === p.id, box = "mp-pack-" + p.id;
       return (<div key={p.id} className="mp-pack">
         <button type="button" className="mp-row" aria-expanded={isOpen} aria-controls={box} onClick={() => toggle(p.id)}>
-          <span className="mp-name">{p.theme ? <span className="badge" data-notr>{p.theme}</span> : null}<b data-notr>{p.name}</b>{p.desc ? <span className="muted">{" · "}<span data-notr>{p.desc}</span></span> : null}</span>
+          <span className="mp-name">{p.theme ? <span className="badge">{p.theme}</span> : null}<b>{p.name}</b>{p.desc ? <span className="muted">{" · "}<span>{p.desc}</span></span> : null}</span>
           <span className="mp-count small muted">{p.mb_all === undefined ? mods(p.count || 0) : packLine(p.count || 0, p.mb, !!p.mb_all)}{p.have > 0 ? <>{" · "}{`${p.have} on your server`}</> : null}</span>
           <span className="mp-arrow" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
         </button>
@@ -206,7 +207,7 @@ export function BatchProgress({ tick, focusReq, onChange, onFinished, sets, canA
   const items = Array.isArray(b.items) ? b.items : [];
   const count = s => items.filter(i => i.state === s).length;
   const total = items.length, done = items.filter(i => !["waiting", "running"].includes(i.state)).length;
-  const added = count("installed"), skipped = count("skipped"), failed = count("failed");
+  const added = count("installed"), skipped = count("skipped"), failed = count("failed"), stopped = count("stopped");
   const already = typeof b.already === "number" ? b.already : count("there") + count("already");
   const name = b.kind === "pack" ? b.name || "" : "";
   const stop = async () => {
@@ -228,11 +229,12 @@ export function BatchProgress({ tick, focusReq, onChange, onFinished, sets, canA
       {now && now.title && <div className="small" style={{ marginTop: 6 }}><span>{"Now: "}</span><span data-notr>{now.title}</span>{now.pct != null ? ` (${now.pct}%)` : ""}</div>}
       <p className="small muted" style={{ margin: "4px 0 0" }}>{"New mods stay off until the last one is in."}</p>
     </> : <>
-      <div className="row"><b>{`Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
+      <div className="row"><b>{stopped ? `Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work, ${stopped} stopped.`
+        : `Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
       {(added > 0 || b.turned_on > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
       {(added > 0 || b.turned_on > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download every mod that is on when they join, so they wait longer now."}</p>}
       {odd.length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Show details</summary>
-        <ul className="mp-odd small">{odd.map(i => <li key={i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{" · "}{i.error && i.error.startsWith(WORDS[i.state] || "\u0000") ? i.error : <>{WORDS[i.state] || i.state}{i.error ? " · " + i.error : ""}</>}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}
+        <ul className="mp-odd small">{odd.map(i => <li key={i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{" · "}{i.error && (i.error.startsWith(WORDS[i.state] || "\u0000") || i.error === "Stopped.") ? i.error : <>{WORDS[i.state] || i.state}{i.error ? " · " + i.error : ""}</>}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}
       {b.kind === "pack" && added > 0 && canAdd && <SaveAs key={b.id} name={name} sets={sets} onSaved={() => onFinished && onFinished()} />}
     </>}
   </div>);

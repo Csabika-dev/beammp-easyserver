@@ -4884,6 +4884,16 @@ function esOnChat(id, name, message)
   if cmd then
     local nm = (tostring(name or ""):gsub("[%c\t]", ""))
     G.readCfg(os.time())
+    -- /tag is both Infection and the chat tags (Config -> Cars & chat): a configured tag, "off" or "none"
+    -- goes to the chat tags, and so does every /tag while Infection is off. Plain /tag shows both helps.
+    if cmd == "tag" then
+      readExtras(os.time())
+      local first = (arg:match("^(%S*)") or ""):upper()
+      local chat = cfg.tag and (not G.cfg.tag or first == "OFF" or first == "NONE")
+      for _, t in ipairs(cfg.tag and cfg.tags or {}) do if t == first then chat = true end end
+      if chat then return chatBeforeParty(id, name, message) end
+      if cfg.tag and first == "" then G.partyCmd("tag", id, nm, arg) return chatBeforeParty(id, name, message) end
+    end
     local mode = (cmd == "tag" or cmd == "infection") and "tag" or (cmd == "derby") and "derby" or
       (cmd == "koth" or cmd == "hill") and "koth" or (cmd == "hide" or cmd == "hideandseek") and "hide" or nil
     if mode then return G.partyCmd(mode, id, nm, arg) end
@@ -5127,6 +5137,7 @@ function G.eco.slurp(path)
   if not f then return false end
   local text = f:read(G.eco.MAX.bytes + 1) or ""
   f:close()
+  if text:sub(1, 3) == "\239\187\191" then text = text:sub(4) end     -- saved by an editor with a BOM
   if #text > G.eco.MAX.bytes or not ("\n" .. text):match("\n#end[\r\n]*$") then return nil end
   return text
 end
@@ -5140,15 +5151,29 @@ function G.eco.open(path)
   return text
 end
 
--- .tmp, then swapped in; true when it was written
+-- .tmp, then swapped in; true when it was written. The third failure in a row for a file (read-only, a folder
+-- in its place) is told once: a line in the server log and a "saveerror" event the dashboard shows.
 function G.eco.put(path, text)
   local f = io.open(path .. ".tmp", "w")
-  if not f then return false end
-  f:write(text)
-  f:close()
-  if os.rename(path .. ".tmp", path) then return true end
-  os.remove(path)
-  return os.rename(path .. ".tmp", path) and true or false
+  local ok = false
+  if f then
+    f:write(text)
+    f:close()
+    ok = os.rename(path .. ".tmp", path) and true or false
+    if not ok then
+      os.remove(path)
+      ok = os.rename(path .. ".tmp", path) and true or false
+    end
+  end
+  local fails = G.eco.fails or {}
+  G.eco.fails = fails
+  fails[path] = not ok and (fails[path] or 0) + 1 or nil
+  if fails[path] == 3 then
+    local file = path:match("[^/]+$") or path
+    print("EasyServerStats: " .. file .. " can't be saved - check that it isn't read-only and isn't a folder")
+    event("saveerror", string.format(',"file":"%s"', jsonEscape(file)))
+  end
+  return ok
 end
 
 -- At the start (and again once a damaged file is fixed): the wallets and the garage into memory.
@@ -5254,7 +5279,8 @@ end
 function G.eco.day()
   local e = G.eco
   local d = os.date("%Y-%m-%d", os.time())
-  if d == e.dayStr or e.paused or not e.ready then return end
+  -- credits off: nothing is written; the new day is taken in once they are switched on again (1.21.1)
+  if d == e.dayStr or e.paused or not e.ready or not e.c.on then return end
   if e.dayStr ~= "" and next(e.k) then G.eco.put(DIR .. "cosmetics.bak.tsv", G.eco.looksText()) end
   -- nothing kept yet (credits never used here): no copies, and no files written just because a day began
   if e.dayStr ~= "" and (next(e.w) or next(e.g)) then
@@ -5454,7 +5480,9 @@ function G.eco.apply(o)
     else
       local r = e.w[l]
       amount = r and math.min(amount, r.bal) or 0
-      if r then r.bal, r.owner = r.bal - amount, math.max(0, r.owner - amount) end
+      -- what is taken beyond the admin and starting credits counts as spent, so the columns still add up
+      local cut = r and math.min(r.owner, amount) or 0
+      if r then r.bal, r.owner, r.spent = r.bal - amount, r.owner - cut, r.spent + amount - cut end
       if pid and amount > 0 then say(pid, string.format("An admin took %d credits.", amount)) end
     end
   elseif o.op == "car" or o.op == "uncar" then
@@ -6630,7 +6658,8 @@ end
 function G.su.cant(id, name)
   if G.isGuest(id) then say(id, "Log in with a BeamMP account to sign up.") return true end
   if not G.su.okName(name) then
-    say(id, "Sign-up doesn't work with your name. It can only have letters, numbers, single spaces and . _ -")
+    say(id, #tostring(name) > 40 and "Sign-up doesn't work with your name. It can have at most 40 characters." or
+      "Sign-up doesn't work with your name. It can only have letters, numbers, single spaces and . _ -")
     return true
   end
   return false
@@ -7400,7 +7429,7 @@ function G.looks.line(id, name, message)
   local code = r.wc and r.items["colour:" .. r.wc] and G.looks.COLOURS[r.wc] and r.wc
   if not title and not code then return nil end
   readExtras(os.time())
-  local tag = (cfg.tag and tags[id]) and ("[" .. tags[id] .. "] ") or ""     -- /tag: not reachable since 1.17
+  local tag = (cfg.tag and tags[id]) and ("[" .. tags[id] .. "] ") or ""     -- the chat tag (/tag VIP)
   nm = nm:gsub("%c", " ")
   local msg = tostring(message):gsub("%c", " ")
   local a, b

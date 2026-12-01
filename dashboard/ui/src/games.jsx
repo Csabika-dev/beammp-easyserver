@@ -102,6 +102,8 @@ function LiveMap() {
     {!v ? <Empty title={d.running ? "Nobody is driving right now" : "The server is stopped"}>{d.running ? "Cars show up here as soon as someone spawns one. Tracks and speed traps you make in the game show up too." : "Start the server to see the cars."}</Empty> : (() => {
       const W = v.x1 - v.x0, H = v.y1 - v.y0, u = W / 800;
       const X = x => x - v.x0, Y = y => v.y1 - y;                 // north up
+      // a label in the right part of the map is written to the left of its point, so the edge doesn't cut it (1.21.1)
+      const side = (x, gap) => X(x) > W * 0.6 ? { x: X(x) - gap, textAnchor: "end" } : { x: X(x) + gap };
       const step = STEPS.find(s => W / s <= 10) || 10000;
       const lines = [];
       for (let gx = Math.ceil(v.x0 / step) * step; gx <= v.x1; gx += step) lines.push(<line key={"x" + gx} x1={X(gx)} x2={X(gx)} y1={0} y2={H} />);
@@ -112,10 +114,10 @@ function LiveMap() {
           {d.tracks.map(t => <g key={t.name}>
             <polyline points={(t.kind === "loop" ? [...t.pts, t.pts[0]] : t.pts).map(p => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" className="trk" strokeWidth={4 * u} strokeLinejoin="round" />
             <circle cx={X(t.pts[0][0])} cy={Y(t.pts[0][1])} r={5 * u} className="trkstart" strokeWidth={2 * u} />
-            <text x={X(t.pts[0][0]) + 8 * u} y={Y(t.pts[0][1]) - 8 * u} fontSize={11 * u} className="maplabel">{t.name}</text></g>)}
+            <text {...side(t.pts[0][0], 8 * u)} y={Y(t.pts[0][1]) - 8 * u} fontSize={11 * u} className="maplabel">{t.name}</text></g>)}
           {d.traps.map(t => <g key={t.name}>
             <rect x={X(t.x) - 4 * u} y={Y(t.y) - 4 * u} width={8 * u} height={8 * u} transform={`rotate(45 ${X(t.x)} ${Y(t.y)})`} className="trap" />
-            <text x={X(t.x) + 8 * u} y={Y(t.y) + 4 * u} fontSize={10 * u} className="maplabel muted">{"📸 " + t.name}</text></g>)}
+            <text {...side(t.x, 8 * u)} y={Y(t.y) + 4 * u} fontSize={10 * u} className="maplabel muted">{"📸 " + t.name}</text></g>)}
           {[...trails.current.entries()].map(([n, tr]) => tr.length > 1 && <polyline key={"t" + n} points={tr.map(p => `${X(p[0])},${Y(p[1])}`).join(" ")}
             fill="none" stroke={(ROLE[(d.cars.find(c => c.n === n) || {}).role] || ROLE[""]).color} strokeOpacity=".35" strokeWidth={2.5 * u} strokeLinecap="round" />)}
           {d.cars.map(c => <g key={c.n} onMouseEnter={() => setHover(c)} onFocus={() => setHover(c)} tabIndex={0} className="carpin">
@@ -331,9 +333,9 @@ function Championship({ d, canEdit, again }) {
           <span className="spacer" /><span>{"🏆 "}<Who name={h.winner} /></span><span className="num">{`${h.points} pts`}</span>
           {canEdit && <button className="btn sm ghost" onClick={() => forget(h)}>{"Delete"}</button>}</div>
         {h.rows.length > 0 && <details style={{ margin: "4px 0 0 12px" }}><summary>{"Final standings"}</summary>
-          <table style={{ marginTop: 4 }}><thead><tr><th colSpan={2} /><th className="num">{"Rounds"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th></tr></thead>
+          <div style={{ overflowX: "auto" }}><table style={{ marginTop: 4 }}><thead><tr><th colSpan={2} /><th className="num">{"Rounds"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th></tr></thead>
             <tbody>{h.rows.map((r, j) => <tr key={j}><td className="num muted" style={{ width: 34 }}>{j + 1}</td><td><Who name={r.name} bold={false} /></td>
-              <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num">{r.points}</td></tr>)}</tbody></table></details>}
+              <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num">{r.points}</td></tr>)}</tbody></table></div></details>}
       </div>)}</details>}
   </div>);
 }
@@ -621,7 +623,7 @@ function MoneyLooks({ d, canEdit, again }) {
   // Two editors, each drawn again only when its own saved part changes: saving the colours must not throw away
   // titles that are being typed (and the other way round).
   return (<>
-    <p className="small muted" style={{ margin: "8px 0" }}>{"Titles are 2 to 16 letters, digits or spaces. Staff words like admin or moderator, and words from your chat filter, aren't allowed."}</p>
+    <p className="small muted" style={{ margin: "8px 0" }}>{"Titles are 2 to 16 characters: letters, digits, spaces and - ' ! & . Staff words like admin or moderator, and words from your chat filter, aren't allowed."}</p>
     {!d.on && <p className="small" style={{ margin: "0 0 8px", color: "var(--warn-ink)" }}>{"Credits are off, so nobody sees titles or colours."}</p>}
     {d.on && !d.cfg.looks && <p className="small" style={{ margin: "0 0 8px", color: "var(--warn-ink)" }}>{LOOKS_OFF}</p>}
     <LookTitles key={JSON.stringify(saved)} d={d} owned={owned} again={again} />
@@ -720,10 +722,12 @@ function LookColours({ d, owned, again }) {
 // "Give a title" and the other three: a list to pick from, so an admin can't mistype an id or a colour
 function LookPick({ p, act, titles, close, op }) {
   const isTitle = act === "title" || act === "untitle";
-  const items = isTitle ? titles.map(t => [t.id, `[${t.text}]`]) : LOOK_ORDER.map(c => [c, LOOK_NAMES[c]]);
+  // removing: only what the player owns (1.21.1; an answer without the lists offers all, as before)
+  const has = act === "untitle" ? p.owned_titles : act === "uncolour" ? p.owned_colours : null;
+  const items = (isTitle ? titles.map(t => [t.id, `[${t.text}]`]) : LOOK_ORDER.map(c => [c, LOOK_NAMES[c]])).filter(([v]) => !has || has.includes(v));
   // a title that left the list is still the player's (it comes back with the list): it can be taken away here.
   // Its text went with the list, so it is named by its id.
-  if (act === "untitle") for (const id of p.old_titles || []) items.push([id, `[${id}]`]);
+  if (act === "untitle") for (const id of p.old_titles || []) if (!items.some(x => x[0] === id)) items.push([id, `[${id}]`]);
   const [item, setItem] = useState(items.length ? items[0][0] : "");
   const label = { title: "Give a title", untitle: "Remove a title", colour: "Give a colour", uncolour: "Remove a colour" }[act];
   return (<Modal onClose={close} width="min(420px,100%)">
@@ -777,9 +781,9 @@ function MoneyPlayers({ canEdit, changed, looks }) {
             <button className="btn sm" onClick={() => uncar(p)}>{"Remove a car"}</button>
             {lk && <>
               <button className="btn sm" onClick={() => setPick({ p, act: "title" })}>{"Give a title"}</button>
-              <button className="btn sm" onClick={() => setPick({ p, act: "untitle" })}>{"Remove a title"}</button>
+              <button className="btn sm" disabled={!!p.owned_titles && !p.owned_titles.length} onClick={() => setPick({ p, act: "untitle" })}>{"Remove a title"}</button>
               <button className="btn sm" onClick={() => setPick({ p, act: "colour" })}>{"Give a colour"}</button>
-              <button className="btn sm" onClick={() => setPick({ p, act: "uncolour" })}>{"Remove a colour"}</button></>}
+              <button className="btn sm" disabled={!!p.owned_colours && !p.owned_colours.length} onClick={() => setPick({ p, act: "uncolour" })}>{"Remove a colour"}</button></>}
             <button className="btn sm" onClick={() => move(p)}>{"Move to another name"}</button>
             <button className="btn sm danger" onClick={() => forget(p)}>{"Delete money data"}</button></div></td></tr>])}</tbody></table></div>
         : find ? <p className="small muted">{"Nothing found. Try another word."}</p> : <p className="small muted">{"Nobody has credits yet"}</p>}
@@ -830,6 +834,7 @@ function Money({ canEdit }) {
     <Head title="Money and garage" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept."}</p>
     {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup or reset."}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <Warn>{`The server can't save ${d.unsaved.join(", ")}: what players earn or buy now is lost when it restarts. Check that the file isn't read-only and isn't a folder.`}</Warn>}
     {mod && d.damaged_looks && <Warn>{"The titles file is damaged, so credits are paused. Remove everyone's titles and colours to start it again."}</Warn>}
     {mod && d.no_free_car && <Warn>{"Every car has a price. Leave at least one free, or new players can't drive."}</Warn>}
     {mod && d.pending > 0 && <p className="small">{waitingText(d.pending)}</p>}
@@ -957,6 +962,7 @@ function Challenges({ canEdit }) {
     <p className="small muted">{"Players get a few challenges each day and each week, like driving a distance or winning races. They are paid in credits when credits are on. Off: nothing is counted or saved."}</p>
     {mod && d.damaged && <Warn>{"The challenges file on this server is damaged, so challenges are paused."}
       {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <Warn>{"The server can't save challenges.tsv: progress made now is lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
     {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {canEdit && <ChalSettings key={cfgKey} d={d} again={again} />}
     {(showDay || showWeek) && <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>

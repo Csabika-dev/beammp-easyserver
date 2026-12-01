@@ -103,7 +103,7 @@ export function DiscordBot() {
     catch (e) { L.toast(e.message, 6000); }
   };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>Discord bot {pill}</h2>
-    <p className="small muted">Control your servers from Discord with slash commands. Anyone in your Discord can use <b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most) and <b>/events</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b> and <b>/whitelist</b> (add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p>
+    <p className="small muted">Control your servers from Discord with slash commands. Anyone in your Discord can use <b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most), <b>/events</b>, <b>/player</b>, <b>/leaderboard</b>, <b>/results</b> and <b>/join</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b>, <b>/sleep</b> and <b>/whitelist</b> (add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p>
     {b.error && b.enabled && <div className="issue error"><span className="ic">✕</span><span>{b.error}</span></div>}
     <details style={{ margin: "8px 0" }} open={!(b.has_token && !keepOpen)}><summary className="small"><b>How to set it up (5 minutes)</b></summary><ol className="small">
       <li>Open <a href="https://discord.com/developers/applications" {...NEW_TAB}>discord.com/developers/applications</a> → <b>New Application</b> → give it a name (for example "BeamMP server").</li>
