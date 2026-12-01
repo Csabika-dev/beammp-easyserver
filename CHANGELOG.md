@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.21.0 - Ready-made mod packs (Rolling)
+## 1.21.0 - Ready-made mod packs
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
 Ready-made mod packs: Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses.
@@ -22,7 +22,7 @@ Mod packs on the website: A new page lists every pack. Tick mods from any pack a
 - **Mod packs on the website**: a new Mod packs page lists every pack with a link to each mod on beamng.com and a code per pack. Tick mods from any pack and click **Make the code** to get one code (up to 60 mods) for **Share code…** on your dashboard. The page offers no downloads of its own and loads nothing from beamng.com.
 - **Fixed**: the mod browser showed the author instead of the mod's name, and no dates, since beamng.com changed its pages.
 
-## 1.20.0 - Events with sign-up, challenges, titles, car classes, Docker and server import (Rolling)
+## 1.20.0 - Events with sign-up, challenges, titles, car classes, Docker and server import
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
 Events with sign-up: Players sign up for your events in the game and get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself every week.
