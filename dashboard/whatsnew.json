@@ -1,155 +1,95 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.20",
+ "version": "1.21",
  "status": "rolling",
  "languages": {
   "en": {
-   "title": "New in 1.20",
+   "title": "New in 1.21",
    "note": "In Rolling now. They come to Stable once they've been tested.",
    "items": [
     [
-     "Events with sign-up",
-     "Players sign up for your events in the game and get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself every week."
+     "Ready-made mod packs",
+     "Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses."
     ],
     [
-     "Daily and weekly challenges",
-     "The server picks a few goals every day and week, like driving a distance or winning a race. Players who finish them get credits."
+     "Your own mod packs",
+     "Put the mods you want on the server, type a name and click Save as a mod pack. One click brings that mix back later."
     ],
     [
-     "Titles and name colours",
-     "Players spend credits on a chat title like [Drifter] and a colour for their name. You make the list and set the prices."
-    ],
-    [
-     "Lap times per car class",
-     "Every track gets a board for each car class, so a hatchback no longer races a supercar for the record."
-    ],
-    [
-     "Docker and Pterodactyl",
-     "EasyServer now comes as a Docker image and a Pterodactyl egg for hosting panels."
-    ],
-    [
-     "Import your old server",
-     "Bring a BeamMP server you already run into EasyServer with its settings, AuthKey and mods. Your old folder is not changed."
+     "Mod packs on the website",
+     "A new page lists every pack. Tick mods from any pack and get one code to paste into your dashboard."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.20",
+   "title": "Neu in 1.21",
    "note": "Jetzt in Rolling. Sie kommen nach Stable, sobald sie getestet sind.",
    "items": [
     [
-     "Events mit Anmeldung",
-     "Spieler melden sich im Spiel für deine Events an und bekommen einen Ping in Discord, wenn es losgeht. Events erscheinen in der Event-Liste von Discord, und ein Event kann jede Woche von selbst ein Derby und ein Rennen starten."
+     "Fertige Modpacks",
+     "Zehn Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository. Öffne ein Modpack, hake an, was du willst, und dein Server lädt es herunter und prüft es auf Viren."
     ],
     [
-     "Tägliche und wöchentliche Herausforderungen",
-     "Der Server wählt jeden Tag und jede Woche ein paar Ziele, zum Beispiel eine bestimmte Distanz fahren oder ein Rennen gewinnen. Wer sie schafft, bekommt Credits."
+     "Deine eigenen Modpacks",
+     "Bring die gewünschten Mods auf den Server, tippe einen Namen ein und klicke auf Als Modpack speichern. Mit einem Klick ist diese Mischung später wieder da."
     ],
     [
-     "Titel und Namensfarben",
-     "Spieler geben Credits für einen Chat-Titel wie [Drifter] und eine Farbe für ihren Namen aus. Du stellst die Liste zusammen und legst die Preise fest."
-    ],
-    [
-     "Rundenzeiten pro Fahrzeugklasse",
-     "Jede Strecke bekommt eine Bestenliste für jede Fahrzeugklasse, damit ein Kleinwagen nicht mehr gegen einen Supersportwagen um den Rekord fährt."
-    ],
-    [
-     "Docker und Pterodactyl",
-     "EasyServer gibt es jetzt als Docker-Image und als Pterodactyl-Egg für Hosting-Panels."
-    ],
-    [
-     "Alten Server importieren",
-     "Hol einen BeamMP-Server, den du schon betreibst, mit Einstellungen, AuthKey und Mods in EasyServer. Dein alter Ordner bleibt unverändert."
+     "Modpacks auf der Website",
+     "Eine neue Seite listet jedes Modpack auf. Hake Mods aus beliebigen Modpacks an und bekomme einen Code, den du in dein Dashboard einfügst."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.20",
+   "title": "Novedades de 1.21",
    "note": "Ya en Rolling. Pasan a Stable cuando están probadas.",
    "items": [
     [
-     "Eventos con inscripción",
-     "Los jugadores se apuntan a tus eventos en el juego y reciben un aviso en Discord cuando empiezan. Los eventos salen en la lista de Eventos de Discord, y un evento puede organizar por sí solo un derbi y una carrera cada semana."
+     "Paquetes de mods preparados",
+     "Diez listas de coches y complementos para coches del repositorio oficial de BeamNG. Abre un paquete, marca lo que quieras y tu servidor lo descarga y lo analiza en busca de virus."
     ],
     [
-     "Retos diarios y semanales",
-     "El servidor elige unos cuantos objetivos cada día y cada semana, como recorrer una distancia o ganar una carrera. Los jugadores que los cumplen ganan créditos."
+     "Tus propios paquetes de mods",
+     "Pon en el servidor los mods que quieras, escribe un nombre y pulsa Guardar como paquete de mods. Con un clic recuperas esa combinación más tarde."
     ],
     [
-     "Títulos y colores de nombre",
-     "Los jugadores gastan créditos en un título para el chat como [Drifter] y un color para su nombre. Tú haces la lista y pones los precios."
-    ],
-    [
-     "Tiempos de vuelta por clase de coche",
-     "Cada circuito tiene una tabla para cada clase de coche, así que un utilitario ya no compite con un superdeportivo por el récord."
-    ],
-    [
-     "Docker y Pterodactyl",
-     "EasyServer ahora viene como imagen de Docker y como egg de Pterodactyl para paneles de hosting."
-    ],
-    [
-     "Importa tu servidor viejo",
-     "Trae a EasyServer un servidor BeamMP que ya tienes, con sus ajustes, su AuthKey y sus mods. Tu carpeta vieja no se toca."
+     "Paquetes de mods en la web",
+     "Una página nueva muestra todos los paquetes. Marca mods de cualquier paquete y obtén un solo código para pegar en tu panel."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.20 újdonságai",
+   "title": "Az 1.21 újdonságai",
    "note": "Már a Rollingban. Tesztelés után kerülnek a Stable-be.",
    "items": [
     [
-     "Események jelentkezéssel",
-     "A játékosok a játékban jelentkeznek az eseményeidre, és kezdéskor értesítést kapnak a Discordon. Az események megjelennek a Discord Események listájában, és egy esemény hetente magától lefuttathat egy derbyt és egy versenyt."
+     "Kész modcsomagok",
+     "Tíz lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Nyiss meg egy modcsomagot, jelöld ki a kívántakat, és a szervered letölti őket a beamng.com-ról, és mindegyiket vírusellenőrzésnek veti alá."
     ],
     [
-     "Napi és heti kihívások",
-     "A szerver minden nap és minden héten kiválaszt néhány célt, például egy táv levezetését vagy egy verseny megnyerését. Aki teljesíti őket, kreditet kap."
+     "Saját modcsomagjaid",
+     "Tedd fel a szerverre a kívánt modokat, írj be egy nevet, és kattints a Mentés modcsomagként gombra. Egy kattintással később visszahozhatod ugyanezt a kombinációt."
     ],
     [
-     "Címek és névszínek",
-     "A játékosok kreditért chatcímet vehetnek, például [Drifter], és színt a nevükhöz. A listát te állítod össze, és te szabod meg az árakat."
-    ],
-    [
-     "Köridők autókategóriánként",
-     "Minden pálya minden autókategóriához külön ranglistát kap, így egy ferdehátú már nem egy szuperautóval versenyez a rekordért."
-    ],
-    [
-     "Docker és Pterodactyl",
-     "Az EasyServer mostantól Docker-image-ként és Pterodactyl eggként is elérhető tárhelypanelekhez."
-    ],
-    [
-     "Hozd át a régi szervered",
-     "Hozz át egy már futó BeamMP szervert az EasyServerbe a beállításaival, az AuthKeyjével és a modjaival együtt. A régi mappádhoz nem nyúl."
+     "Modcsomagok a weboldalon",
+     "Egy új oldal felsorolja az összes modcsomagot. Jelölj ki modokat bármelyikből, és kapj egyetlen kódot, amit beilleszthetsz a vezérlőpultodba."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.20",
+   "title": "Nowości w 1.21",
    "note": "Już w Rolling. Trafią do Stable, gdy zostaną przetestowane.",
    "items": [
     [
-     "Wydarzenia z zapisami",
-     "Gracze zapisują się na twoje wydarzenia w grze i dostają ping na Discordzie, gdy się zaczynają. Wydarzenia pojawiają się na liście Wydarzeń na Discordzie, a wydarzenie może co tydzień samo przeprowadzić derby i wyścig."
+     "Gotowe paczki modów",
+     "Dziesięć list aut i dodatków do aut z oficjalnego repozytorium BeamNG. Otwórz paczkę, zaznacz, co chcesz, a twój serwer pobierze to i sprawdzi antywirusem."
     ],
     [
-     "Wyzwania dzienne i tygodniowe",
-     "Serwer co dzień i co tydzień wybiera kilka celów, na przykład przejechanie określonego dystansu albo wygranie wyścigu. Gracze, którzy je ukończą, dostają kredyty."
+     "Twoje paczki modów",
+     "Wgraj na serwer mody, które chcesz, wpisz nazwę i kliknij Zapisz jako paczkę modów. Jedno kliknięcie przywróci ten zestaw później."
     ],
     [
-     "Tytuły i kolory nazw",
-     "Gracze wydają kredyty na tytuł na czacie, np. [Drifter], i kolor swojej nazwy. Ty tworzysz listę i ustalasz ceny."
-    ],
-    [
-     "Czasy okrążeń według klas aut",
-     "Każdy tor ma osobną tabelę wyników dla każdej klasy aut, więc hatchback nie walczy już o rekord z supersamochodem."
-    ],
-    [
-     "Docker i Pterodactyl",
-     "EasyServer jest teraz dostępny jako obraz Dockera i jajko (egg) Pterodactyla dla paneli hostingowych."
-    ],
-    [
-     "Zaimportuj stary serwer",
-     "Przenieś serwer BeamMP, który już prowadzisz, do EasyServer razem z ustawieniami, AuthKey i modami. Twój stary folder pozostaje nietknięty."
+     "Paczki modów na stronie",
+     "Nowa strona zawiera listę każdej paczki. Zaznacz mody z dowolnej paczki i weź jeden kod do wklejenia w panelu."
     ]
    ]
   }

@@ -36,8 +36,13 @@ jobs:
           bash -n tests/docker_smoke.sh
       - name: Tests (dashboard, attacks, root helper, game plugin)
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4     # Node 22: the mod pack code test needs JSON.parse source text (Node 21+)
+        with:
+          node-version: 22
       - name: Discord sign-in service (with a fake Discord)
         run: node tests/login_service.test.mjs
+      - name: Website mod pack codes (site/src/packcode.js)
+        run: node tests/modpacks_code.test.mjs
 
   docker:
     name: Docker image (smoke test)

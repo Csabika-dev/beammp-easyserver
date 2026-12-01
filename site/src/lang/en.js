@@ -15,6 +15,12 @@ export default {
       ogTitle: "BeamMP EasyServer - features",
       ogDescription: "Host a BeamMP server for your friends without editing config files.",
     },
+    modpacks: {
+      title: "Mod packs - BeamMP EasyServer",
+      description: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository for your BeamMP server. Your own EasyServer downloads the mods you tick from beamng.com and virus-checks each one.",
+      ogTitle: "BeamMP EasyServer - Mod packs",
+      ogDescription: "Ready-made mod packs for your BeamMP server: pick the mods you want and get one code for your dashboard.",
+    },
     help: {
       title: "Help & community - BeamMP EasyServer",
       description: "Answers to the most common BeamMP EasyServer questions: friends can't join, port forwarding, mods, slow joining, forgotten password, Discord bot, crashes. Ask the community if yours isn't here.",
@@ -31,7 +37,7 @@ export default {
 
   nav: {
     start: "Get started", what: "What it does", downloads: "Downloads", faq: "FAQ",
-    features: "Features", help: "Help", language: "Language", privacy: "Privacy",
+    features: "Features", modpacks: "Mod packs", help: "Help", language: "Language", privacy: "Privacy",
   },
 
   common: {
@@ -284,7 +290,7 @@ export default {
       ["slow-joining", "mods", "Joining takes forever because of the mod download", [
         { ul: ["Turn on **Light mode** on the Mods page: players only download the map that's being played. Other map mods come back by themselves when you switch to their map.",
           "Remove mods nobody uses. The card at the top of the Mods page shows the total download.",
-          "Friends on slow internet can get a **modpack** (Mods → Modpack) and copy the files into `Documents\\BeamNG.drive\\mods\\multiplayer` before joining."] },
+          "Friends on slow internet can get a **modpack** (Mods → Your mod packs → Download as .zip) and copy the files into `Documents\\BeamNG.drive\\mods\\multiplayer` before joining."] },
         "Your upload speed is the limit here, so a big modpack is slow on any home connection."]],
       ["mod-blocked", "mods", "A mod was blocked by the virus check. Is it really dangerous?", [
         "EasyServer blocks mods that contain programs, disguised files or zip bombs, or that Microsoft Defender, ClamAV or VirusTotal flag. A normal BeamNG mod is only car, map and script files, so a blocked mod contains something a mod shouldn't. The reason is shown next to it.",
@@ -346,6 +352,49 @@ export default {
         "Found a security problem? Please use [private reporting]({GH}/security/advisories/new) instead of posting it publicly."]],
     ],
   },
+  // The Mod packs page. Pack names, descriptions and mod titles come from dashboard/modpacks.json
+  // and stay as they are there (English); only the words around them are translated here.
+  modpacks: {
+    h1: "Mod packs",
+    lead: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository. Pick a pack, or tick mods from several packs and make your own code.",
+    whatTitle: "What's a mod pack?",
+    what: [
+      "A mod pack is a list, not a download. Nothing is downloaded from this website.",
+      "Your own EasyServer downloads each mod straight from the official BeamNG repository (beamng.com) and virus-checks it before players can get it.",
+      "The mods belong to their authors. We don't host, change or sell them.",
+      "We haven't driven any of these mods. They are picked by rating and how recently they were updated, so untick anything you don't want.",
+      "Players download every mod that is turned on when they join. More mods mean a longer wait, so pick only what you will drive.",
+      "How to use a code: in your dashboard go to Mods → Your mod packs → Share code, and paste it under \"Got a code?\". Or open the pack right on the Mods page under Ready-made mod packs.",
+    ],
+    packsLabel: "The packs",
+    mods: "{n} mods",
+    modsAbout: "{n} mods · about {size}",
+    modsAtLeast: "{n} mods · at least {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "about {size} to download",
+    pickedAtLeast: "at least {size} to download",
+    joinNote: "Players download every mod that is on when they join, so keep it small.",
+    sizesFrom: "Sizes are from {date} and can change.",
+    sizesNoDate: "Sizes are from the day the lists were made and can change.",
+    by: "by {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Open on beamng.com",
+    copyCode: "Copy the pack code",
+    copied: "Copied",
+    showCode: "Show the code",
+    builderTitle: "Your own pack",
+    builderLead: "Tick mods in any pack above, then make one code for your dashboard.",
+    picked: "{n} of 60 picked",
+    limit: "You can put at most 60 mods in one code.",
+    make: "Make the code",
+    clear: "Clear",
+    copy: "Copy",
+    codeLabel: "Your pack code",
+    noJs: "Tick boxes need JavaScript. The pack codes above work without it.",
+    updated: "Lists from {date}.",
+    credit: "The mods belong to their authors.",
+  },
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
@@ -370,6 +419,7 @@ export default {
         "**Visit counter.** We count visits with [GoatCounter](https://www.goatcounter.com), a privacy-friendly, open-source counter. It records which page was opened, the site you came from, your browser and system type, screen size and an approximate country worked out from your IP address. It sets no cookies and doesn't store your IP address or follow you across sites. We use these totals only to see which pages people find useful (our legitimate interest in improving the site). It also counts clicks on the download and GitHub buttons.",
         "**Latest version.** To show the newest version number, your browser asks the GitHub API for it directly, so GitHub sees your IP address. The answer is kept in your browser's session storage for an hour.",
         "**Video.** The setup video on the home page is our own picture until you click it. Only then does it load from YouTube (in its privacy-enhanced mode, youtube-nocookie.com), so Google receives your IP address and browser details and may store data in your browser; see Google's privacy policy.",
+        "**Mod packs.** The Mod packs page loads nothing from beamng.com; its links open beamng.com only when you click them.",
         "**Saved in your browser.** Your chosen light or dark mode, your language, and your best score in the mini game on the error page are saved in your browser's local storage. They never leave your device; clearing your browser data removes them.",
         "No ads, no advertising or social-media trackers, no selling of data.",
       ]],

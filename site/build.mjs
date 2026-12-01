@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readNews } from "./news.mjs";
+import { readPacks } from "./packs.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const docs = join(here, "..", "docs");
@@ -20,6 +21,9 @@ mkdirSync(assets, { recursive: true });
 // "What's new" comes from CHANGELOG.md, so adding a version there updates the site.
 const news = readNews(join(here, "..", "CHANGELOG.md"));
 console.log("What's new:", news ? `${news.version} (${news.status}), ${news.items.map(i => i[0]).join(", ")}` : "none");
+
+const PACKS = readPacks(join(here, "..", "dashboard", "modpacks.json"));
+console.log("Mod packs:", PACKS.packs.map(p => `${p.id} (${p.mods.length})`).join(", "));
 
 const common = {
   bundle: true,
@@ -88,7 +92,12 @@ for (const { code } of LANGS) {
   mkdirSync(dir, { recursive: true });
   for (const p of PAGES) {
     const m = t.meta[p.id];
-    const body = renderPage(p.id, code);
+    // Only the Mod packs page carries the lists (as HTML, and as JSON for the tick boxes), so
+    // site.js, which every page loads, stays small. "<" is escaped so the JSON can't end the script.
+    const packs = p.id === "modpacks" ? { ...PACKS, updatedLabel: PACKS.updated ?
+      new Intl.DateTimeFormat(code, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(PACKS.updated + "T12:00:00Z")) : "" } : null;
+    const body = renderPage(p.id, code, packs);
+    const packsJson = packs ? `\n<script type="application/json" id="packs-data">${JSON.stringify(packs).replace(/</g, "\\u003c")}</script>` : "";
     const alternates = LANGS.map(l => `<link rel="alternate" hreflang="${l.code}" href="${SITE + addr(l.code, p.file)}">`).join("\n") +
       `\n<link rel="alternate" hreflang="x-default" href="${SITE + addr("en", p.file)}">`;
     const html = `<!doctype html>
@@ -120,13 +129,13 @@ for (const { code } of LANGS) {
 ${alternates}
 <link rel="stylesheet" href="${root}assets/site.css?v=${cssV}">
 ${boot(code, p.file)}
-<noscript><style>.fold-body{grid-template-rows:1fr!important}.fold-body>div{visibility:visible!important}.js-only{display:none!important}.tabpanel[hidden]{display:block!important}.tour-frame img{position:static!important;opacity:1!important;margin-bottom:8px}.tour-frame{aspect-ratio:auto!important}.nojs-label{display:inline!important}.ex-panel{margin-bottom:28px}</style></noscript>
+<noscript><style>.fold-body{grid-template-rows:1fr!important}.fold-body>div{visibility:visible!important}.js-only{display:none!important}.nojs-only{display:block!important}.tabpanel[hidden]{display:block!important}.tour-frame img{position:static!important;opacity:1!important;margin-bottom:8px}.tour-frame{aspect-ratio:auto!important}.nojs-label{display:inline!important}.ex-panel{margin-bottom:28px}</style></noscript>
 <!-- Privacy-friendly visit counter: no cookies, no personal data (goatcounter.com) -->
 <script data-goatcounter="https://easyserver.goatcounter.com/count" async src="https://gc.zgo.at/count.v5.js" crossorigin="anonymous" integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
 <script defer src="${root}assets/site.js?v=${jsV}"></script>
 </head>
 <body>
-<div id="app" data-page="${p.id}" data-lang="${code}" data-root="${root}">${body}</div>
+<div id="app" data-page="${p.id}" data-lang="${code}" data-root="${root}">${body}</div>${packsJson}
 </body>
 </html>
 `;

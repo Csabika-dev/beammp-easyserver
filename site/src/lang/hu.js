@@ -13,6 +13,12 @@ export default {
       ogTitle: "BeamMP EasyServer - funkciók",
       ogDescription: "Indíts BeamMP szervert a barátaidnak konfigurációs fájlok szerkesztése nélkül.",
     },
+    modpacks: {
+      title: "Modcsomagok - BeamMP EasyServer",
+      description: "Tíz kész lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból a BeamMP szerveredhez. A saját EasyServered letölti a kijelölt modokat a beamng.com-ról, és mindegyiket vírusellenőrzi.",
+      ogTitle: "BeamMP EasyServer - Modcsomagok",
+      ogDescription: "Kész modcsomagok a BeamMP szerveredhez: válaszd ki a kívánt modokat, és kapj egyetlen kódot a vezérlőpultodhoz.",
+    },
     help: {
       title: "Súgó és közösség - BeamMP EasyServer",
       description: "Válaszok a leggyakoribb BeamMP EasyServer kérdésekre: a barátok nem tudnak csatlakozni, porttovábbítás, modok, lassú csatlakozás, elfelejtett jelszó, Discord bot, összeomlások. Ha a tiéd nincs itt, kérdezd a közösséget.",
@@ -23,7 +29,7 @@ export default {
 
   nav: {
     start: "Kezdés", what: "Mit tud", downloads: "Letöltések", faq: "GYIK",
-    features: "Funkciók", help: "Súgó", language: "Nyelv",
+    features: "Funkciók", modpacks: "Modcsomagok", help: "Súgó", language: "Nyelv",
   },
 
   common: {
@@ -274,9 +280,9 @@ export default {
           "A pályamodok **map:** címkét kapnak. Kattints a **Pálya használata** gombra a játékhoz."] },
         "A játékosoknak nem kell semmit telepíteniük: a BeamMP csatlakozáskor letölti nekik a modokat. Más módok is vannak: a **Drop BeamMP Mods Here** asztali ikon (Windows), a `BeamMP-Mods` mappa vagy a `beammp addmod fájl.zip` (Linux)."]],
       ["slow-joining", "mods", "A csatlakozás örökké tart a modletöltés miatt", [
-        { ul: ["Kapcsold be a **könnyű módot** a Modok oldalon: a játékosok csak az épp játszott pályát töltik le. A többi pályamod magától visszajön, ha az ő pályájukra váltasz.",
+        { ul: ["Kapcsold be a **Könnyített módot** a Modok oldalon: a játékosok csak az épp játszott pályát töltik le. A többi pályamod magától visszajön, ha az ő pályájukra váltasz.",
           "Töröld a modokat, amiket senki nem használ. A Modok oldal tetején lévő kártya mutatja a teljes letöltést.",
-          "A lassú netű barátok kaphatnak egy **modcsomagot** (Modok → Modcsomag), és csatlakozás előtt bemásolhatják a fájlokat a `Documents\\BeamNG.drive\\mods\\multiplayer` mappába."] },
+          "A lassú netű barátok kaphatnak egy **modcsomagot** (Modok → Saját modcsomagjaid → Letöltés .zipként), és csatlakozás előtt bemásolhatják a fájlokat a `Documents\\BeamNG.drive\\mods\\multiplayer` mappába."] },
         "Itt a feltöltési sebességed a korlát, úgyhogy egy nagy modcsomag bármilyen otthoni neten lassú."]],
       ["mod-blocked", "mods", "A vírusellenőrző letiltott egy modot. Tényleg veszélyes?", [
         "Az EasyServer letiltja azokat a modokat, amikben programok, álcázott fájlok vagy zipbombák vannak, vagy amiket a Microsoft Defender, a ClamAV vagy a VirusTotal megjelöl. Egy normál BeamNG mod csak autó-, pálya- és szkriptfájlokból áll, tehát egy letiltott modban olyasmi van, aminek nem kéne. Az ok ott van mellette.",
@@ -338,9 +344,57 @@ export default {
         "Biztonsági problémát találtál? Kérlek, a [privát bejelentést]({GH}/security/advisories/new) használd, ne tedd közzé nyilvánosan."]],
     ],
   },
+  // A Modcsomagok oldal. A csomagok nevei, leírásai és a modok címei a dashboard/modpacks.json fájlból jönnek,
+  // és ott angolul maradnak; itt csak a körülöttük lévő szavak vannak lefordítva.
+  modpacks: {
+    h1: "Modcsomagok",
+    lead: "Tíz kész lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Válassz egy modcsomagot, vagy jelölj ki modokat több modcsomagból, és készíts saját kódot.",
+    whatTitle: "Mi az a modcsomag?",
+    what: [
+      "A modcsomag egy lista, nem letöltés. Ezen a weboldalon semmi nem töltődik le.",
+      "A saját EasyServered minden modot közvetlenül a hivatalos BeamNG repositoryból (beamng.com) tölt le, és vírusellenőrzi, mielőtt a játékosok megkaphatnák.",
+      "A modok a szerzőiké. Mi nem tároljuk, nem módosítjuk és nem is árusítjuk őket.",
+      "Egyik modot sem vezettük ki. Értékelés és a legutóbbi frissítés ideje alapján válogattuk őket, úgyhogy vedd ki a jelölést azokról, amelyeket nem szeretnél.",
+      "A játékosok minden bekapcsolt modot letöltenek, amikor csatlakoznak. Több mod hosszabb várakozást jelent, ezért csak azt válaszd, amivel vezetni fogsz.",
+      "A kód használata: a vezérlőpultban nyisd meg a Modok → Saját modcsomagjaid → Kód megosztása… menüt, és illeszd be a „Kaptál kódot? Illeszd be ide” mezőbe. Vagy nyisd meg a modcsomagot közvetlenül a Modok oldalon, a Kész modcsomagok alatt.",
+    ],
+    packsLabel: "A modcsomagok",
+    mods: "{n} mod",
+    modsAbout: "{n} mod · kb. {size}",
+    modsAtLeast: "{n} mod · legalább {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "kb. {size} letöltés",
+    pickedAtLeast: "legalább {size} letöltés",
+    joinNote: "A játékosok minden bekapcsolt modot letöltenek csatlakozáskor, ezért tartsd kicsin.",
+    sizesFrom: "A méretek {date} állapotát mutatják, és változhatnak.",
+    sizesNoDate: "A méretek a listák elkészültének napját mutatják, és változhatnak.",
+    by: "szerző: {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Megnyitás a beamng.com-on",
+    copyCode: "A modcsomag kódjának másolása",
+    copied: "Másolva",
+    showCode: "A kód mutatása",
+    builderTitle: "Saját modcsomag",
+    builderLead: "Jelölj ki modokat bármelyik fenti modcsomagból, aztán készíts egyetlen kódot a vezérlőpultodhoz.",
+    picked: "{n} / 60 kiválasztva",
+    limit: "Egy kódba legfeljebb 60 mod kerülhet.",
+    make: "Kód készítése",
+    clear: "Törlés",
+    copy: "Másolás",
+    codeLabel: "A modcsomagod kódja",
+    noJs: "A jelölőnégyzetekhez JavaScript kell. A fenti modcsomagok kódjai enélkül is működnek.",
+    updated: "A listák állapota: {date}.",
+    credit: "A modok a szerzőiké.",
+  },
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.21": [
+      ["Kész modcsomagok", "Tíz lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Nyiss meg egy modcsomagot, jelöld ki a kívántakat, és a szervered letölti őket a beamng.com-ról, és mindegyiket vírusellenőrzésnek veti alá."],
+      ["Saját modcsomagjaid", "Tedd fel a szerverre a kívánt modokat, írj be egy nevet, és kattints a Mentés modcsomagként gombra. Egy kattintással később visszahozhatod ugyanezt a kombinációt."],
+      ["Modcsomagok a weboldalon", "Egy új oldal felsorolja az összes modcsomagot. Jelölj ki modokat bármelyikből, és kapj egyetlen kódot, amit beilleszthetsz a vezérlőpultodba."],
+    ],
     "1.20": [
       ["Események jelentkezéssel", "A játékosok a játékban jelentkeznek az eseményeidre, és kezdéskor értesítést kapnak a Discordon. Az események megjelennek a Discord Események listájában, és egy esemény hetente magától lefuttathat egy derbyt és egy versenyt."],
       ["Napi és heti kihívások", "A szerver minden nap és minden héten kiválaszt néhány célt, például egy táv levezetését vagy egy verseny megnyerését. Aki teljesíti őket, kreditet kap."],

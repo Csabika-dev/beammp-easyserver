@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # makes downloads much faster
-$EasyVersion  = '1.20.0'
+$EasyVersion  = '1.21.0'
 $DefaultDir   = 'C:\BeamMP-Server'
 $StateFile    = Join-Path $env:ProgramData 'BeamMP-EasyServer\install-dir.txt'
 $ServerUrl    = 'https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe'
@@ -818,6 +818,9 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     # the "New in" cards on the Overview after an update
     $news = Join-Path $src 'whatsnew.json'
     if (Test-Path $news) { Copy-Item -Force $news (Join-Path $dst 'whatsnew.json') }
+    # the ready-made mod packs (Mods page)
+    $packs = Join-Path $src 'modpacks.json'
+    if (Test-Path $packs) { Copy-Item -Force $packs (Join-Path $dst 'modpacks.json') }
     # player statistics plugin, runs inside the BeamMP server
     $plug = Join-Path $dir 'Resources\Server\EasyServerStats'
     New-Item -ItemType Directory -Force -Path $plug | Out-Null

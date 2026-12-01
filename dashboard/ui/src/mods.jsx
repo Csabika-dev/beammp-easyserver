@@ -1,8 +1,10 @@
-// Mods page: upload, download size and disk space, light mode, mod sets, the mod list, modpack, server plugins, quarantine.
+// Mods page: upload, download size and disk space, light mode, ready-made mod packs, your own mod packs (mod sets),
+// share code and .zip, the mod list, server plugins, quarantine.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as L from "./legacy.js";
 import { cacheGet, cachedApi, Empty, Oops, PageWait, SkelCard } from "./ui.jsx";
+import { BatchProgress, ReadyPacks } from "./modpacks.jsx";
 
 const S = () => L.state();
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
@@ -206,15 +208,97 @@ function ModRow({ x, u, act, useMap, update }) {
     </div></td></tr>);
 }
 
+/* ---------------- your mod packs (saved mod sets), share code and .zip */
+// The same names the server takes (clean_set_name): Python's \w is Unicode, so letters and numbers of any language.
+const PACK_NAME = /^[\p{L}\p{N}_ .,'!&()+#-]+$/u;
+function YourPacks({ sets, anyOn, nameRef, owner, later, onChange, onStarted }) {
+  const [v, setV] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(null);           // {name, a: "apply" | "save"}: the one open confirm row
+  const [mpres, setMpres] = useState("");
+  const okBtn = useRef(null), mpfile = useRef(null), back = useRef(null);
+  useEffect(() => { if (ask && okBtn.current) okBtn.current.focus(); }, [ask]);
+  const n = v.replace(/\s+/g, " ").trim();
+  const badChars = !!n && !PACK_NAME.test(n);
+  const clash = n ? sets.find(x => x.name.toLowerCase() === n.toLowerCase()) : null;
+  const post = async (action, name) => {
+    const r = await L.api("/api/mods/sets", { json: { action, name } });
+    L.toast(r.note, 8000); onChange(); return r;
+  };
+  const save = async e => {
+    e.preventDefault();
+    if (!n || badChars) return;
+    setBusy(true); setErr("");
+    try { await post("save", n); setV(""); } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+  const open = (name, a, e) => { back.current = e.currentTarget; setAsk({ name, a }); };
+  // the row's buttons are only hidden while it asks, so focus can go back to the one that opened it
+  const shut = () => { setAsk(null); const b = back.current; if (b) setTimeout(() => b.isConnected && b.focus()); };
+  const confirmGo = async () => {
+    const a = ask;
+    // "Switch to this pack" is gone once the pack is on: focus then goes to the row's "Update", not to the page
+    if (a.a === "apply" && back.current) back.current = back.current.parentElement.querySelector("[data-upd]") || back.current;
+    shut();
+    try { await post(a.a, a.name); } catch (x) { L.toast(x.message, 6000); }
+  };
+  const importPack = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    setMpres("Importing and virus-checking…");
+    const { CSRF, SERVER } = S();
+    const r = await fetch("/api/import?settings=0", { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
+    let j = {}; try { j = await r.json(); } catch (x) {}
+    e.target.value = "";
+    if (!r.ok) return setMpres(j.error || "Import failed");
+    if (!j.report.modpack) return setMpres("That was a full server export - it was imported as one.");
+    setMpres(""); L.toast(j.note + (j.report.mods_blocked.length ? " " + j.report.mods_blocked.length + " blocked by the virus check." : ""), 8000); onChange();
+  };
+  const onKey = e => { if (e.key === "Escape" && ask) { e.stopPropagation(); shut(); } };
+  const asking = x => ask && ask.name === x.name;
+  return (<div className="card" style={{ marginBottom: 16 }} onKeyDown={onKey}>
+    <h2 style={{ margin: 0 }}>Your mod packs</h2>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Put the mods you want on the server and turn them on, then save them as a mod pack."}{" "}{"Switch between packs in one click: mods outside the pack are turned off, not deleted."}</p>
+    <form className="mp-save" onSubmit={save} style={{ marginTop: 10 }}>
+      <label className="f"><span className="small">{"Name for the new pack"}</span>
+        <input ref={nameRef} type="text" maxLength={40} value={v} placeholder="Drift night" aria-invalid={badChars ? "true" : undefined} onChange={e => { setV(e.target.value); setErr(""); }} /></label>
+      <button className="btn sm primary" disabled={!n || badChars || busy}>{clash ? `Replace ${clash.name}` : "Save as a mod pack"}</button>
+      {badChars && <p className="small mp-line" role="alert" style={{ color: "var(--warn-ink)" }}>{"Use letters, numbers, spaces and . , ' ! & ( ) + # -"}</p>}
+      {clash && !badChars && <p className="small muted mp-line">{`There's already a pack called ${clash.name}. Saving replaces it with the mods that are on now.`}</p>}
+      {err && <p className="small mp-line" role="alert" style={{ color: "var(--crit-ink)" }}>{err}</p>}
+    </form>
+    {sets.length ? <table style={{ marginTop: 10 }}><tbody>{sets.map(x => <tr key={x.name}><td>
+      <b data-notr>{x.name}</b>{x.active && <span className="badge good">on now</span>}
+      <div className="small muted">{x.mods.length === 1 ? "1 mod" : `${x.mods.length} mods`}{" · " + L.fmtSize(x.size)}{x.missing.length > 0 && <>{" · "}<span style={{ color: "var(--warn-ink)" }}>{`${x.missing.length} no longer on the server`}</span></>}</div>
+      {asking(x) && <div className="row small" role="group" aria-label={x.name} style={{ marginTop: 6 }}>
+        <span style={{ flex: "1 1 220px" }}>{ask.a === "apply" ? `Switch to ${x.name}? Mods that aren't in this pack are turned off (not deleted).` : `Replace ${x.name} with the mods that are on now?`}</span>
+        <button ref={okBtn} type="button" className="btn sm primary" onClick={confirmGo}>{ask.a === "apply" ? "Switch" : "Replace"}</button>
+        <button type="button" className="btn sm" onClick={shut}>Cancel</button></div>}</td>
+      <td className="num"><div className="row" style={{ justifyContent: "flex-end", display: asking(x) ? "none" : undefined }}>{!x.active && <button type="button" className="btn sm primary" onClick={e => open(x.name, "apply", e)}>Switch to this pack</button>}
+        <button type="button" data-upd className="btn sm" title="Replace this pack with the mods that are on now" onClick={e => open(x.name, "save", e)}>Update</button>
+        <button type="button" className="btn sm danger" onClick={() => { setAsk(null); later("set:" + x.name, `Mod pack ${x.name} deleted.`, "/api/mods/sets", { action: "delete", name: x.name }); }}>Delete</button></div></td></tr>)}</tbody></table>
+      : <p className="small muted" style={{ margin: "10px 0 0" }}>{anyOn ? "No packs yet. Turn on the mods for one kind of night, then save them here." : "No packs yet. Add some mods first."}</p>}
+    <h3 style={{ margin: "16px 0 6px" }}>Share or move</h3>
+    <div className="mp-share">
+      <button type="button" className="btn sm" onClick={() => L.modpackCode(onStarted)}>Share code…</button>
+      <span className="small muted">{"A short code with the mods from the BeamNG repository that are on now. Another EasyServer pastes it and downloads them. Codes from the website go in here too."}</span>
+      <a className="btn sm" href={"/api/modpack?srv=" + encodeURIComponent(S().SERVER)} download {...(anyOn ? {} : { "aria-disabled": "true", tabIndex: -1, style: { pointerEvents: "none", opacity: .5 } })}>Download as .zip</a>
+      <span className="small muted">{"One .zip with every mod that's turned on, plus a list with checksums. Share it with another server owner, move mods to another server, or give it to players with slow internet so they can copy the mods before joining."}</span>
+      {owner && <><button type="button" className="btn sm" onClick={() => mpfile.current.click()}>Import a .zip…</button><input ref={mpfile} type="file" accept=".zip" hidden onChange={importPack} /><span className="small muted">{mpres}</span></>}
+    </div>
+  </div>);
+}
+
 /* ---------------- the page */
 export function Mods({ reload }) {
   const [tick, setTick] = useState(0), [err, setErr] = useState("");
   const [data, setData] = useState(() => cacheGet("/api/mods") && cacheGet("/api/mods/updates") ? { d: cacheGet("/api/mods"), mu: cacheGet("/api/mods/updates") } : null);
   const [sort, setSort] = useState(() => L.store.get("es-modsort", "name"));
-  const [scan, setScan] = useState(false), [mpres, setMpres] = useState(""), [updBusy, setUpdBusy] = useState(false);
+  const [scan, setScan] = useState(false), [updBusy, setUpdBusy] = useState(false);
   const [gone, setGone] = useState(() => new Set());   // deleted, waiting for the Undo time to pass
-  const mpfile = useRef(null);
+  const [batch, setBatch] = useState(null), [focusBatch, setFocusBatch] = useState(0), [packInfo, setPackInfo] = useState(null);
+  const nameRef = useRef(null);
   const again = () => setTick(t => t + 1);
+  // a batch of downloads started (from a ready-made pack or a share code): show its progress and move focus there
+  const started = (show = true) => { again(); if (show !== false) setFocusBatch(n => n + 1); };
   useEffect(() => {
     let live = true;
     Promise.all([cachedApi("/api/mods"), cachedApi("/api/mods/updates").catch(() => ({ mods: {} }))])
@@ -233,19 +317,6 @@ export function Mods({ reload }) {
   const toggleSetting = (path, on, ms = 8000, refresh = true) => async e => {
     const el = e.target;
     try { const r = await L.api(path, { json: { [on]: el.checked } }); L.toast(r.note, ms); if (refresh) again(); } catch (x) { L.toast(x.message, 6000); el.checked = !el.checked; }
-  };
-  const setAct = async (action, name) => { try { const r = await L.api("/api/mods/sets", { json: { action, name } }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } };
-  const saveSet = () => {
-    const n = (prompt("Name for this mod set (for example Drift night). It saves the mods that are on now.") || "").trim();
-    if (!n) return;
-    if (SETS.some(x => x.name.toLowerCase() === n.toLowerCase()) && !confirm("There's already a set called " + n + ". Replace it with the mods that are on now?")) return;
-    setAct("save", n);
-  };
-  const setBtn = (a, n) => {
-    if (a === "delete") return later("set:" + n, `Mod set ${n} deleted.`, "/api/mods/sets", { action: "delete", name: n });
-    if (a === "save" && !confirm("Replace " + n + " with the mods that are on now?")) return;
-    if (a === "apply" && !confirm("Switch to " + n + "? Mods that aren't in this set are turned off (not deleted).")) return;
-    setAct(a, n);
   };
   const act = async (action, name) => {
     if (action.includes("delete")) return later(name, `${name} deleted.`, "/api/mods/action", { action, name });
@@ -281,24 +352,21 @@ export function Mods({ reload }) {
     } catch (e) { L.toast(e.message); }
     setScan(false); again();
   };
-  const importPack = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    setMpres("Importing and virus-checking…");
-    const { CSRF, SERVER } = S();
-    const r = await fetch("/api/import?settings=0", { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
-    let j = {}; try { j = await r.json(); } catch (x) {}
-    e.target.value = "";
-    if (!r.ok) return setMpres(j.error || "Import failed");
-    if (!j.report.modpack) return setMpres("That was a full server export - it was imported as one.");
-    setMpres(""); L.toast(j.note + (j.report.mods_blocked.length ? " " + j.report.mods_blocked.length + " blocked by the virus check." : ""), 8000); again();
-  };
   const anyOn = d.mods.some(x => x.enabled);
+  // "upload, then click save": jump to the name field of "Your mod packs"
+  const savePack = () => {
+    const el = nameRef.current; if (!el) return;
+    el.closest(".card").scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el.focus({ preventScroll: true });
+  };
 
   return (<>
     <div className="row"><div><h1>Mods</h1><p className="sub">Drop mod .zip files here, or find mods in the BeamNG repository. Every mod is virus-checked before players can download it.</p></div><span className="spacer" /><button className="btn primary" onClick={() => L.modBrowser()}>Browse mods</button></div>
     <Uploads roomLeft={roomLeft} onDone={again} />
+    {anyOn && <div className="row" style={{ marginTop: 8 }}><button type="button" className="linkbtn small mp-jump" onClick={savePack}>{"Save the mods that are on as a mod pack"}</button></div>}
     <p className="small muted" style={{ margin: "10px 0 16px" }}>{`🛡 Active checks: ${d.checks.join(" + ")}. ${d.auto_apply ? "The server restarts by itself ~15 s after a change." : "Restart the server after changes."}`}</p>
     <ModAdvice version={d} onChange={again} />
+    <BatchProgress tick={tick} focusReq={focusBatch} onChange={setBatch} onFinished={again} sets={SETS} canAdd={packInfo ? packInfo.can_add : true} autoApply={packInfo ? packInfo.auto_apply : !!d.auto_apply} />
     <div className="card" style={{ marginBottom: 16 }}>
       <div className="row"><div><div className="small muted">Players download before they can join</div><div style={{ fontSize: 22, fontWeight: 650 }}>{d.download ? L.fmtSize(d.download) : "Nothing - vanilla"}</div>
         <JoinTime d={d} />
@@ -313,16 +381,8 @@ export function Mods({ reload }) {
       <label className="toggle" style={{ marginTop: 10 }}><input type="checkbox" defaultChecked={!!d.light} key={"l" + !!d.light} onChange={toggleSetting("/api/mods/light", "on")} /><span><b>Light mode: only send the map being played</b><small>Map mods for other maps wait and come back by themselves when you switch to their map (Config, map vote, rotation or events). Mods that aren't maps are always sent. Players join much faster on servers with several map mods</small></span></label>
       <label className="toggle" style={{ marginTop: 10 }}><input type="checkbox" defaultChecked={!!d.desc_modsize} key={"d" + !!d.desc_modsize} onChange={toggleSetting("/api/mods/desc", "enabled", 7000, false)} /><span><b>Show the download size in the server description</b><small>{`Adds "| Mods: ${d.download ? L.fmtSize(d.download) : "0"}" to the end of the description in the BeamMP server list and keeps it up to date. Takes effect after the server restarts`}</small></span></label>
     </div>
-    <div className="card" style={{ marginBottom: 16 }}>
-      <div className="row"><div style={{ flex: 1, minWidth: 240 }}><h2 style={{ margin: 0 }}>Mod sets</h2><p className="small muted" style={{ margin: "4px 0 0" }}>Save the mods that are on now under a name, like "Drift night", and switch between sets in one click. Mods outside the set are turned off, not deleted.</p></div>
-        <button className="btn sm" onClick={saveSet}>Save as a set…</button></div>
-      {SETS.length ? <table style={{ marginTop: 10 }}><tbody>{SETS.map(x => <tr key={x.name}><td><b>{x.name}</b>{x.active && <span className="badge good">on now</span>}
-        <div className="small muted">{x.mods.length === 1 ? "1 mod" : `${x.mods.length} mods`}{" · " + L.fmtSize(x.size)}{x.missing.length > 0 && <>{" · "}<span style={{ color: "var(--warn-ink)" }}>{`${x.missing.length} no longer on the server`}</span></>}</div></td>
-        <td className="num"><div className="row" style={{ justifyContent: "flex-end" }}>{!x.active && <button className="btn sm primary" onClick={() => setBtn("apply", x.name)}>Switch to this set</button>}
-          <button className="btn sm" title="Replace this set with the mods that are on now" onClick={() => setBtn("save", x.name)}>Update</button>
-          <button className="btn sm danger" onClick={() => setBtn("delete", x.name)}>Delete</button></div></td></tr>)}</tbody></table>
-        : <p className="small muted" style={{ margin: "10px 0 0" }}>{d.mods.some(x => x.enabled) ? "No sets yet. Turn on the mods for one kind of night, then press Save as a set." : "No sets yet. Add some mods first, then save them as a set."}</p>}
-    </div>
+    <ReadyPacks tick={tick} busyHere={!!batch && !batch.finished} onStarted={started} onInfo={setPackInfo} />
+    <YourPacks sets={SETS} anyOn={anyOn} nameRef={nameRef} owner={SESSION.role === "owner" || !SESSION.role} later={later} onChange={again} onStarted={started} />
     <div className="row" style={{ marginBottom: 6 }}><span className="spacer" /><label className="small muted" htmlFor="modsort">Sort</label>
       <select id="modsort" style={{ width: "auto" }} value={sort} onChange={e => { setSort(e.target.value); L.store.set("es-modsort", e.target.value); }}><option value="name">By name</option><option value="size">Biggest first</option></select></div>
     {mods.length ? <div className="card tight"><table><thead><tr><th>Mod</th><th className="num">Size</th><th></th></tr></thead><tbody>
@@ -330,12 +390,7 @@ export function Mods({ reload }) {
     </tbody></table></div>
       : <div className="card"><Empty title="No mods yet" actions={<><button className="btn primary" onClick={() => L.modBrowser()}>Browse mods</button>
           <button className="btn" onClick={() => document.getElementById("mod_files")?.click()}>Upload a .zip</button></>}>
-          Drag a mod .zip onto this page, or pick one from the BeamNG repository. Each one is virus-checked before players can download it.</Empty></div>}
-    <div className="card" style={{ marginTop: 16 }}><h2>Modpack</h2><p className="small muted">One .zip with every mod that's turned on, plus a list with checksums. Share it with another server owner, move mods to another server, or give it to players with slow internet so they can copy the mods before joining.</p>
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        <a className="btn sm" href={"/api/modpack?srv=" + encodeURIComponent(S().SERVER)} download {...(anyOn ? {} : { "aria-disabled": "true", style: { pointerEvents: "none", opacity: .5 } })}>Download modpack</a>
-        {(SESSION.role === "owner" || !SESSION.role) && <><button className="btn sm" onClick={() => mpfile.current.click()}>Import a modpack…</button><input ref={mpfile} type="file" accept=".zip" hidden onChange={importPack} /></>}
-        <button className="btn sm" onClick={() => L.modpackCode()}>Share code…</button><span className="small muted">{mpres}</span></div></div>
+          Drag a mod .zip onto this page, pick one from the BeamNG repository, or open a ready-made pack above. Each one is virus-checked before players can download it.</Empty></div>}
     <Plugins key={"p" + reload + ":" + tick} />
     <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
       <button className="btn sm" disabled={scan} title="Checks only mods that are new or changed since their last check" onClick={() => rescan(false)}>Check new mods</button>

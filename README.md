@@ -23,6 +23,7 @@ No config files and no command line needed. The installer downloads the newest o
 - **📦 Bring your old server** - already run a BeamMP server? Import its settings, AuthKey and mods in a few clicks. Your old folder is not changed.
 - **📱 Dashboard on your PC or phone** - start / stop / restart, switch the map in one click, see who's online.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click updates.
+- **🚙 Ready-made mod packs** - ten lists of cars and car add-ons from the official BeamNG repository: tick the mods you want and your server downloads them from beamng.com, virus-checked. Save your own mix as a mod pack and switch back in one click.
 - **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
 - **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands.
 - **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
@@ -72,7 +73,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Overview** | Status, who's online, uptime, start / stop / restart, switch the map in one click, **Copy invite** (a ready-to-paste Discord message with the address) |
 | **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server, **import a BeamMP server you already run** |
 | **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
-| **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **mod sets** (switch between saved groups of mods), disk space, **light mode** for map mods, one-click mod updates, **modpacks** |
+| **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, one-click mod updates, share codes and .zip modpacks |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
 | **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
@@ -370,16 +371,20 @@ Your old folder is never changed. Imported plugins arrive turned off: turn them 
 2. The server restarts by itself about 15 seconds later (Windows: press Restart). This disconnects anyone playing, so add mods when it's quiet.
 3. A map mod shows a **map:** badge - click **Use map** to play it.
 
+No mods yet? **Mods → Ready-made mod packs** has lists of cars to tick and add (see below).
+
 **Make joining faster:**
 - The card at the top shows how much players download before they can join.
 - Turn on **Light mode**: only the map mod for the map being played is sent. The other map mods wait (badge *waiting - light mode*) and come back by themselves when you switch to their map - from Config, a map vote, rotation or an event. Mods that aren't maps are always sent.
 - Turn on **Show the download size in the server description** so players see it in the server list.
 
-**Mod sets:** turn on the mods you want for one kind of night, click **Save as a set…** and give it a name. Later, **Switch to this set** turns on exactly those mods and turns the rest off (nothing is deleted). **Update** saves the mods that are on now into that set.
+**Ready-made mod packs:** **Mods → Ready-made mod packs** has ten packs (everyday traffic, JDM, muscle, rally, off-road, supercars and more), each a list of 26 to 50 mods: complete cars, and parts and add-ons for the game's own cars. A pack is only a list - EasyServer ships no mod files. Open a pack, tick the mods you want (nothing is ticked at first; **Tick all** and **Tick none** help) and click **Add … mods**. Sizes are shown, so you see about how much you'll download: your server downloads each one straight from the official BeamNG repository (beamng.com), one after another, and virus-checks it. The new mods are turned on together when the last one is in. We haven't driven any of these mods. They are picked by rating and how recently they were updated, so untick anything you don't want. Every mod you add is one more download for players when they join. The website's [Mod packs page](https://csabika-dev.github.io/beammp-easyserver/modpacks.html) shows the same lists, and you can tick mods from several packs there and get one code to paste into **Share code…**.
+
+**Your mod packs:** turn on the mods you want for one kind of night, type a name and click **Save as a mod pack**. Later, **Switch to this pack** turns on exactly those mods and turns the rest off (nothing is deleted). **Update** saves the mods that are on now into that pack.
 
 **Running out of space:** the top card shows how much room the mods take and how much is free on the drive. Sort the list **Biggest first** to see what to turn off or delete. An upload that won't fit is refused before it starts. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card.
 
-**Share or move mods:** **Mods → Modpack → Download modpack** gives you one .zip of all enabled mods with checksums. On another EasyServer: **Import a modpack…** (virus-checked again). Players on slow internet can copy the files from the modpack's `mods` folder into `Documents\BeamNG.drive\mods\multiplayer` before joining.
+**Share or move mods:** **Mods → Your mod packs → Download as .zip** gives you one .zip of all enabled mods with checksums. On another EasyServer: **Import a .zip…** (virus-checked again). Players on slow internet can copy the files from the modpack's `mods` folder into `Documents\BeamNG.drive\mods\multiplayer` before joining.
 
 **Updates:** mods from the BeamNG repository are checked daily. An **Update** button appears when there's a new version.
 
@@ -712,7 +717,7 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **Update, turn off / on, remove** in one click; **Lua errors** from the server log are shown next to the plugin that caused them. Plugins you copied into `Resources/Server` by hand are listed too.
 - **From a .zip file:** possible after ticking that you trust the author.
 - Only the owner can install plugins: a plugin can do anything the server can. Restart the server after a change.
-- **Mod pack code** (Mods → Share code): a short `ES1-…` code with your BeamNG repository mods - paste it into another EasyServer to get the same mods.
+- **Mod pack code** (Mods → Your mod packs → Share code…): a short `ES1-…` code with your BeamNG repository mods - paste it into another EasyServer to get the same mods. Codes made on the website's Mod packs page go in the same box.
 
 ### Events (Config page)
 

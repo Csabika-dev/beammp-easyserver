@@ -9,7 +9,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 1000 --create-home --home-dir /home/container --shell /usr/sbin/nologin container
 COPY dashboard/dashboard.py dashboard/webui.html dashboard/modscan.py dashboard/tlsgen.py dashboard/upnp.py \
-     dashboard/guard.py dashboard/selfupdate.py dashboard/whatsnew.json /opt/easyserver/dashboard/
+     dashboard/guard.py dashboard/selfupdate.py dashboard/whatsnew.json dashboard/modpacks.json \
+     /opt/easyserver/dashboard/
 COPY dashboard/lang/ /opt/easyserver/dashboard/lang/
 COPY dashboard/EasyServerStats/main.lua /opt/easyserver/dashboard/EasyServerStats/main.lua
 COPY docker/supervisor.py /opt/easyserver/supervisor.py

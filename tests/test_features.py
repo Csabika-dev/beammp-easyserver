@@ -1,4 +1,6 @@
 """The dashboard side of newer features: automatic port forwarding, the invite message."""
+import calendar
+import re
 import unittest
 from unittest import mock
 
@@ -169,6 +171,148 @@ LIST_ITEM = '''<li class="resourceListItem visible " id="resource-29735">
 	</div></div>
 </li>'''
 
+# The list HTML of beamng.com as it is since 2026 (two items of
+# https://www.beamng.com/resources/categories/land.3/?order=download_count&page=1, read on 1 Dec 2026, whitespace
+# and line breaks kept): the title link is written "<a" + line break + "href=", the second item has a "Beta"
+# prefix link before its title link, and the dates are text (no data-time).
+LIST_ITEM_2026 = '''<li class="resourceListItem visible " id="resource-13061">
+	<div class="listBlock resourceImage">
+		<div class="listBlockInner">
+			
+				<a href="resources/gavril-vertex-na2.13061/" class="resourceIcon"><img src="data/resource_icons/13/13061.jpg?1661216959" alt="" /></a>
+				<a href="members/inn0centjok3r.318168/" class="avatar Av318168s creatorMini" data-avatarhtml="true"><img src="data/avatars/s/318/318168.jpg?1790100953" width="48" height="48" alt="Inn0centJok3r" /></a>
+			
+		</div>
+	</div>
+	<div class="listBlock main">
+		<div class="listBlockInner">
+			
+			
+			
+			
+			<h3 class="title">
+				
+				<a
+				href="resources/gavril-vertex-na2.13061/">Gavril Vertex NA2</a>
+				<span class="version">3.71 Rework</span>
+			</h3>
+			<div class="resourceDetails muted">
+				<a href="resources/authors/inn0centjok3r.318168/">Inn0centJok3r</a>, 
+				<a href="resources/gavril-vertex-na2.13061/" class="faint"><span class="DateTime" title="Jun 8, 2020 at 9:32 AM">Jun 8, 2020</span></a>
+			</div>
+			<div class="tagLine">
+				
+					Completely reworked. The most customizable vehicle in the game! 106 configs and 1300 parts to choose
+				
+			</div>
+		</div>
+	</div>
+	<div class="listBlock resourceStats">
+		<div class="listBlockInner">
+			
+
+
+	
+	<div class="rating">
+		<dl>
+			<dt class="prompt muted"></dt>
+			<dd>		
+				<span class="ratings" title="4.94">
+					 <span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Half"></span>
+				</span>
+				
+				<span class="RatingValue"><span class="Number" itemprop="average">4.94239</span>/<span itemprop="best">5</span>,</span>
+				<span class="Hint">486 ratings</span>
+			</dd>
+		</dl>	
+	</div>
+
+
+			<div class="pairsJustified">
+				
+<dl class="resourceDownloads"><dt>Downloads:</dt> <dd>2,973,479</dd></dl>
+<dl class="resourceDownloads"><dt>Subscriptions:</dt> <dd>905,099</dd></dl>
+
+				<dl class="resourceUpdated"><dt>Updated:</dt> <dd><a href="resources/gavril-vertex-na2.13061/updates" class="concealed"><span class="DateTime" title="Sep 30, 2026 at 11:28 AM">Sep 30, 2026</span></a></dd></dl>
+			</div>
+		</div>
+	</div>
+</li>
+
+
+			
+				<li class="resourceListItem visible " id="resource-2251">
+	<div class="listBlock resourceImage">
+		<div class="listBlockInner">
+			
+				<a href="resources/hirochi-prasu.2251/" class="resourceIcon"><img src="data/resource_icons/2/2251.jpg?1494344284" alt="" /></a>
+				<a href="members/crashmaster.4392/" class="avatar Av4392s creatorMini" data-avatarhtml="true"><img src="data/avatars/s/4/4392.jpg?1480979738" width="48" height="48" alt="crashmaster" /></a>
+			
+		</div>
+	</div>
+	<div class="listBlock main">
+		<div class="listBlockInner">
+			
+			
+			
+			
+			<h3 class="title">
+				
+				<a href="resources/categories/land.3/?order=download_count&prefix_id=4" class="prefixLink" title="Show only resources prefixed by 'Beta'."><span class="prefix prefixWipBeta">Beta</span> </a><a
+				href="resources/hirochi-prasu.2251/">Hirochi Prasu</a>
+				<span class="version">1.1</span>
+			</h3>
+			<div class="resourceDetails muted">
+				<a href="resources/authors/crashmaster.4392/">crashmaster</a>, 
+				<a href="resources/hirochi-prasu.2251/" class="faint"><span class="DateTime" title="May 10, 2017 at 9:25 AM">May 10, 2017</span></a>
+			</div>
+			<div class="tagLine">
+				
+					BRAAAAAAAP STUTUTUTUTUTU
+				
+			</div>
+		</div>
+	</div>
+	<div class="listBlock resourceStats">
+		<div class="listBlockInner">
+			
+
+
+	
+	<div class="rating">
+		<dl>
+			<dt class="prompt muted"></dt>
+			<dd>		
+				<span class="ratings" title="4.70">
+					 <span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Full"></span
+					><span class="star Half"></span>
+				</span>
+				
+				<span class="RatingValue"><span class="Number" itemprop="average">4.69925</span>/<span itemprop="best">5</span>,</span>
+				<span class="Hint">266 ratings</span>
+			</dd>
+		</dl>	
+	</div>
+
+
+			<div class="pairsJustified">
+				
+<dl class="resourceDownloads"><dt>Downloads:</dt> <dd>2,809,307</dd></dl>
+<dl class="resourceDownloads"><dt>Subscriptions:</dt> <dd>1,244,933</dd></dl>
+
+				<dl class="resourceUpdated"><dt>Updated:</dt> <dd><a href="resources/hirochi-prasu.2251/updates" class="concealed"><span class="DateTime" title="May 17, 2017 at 4:35 PM">May 17, 2017</span></a></dd></dl>
+			</div>
+		</div>
+	</div>
+</li>'''
+
 
 class RepoParsing(unittest.TestCase):
     def test_list_page(self):
@@ -185,6 +329,54 @@ class RepoParsing(unittest.TestCase):
         self.assertEqual(it["updated"], 1794580515)
         self.assertTrue(it["icon"])
         self.assertNotIn("<", it["tagline"])
+
+    def test_list_page_2026(self):
+        items = D.parse_repo_list('<ol class="resourceList">\n\t\t\t\t' + LIST_ITEM_2026 + "\n\t\t\t</ol>")
+        self.assertEqual([i["id"] for i in items], [13061, 2251])
+        a, b = items
+        self.assertEqual((a["title"], a["version"], a["author"]), ("Gavril Vertex NA2", "3.71 Rework", "Inn0centJok3r"))
+        self.assertEqual((b["title"], b["version"], b["author"]), ("Hirochi Prasu", "1.1", "crashmaster"))  # not "Beta"
+        self.assertEqual((a["downloads"], a["rating"]), (2973479, 4.9))
+        self.assertEqual((b["downloads"], b["rating"]), (2809307, 4.7))
+        self.assertEqual(a["updated"], calendar.timegm((2026, 9, 30, 12, 0, 0)))   # resourceUpdated, not the release date
+        self.assertEqual(b["updated"], calendar.timegm((2017, 5, 17, 12, 0, 0)))
+        self.assertTrue(a["icon"] and b["icon"])
+        self.assertEqual(a["category"], "")
+        self.assertEqual(a["page"], "https://www.beamng.com/resources/13061/")
+        self.assertIn("106 configs", a["tagline"])
+        for it in items:
+            for k in ("title", "version", "author", "category", "tagline"):
+                self.assertNotIn("<", it[k], k)
+                self.assertNotIn(">", it[k], k)
+
+    def test_list_page_2026_recent_date(self):
+        # dates of the last few days still come as data-time (beamng.com writes "Yesterday" as the text)
+        item = LIST_ITEM_2026.split("</li>")[0] + "</li>"
+        item = item.replace('<span class="DateTime" title="Sep 30, 2026 at 11:28 AM">Sep 30, 2026</span>',
+                            '<abbr class="DateTime" data-time="1796040613" data-datestring="Nov 30, 2026">Yesterday</abbr>')
+        self.assertEqual(D.parse_repo_list(item)[0]["updated"], 1796040613)
+        # no date in resourceUpdated at all: the first DateTime of the item (the release date)
+        item = re.sub(r'<dl class="resourceUpdated">.*?</dl>', "", LIST_ITEM_2026.split("</li>")[0] + "</li>", flags=re.S)
+        self.assertEqual(D.parse_repo_list(item)[0]["updated"], calendar.timegm((2020, 6, 8, 12, 0, 0)))
+
+    def test_title_link_is_the_items_own(self):
+        b = LIST_ITEM_2026.split("</li>")[1] + "</li>"
+        b = b[b.index("<li"):]
+        # a link after the title link (made up) does not become the title either
+        b2 = b.replace("Hirochi Prasu</a>", 'Hirochi Prasu</a> <a href="resources/authors/x.1/">someone</a>')
+        self.assertEqual(D.parse_repo_list(b2)[0]["title"], "Hirochi Prasu")
+        # no link into resources/ in the title: the item is left out
+        b3 = re.sub(r'<h3 class="title">.*?</h3>', '<h3 class="title">Hirochi Prasu</h3>', b, flags=re.S)
+        self.assertEqual(D.parse_repo_list(b3), [])
+
+    def test_repo_date(self):
+        noon = calendar.timegm((2026, 9, 30, 12, 0, 0))
+        self.assertEqual(D._repo_date("Sep 30, 2026"), noon)
+        self.assertIsInstance(D._repo_date("Sep 30, 2026"), int)
+        self.assertEqual(D._repo_date("Sep 30, 2026 at 11:28 AM"), noon)
+        self.assertEqual(D._repo_date("  sep 30, 2026"), noon)
+        for bad in ("Yesterday", "", None, "Foo 1, 2026", "Feb 30, 2026", "Sep 0, 2026", "Sep 30, 20261", "30 Sep 2026"):
+            self.assertIsNone(D._repo_date(bad), bad)
 
     def test_mod_links(self):
         self.assertEqual(D.repo_id_from("https://www.beamng.com/resources/arctic-circle-swdn.29735/"), 29735)

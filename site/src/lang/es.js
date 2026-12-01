@@ -13,6 +13,12 @@ export default {
       ogTitle: "BeamMP EasyServer - funciones",
       ogDescription: "Monta un servidor BeamMP para tus amigos sin editar archivos de configuración.",
     },
+    modpacks: {
+      title: "Paquetes de mods - BeamMP EasyServer",
+      description: "Diez listas ya preparadas de coches y complementos para coches del repositorio oficial de BeamNG, para tu servidor BeamMP. Tu propio EasyServer descarga de beamng.com los mods que marques y analiza cada uno contra virus.",
+      ogTitle: "BeamMP EasyServer - Paquetes de mods",
+      ogDescription: "Paquetes de mods ya preparados para tu servidor BeamMP: elige los mods que quieras y obtén un solo código para tu panel.",
+    },
     help: {
       title: "Ayuda y comunidad - BeamMP EasyServer",
       description: "Respuestas a las preguntas más comunes sobre BeamMP EasyServer: los amigos no pueden entrar, abrir puertos, mods, entrada lenta, contraseña olvidada, bot de Discord, cierres. Pregunta a la comunidad si la tuya no está.",
@@ -23,7 +29,7 @@ export default {
 
   nav: {
     start: "Empezar", what: "Qué hace", downloads: "Descargas", faq: "Preguntas",
-    features: "Funciones", help: "Ayuda", language: "Idioma",
+    features: "Funciones", modpacks: "Paquetes de mods", help: "Ayuda", language: "Idioma",
   },
 
   common: {
@@ -275,7 +281,7 @@ export default {
       ["slow-joining", "mods", "Entrar tarda una eternidad por la descarga de mods", [
         { ul: ["Activa el **modo ligero** en la página Mods: los jugadores solo descargan el mapa que se está jugando. Los demás mods de mapa vuelven solos cuando cambias a su mapa.",
           "Quita los mods que nadie usa. La tarjeta de arriba de la página Mods muestra la descarga total.",
-          "Los amigos con internet lento pueden recibir un **paquete de mods** (Mods → Paquete de mods) y copiar los archivos en `Documents\\BeamNG.drive\\mods\\multiplayer` antes de entrar."] },
+          "Los amigos con internet lento pueden recibir un **paquete de mods** (Mods → Tus paquetes de mods → Descargar como .zip) y copiar los archivos en `Documents\\BeamNG.drive\\mods\\multiplayer` antes de entrar."] },
         "Aquí el límite es tu velocidad de subida, así que un paquete grande va lento con cualquier conexión de casa."]],
       ["mod-blocked", "mods", "El antivirus bloqueó un mod. ¿De verdad es peligroso?", [
         "EasyServer bloquea los mods que contienen programas, archivos disfrazados o bombas zip, o que Microsoft Defender, ClamAV o VirusTotal marcan. Un mod normal de BeamNG solo tiene archivos de coches, mapas y scripts, así que un mod bloqueado lleva algo que un mod no debería llevar. El motivo aparece al lado.",
@@ -340,6 +346,11 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.21": [
+      ["Paquetes de mods preparados", "Diez listas de coches y complementos para coches del repositorio oficial de BeamNG. Abre un paquete, marca lo que quieras y tu servidor lo descarga y lo analiza en busca de virus."],
+      ["Tus propios paquetes de mods", "Pon en el servidor los mods que quieras, escribe un nombre y pulsa Guardar como paquete de mods. Con un clic recuperas esa combinación más tarde."],
+      ["Paquetes de mods en la web", "Una página nueva muestra todos los paquetes. Marca mods de cualquier paquete y obtén un solo código para pegar en tu panel."],
+    ],
     "1.20": [
       ["Eventos con inscripción", "Los jugadores se apuntan a tus eventos en el juego y reciben un aviso en Discord cuando empiezan. Los eventos salen en la lista de Eventos de Discord, y un evento puede organizar por sí solo un derbi y una carrera cada semana."],
       ["Retos diarios y semanales", "El servidor elige unos cuantos objetivos cada día y cada semana, como recorrer una distancia o ganar una carrera. Los jugadores que los cumplen ganan créditos."],
@@ -374,6 +385,49 @@ export default {
       ["Plugins de servidor", "Instala modos de juego de la comunidad como CareerMP, freeRoamMP y BeamJoy, directamente desde la página de cada autor."],
       ["Gestionadlo en equipo", "Invita a amigos con un enlace que funciona una vez y caduca a la hora, y elige qué puede hacer cada uno en cada servidor. Pueden entrar con Discord."],
     ],
+  },
+  // Página Paquetes de mods. Los nombres de los paquetes, sus descripciones y los títulos de los mods
+  // vienen de dashboard/modpacks.json y se quedan como allí (en inglés); aquí solo se traducen las palabras de alrededor.
+  modpacks: {
+    h1: "Paquetes de mods",
+    lead: "Diez listas ya preparadas de coches y complementos para coches del repositorio oficial de BeamNG. Elige un paquete, o marca mods de varios paquetes y crea tu propio código.",
+    whatTitle: "¿Qué es un paquete de mods?",
+    what: [
+      "Un paquete de mods es una lista, no una descarga. No se descarga nada de esta web.",
+      "Tu propio EasyServer descarga cada mod directamente del repositorio oficial de BeamNG (beamng.com) y lo analiza contra virus antes de que los jugadores puedan recibirlo.",
+      "Los mods pertenecen a sus autores. Nosotros no los alojamos, ni los modificamos, ni los vendemos.",
+      "No hemos conducido ninguno de estos mods. Están elegidos por su valoración y lo recientemente que se actualizaron, así que desmarca lo que no quieras.",
+      "Los jugadores descargan todos los mods activados cuando entran. Más mods significan más espera, así que elige solo lo que vayas a conducir.",
+      "Cómo usar un código: en tu panel ve a Mods → Tus paquetes de mods → Compartir código…, y pégalo en «¿Tienes un código? Pégalo aquí». O abre el paquete directamente en la página Mods, en Paquetes de mods preparados.",
+    ],
+    packsLabel: "Los paquetes",
+    mods: "{n} mods",
+    modsAbout: "{n} mods · unos {size}",
+    modsAtLeast: "{n} mods · al menos {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "unos {size} para descargar",
+    pickedAtLeast: "al menos {size} para descargar",
+    joinNote: "Los jugadores descargan todos los mods activados cuando entran, así que mantén la lista corta.",
+    sizesFrom: "Los tamaños son del {date} y pueden cambiar.",
+    sizesNoDate: "Los tamaños son del día en que se hicieron las listas y pueden cambiar.",
+    by: "de {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Abrir en beamng.com",
+    copyCode: "Copiar el código del paquete",
+    copied: "Copiado",
+    showCode: "Mostrar el código",
+    builderTitle: "Tu propio paquete",
+    builderLead: "Marca mods en cualquiera de los paquetes de arriba y crea un solo código para tu panel.",
+    picked: "{n} de 60 elegidos",
+    limit: "Puedes poner como máximo 60 mods en un código.",
+    make: "Crear el código",
+    clear: "Borrar",
+    copy: "Copiar",
+    codeLabel: "El código de tu paquete",
+    noJs: "Las casillas necesitan JavaScript. Los códigos de los paquetes de arriba funcionan sin él.",
+    updated: "Listas del {date}.",
+    credit: "Los mods pertenecen a sus autores.",
   },
   notFound: {
     title: "Página no encontrada - BeamMP EasyServer",

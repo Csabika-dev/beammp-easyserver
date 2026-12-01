@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.21.0 - Ready-made mod packs (Rolling)
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Ready-made mod packs: Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses.
+Your own mod packs: Put the mods you want on the server, type a name and click Save as a mod pack. One click brings that mix back later.
+Mod packs on the website: A new page lists every pack. Tick mods from any pack and get one code to paste into your dashboard.
+-->
+
+- **Ready-made mod packs** (Mods → Ready-made mod packs): ten lists of mods from the official BeamNG repository.
+  - The packs: Everyday traffic, Factory extras (OEM+), JDM and tuners, American muscle and classics, European roads, Supercars and track day, Off-road and overland, Rally and rallycross, Trucks, buses and service, and Fun and odd. Each has 26 to 50 mods: complete cars, and parts and add-ons for the game's own cars.
+  - A pack is only a list. EasyServer ships no mod files. Open a pack, tick the mods you want and click **Add … mods**: your server downloads each one from beamng.com, checks it for viruses and turns them all on together at the end, so the server restarts once.
+  - Nothing is ticked until you tick it. Every mod shows its size, and the card adds up what you ticked. Players download every mod that is on when they join, and a full pack is 1.5 to 9 GB, so pick what you need.
+  - Mods you already have are marked. A mod that is gone from beamng.com is skipped with a note. You can stop a download at any time.
+  - To go easy on beamng.com, one mod downloads at a time with a short pause, at most 120 an hour, and a download stops by itself when the site asks to slow down. The daily check for mod updates follows the same pace.
+  - We picked the mods by rating and by how recently they were updated, and left out the ones beamng.com marks as outdated. None of them was driven by us, so untick anything you don't want.
+- **Your mod packs** (Mods → Your mod packs): put the mods you want on the server, type a name and click **Save as a mod pack**. **Switch to this pack** brings that mix back in one click; mods outside it are turned off, not deleted.
+  - "Mod sets" are now called mod packs. Your saved sets are still there.
+  - The .zip download, **Import a .zip…** and **Share code…** are on the same card now.
+  - A pasted mod pack code now downloads with a progress bar and a Stop button.
+- **Mod packs on the website**: a new Mod packs page lists every pack with a link to each mod on beamng.com and a code per pack. Tick mods from any pack and click **Make the code** to get one code (up to 60 mods) for **Share code…** on your dashboard. The page offers no downloads of its own and loads nothing from beamng.com.
+- **Fixed**: the mod browser showed the author instead of the mod's name, and no dates, since beamng.com changed its pages.
+
 ## 1.20.0 - Events with sign-up, challenges, titles, car classes, Docker and server import (Rolling)
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

@@ -166,7 +166,7 @@ export function Nav({ page, spy = [] }) {
     return () => removeEventListener("scroll", on);
   }, []);
   const link = (href, label, here, opt) => (
-    <a key={href} className={opt ? "opt" : undefined} href={href} aria-current={here ? (page === "home" ? "location" : "page") : undefined}>{label}</a>
+    <a key={href} className={opt === true ? "opt" : opt || undefined} href={href} aria-current={here ? (page === "home" ? "location" : "page") : undefined}>{label}</a>
   );
   return (
     <nav className={"top" + (scrolled ? " scrolled" : "")}>
@@ -176,7 +176,9 @@ export function Nav({ page, spy = [] }) {
           {page === "home"
             ? spy.map(s => link("#" + s.id, t.nav[s.key], active === s.id, true))
             : link("./#start", t.nav.start, false, true)}
-          {link("features.html", t.nav.features, page === "features")}
+          {/* Narrow phones have room for two of these: on the Mod packs page Features steps aside, elsewhere Mod packs (it is in the footer too). */}
+          {link("features.html", t.nav.features, page === "features", page === "modpacks" ? "opt-s" : false)}
+          {link("modpacks.html", t.nav.modpacks, page === "modpacks", page === "modpacks" ? false : "opt-s")}
           {link("help.html", t.nav.help, page === "help")}
           <a className="opt" href={GH} data-goatcounter-click="github">GitHub</a>
         </div>
@@ -193,7 +195,7 @@ export function Footer({ note }) {
   return (
     <footer><div className="wrap">
       {note && <p>{note}</p>}
-      <p><Md s={t.common.license} /> <a href="privacy.html">{t.nav.privacy}</a></p>
+      <p><Md s={t.common.license} /> <a href="modpacks.html">{t.nav.modpacks}</a> · <a href="privacy.html">{t.nav.privacy}</a></p>
     </div></footer>
   );
 }

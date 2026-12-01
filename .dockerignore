@@ -7,6 +7,7 @@
 !dashboard/guard.py
 !dashboard/selfupdate.py
 !dashboard/whatsnew.json
+!dashboard/modpacks.json
 !dashboard/lang/
 !dashboard/EasyServerStats/main.lua
 !docker/supervisor.py

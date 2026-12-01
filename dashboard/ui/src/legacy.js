@@ -382,19 +382,20 @@ async function serverAction(action, btn) {
    (app.jsx, pages.jsx, health.jsx, players.jsx, mods.jsx, config.jsx, settings.jsx, settings-cards.jsx, power.jsx).
    What is left here: shared helpers and a few dialogs. */
 
-/* ---------------- modpack share code (Mods page) */
-async function modpackCode() {
+/* ---------------- modpack share code (Mods page). onStarted(): the code started a batch of downloads,
+   whose progress the Mods page shows (BatchProgress in modpacks.jsx). */
+async function modpackCode(onStarted) {
   let d; try { d = await api("/api/modpack/code"); } catch (e) { return toast(e.message); }
   const bg = modal(`<div class="row"><h2 style="margin:0">Mod pack code</h2><span class="spacer"></span><button class="btn sm" data-x>Close</button></div>
     <p class="small muted">A short code instead of a big file. Another EasyServer owner pastes it and gets the same mods straight from the BeamNG repository (each one virus-checked).</p>
-    ${d.code ? `<textarea id="mpc_t" readonly rows="3" class="mono">${esc(d.code)}</textarea><div class="row" style="margin-top:6px"><button class="btn sm primary" id="mpc_copy">Copy code</button><span class="small muted">${d.count === 1 ? "1 mod" : d.count + " mods"}</span></div>` : `<p class="small">None of your mods come from the BeamNG repository, so there's nothing to put in a code - use "Download modpack" instead.</p>`}
-    ${d.not_included.length ? `<p class="small muted">Not in the code (not from the repository): ${esc(d.not_included.join(", "))} - send these as a modpack file.</p>` : ""}
+    ${d.code ? `<textarea id="mpc_t" readonly rows="3" class="mono">${esc(d.code)}</textarea><div class="row" style="margin-top:6px"><button class="btn sm primary" id="mpc_copy">Copy code</button><span class="small muted">${d.count === 1 ? "1 mod" : d.count + " mods"}</span></div>` : `<p class="small">None of your mods come from the BeamNG repository, so there's nothing to put in a code - use "Download as .zip" instead.</p>`}
+    ${d.not_included.length ? `<p class="small muted">Not in the code (not from the repository): ${esc(d.not_included.join(", "))} - send these as a .zip.</p>` : ""}
     <label class="f" style="margin-top:12px"><span>Got a code? Paste it here</span><textarea id="mpc_in" rows="3" class="mono" placeholder="ES1-…" spellcheck="false"></textarea></label>
     <div class="row"><button class="btn sm" id="mpc_go">Install these mods</button></div>`);
   bg.querySelector("[data-x]").onclick = () => bg.remove();
   if ($("#mpc_copy", bg)) $("#mpc_copy", bg).onclick = async () => toast(await copyText(d.code) ? "Code copied" : "Select the code and press Ctrl+C");
   $("#mpc_go", bg).onclick = async () => {
-    try { const r = await api("/api/modpack/code", { json: { code: $("#mpc_in", bg).value } }); toast(r.note, 10000); bg.remove(); } catch (e) { toast(e.message, 8000); }
+    try { const r = await api("/api/modpack/code", { json: { code: $("#mpc_in", bg).value } }); toast(r.note, 10000); bg.remove(); if (r.batch && onStarted) onStarted(); } catch (e) { toast(e.message, 8000); }
   };
 }
 

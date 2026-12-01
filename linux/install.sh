@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.20.0"
+EASY_VERSION="1.21.0"
 INSTALL_DIR="/opt/beammp-server"
 SERVICE_USER="beammp"
 DASH_USER="beammp-dash"
@@ -1393,7 +1393,8 @@ EOF
 }
 
 # the dashboard's own program files (selfupdate.py is the updater)
-ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py)
+# (modpacks.json: the ready-made mod packs of the Mods page - lists of beamng.com mod ids, no mod files)
+ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py modpacks.json)
 install_es_files() { # the dashboard, the root helper, the updater and the statistics plugin
   local es="$ES_DIR" f
   mkdir -p "$es/dashboard/lang"

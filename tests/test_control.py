@@ -439,7 +439,7 @@ class InstallerRun(unittest.TestCase):
         # the release, unpacked the way the ZIP is: install.sh and control.py next to dashboard/
         self.put(self.rel + "/install.sh", sh)
         self.put(self.rel + "/control.py", "# new helper\n")
-        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json"):
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json"):
             self.put(self.rel + "/dashboard/" + f, "new " + f + "\n")
         for lang in LANGS:
             self.put(self.rel + "/dashboard/lang/%s.json" % lang, "{}\n")
@@ -496,7 +496,7 @@ class InstallerRun(unittest.TestCase):
         # all that is asked of the system: read the unit files again, restart the dashboard if it runs
         self.assertEqual(calls, ["systemctl daemon-reload", "systemctl try-restart beammp-dashboard"])
         es = self.es
-        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json"):
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json"):
             self.assertEqual(self.read(es + "/dashboard/" + f), "new " + f + "\n")
         self.assertEqual(self.read(es + "/control.py"), "# new helper\n")
         self.assertEqual(self.read(es + "/selfupdate.py"), "new selfupdate.py\n", "root's own copy of the updater")

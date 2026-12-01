@@ -14,6 +14,7 @@ Not affiliated with the BeamMP team.
 import base64
 import binascii
 import calendar
+import collections
 import hashlib
 import hmac
 from html import escape as html_escape
@@ -43,7 +44,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.20.0"
+EASY_VERSION = "1.21.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -7439,16 +7440,26 @@ def repo_latest(rid):
         html = r.read(3 * 1024 * 1024).decode("utf-8", "replace")
         url = r.geturl()
     vids = [int(v) for v in re.findall(r"/download\?version=(\d+)", html)]
+    if not vids and "CrowdSec" in html[:3000]:
+        raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     if not vids:
         return None
     ver = re.search(r"<h1[^>]*>.*?<span class=\"muted\">\s*([^<]{1,40}?)\s*</span>", html, re.S)
     return {"version_id": max(vids), "version": clean_msg(ver.group(1)) if ver else "", "url": url.split("?")[0]}
 
 
-def mod_updates_for(inst, force=False):
-    """{mod name: {...}} for this server's repository mods; cached per file and per mod page."""
+MODUPD_LOCK = threading.Lock()      # one mod update check at a time (the daily one or "Check for updates")
+MODUPD_FRESH = 600                  # "Check for updates" reuses a mod page read in the last 10 minutes
+
+
+def mod_updates_for(inst, force=False, run=None):
+    """{mod name: {...}} for this server's repository mods; cached per file and per mod page.
+    One page every MODB_BATCH_GAP seconds, like a batch. run (shared by the servers of one check): "halt" is set
+    when beamng.com asks us to slow down (429/503/502/504, two 403s in a row, its bot check); from then on no page
+    is read and the old answers stay."""
     use_server(inst.id)
     cache = APP.state.setdefault("mod_repo", {})
+    run = run if run is not None else {}
     out, t = {}, now()
     for m in list_mods():
         p = os.path.join(inst.CLIENT_DIR if m["enabled"] else inst.DISABLED_DIR, m["name"])
@@ -7465,13 +7476,27 @@ def mod_updates_for(inst, force=False):
             continue
         rk = "r:%d" % info["resource_id"]
         lat = cache.get(rk)
-        if force or not lat or t - lat.get("t", 0) > 12 * 3600:
+        age = t - (lat or {}).get("t", 0)
+        if not run.get("halt") and (not lat or age > 12 * 3600 or (force and age > MODUPD_FRESH)):
+            if run.get("asked"):
+                time.sleep(MODB_BATCH_GAP)     # be polite to beamng.com
+            run["asked"] = True
             try:
-                lat = dict(repo_latest(info["resource_id"]) or {}, t=t)
+                lat = dict(repo_latest(info["resource_id"]) or {}, t=now())
+                run["n403"] = 0
+            except RepoBotCheck:
+                run["halt"] = True
+            except urllib.error.HTTPError as e:
+                run["n403"] = run.get("n403", 0) + 1 if e.code == 403 else 0
+                if e.code in (429, 502, 503, 504) or run["n403"] >= 2:
+                    run["halt"] = True
+                else:
+                    lat = dict(lat or {}, t=now(), err=short_err(e))
             except Exception as e:
-                lat = dict(lat or {}, t=t, err=short_err(e))
-            cache[rk] = lat
-            time.sleep(1)                      # be polite to beamng.com
+                lat = dict(lat or {}, t=now(), err=short_err(e))
+            if not run.get("halt"):
+                cache[rk] = lat
+        lat = lat or {}
         newer_v = lat.get("version_id", 0) > info["version_id"]
         out[m["name"]] = {"title": info["title"], "have": info["version"], "have_id": info["version_id"],
                           "latest": lat.get("version") or "", "latest_id": lat.get("version_id"),
@@ -7555,6 +7580,11 @@ MODB_JOBS = {}
 REPO_ICON_DIR = os.path.join(DATA_DIR, "repo_icons")
 
 
+class RepoBotCheck(RuntimeError):
+    """beamng.com showed its bot check (CrowdSec) instead of a page. A RuntimeError, so the callers that catch
+    RuntimeError keep working; the batch runner tells it apart and stops (never retried, never worked around)."""
+
+
 def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600):
     with _REPO_LOCK:
         c = _REPO_CACHE.get(url)
@@ -7565,7 +7595,7 @@ def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600):
     with urllib.request.urlopen(req, timeout=25) as r:
         html = r.read(limit).decode("utf-8", "replace")
     if "CrowdSec" in html[:3000] and "resourceListItem" not in html:
-        raise RuntimeError("beamng.com asked for a browser check - try again in a while")
+        raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     with _REPO_LOCK:
         if len(_REPO_CACHE) > 300:
             _REPO_CACHE.clear()
@@ -7582,26 +7612,63 @@ def html_unescape(t):
     return _h.unescape(t)
 
 
+_REPO_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun",
+                                                  "jul", "aug", "sep", "oct", "nov", "dec"))}
+
+
+def _repo_date(text):
+    """'Sep 30, 2026' (or 'Sep 30, 2026 at 11:28 AM') from a beamng.com page -> Unix time of noon UTC that
+    day. A fixed English month table, not strptime (that depends on the locale). Anything else -> None."""
+    m = re.match(r"\s*([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})(?!\d)", str(text or ""))
+    if not m:
+        return None
+    mon, day, year = _REPO_MONTHS.get(m.group(1).lower()), int(m.group(2)), int(m.group(3))
+    if not mon or not 1990 <= year <= 2200 or not 1 <= day <= calendar.monthrange(year, mon)[1]:
+        return None
+    return calendar.timegm((year, mon, day, 12, 0, 0))
+
+
+def _repo_item_date(b):
+    """The 'updated' time of one list item: data-time (older pages, and recent dates on the current
+    ones), else the date text of the DateTime element in resourceUpdated (fallback: the first in the item)."""
+    upd = re.search(r'resourceUpdated.*?data-time="(\d+)"', b, re.S) or re.search(r'data-time="(\d+)"', b)
+    if upd:
+        return int(upd.group(1))
+    dt = (re.search(r'resourceUpdated.*?class="DateTime"([^>]*)>([^<]*)<', b, re.S)
+          or re.search(r'class="DateTime"([^>]*)>([^<]*)<', b))
+    if not dt:
+        return None
+    t = re.search(r'\stitle="([^"]*)"', dt.group(1))
+    return (_repo_date(html_unescape(t.group(1))) if t else None) or _repo_date(html_unescape(dt.group(2)))
+
+
 def parse_repo_list(html):
     """Mods on a beamng.com list page."""
     out = []
     for m in re.finditer(r'<li class="resourceListItem[^"]*" id="resource-(\d+)">(.*?)</li>\s*(?=<li class="resourceListItem|</ol>|$)', html, re.S):
         rid, b = int(m.group(1)), m.group(2)
-        title = re.search(r'<h3 class="title">.*?<a href="[^"]*">(.*?)</a>\s*(?:<span class="version">(.*?)</span>)?', b, re.S)
-        if not title:
+        # The title block alone: since 2026 the title link is written "<a" + line break + "href=", and a
+        # "Beta"/"Outdated" prefix link can come before it. Use the link to the item's own page.
+        h3 = re.search(r'<h3 class="title">(.*?)</h3>', b, re.S)
+        if not h3:
             continue
+        tl = re.findall(r'<a\s[^>]*href="(resources/[^"]*)"[^>]*>(.*?)</a>', h3.group(1), re.S)
+        if not tl:
+            continue
+        own = [x for x in tl if re.search(r"\.%d/$" % rid, x[0])]
+        ver = re.search(r'<span class="version">(.*?)</span>', h3.group(1), re.S)
+        title = (None, (own or tl)[-1][1], ver.group(1) if ver else "")
         det = re.search(r'<div class="resourceDetails muted">(.*?)</div>', b, re.S)
         links = re.findall(r'<a [^>]*>(.*?)</a>', det.group(1), re.S) if det else []
         dl = re.search(r'Downloads:</dt>\s*<dd>([\d,]+)', b)
         rating = re.search(r'itemprop="average">([\d.]+)', b)
-        upd = re.search(r'resourceUpdated.*?data-time="(\d+)"', b, re.S) or re.search(r'data-time="(\d+)"', b)
         icon = re.search(r'class="resourceIcon"><img src="([^"]+)"', b)
-        out.append({"id": rid, "title": _txt(title.group(1))[:120], "version": _txt(title.group(2))[:40],
+        out.append({"id": rid, "title": _txt(title[1])[:120], "version": _txt(title[2])[:40],
                     "author": _txt(links[0])[:60] if links else "", "category": _txt(links[-1])[:40] if len(links) > 2 else "",
                     "tagline": _txt((re.search(r'<div class="tagLine">(.*?)</div>', b, re.S) or [None, ""])[1])[:220],
                     "downloads": int(dl.group(1).replace(",", "")) if dl else 0,
                     "rating": round(float(rating.group(1)), 1) if rating else None,
-                    "updated": int(upd.group(1)) if upd else None,
+                    "updated": _repo_item_date(b),
                     "icon": bool(icon) and "/resource_icons/" in icon.group(1),
                     "page": REPO_PAGE % rid})
     return out
@@ -7623,14 +7690,144 @@ def repo_id_from(text):
     return int(m.group(1)) if m else None
 
 
-def installed_repo_ids():
-    ids = {}
+# ----------------------------------------------------------------------------- ready-made mod packs (data file)
+# dashboard/modpacks.json ships with EasyServer: lists of mod ids on the official BeamNG repository, with
+# titles and authors copied from beamng.com. No mod file is in it; a server downloads the mods it wants from
+# beamng.com (modb_install). The file is never trusted blindly: every entry is checked and cleaned here, a bad
+# one is left out, and page links are always built from the id (REPO_PAGE), never taken from the file.
+MODPACKS_FILE = os.path.join(HERE, "modpacks.json")
+MODPACKS_MAX, MODPACK_MODS_MAX, MODPACKS_BYTES = 12, 60, 1024 * 1024
+MODPACK_MB_MAX = 20000
+MODPACKS_ERROR = "The list of ready-made packs is missing or damaged. Update or reinstall EasyServer."
+_MODPACKS_CACHE = {}
+_PACK_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
+_PACK_DROP_RE = re.compile("[\x00-\x1f\x7f‎‏‪-‮⁦-⁩<>]")
+
+
+def pack_text(v, n):
+    """Text from the packs file: no control or bidi characters, no < >, one line, at most n characters."""
+    if not isinstance(v, str):
+        return ""
+    # (a lone surrogate - possible through a JSON "\ud800" escape - can't be written as UTF-8 later)
+    v = re.sub(r"\s+", " ", re.sub(r"[\ud800-\udfff]", "", _PACK_DROP_RE.sub("", v))).strip()
+    return v[:n].rstrip()
+
+
+def _modpack_mods(raw):
+    """The usable mods of one pack -> (mods, dropped)."""
+    mods, seen, dropped = [], set(), 0
+    for x in raw:
+        rid = x.get("id") if isinstance(x, dict) else None
+        title = pack_text(x.get("title"), 120) if isinstance(x, dict) else ""
+        if type(rid) is not int or not 0 < rid < 10 ** 7 or rid in seen or not title or len(mods) >= MODPACK_MODS_MAX:
+            dropped += 1
+            continue
+        seen.add(rid)
+        m = {"id": rid, "title": title, "author": pack_text(x.get("author"), 60), "note": pack_text(x.get("note"), 140)}
+        mb = x.get("mb")      # download size in MB on the day the list was made; optional, a bad one is left out
+        if type(mb) is int and 1 <= mb <= MODPACK_MB_MAX:
+            m["mb"] = mb
+        mods.append(m)
+    return mods, dropped
+
+
+def modpack_size(mods):
+    """(MB of the mods with a known size, True when every mod has one) - shown as "about" or "at least"."""
+    return sum(m.get("mb", 0) for m in mods), all("mb" in m for m in mods)
+
+
+def _modpacks_parse(d):
+    if not isinstance(d, dict) or d.get("format") != "easyserver-modpacks" or type(d.get("version")) is not int \
+            or d.get("version") != 1 or not isinstance(d.get("packs"), list):
+        return None
+    packs, ids, dropped = [], set(), 0
+    for p in d["packs"]:
+        if not isinstance(p, dict) or not isinstance(p.get("mods"), list):
+            dropped += 1
+            continue
+        pid, name = p.get("id"), pack_text(p.get("name"), 40)
+        try:
+            ok_name = clean_set_name(name) == name      # "Save as a mod pack" can use the name unchanged
+        except ValueError:
+            ok_name = False
+        if not isinstance(pid, str) or not _PACK_ID_RE.fullmatch(pid) or pid in ids or not ok_name \
+                or len(packs) >= MODPACKS_MAX:
+            dropped += 1
+            continue
+        mods, n = _modpack_mods(p["mods"])
+        dropped += n
+        if not mods:
+            dropped += 1
+            continue
+        ids.add(pid)
+        packs.append({"id": pid, "name": name, "desc": pack_text(p.get("desc"), 160),
+                      "theme": pack_text(p.get("theme"), 32), "mods": mods})
+    if not packs:
+        return None
+    upd = d.get("updated")
+    # a real day, ASCII digits only (Python's \d also takes other scripts' digits)
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", upd) if isinstance(upd, str) else None
+    y, mo, dy = (int(x) for x in m.groups()) if m else (0, 0, 0)
+    upd = upd if m and 2000 <= y and 1 <= mo <= 12 and 1 <= dy <= calendar.monthrange(y, mo)[1] else ""
+    return {"packs": packs, "updated": upd, "dropped": dropped, "error": ""}
+
+
+def load_modpacks(path=None):
+    """The ready-made mod packs -> {"packs": [...], "updated": "YYYY-MM-DD" or "", "dropped": n, "error": ""}.
+    A missing, too big or broken file gives packs=[] and the error sentence; the rest of the dashboard works
+    normally. Read once per (path, mtime, size): the file only changes with an EasyServer update."""
+    path = path or MODPACKS_FILE
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    res = _MODPACKS_CACHE.get(key) if key else None
+    if res is None:
+        if key and st.st_size <= MODPACKS_BYTES:
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read(MODPACKS_BYTES + 1)
+                if len(raw) <= MODPACKS_BYTES:
+                    res = _modpacks_parse(json.loads(raw.decode("utf-8-sig")))
+            except (OSError, ValueError, RecursionError):
+                res = None
+        if res is None:
+            res = {"packs": [], "updated": "", "dropped": 0, "error": MODPACKS_ERROR}
+        elif res["dropped"]:
+            print("modpacks.json: left out %d entries that did not pass the checks" % res["dropped"], file=sys.stderr)
+        if key:
+            _MODPACKS_CACHE.clear()
+            _MODPACKS_CACHE[key] = res
+    # a copy, so a caller that adds fields (state, page...) never changes the cached lists
+    return dict(res, packs=[dict(p, mods=[dict(m) for m in p["mods"]]) for p in res["packs"]])
+
+
+def repo_mod_states():
+    """{repository id: {"name": file name, "on": bool}} for the mods of this server that came from the BeamNG
+    repository (their mod_info/*/info.json says so). "on" = turned on, or parked by light mode (it comes back
+    with its map)."""
+    out = {}
     for m in list_mods():
         p = os.path.join(I().CLIENT_DIR if m["enabled"] else I().DISABLED_DIR, m["name"])
         info = modscan_info_cached(p)
-        if info:
-            ids[info["resource_id"]] = m["name"]
-    return ids
+        on = bool(m["enabled"] or m.get("parked"))
+        if info and not (out.get(info["resource_id"]) or {}).get("on"):     # a copy that is on wins over one that is off
+            out[info["resource_id"]] = {"name": m["name"], "on": on}
+    return out
+
+
+def modb_turn_on(names):
+    """Turn on these mods of the current server (one config change for all). Returns how many were turned on."""
+    moved = len([n for n in names if set_mod_enabled(n, True)])
+    if moved:
+        refresh_mod_desc()
+        APP.config_changed()
+    return moved
+
+
+def installed_repo_ids():
+    return {rid: v["name"] for rid, v in repo_mod_states().items()}
 
 
 _INFO_CACHE = {}
@@ -7649,14 +7846,55 @@ def modscan_info_cached(p):
     return _INFO_CACHE[key]
 
 
+# Every download from the repository (single installs, codes, packs) counts against one hourly cap, so no
+# route can make this dashboard hammer beamng.com. Mod updates of installed mods are not counted.
+MODB_HOUR_MAX = 120
+MODB_HOUR = collections.deque()         # start times of repository downloads in the last hour, guarded by LOCK
+
+
+def modb_hour_count():
+    with LOCK:
+        cut = time.time() - 3600
+        while MODB_HOUR and MODB_HOUR[0] < cut:
+            MODB_HOUR.popleft()
+        return len(MODB_HOUR)
+
+
+def modb_hour_load(times):
+    """The start times saved in state.json (save_state writes them): the last hour's are counted again."""
+    t = time.time()
+    good = sorted(x for x in (times if isinstance(times, list) else [])
+                  if isinstance(x, (int, float)) and not isinstance(x, bool) and t - 3600 < x <= t + 60)
+    with LOCK:
+        MODB_HOUR.clear()
+        MODB_HOUR.extend(good[-2 * MODB_HOUR_MAX:])
+
+
+def modb_hour_error():
+    n = modb_hour_count()
+    if n >= MODB_HOUR_MAX:
+        return ("That's %d downloads from beamng.com in the last hour. The limit is %d, to be kind to the site. "
+                "Try again later." % (n, MODB_HOUR_MAX))
+    return None
+
+
 def modb_install(job, inst_id, rid):
-    """Background job: download a repository mod, virus-check it, install it."""
+    """Background job: download a repository mod, virus-check it, install it.
+    job["park"] (batches): the mod goes into the turned-off folder and the batch turns all of them on at the end,
+    so the server restarts once. The job also gets flags the batch runner reads: "gone" (removed or paid), "halt"
+    ("slow" = beamng.com asked us to slow down, "space" = the disk is full), "http403", "stopped"."""
     use_server(inst_id)
     tdir = None
+    with LOCK:
+        modb_hour_count()
+        MODB_HOUR.append(time.time())
+    APP.save_state()                    # so a restart doesn't give a fresh hour
     try:
-        job.update(state="Looking up the newest version…")
+        job.update(state="Looking up the newest version…", alive=now())
         info = repo_mod_page(rid)
+        job["title"] = info["title"]
         if not info.get("version_id"):
+            job["gone"] = True
             raise RuntimeError("This mod has no download on beamng.com (it may be paid or removed).")
         url = REPO_DL % (rid, info["version_id"])
         tdir = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".up-")
@@ -7668,19 +7906,37 @@ def modb_install(job, inst_id, rid):
                 or safe_zip_name(re.sub(r"[^A-Za-z0-9]+", "_", info["title"]).strip("_")[:60] + ".zip") or "mod_%d.zip" % rid
             total = int(r.headers.get("Content-Length") or 0)
             job.update(name=name, total=total)
+            room = upload_room_error(total) if total else None
+            if room:
+                job["halt"] = "space"
+                raise RuntimeError(room)
             tmp = os.path.join(tdir, name)
             got = 0
             with open(tmp, "wb") as f:
                 while True:
+                    if job.get("stop"):
+                        job["stopped"] = True
+                        raise RuntimeError("Stopped.")
                     chunk = r.read(1024 * 1024)
                     if not chunk:
                         break
                     got += len(chunk)
                     if got > 4 * 1024 ** 3:
                         raise RuntimeError("too big (over 4 GB)")
+                    if not total and got % (256 * 1024 ** 2) < len(chunk):     # size unknown: check every 256 MB
+                        room = upload_room_error(got)
+                        if room:
+                            job["halt"] = "space"
+                            raise RuntimeError(room)
                     f.write(chunk)
-                    job.update(done=got, state="Downloading…")
+                    job.update(done=got, state="Downloading…", alive=now())
         if not zipfile.is_zipfile(tmp):
+            try:
+                with open(tmp, "rb") as f:
+                    if b"CrowdSec" in f.read(3000):
+                        job["halt"] = "slow"        # the bot check came instead of the file
+            except OSError:
+                pass
             raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % info["page"])
         mi = mod_repo_info(tmp)
         if mi and mi["resource_id"] != rid:
@@ -7694,22 +7950,284 @@ def modb_install(job, inst_id, rid):
             APP.alerts.raise_("mod:%s:%s" % (inst_id, name), "A mod from the mod browser failed the virus check: %s" % name,
                               "\n".join(result["reasons"]) + "\nIt was not installed.")
             raise RuntimeError("Blocked by the virus check: " + "; ".join(result["reasons"][:3]))
-        dest = os.path.join(I().CLIENT_DIR, name)
+        if job.get("stop"):            # stopped (or its server deleted) during the page lookup or the virus check
+            job["stopped"] = True
+            raise RuntimeError("Stopped.")
+        park = bool(job.get("park"))
+        if park:
+            os.makedirs(I().DISABLED_DIR, exist_ok=True)
+        dest = os.path.join(I().DISABLED_DIR if park else I().CLIENT_DIR, name)
         if not IS_WIN:
             os.chmod(tmp, 0o664)
         shutil.move(tmp, dest)
         modscan.remember(dest, result.get("sha256"))
+        maps = zip_maps(dest) or []
+        if park:
+            job.update(ok=True, finished=True, state="Installed", maps=maps,
+                       note="Added %s. It's turned on when the rest are in." % info["title"])
+            return
         refresh_mod_desc()
         APP.config_changed()
-        maps = zip_maps(dest) or []
         job.update(ok=True, finished=True, state="Installed", maps=maps,
                    note="Installed %s%s. %s" % (info["title"], " (" + info["version"] + ")" if info["version"] else "",
                                                ("It's a map - pick it on the Overview page. " if maps else "") + APP.applied_note()))
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            job["gone"] = True
+        elif e.code in (429, 502, 503, 504):
+            job["halt"] = "slow"
+        elif e.code == 403:
+            job["http403"] = True
+        job.update(ok=False, finished=True, state="Failed",
+                   error="This mod is no longer on beamng.com." if job.get("gone") else short_err(e))
+    except RepoBotCheck as e:
+        job["halt"] = "slow"
+        job.update(ok=False, finished=True, state="Failed", error=str(e))
     except Exception as e:
         job.update(ok=False, finished=True, state="Failed", error=str(e) if isinstance(e, RuntimeError) else short_err(e))
     finally:
         if tdir:
             shutil.rmtree(tdir, ignore_errors=True)
+
+
+# ----------------------------------------------------------------------------- batches of repository downloads
+# A ready-made pack or a share code is added as one batch: one batch at a time on the whole dashboard, one mod at a
+# time, MODB_BATCH_GAP seconds apart. The mods arrive turned off (job["park"]) and are turned on together at the
+# end, so the server restarts once. Batches live in memory like MODB_JOBS: a dashboard restart forgets them (the
+# mods already downloaded stay, turned off; adding the pack again turns them on without a download).
+MODB_BATCHES = {}            # batch id -> batch dict, guarded by LOCK
+MODB_BATCH_GAP = 3           # seconds between two mods (the research scraper's pace)
+MODB_BATCH_STALE = 1800      # a batch without progress for 30 minutes no longer blocks new ones
+MODPACK_GUESS = 50 * 1024 ** 2      # a guess at one mod's size: the list pages give none (not measured)
+MODB_NOT_STARTED = {"cancel": "Not started: you stopped it.",
+                    "slow": "Not started: beamng.com asked us to slow down. Add the rest later.",
+                    "space": "Not started: there's not enough space left.",
+                    "hour": "Not started: the limit of %d downloads an hour was reached.",
+                    "gone": "Not started: this server was deleted.",
+                    "fails": "Not started: the last %d mods in a row didn't work. Add the rest later."}
+MODB_FAILS_MAX = 3           # this many failures in a row (timeouts, no zip...) stop a batch: the site or the link is down
+
+
+def _batch_seen(b):
+    """The last sign of life of a batch: its own time, or the running download's last chunk."""
+    t = b["seen"]
+    for it in b["items"]:
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            t = max(t, j.get("alive") or 0)
+    return t
+
+
+def modb_batch_live(b):
+    return not b["finished"] and now() - _batch_seen(b) < MODB_BATCH_STALE
+
+
+def modb_batch_running():
+    """The batch that is running on this dashboard (any server), or None."""
+    with LOCK:
+        return next((b for b in MODB_BATCHES.values() if modb_batch_live(b)), None)
+
+
+def modb_cleanup():
+    """Forget finished batches and finished downloads after an hour."""
+    with LOCK:
+        t = now()
+        for k in [k for k, b in MODB_BATCHES.items() if b["finished"] and t - b["ended"] > 3600]:
+            MODB_BATCHES.pop(k, None)
+        for k in [k for k, j in MODB_JOBS.items()
+                  if j.get("finished") and t - j["t"] > 3600 and j.get("batch") not in MODB_BATCHES]:
+            MODB_JOBS.pop(k, None)
+
+
+def modb_batch_stop(b, halted=""):
+    """Ask a batch to stop (call with LOCK held): no further mod starts, and the download that runs is stopped."""
+    if halted:
+        b["halted"] = halted
+    else:
+        b["cancel"] = True
+    for it in b["items"]:
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            j["stop"] = True
+
+
+def modb_batch_halt_server(iid):
+    """A server is being deleted: its batches stop now, and nothing is turned on in it at the end."""
+    with LOCK:
+        for b in MODB_BATCHES.values():
+            if b["server"] == iid and not b["finished"]:
+                modb_batch_stop(b, "gone")
+
+
+def modb_batch_left(b):
+    return len([it for it in b["items"] if it["state"] in ("waiting", "running")])
+
+
+def modb_busy_msg(b):
+    return ("Mods are already being added on this dashboard (%d left). Wait for that to finish, or stop it."
+            % (modb_batch_left(b) if b else 0))
+
+
+def decode_modpack_code(code):
+    """The repository ids in an ES1- share code ("ES1-" + base64url(zlib(JSON {"v":1,"ids":[...]}))), at most 60.
+    Raises ValueError for anything else (also for a zip bomb: the output is capped at 64 KB)."""
+    code = re.sub(r"\s+", "", str(code or ""))
+    try:
+        if not code.startswith("ES1-") or len(code) > 20000:
+            raise ValueError("not a code")
+        dec = zlib.decompressobj()
+        raw = dec.decompress(base64.urlsafe_b64decode(code[4:] + "=" * (-len(code[4:]) % 4)), 65536)
+        if dec.unconsumed_tail:
+            raise ValueError("too big")
+        ids = json.loads(raw.decode("utf-8")).get("ids")
+        return [int(x) for x in ids if isinstance(x, int) and 0 < x < 10 ** 7][:60]
+    except (TypeError, AttributeError, zlib.error, binascii.Error, UnicodeDecodeError, RecursionError) as e:
+        raise ValueError(str(e))       # (RecursionError: deeply nested JSON fits in the 64 KB)
+
+
+def modb_batch_view(b):
+    """A batch as the Mods page gets it (the running mod with its download progress)."""
+    items = []
+    for it in b["items"]:
+        x = dict(it)
+        j = MODB_JOBS.get(it["job"]) if it["state"] == "running" else None
+        if j:
+            x.update(done=j.get("done") or 0, total=j.get("total") or 0)
+            if x["title"] == "Mod %d" % it["id"] and j.get("title") and j["title"] != x["title"]:
+                x["title"] = str(j["title"])[:120]     # a code's mod: its real name, known once its page was read
+        items.append(x)
+    out = {k: b[k] for k in ("id", "kind", "pack", "name", "t", "cancel", "halted", "finished", "ended",
+                             "turned_on", "already", "note")}
+    out.update(items=items, left=modb_batch_left(b), live=modb_batch_live(b))
+    return out
+
+
+def modb_batch_start(inst_id, kind, ids, pack=None, enable=None, already=0):
+    """Queue ids (kind "pack" or "code") as one batch and start its thread. None when a batch is running already
+    (the check and the insert are one locked step, so of two owners pressing Add at once one gets the 409)."""
+    titles = {m["id"]: m["title"] for m in (pack or {}).get("mods", [])}
+    with LOCK:
+        modb_cleanup()
+        if any(modb_batch_live(b) for b in MODB_BATCHES.values()):
+            return None
+        for b in MODB_BATCHES.values():
+            if not b["finished"]:       # stale (no progress for 30 min): if its thread wakes up, it stops there
+                modb_batch_stop(b)
+        bid, t = secrets.token_hex(6), now()
+        batch = {"id": bid, "server": inst_id, "kind": kind, "pack": (pack or {}).get("id", ""),
+                 "name": (pack or {}).get("name", ""), "t": t, "seen": t, "items": [], "enable": list(enable or []),
+                 "cancel": False, "halted": "", "finished": False, "ended": 0, "turned_on": 0, "already": already,
+                 "note": ""}
+        for rid in ids:
+            jid = secrets.token_hex(6)
+            title = titles.get(rid) or "Mod %d" % rid
+            MODB_JOBS[jid] = {"job": jid, "id": rid, "server": inst_id, "t": t, "state": "Waiting…", "done": 0,
+                              "total": 0, "finished": False, "name": "", "title": title, "batch": bid, "queued": True,
+                              "park": True}
+            batch["items"].append({"id": rid, "title": title, "job": jid, "state": "waiting", "error": ""})
+        MODB_BATCHES[bid] = batch
+    threading.Thread(target=modb_batch_run, args=(batch,), daemon=True).start()
+    return batch
+
+
+def modb_batch_run(batch):
+    """The batch thread. Whatever happens, the finally turns on what arrived, marks the batch finished and sends
+    one notification, so the queue always drains."""
+    inst_id, items = batch["server"], batch["items"]
+    with LOCK:
+        jobs = [MODB_JOBS.get(it["job"]) or {} for it in items]
+    try:
+        n403 = nfail = 0
+        for k, it in enumerate(items):
+            if batch["cancel"] or batch["halted"]:
+                break
+            if k and MODB_BATCH_GAP:
+                time.sleep(MODB_BATCH_GAP)
+                if batch["cancel"] or batch["halted"]:     # (halted: e.g. its server was deleted during the gap)
+                    break
+            job = jobs[k]
+            # one locked step with modb_batch_stop: a stop (or a server delete) either comes before it and is seen
+            # here, or after it and finds this item running and stops its job
+            with LOCK:
+                if batch["cancel"] or batch["halted"]:
+                    break
+                if inst_id not in INSTANCES:        # use_server would fall back to the main server
+                    batch["halted"] = "gone"
+                    break
+                if modb_hour_count() >= MODB_HOUR_MAX:
+                    batch["halted"] = "hour"
+                    break
+                job["queued"] = False
+                it["state"] = "running"
+            use_server(inst_id)
+            batch["seen"] = now()
+            modb_install(job, inst_id, it["id"])
+            batch["seen"] = now()
+            if it["title"] == "Mod %d" % it["id"] and job.get("title"):
+                it["title"] = str(job["title"])[:120]
+            n403 = n403 + 1 if job.get("http403") else 0
+            nfail = nfail + 1 if not job.get("ok") and not job.get("gone") and not job.get("stopped") else 0
+            err = str(job.get("error") or "")
+            if job.get("ok") and job.get("name"):
+                it["state"] = "installed"
+                batch["enable"].append(job["name"])
+            elif job.get("stopped"):
+                it.update(state="stopped", error="Stopped.")
+            elif job.get("gone"):
+                it.update(state="skipped", error=err)
+            else:
+                it.update(state="failed", error=err)
+                if job.get("halt"):
+                    batch["halted"] = batch["halted"] or job["halt"]
+                elif n403 >= 2:         # one 403 can be that mod; two in a row is the site
+                    batch["halted"] = "slow"
+                elif nfail >= MODB_FAILS_MAX:
+                    batch["halted"] = "fails"
+    except Exception as e:
+        sys.stderr.write("mod batch: %s\n" % short_err(e))
+        batch["halted"] = batch["halted"] or "error"
+    finally:
+        try:
+            why = MODB_NOT_STARTED.get("cancel" if batch["cancel"] else batch["halted"], "Stopped.")
+            why = why % (MODB_FAILS_MAX if batch["halted"] == "fails" else MODB_HOUR_MAX) if "%d" in why else why
+            for it, job in zip(items, jobs):
+                if it["state"] == "waiting":
+                    it.update(state="stopped", error=why)
+                elif it["state"] == "running":
+                    it.update(state="stopped", error="Stopped.")
+                if not job.get("finished"):
+                    job.update(finished=True, queued=False, ok=False, state="Not started", error=it["error"])
+            with LOCK:
+                here = inst_id in INSTANCES
+            on = 0
+            if here and batch["enable"] and batch["halted"] != "gone":   # (gone: the server is being deleted)
+                use_server(inst_id)
+                for n in batch["enable"]:
+                    try:
+                        on += 1 if set_mod_enabled(n, True) else 0
+                    except OSError:
+                        pass
+                if on:
+                    refresh_mod_desc()
+                    APP.config_changed()
+                    batch["note"] = APP.applied_note()
+            batch["turned_on"] = on
+        except Exception as e:
+            sys.stderr.write("mod batch: %s\n" % short_err(e))
+        finally:
+            batch.update(finished=True, ended=now(), seen=now())
+        try:
+            n = {s: len([it for it in items if it["state"] == s]) for s in ("installed", "skipped", "failed", "stopped")}
+            msg = "%s: %d added, %d already there, %d skipped, %d didn't work." % (
+                batch["name"] if batch["kind"] == "pack" else "Mod pack code", n["installed"], batch["already"],
+                n["skipped"], n["failed"])
+            if batch["turned_on"]:
+                msg += " " + batch["note"]
+            bad = n["failed"] or n["stopped"] or batch["halted"] or batch["cancel"]
+            APP.notifier.add("mod_update", "Mod pack added" if batch["kind"] == "pack" else "Mods from a code added",
+                             msg, "warning" if bad else "success", send=False)
+        except Exception as e:
+            sys.stderr.write("mod batch: %s\n" % short_err(e))
 
 
 # ----------------------------------------------------------------------------- phone push (ntfy)
@@ -11956,10 +12474,22 @@ def upload_room_error(size):
     return None
 
 
+def modb_free():
+    """Free bytes where a download lands (the upload folder and the mods folder; the smaller), or None."""
+    free = None
+    for p in {UPLOAD_TMP, I().CLIENT_DIR}:
+        try:
+            f = shutil.disk_usage(p).free
+        except OSError:
+            continue
+        free = f if free is None else min(free, f)
+    return free
+
+
 def clean_set_name(n):
     n = re.sub(r"\s+", " ", str(n or "")).strip()
     if not n or len(n) > 40 or not re.fullmatch(r"[\w .,'!&()+#\-]+", n):
-        raise ValueError("Give the mod set a short name (up to 40 letters, numbers and spaces)")
+        raise ValueError("Give the mod pack a short name (up to 40 letters, numbers and spaces)")
     return n
 
 
@@ -14692,7 +15222,8 @@ ACTION_LABELS = {
     "/api/power/sleep": "Put the computer to sleep", "/api/power/wol": "Turned on Wake-on-LAN", "/api/servers/create": "Created a server",
     "/api/servers/delete": "Deleted a server", "/api/servers/limits": "Changed server limits", "/api/users": "Users: {action} {name}",
     "/api/2fa/confirm": "Turned on two-step login", "/api/2fa/disable": "Turned off two-step login",
-    "/api/timed": "Changed timed announcements", "/api/tools": "Changed the in-game tools (/tp, /repair)", "/api/vehicles": "Changed the vehicle rules", "/api/vehicles/preset": "Vehicle rules preset: {preset}", "/api/vehicles/block": "Blocked/allowed vehicle {jbm}", "/api/plugins/install": "Installed a server plugin", "/api/plugins/toggle": "Turned a server plugin on/off: {id}", "/api/plugins/remove": "Removed the server plugin {id}", "/api/modpack/code": "Installed mods from a mod pack code", "/api/mods/light": "Light mode for map mods: {on}", "/api/maintenance": "Maintenance mode {state}", "/api/preset": "Applied the preset {preset}", "/api/servers/clone": "Cloned a server",
+    "/api/timed": "Changed timed announcements", "/api/tools": "Changed the in-game tools (/tp, /repair)", "/api/vehicles": "Changed the vehicle rules", "/api/vehicles/preset": "Vehicle rules preset: {preset}", "/api/vehicles/block": "Blocked/allowed vehicle {jbm}", "/api/plugins/install": "Installed a server plugin", "/api/plugins/toggle": "Turned a server plugin on/off: {id}", "/api/plugins/remove": "Removed the server plugin {id}", "/api/modpack/code": "Installed mods from a mod pack code",
+    "/api/mods/packs/add": "Added mods from the ready-made pack {name}", "/api/mods/packs/cancel": "Stopped adding mods", "/api/mods/light": "Light mode for map mods: {on}", "/api/maintenance": "Maintenance mode {state}", "/api/preset": "Applied the preset {preset}", "/api/servers/clone": "Cloned a server",
     "/api/config/restore": "Restored an older config", "/api/statuspage": "Changed the status page", "/api/joinalerts": "Changed join alerts",
     "/api/laps": "Lap times: {action}", "/api/laps/classes": "Car classes: {action}", "/api/players/note": "Wrote a note about {name}",
     "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap", "/api/overlay": "Changed the stream overlay link",
@@ -14788,6 +15319,7 @@ class App:
         self.sleeping = False
         self.state = read_json(STATE_FILE, {})
         self.updates = self.state.get("updates", {})
+        modb_hour_load(self.state.get("modb_hour"))     # the hourly cap survives a restart
         self.easy_next = 0             # EasyServer updating itself: the next look (once a minute)
         self.easy_rel_next = 0
         self.easy_empty_since = None   # nobody has been online on any server since
@@ -14827,6 +15359,7 @@ class App:
     def save_state(self):
         with LOCK:
             self.state["updates"] = self.updates
+            self.state["modb_hour"] = list(MODB_HOUR)
             try:
                 write_json(STATE_FILE, self.state)
             except OSError:
@@ -15724,12 +16257,21 @@ class App:
                     ups[n]["update"] = False       # don't try again every 10 minutes; the next daily check brings it back
 
     def run_mod_check(self, force):
+        """Check every server's repository mods for updates. None when a check is running already."""
+        if not MODUPD_LOCK.acquire(blocking=False):
+            return None
+        try:
+            return self._run_mod_check(force)
+        finally:
+            MODUPD_LOCK.release()
+
+    def _run_mod_check(self, force):
         with LOCK:
             insts = list(INSTANCES.values())
-        found = {}
+        found, run = {}, {}
         for inst in insts:
             try:
-                ups = mod_updates_for(inst, force)
+                ups = mod_updates_for(inst, force, run)
             except Exception as e:
                 sys.stderr.write("mod updates %s: %s\n" % (inst.id, short_err(e)))
                 continue
@@ -15744,6 +16286,9 @@ class App:
                                   "\n".join("%s: %s -> %s" % (u["title"] or n, u["have"] or "?", u["latest"] or "new version")
                                             for n, u in new[:15]) + "\nUpdate them on the Mods page with one click.", "info")
         self.mod_updates = found
+        self.modupd_halted = bool(run.get("halt"))
+        if run.get("halt"):
+            sys.stderr.write("mod updates: beamng.com asked us to slow down - the check stopped\n")
         self.state["modupd_t"] = now()
         self.save_state()
         return found
@@ -16712,6 +17257,8 @@ class App:
         if self.bot.busy:                                   # a server is being started or stopped from Discord
             return True
         if self.monitor_job in ("backup", "mod updates"):   # the nightly backup or a mod update is being made
+            return True
+        if modb_batch_running():                            # mods of a pack or code wait turned off until the end
             return True
         return any(t.name in ("backup-copy", "backup-gdrive", "easy-update") for t in threading.enumerate())
 
@@ -17768,6 +18315,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "This server can't be deleted here")
         if str(b.get("confirm", "")).strip().lower() != inst.name.strip().lower():
             return self.fail(400, "Type the server's name to confirm")
+        modb_batch_halt_server(iid)         # mods being added to it from a pack or code: stop now
         use_server(iid)
         if IS_WIN:
             inst.server.action("stop")
@@ -18375,27 +18923,27 @@ class Handler(BaseHTTPRequestHandler):
         if act == "save":
             mods = mods_in_use(list_mods(), inst)
             if not mods:
-                return self.fail(400, "Turn some mods on first - a set saves the mods that are on now")
+                return self.fail(400, "Turn some mods on first - a pack saves the mods that are on now")
             if cur:
                 cur["mods"] = mods
                 cur["name"] = name
             elif len(sets) >= MODSET_MAX:
-                return self.fail(400, "You have %d mod sets - delete one first" % MODSET_MAX)
+                return self.fail(400, "You have %d mod packs - delete one first" % MODSET_MAX)
             else:
                 sets.append({"name": name, "mods": mods})
             set_server_meta(inst.id, mod_sets=sets)
-            return self.send(200, {"ok": True, "note": "Saved the mod set %s (%d mod%s)." % (name, len(mods), "" if len(mods) == 1 else "s")})
+            return self.send(200, {"ok": True, "note": "Saved the mod pack %s (%d mod%s)." % (name, len(mods), "" if len(mods) == 1 else "s")})
         if not cur:
-            return self.fail(404, "There's no mod set called %s" % name)
+            return self.fail(404, "There's no mod pack called %s" % name)
         if act == "delete":
             set_server_meta(inst.id, mod_sets=[x for x in sets if x is not cur] or None)
-            return self.send(200, {"ok": True, "note": "Deleted the mod set %s. The mods themselves are still there." % cur["name"]})
+            return self.send(200, {"ok": True, "note": "Deleted the mod pack %s. The mods themselves are still there." % cur["name"]})
         if act != "apply":
             return self.fail(400, "bad action")
         on, off, missing = apply_mod_set(inst, cur["mods"])
         note = "Switched to %s: %d mod%s turned on, %d turned off." % (cur["name"], len(on), "" if len(on) == 1 else "s", len(off))
         if missing:
-            note += " %d mod%s in this set %s no longer on the server: %s." % (
+            note += " %d mod%s in this pack %s no longer on the server: %s." % (
                 len(missing), "" if len(missing) == 1 else "s", "is" if len(missing) == 1 else "are", ", ".join(missing[:5]) + (" ..." if len(missing) > 5 else ""))
         if on or off:
             refresh_mod_desc()
@@ -20255,37 +20803,32 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"code": code, "count": len(set(ids)), "not_included": other})
 
     def post_modpack_code(self, q):
-        code = re.sub(r"\s+", "", str(self.body_json().get("code") or ""))
         try:
-            if not code.startswith("ES1-") or len(code) > 20000:
-                raise ValueError
-            dec = zlib.decompressobj()
-            raw = dec.decompress(base64.urlsafe_b64decode(code[4:] + "=" * (-len(code[4:]) % 4)), 65536)
-            if dec.unconsumed_tail:
-                raise ValueError("too big")
-            ids = json.loads(raw.decode("utf-8")).get("ids")
-            ids = [int(x) for x in ids if isinstance(x, int) and 0 < x < 10 ** 7][:60]
-        except (ValueError, TypeError, AttributeError, zlib.error, binascii.Error):
+            ids = decode_modpack_code(self.body_json().get("code"))
+        except ValueError:
             return self.fail(400, "That isn't an EasyServer mod pack code (they start with ES1-)")
-        have = installed_repo_ids()
-        todo = [i for i in ids if i not in have]
+        # each id once: the "already installed" check comes after the download, so a code with one big mod
+        # 60 times would otherwise download it 60 times from beamng.com
+        ids = list(dict.fromkeys(ids))
+        states = repo_mod_states()
+        # here but off (e.g. a batch cut off by a restart left them parked): turned on now, or with the new ones
+        off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
+        todo = [i for i in ids if i not in states]
         if not todo:
-            return self.send(200, {"ok": True, "jobs": [], "note": "You already have all %d mods from that code." % len(ids)})
-        jobs = []
-        with LOCK:
-            for i in todo:
-                jid = secrets.token_hex(6)
-                job = {"job": jid, "id": i, "server": I().id, "t": now(), "state": "Waiting…", "done": 0, "total": 0,
-                       "finished": False, "name": "", "title": "Mod %d" % i}
-                MODB_JOBS[jid] = job
-                jobs.append(job)
-        inst_id = I().id
-
-        def run():
-            for job in jobs:                    # one at a time - kind to beamng.com
-                modb_install(job, inst_id, job["id"])
-        threading.Thread(target=run, daemon=True).start()
-        self.send(200, {"ok": True, "jobs": [j["job"] for j in jobs],
+            moved = modb_turn_on(off)
+            note = ("Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
+                    if moved else "You already have all %d mods from that code." % len(ids))
+            return self.send(200, {"ok": True, "jobs": [], "note": note})
+        busy = modb_batch_running()
+        if busy:
+            return self.fail(409, modb_busy_msg(busy))
+        hour = modb_hour_error()
+        if hour:
+            return self.fail(429, hour)
+        batch = modb_batch_start(I().id, "code", todo, enable=off, already=len(ids) - len(todo))   # one at a time
+        if not batch:
+            return self.fail(409, modb_busy_msg(modb_batch_running()))
+        self.send(200, {"ok": True, "jobs": [it["job"] for it in batch["items"]], "batch": batch["id"],
                         "note": "Downloading %d mod%s from the BeamNG repository, one after another (%d you already have). "
                                 "Each gets the virus check. Watch the progress on this page."
                                 % (len(todo), "" if len(todo) == 1 else "s", len(ids) - len(todo))})
@@ -20472,7 +21015,7 @@ class Handler(BaseHTTPRequestHandler):
                     z.write(pth, "mods/" + m["name"])
                     man["mods"].append({"name": m["name"], "size": m["size"], "sha256": h.hexdigest(), "maps": m["maps"]})
                 z.writestr("modpack.json", json.dumps(man, indent=1))
-                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer -> Mods -> Import modpack.\r\n"
+                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer -> Mods -> Your mod packs -> Import a .zip.\r\n"
                            "Players: you don't need this - BeamMP downloads the mods when you join. To save time on slow internet,\r\n"
                            "copy the files from the mods folder into  Documents\\BeamNG.drive\\mods\\multiplayer  before joining.\r\n"
                            "modpack.json lists every file with its SHA-256 checksum.\r\n" % (I().name, len(mods)))
@@ -20874,12 +21417,17 @@ class Handler(BaseHTTPRequestHandler):
         if now() - getattr(APP, "modupd_manual", 0) < 30:
             return self.fail(429, "Just checked - try again in a moment")
         APP.modupd_manual = now()
-        found = APP.run_mod_check(True).get(I().id, {})
+        found = APP.run_mod_check(True)
+        if found is None:
+            return self.fail(409, "A check for mod updates is running already. Try again in a few minutes.")
+        found = found.get(I().id, {})
         n = sum(1 for u in found.values() if u["update"])
-        self.send(200, {"ok": True, "mods": found,
-                        "note": ("%d update%s available." % (n, "" if n == 1 else "s")) if n else
-                                ("All %d repository mods are up to date." % len(found) if found else
-                                 "None of your mods come from the BeamNG repository, so they can't be checked.")})
+        note = (("%d update%s available." % (n, "" if n == 1 else "s")) if n else
+                ("All %d repository mods are up to date." % len(found) if found else
+                 "None of your mods come from the BeamNG repository, so they can't be checked."))
+        if getattr(APP, "modupd_halted", False):
+            note = "beamng.com asked us to slow down, so not every mod was checked. Try again later."
+        self.send(200, {"ok": True, "mods": found, "note": note})
 
     def post_mods_update(self, q):
         """Download the newest version of a repository mod, virus-check it and replace the old file."""
@@ -20994,13 +21542,18 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < rid < 10 ** 7:
             return self.fail(400, "bad mod id")
         with LOCK:
-            busy = [j for j in MODB_JOBS.values() if not j.get("finished")]
+            # mods waiting in a batch (pack or code) are not downloading yet
+            busy = [j for j in MODB_JOBS.values() if not j.get("finished") and not j.get("queued")]
             if len(busy) >= 3:
                 return self.fail(429, "Three downloads are already running - wait for one to finish")
             if any(j["id"] == rid and j["server"] == I().id for j in busy):
                 return self.fail(409, "That mod is already downloading")
-            for k in [k for k, j in MODB_JOBS.items() if j.get("finished") and now() - j["t"] > 3600]:
-                MODB_JOBS.pop(k, None)
+            if any(j["id"] == rid and j["server"] == I().id and not j.get("finished") for j in MODB_JOBS.values()):
+                return self.fail(409, "That mod is already waiting to be added from a pack or code")
+            hour = modb_hour_error()
+            if hour:
+                return self.fail(429, hour)
+            modb_cleanup()
             jid = secrets.token_hex(6)
             job = {"job": jid, "id": rid, "server": I().id, "t": now(), "state": "Starting…", "done": 0, "total": 0,
                    "finished": False, "name": "", "title": str(self.body_json().get("title") or "")[:120]}
@@ -21015,6 +21568,124 @@ class Handler(BaseHTTPRequestHandler):
         if j.get("finished"):
             j["seen"] = True
         self.send(200, j)
+
+    # ---------- ready-made mod packs (dashboard/modpacks.json)
+    def _pack(self, pid):
+        return next((p for p in load_modpacks()["packs"] if isinstance(pid, str) and p["id"] == pid), None)
+
+    def _packs_can_add(self):
+        """May this account add mods from a pack? From self.sess only: dispatch sets it on every request
+        (sess_real is not cleared between requests on a kept-alive connection)."""
+        s = self.sess
+        u = s.get("user", "owner")
+        if u == "owner" or s.get("role") == "owner":
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES["admin"]
+        return team_allows(find_user(u) or {}, I().id, "POST", "/api/mods/packs/add")[0]
+
+    def get_mods_packs(self, q):
+        """The ready-made packs (no network request), or one pack with the state of each of its mods."""
+        data = load_modpacks()
+        states = repo_mod_states() if data["packs"] else {}
+
+        def head(p):
+            mb, mb_all = modpack_size(p["mods"])
+            return {"id": p["id"], "name": p["name"], "desc": p["desc"], "theme": p["theme"], "count": len(p["mods"]),
+                    "have": len([m for m in p["mods"] if m["id"] in states]), "mb": mb, "mb_all": mb_all}
+        if q.get("pack") is not None:
+            p = self._pack(q.get("pack"))
+            if not p:
+                return self.fail(404, "There's no ready-made pack called that. Reload the page.")
+            out = head(p)
+            out["mods"] = [dict({"id": m["id"], "title": m["title"], "author": m["author"], "note": m.get("note", ""),
+                                 "page": REPO_PAGE % m["id"],
+                                 "state": ("on" if states[m["id"]]["on"] else "off") if m["id"] in states else ""},
+                                **({"mb": m["mb"]} if "mb" in m else {}))
+                           for m in p["mods"]]
+            free = modb_free()
+            out["free"] = max(0, free - UPLOAD_SPARE) if free is not None else None
+            return self.send(200, out)
+        me = I().id
+        with LOCK:
+            mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
+            batch = modb_batch_view(mine[-1]) if mine else None
+            busy = any(modb_batch_live(b) and b["server"] != me for b in MODB_BATCHES.values())
+        self.send(200, {"packs": [head(p) for p in data["packs"]], "updated": data["updated"], "error": data["error"],
+                        "can_add": self._packs_can_add(), "max": MODPACK_MODS_MAX, "batch": batch,
+                        "busy_elsewhere": busy, "auto_apply": not IS_WIN})
+
+    def get_mods_packs_batch(self, q):
+        """The newest batch (pack or code) of this server, running or finished in the last hour."""
+        me = I().id
+        with LOCK:
+            mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
+            batch = modb_batch_view(mine[-1]) if mine else None
+        self.send(200, {"batch": batch})
+
+    def post_mods_packs_add(self, q):
+        """Add the ticked mods of one ready-made pack: turn on the ones that are here but off, download the rest
+        (only ids that are in the shipped pack, so this route is no general downloader)."""
+        b = self.body_json()
+        # the activity log reads self._json after the handler: only the server's own pack name goes in there
+        self._json = {"pack": str(b.get("pack") or "")[:40], "name": ""}
+        pack = self._pack(b.get("pack"))
+        if not pack:
+            return self.fail(404, "There's no ready-made pack called that. Reload the page.")
+        self._json["name"] = pack["name"]
+        ids = b.get("ids")
+        if not isinstance(ids, list) or any(type(x) is not int for x in ids):
+            return self.fail(400, "Some of those mods aren't in this pack. Reload the page.")
+        if not ids:
+            return self.fail(400, "Tick at least one mod.")
+        want = set(ids)
+        if len(want) > MODPACK_MODS_MAX or not want <= {m["id"] for m in pack["mods"]}:
+            return self.fail(400, "Some of those mods aren't in this pack. Reload the page.")
+        ids = [m["id"] for m in pack["mods"] if m["id"] in want]           # the pack's own order
+        states = repo_mod_states()
+        on = [i for i in ids if i in states and states[i]["on"]]
+        off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
+        todo = [i for i in ids if i not in states]
+        if not todo:
+            moved = modb_turn_on(off)
+            if moved:
+                note = "Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
+            else:
+                note = "You already have all %d ticked mods on the server." % len(ids)
+            return self.send(200, {"ok": True, "batch": None, "note": note})
+        busy = modb_batch_running()
+        if busy:
+            return self.fail(409, modb_busy_msg(busy))
+        hour = modb_hour_error()
+        if hour:
+            return self.fail(429, hour)
+        note = ("Downloading %d mod%s from the BeamNG repository, one after another. Each gets the virus check. They "
+                "are turned on together when the last one is in. You can leave this page: it carries on."
+                % (len(todo), "" if len(todo) == 1 else "s"))
+        free = modb_free()
+        if free is not None:
+            if free < UPLOAD_SPARE + MODPACK_GUESS:
+                moved = modb_turn_on(off)      # these need no space
+                return self.fail(507, "Not enough space on this computer: only %s is free. Delete mods you don't play, "
+                                      "or use a bigger drive." % fmt_bytes(max(0, free - UPLOAD_SPARE))
+                                 + (" Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") if moved else ""))
+            if free < len(todo) * MODPACK_GUESS + UPLOAD_SPARE:
+                note += (" There's about %s free; %d mods may need more. Adding stops by itself if space runs out."
+                         % (fmt_bytes(max(0, free - UPLOAD_SPARE)), len(todo)))
+        batch = modb_batch_start(I().id, "pack", todo, pack=pack, enable=off, already=len(on) + len(off))
+        if not batch:
+            return self.fail(409, modb_busy_msg(modb_batch_running()))
+        self.send(200, {"ok": True, "batch": batch["id"], "note": note})
+
+    def post_mods_packs_cancel(self, q):
+        """Stop the running batch of this server after the mod that is downloading (that one is stopped too)."""
+        me = I().id
+        with LOCK:
+            b = max((b for b in MODB_BATCHES.values() if b["server"] == me and not b["finished"]),
+                    key=lambda b: b["t"], default=None)
+            if b:
+                modb_batch_stop(b)
+        if not b:
+            return self.fail(404, "Nothing is being added right now.")
+        self.send(200, {"ok": True, "note": "Stopping. Mods that are already in stay."})
 
     # ---------- phone app
     def get_phoneapp(self, q):

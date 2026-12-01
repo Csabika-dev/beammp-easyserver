@@ -13,6 +13,12 @@ export default {
       ogTitle: "BeamMP EasyServer - funkcje",
       ogDescription: "Postaw serwer BeamMP dla znajomych bez edytowania plików konfiguracyjnych.",
     },
+    modpacks: {
+      title: "Paczki modów - BeamMP EasyServer",
+      description: "Dziesięć gotowych list aut i dodatków do aut z oficjalnego repozytorium BeamNG dla twojego serwera BeamMP. Twój własny EasyServer pobiera zaznaczone mody z beamng.com i sprawdza każdy antywirusem.",
+      ogTitle: "BeamMP EasyServer - Paczki modów",
+      ogDescription: "Gotowe paczki modów dla serwera BeamMP: wybierz mody, które chcesz, i weź jeden kod do panelu.",
+    },
     help: {
       title: "Pomoc i społeczność - BeamMP EasyServer",
       description: "Odpowiedzi na najczęstsze pytania o BeamMP EasyServer: znajomi nie mogą dołączyć, przekierowanie portów, mody, wolne dołączanie, zapomniane hasło, bot Discord, awarie. Zapytaj społeczność, jeśli twojego pytania tu nie ma.",
@@ -23,7 +29,7 @@ export default {
 
   nav: {
     start: "Pierwsze kroki", what: "Co potrafi", downloads: "Pobieranie", faq: "FAQ",
-    features: "Funkcje", help: "Pomoc", language: "Język",
+    features: "Funkcje", modpacks: "Paczki modów", help: "Pomoc", language: "Język",
   },
 
   common: {
@@ -275,7 +281,7 @@ export default {
       ["slow-joining", "mods", "Dołączanie trwa wieki przez pobieranie modów", [
         { ul: ["Włącz **tryb lekki** na stronie Mody: gracze pobierają tylko mapę, na której się gra. Pozostałe mody z mapami wracają same, gdy przełączysz na ich mapę.",
           "Usuń mody, których nikt nie używa. Karta na górze strony Mody pokazuje łączny rozmiar pobierania.",
-          "Znajomi z wolnym internetem mogą dostać **paczkę modów** (Mody → Paczka modów) i przed dołączeniem skopiować pliki do `Documents\\BeamNG.drive\\mods\\multiplayer`."] },
+          "Znajomi z wolnym internetem mogą dostać **paczkę modów** (Mody → Twoje paczki modów → Pobierz jako .zip) i przed dołączeniem skopiować pliki do `Documents\\BeamNG.drive\\mods\\multiplayer`."] },
         "Ograniczeniem jest tu twoja prędkość wysyłania, więc duża paczka będzie wolna na każdym domowym łączu."]],
       ["mod-blocked", "mods", "Antywirus zablokował mod. Czy naprawdę jest niebezpieczny?", [
         "EasyServer blokuje mody, które zawierają programy, zamaskowane pliki lub bomby zip, albo które oznaczy Microsoft Defender, ClamAV lub VirusTotal. Zwykły mod do BeamNG to tylko pliki aut, map i skryptów, więc zablokowany mod zawiera coś, czego mod mieć nie powinien. Powód jest pokazany obok.",
@@ -339,7 +345,56 @@ export default {
   },
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
+  // Strona Paczki modów. Nazwy paczek, opisy i tytuły modów pochodzą z dashboard/modpacks.json
+  // i zostają tam, gdzie są (po angielsku); tłumaczone są tylko słowa wokół nich.
+  modpacks: {
+    h1: "Paczki modów",
+    lead: "Dziesięć gotowych list aut i dodatków do aut z oficjalnego repozytorium BeamNG. Wybierz paczkę albo zaznacz mody z kilku paczek i zrób własny kod.",
+    whatTitle: "Czym jest paczka modów?",
+    what: [
+      "Paczka modów to lista, a nie plik do pobrania. Z tej strony nic się nie pobiera.",
+      "Twój własny EasyServer pobiera każdy mod prosto z oficjalnego repozytorium BeamNG (beamng.com) i sprawdza go antywirusem, zanim gracze będą mogli go pobrać.",
+      "Mody należą do ich autorów. Nie hostujemy ich, nie zmieniamy ani nie sprzedajemy.",
+      "Nie jeździliśmy żadnym z tych modów. Wybraliśmy je według ocen i daty ostatniej aktualizacji, więc odznacz wszystko, czego nie chcesz.",
+      "Gracze pobierają każdy włączony mod przy dołączaniu. Im więcej modów, tym dłuższe czekanie, więc wybierz tylko to, czym będziesz jeździć.",
+      "Jak użyć kodu: w panelu wejdź w Mody → Twoje paczki modów → Udostępnij kod… i wklej go pod „Masz kod? Wklej go tutaj”. Możesz też otworzyć paczkę wprost na stronie Mody, w sekcji Gotowe paczki modów.",
+    ],
+    packsLabel: "Paczki",
+    mods: "{n} modów",
+    modsAbout: "{n} modów · około {size}",
+    modsAtLeast: "{n} modów · co najmniej {size}",
+    mb: "{n} MB",
+    gb: "{n} GB",
+    pickedAbout: "około {size} do pobrania",
+    pickedAtLeast: "co najmniej {size} do pobrania",
+    joinNote: "Gracze pobierają każdy włączony mod przy dołączaniu, więc nie przesadzaj z ilością.",
+    sizesFrom: "Rozmiary pochodzą z {date} i mogą się zmienić.",
+    sizesNoDate: "Rozmiary pochodzą z dnia, w którym zrobiono listy, i mogą się zmienić.",
+    by: "autor: {author}",
+    openOnSite: "beamng.com",
+    openTitle: "Otwórz na beamng.com",
+    copyCode: "Kopiuj kod paczki",
+    copied: "Skopiowano",
+    showCode: "Pokaż kod",
+    builderTitle: "Twoja własna paczka",
+    builderLead: "Zaznacz mody w dowolnej paczce powyżej, a potem zrób jeden kod do panelu.",
+    picked: "Wybrano {n} z 60",
+    limit: "W jednym kodzie może być najwyżej 60 modów.",
+    make: "Zrób kod",
+    clear: "Wyczyść",
+    copy: "Kopiuj",
+    codeLabel: "Kod twojej paczki",
+    noJs: "Pola wyboru wymagają JavaScriptu. Kody paczek powyżej działają bez niego.",
+    updated: "Listy z {date}.",
+    credit: "Mody należą do ich autorów.",
+  },
+
   whatsNew: {
+    "1.21": [
+      ["Gotowe paczki modów", "Dziesięć list aut i dodatków do aut z oficjalnego repozytorium BeamNG. Otwórz paczkę, zaznacz, co chcesz, a twój serwer pobierze to i sprawdzi antywirusem."],
+      ["Twoje paczki modów", "Wgraj na serwer mody, które chcesz, wpisz nazwę i kliknij Zapisz jako paczkę modów. Jedno kliknięcie przywróci ten zestaw później."],
+      ["Paczki modów na stronie", "Nowa strona zawiera listę każdej paczki. Zaznacz mody z dowolnej paczki i weź jeden kod do wklejenia w panelu."],
+    ],
     "1.20": [
       ["Wydarzenia z zapisami", "Gracze zapisują się na twoje wydarzenia w grze i dostają ping na Discordzie, gdy się zaczynają. Wydarzenia pojawiają się na liście Wydarzeń na Discordzie, a wydarzenie może co tydzień samo przeprowadzić derby i wyścig."],
       ["Wyzwania dzienne i tygodniowe", "Serwer co dzień i co tydzień wybiera kilka celów, na przykład przejechanie określonego dystansu albo wygranie wyścigu. Gracze, którzy je ukończą, dostają kredyty."],
