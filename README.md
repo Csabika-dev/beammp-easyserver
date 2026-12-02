@@ -24,16 +24,20 @@ No config files and no command line needed. The installer downloads the newest o
 - **📱 Dashboard on your PC or phone** - start / stop / restart, switch the map in one click, see who's online.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click or automatic updates, warnings for mods that may be broken.
 - **🚙 Ready-made mod packs** - ten lists of cars and car add-ons and five lists of maps from the official BeamNG repository: tick the mods you want and your server downloads them from beamng.com, virus-checked. Save your own mix as a mod pack and switch back in one click.
-- **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
+- **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click. Router can't forward ports (CGNAT)? Switch on **Join without port forwarding**, a tunnel through playit.gg (off by default; needs their paid plan).
 - **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands.
 - **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
 - **🏆 Tournaments** - players sign up with `/champ join`, it runs for the number of rounds you set, and the winner gets a badge. Races, demolition derby and king of the hill can give points.
 - **💰 Credits and garage** (off by default) - players earn credits for driving and for games, and spend them to unlock the cars you put a price on.
 - **🎯 Challenges, titles and car classes** (off by default) - daily and weekly challenges that pay credits, chat titles and name colours to buy with credits, and a lap board for each car class.
+- **📦 Delivery jobs** (off by default) - players carry cargo between places you mark and earn credits by distance.
+- **🏁 Track of the week** (off by default) - every Monday the server picks one of your race tracks; the best lap by Sunday night wins credits and a badge.
+- **🎨 Server styles** - one click sets up a server for drifting, racing, cruising and roleplay, or derby: games, lap boards, credits, vehicle rules, chat messages and a weekly event. You see every change first and can undo it for 24 hours.
+- **🎟️ Reserved places** (off by default) - when the server is full, your admins and chosen friends can still join. Nobody who is playing is kicked.
 - **🌐 Public player pages** (off by default) - each player can turn on their own page with stats, badges and best times, and share the link.
 - **🚗 Vehicle rules** - block props, big physics props, trailers or any car; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
 - **🔌 Server plugins** - install community plugins (CareerMP, freeRoamMP, BeamJoy …) from their authors' GitHub pages in a few clicks, turn them off and on, see their errors.
-- **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`.
+- **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`, and Discord roles for your champions and top players (off by default).
 - **📅 Events with sign-up** (off by default) - players sign up in the game with `/event join`, and only they get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself.
 - **💾 Safe by default** - automatic backups (with the credits, challenges and events too), encrypted keys, two-step login, a team with roles (admin / moderator / viewer or your own), invite links, per-server access, Sign in with Discord and internet logins with two-step login.
 - **💸 Free** - open source, no ads, no account.
@@ -60,7 +64,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
 - [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac) · [Docker and Pterodactyl](#docker-and-pterodactyl)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, events, tournaments, credits, challenges, privacy
+- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, reserved places, events, tournaments, credits, challenges, delivery jobs, track of the week, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -72,15 +76,15 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 |---|---|
 | **Overview** | Status, who's online, uptime, start / stop / restart, switch the map in one click, **Copy invite** (a ready-to-paste Discord message with the address) |
 | **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server, **import a BeamMP server you already run** |
-| **Config** | Every server setting in a simple form (or as text) with plain-English checks; who can join, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
+| **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, **mod updates** (by hand, while nobody plays, or always), **"may be broken" warnings**, share codes and .zip modpacks |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
-| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
-| **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker, **automatic port forwarding (UPnP)** and **Join without port forwarding** (a tunnel through playit.gg, off by default) |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
 | **Notifications** | Crashes, updates, blocked mods, failed logins, joins, health problems ... sent to Discord, email, phone, Telegram or any webhook if you like |
-| **Settings** | Alerts, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, phone app, **public status page**, sleep & wake-up |
+| **Settings** | Alerts, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, **Discord role rewards**, phone app, **public status page**, sleep & wake-up |
 
 In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Turkish, Russian, Czech and Italian - the game chat too (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you click "Open port automatically" (and closed again when you turn it off).
 
@@ -245,6 +249,22 @@ The game port must be the same number inside and outside the container (BeamMP t
 
 Using a folder (bind mount, `./data:/home/container`) instead of the named volume: give it to the container's user first with `sudo chown -R 1000:1000 ./data`, or the container says the folder isn't writable and stops.
 
+#### Docker: Join without port forwarding
+
+The dashboard can't run the tunnel inside Docker, but you can run [playit.gg](https://playit.gg)'s own container next to it. The game traffic then goes through playit.gg, a separate company, and BeamMP needs **playit Premium, a paid plan** (see their website for the price) - read [Join without port forwarding](#join-without-port-forwarding) first, including the privacy note and what we can't promise.
+
+1. Put [`docker/docker-compose.playit.yml`](docker/docker-compose.playit.yml) next to your `docker-compose.yml`. EasyServer's own compose file doesn't change, and nothing of playit.gg runs unless you name this second file.
+2. On playit.gg, add an agent for a server without a screen and copy its secret key. Put it, alone on one line, in a file named `playit-secret` in the same folder. Never commit or share it.
+3. Run `docker compose -f docker-compose.yml -f docker-compose.playit.yml up -d` (and use the same two `-f` every time from now on).
+4. On playit.gg, make a **TCP+UDP** tunnel to local address `127.0.0.1`, local port `30814` (the game port - never the dashboard's port 30815).
+5. Give friends the address playit.gg shows. The invite, the status page and the Network check in the dashboard keep showing the Docker host's address: the container's dashboard can't see the tunnel.
+
+In Docker nothing limits where a tunnel made on playit.gg can point: the dashboard's login page, other containers and devices on your home network can be reached, as on Windows. Keep your playit.gg account safe.
+
+The file uses one fixed version of playit.gg's image (`ghcr.io/playit-cloud/playit-agent:2.0.2`, the same version the dashboard uses), never a moving tag. It shares the network of the `beammp` service (`network_mode: "service:beammp"`), which is how it reaches `127.0.0.1:30814`. To stop: `docker compose -f docker-compose.yml -f docker-compose.playit.yml down`, then go back to plain `docker compose up -d`.
+
+Hosting panels (Pterodactyl): not available.
+
 #### Pterodactyl
 
 1. **Admin → Nests → Import Egg** and pick [`docker/pterodactyl/egg-beammp-easyserver.json`](docker/pterodactyl/egg-beammp-easyserver.json).
@@ -262,7 +282,7 @@ The BeamMP server itself is updated on the dashboard's **Updates** page. To stay
 
 #### Not in the Docker version
 
-Extra servers (run another container instead), UPnP, the firewall and flood protection, the BeamMP-only guard, sleep and wake, other computers and Raspberry Pi, DuckDNS, "Hide my IP", CPU/RAM limits and EasyServer updating itself. Your host or panel does ports and limits.
+Extra servers (run another container instead), UPnP, the firewall and flood protection, the BeamMP-only guard, sleep and wake, other computers and Raspberry Pi, DuckDNS, "Hide my IP", "Join without port forwarding" ([playit.gg's own container](#docker-join-without-port-forwarding) works next to it), CPU/RAM limits and EasyServer updating itself. Your host or panel does ports and limits.
 
 #### Logging in, and what to know about safety
 
@@ -270,7 +290,7 @@ Extra servers (run another container instead), UPnP, the firewall and flood prot
 - Tick **Remember this device** when you log in on your own computer: if someone keeps guessing your password, logins pause, but remembered devices still get in.
 - Forgot the password or lost the two-step phone: set `EASY_RESET_LOGIN=1` and start the container again. Docker Compose: add the line `EASY_RESET_LOGIN=1` to `.env` (and a new `EASY_OWNER_PASSWORD` if you forgot the old one), then run `docker compose up -d`. Pterodactyl: set **Reset dashboard login** to `1` and restart the server. Then log in with `EASY_OWNER_PASSWORD`, set up two-step login again, and set it back to `0` the same way. Every remembered device is logged out. It works once per switch-on; restarting again with it still on does not reset again.
 - Team accounts (**Settings → Users**) are made with an invite link, and every account needs two-step login: they set it up when they open the link. If someone loses their phone, delete the account and invite them again.
-- In Docker the game server and the dashboard run as the same user. Only install server plugins you trust: a plugin could read the dashboard's saved keys.
+- In Docker, server plugins run as the same user as the dashboard, so a plugin can read the dashboard's saved keys and your login (password and two-step secret). Only install server plugins you trust. Panel users who can change this server's files can add a plugin, so they can read them too.
 - Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl).
 - Anyone who can change files of this server in the panel, or see its Startup settings, can take over its dashboard. Only give that access to people you trust.
 
@@ -319,7 +339,51 @@ If your router has UPnP switched off or doesn't support it, do it by hand:
 4. If the server is public (Config → Private off) it shows up in the BeamMP server list within a minute or two. Private servers: friends use **Direct connect** with your public address (Health page shows it).
 5. Your public address changes from time to time? Set up a free fixed name: **Settings → Fixed address (DuckDNS)**. Friends then connect to `yourname.duckdns.org`.
 
+**Port forwarding or tunnel?** There are two ways to let friends in, and the Health page shows them side by side. **Port forwarding** is free and direct: EasyServer can open the game port on your router (UPnP), or you do it once by hand. It only opens the game port, never the dashboard. Players connect to your home address and can see it, and a public server shows it in the BeamMP list. It can't work if your provider shares one address between many homes (CGNAT) or you can't change your router's settings. **The tunnel** ([Join without port forwarding](#join-without-port-forwarding)) works without the router, but needs playit Premium, a paid plan, and stops working if that plan ends or playit.gg is down. playit.gg then sees every player's IP address and all game traffic, and their program runs on your computer (on Windows with your account's rights). Every player arrives from one address, so "Max players from one internet connection" and the BeamMP-only guard can't tell them apart; bans and the join check work by name. Expect a little more lag from the detour. If you can change your router, start with port forwarding; use the tunnel when that can't work. You can switch back at any time.
+
+Port forwarding impossible (the Health page says CGNAT or "two routers in a row")? See [Join without port forwarding](#join-without-port-forwarding) below.
+
 Worried about your home IP or DDoS? Use **Settings → Hide your IP** and read [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md).
+</details>
+
+<details>
+<summary id="join-without-port-forwarding"><b>Join without port forwarding (tunnel through playit.gg)</b></summary>
+
+Some connections can't forward ports at all: the internet provider shares one address between many homes (CGNAT), or another router sits in front of yours. The Health page tells you when that's the case. A tunnel then gives your server an internet address of its own. Friends join it like any other address and install nothing.
+
+**Off by default.** Nothing is downloaded, started or saved until you switch it on. Only the owner can switch it on; admins can see it, other roles can't.
+
+**Who runs it:** [playit.gg](https://playit.gg), a company that isn't part of EasyServer. Their program (open source, [github.com/playit-cloud/playit-agent](https://github.com/playit-cloud/playit-agent)) runs on your computer and keeps a connection open to their servers. BeamMP needs TCP **and** UDP, and playit.gg only offers that with **playit Premium, a paid plan** - see their website for the price. You pay playit.gg, not EasyServer; EasyServer gets no money from it.
+
+**Privacy:** EasyServer doesn't run any tunnel or relay, and your game traffic never goes through the EasyServer project. If you turn on Join without port forwarding, the game traffic goes through playit.gg, a separate company: they see your players' IP addresses and when they connect, and could read what is sent. Your playit.gg password is only ever typed on playit.gg. The agent's secret key is stored encrypted on your computer and is never exported or backed up. (Where exactly: see [Your keys are encrypted](#-your-keys-are-encrypted).)
+
+How to set it up (**Health → Join without port forwarding**):
+1. Read the text, tick the box and press **Turn on and download**. The dashboard downloads one fixed version of playit.gg's program from GitHub and checks that the file is exactly the one EasyServer was tested with - before every start, too.
+2. On [playit.gg](https://playit.gg): log in or make an account, get playit Premium, and add an agent for a server without a screen. It shows a **secret key**: paste it into the card and press **Save key**. Never type your playit.gg password into the dashboard.
+3. On playit.gg, add a tunnel to that agent for each server: type **TCP+UDP** (or BeamMP), 1 port, local address `127.0.0.1`, local port = that server's game port (30814 for the first one; the card shows each one). **Never make a tunnel to the dashboard's port (30815) or to anything else on this computer.**
+4. Paste the address playit.gg shows (like `name.gl.at.ply.gg:12345`) into the card, press **Save addresses**, then **Test now**.
+
+From then on the dashboard runs the program while a server with a tunnel address runs (and 5 minutes after it stops). The tunnel address is what **Copy invite**, the public status page, Discord and the Network check give your friends. Servers without a tunnel address keep using your home address and port forwarding as before. Make tunneled servers **private** (Config → Private server): the public BeamMP list keeps showing your home address (see below). Once friends join through the tunnel, you can remove the port forward for that server from your router.
+
+**Turn off** stops the program and keeps the key and the addresses; **Remove the playit.gg program** deletes the program and the key from this computer. Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them. An export or backup never contains the key or the tunnel addresses: on another computer, switch it on and paste both again.
+
+While the switch is on, logins from the server computer itself (127.0.0.1) get no special treatment, because the playit.gg program arrives from there too. On Windows, `Reset-Dashboard-Login.bat` turns the switch off, so you can set a new password at the server computer.
+
+**What we can't promise:**
+1. playit.gg's prices, free plan and terms are theirs and can change. A tunnel that works today can stop if they change their plans or stop supporting older versions of their program. Then only an EasyServer update with a newer version of the program helps.
+2. UDP can't be tested from the dashboard. Only a real join proves it works.
+3. With the server **public**, the BeamMP server list keeps showing your **home** address: the BeamMP server reports its own internet address and can't be told another one. Players who click it in the list can't reach a server without port forwarding, and your home IP stays visible. The tunnel address goes into invites, the status page and Discord, but not into the list.
+4. Through the tunnel every player arrives from the same local address, so "players per address" and the BeamMP-only guard can't tell players apart. Bans by name still work.
+5. A little more lag: one detour through playit.gg's servers. It isn't measured, and it depends on where you and your players are.
+6. On Windows the program runs with your own account's rights, like any program you install. It could read your files and the keys the dashboard saved (the Discord bot token, AuthKeys, the email password and the rest).
+7. Whoever controls your playit.gg account (you, someone who stole that login, or playit.gg itself) decides where the program connects on your side. On Linux and the Mac it runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports; on your home network it can't reach devices with a private address, but it can still reach devices that have a public address of their own (IPv6 devices, often the router's own internet address) and name lookups (DNS, port 53). On Windows only the dashboard itself is protected: a tunnel made on playit.gg could reach other programs on the PC and devices on your home network (like the router's settings page). In Docker nothing limits where a tunnel made on playit.gg can point: the dashboard's login page, other containers and devices on your home network can be reached, as on Windows. Keep your playit.gg account safe.
+8. Not tested yet: whether BeamMP tells players apart correctly when they all arrive from one address. playit.gg's own BeamMP guide says normal play works; try it with two friends driving at the same time.
+
+On a Mac, the Mac itself still opens the game port on your router if you picked "Do it for me" in the installer. To keep your home address closed, run the Mac installer again and don't let it open the port.
+
+Docker: the dashboard can't run the tunnel, but you can run playit.gg's own container next to it - see [Docker: Join without port forwarding](#docker-join-without-port-forwarding). Not available on hosting panels (Pterodactyl).
+
+**Only a few friends?** A free mesh VPN (Tailscale, ZeroTier and the like) also works without port forwarding: each friend installs the VPN app and joins your network, then connects to your server's VPN address. It costs nothing, but it never works from the public server list. See [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md#only-a-few-friends-a-free-mesh-vpn-also-works).
 </details>
 
 <details>
@@ -363,6 +427,23 @@ Your old folder is never changed. Imported plugins arrive turned off: turn them 
 </details>
 
 ### Running the server
+
+<details>
+<summary id="server-styles"><b>Set up a whole server in one click (server styles)</b></summary>
+
+**Config → Server styles** (the first card) has four styles: **Drift night**, **Race league**, **Cruise and roleplay** and **Derby**. A style turns on the games that fit, lap times and car classes, credits and challenges, vehicle rules, chat tags, countdowns and anti-spam. It also writes a welcome message and announcements, and adds a weekly event (for example a Saturday race night) with a reminder in the game chat.
+
+1. Press **Preview** on a style. Every change is listed with a tick box. Things you already changed yourself (your welcome message, vehicle rules, a car price, a championship, an event with the same name) start unticked or are greyed out with the reason.
+2. Untick what you don't want and press **Apply … changes**. It works within 10 seconds, without a restart.
+3. Changed your mind? **Undo** on the same card puts the settings back and removes the event, messages and tags the style added. It works for 24 hours, and only for the newest style. Things you changed after applying stay as they are.
+
+Good to know:
+- Nothing changes until you apply a style. A style never changes who can join, and never deletes your own messages, events or tags.
+- The weekly event switches to its own map. If that's not the map you play, the server restarts at the start and the end of the event (the preview says so).
+- The chat lines are in English. You can edit them afterwards on the Config page.
+- Each style suggests car and map packs. Nothing is downloaded unless you press **Open this pack** and tick mods yourself.
+- Admins can use it, or a custom role with **Server config** (the event also needs **Maps & events**). The undo is not in backups or exports.
+</details>
 
 <details>
 <summary><b>Add mods (and make joining faster)</b></summary>
@@ -411,7 +492,7 @@ Built-in maps: `gridmap_v2`, `west_coast_usa`, `east_coast_usa`, `utah`, `italy`
 
 - **Config → Welcome message & announcements**: a greeting only the new player sees, and messages posted to everyone every 5-120 minutes, in turn (your Discord link, rules, tips). `{name}` = the player's name, `{players}` = how many are online.
 - **Config → Announcements at set times**: **+ Add**, pick a time and days (e.g. 20:30 on Fri and Sat), write up to 3 lines, tick **Discord** to post it there too, **Save**. Only sent to the game when someone is online.
-- **Config → Quick setup: server templates** fills all of this in for a Drift, Racing, Roleplay or Chill server in one click.
+- **Config → Quick setup: server templates** fills all of this in for a Drift, Racing, Roleplay or Chill server in one click. **Server styles** (above) do more: games, credits and a weekly event too, with a preview and undo.
 </details>
 
 <details>
@@ -458,6 +539,19 @@ The helper only moves or repairs the player's own car, and only when the server 
 6. Done? **End maintenance** - everyone can join again and the game chat is told.
 
 Moderators can do this too.
+</details>
+
+<details>
+<summary id="reserved-places"><b>Keep places free for your people (reserved places)</b></summary>
+
+**Config → Reserved places** (off by default):
+1. Turn on **Keep places for my people** and pick the number of **Extra places** (1 to 5). They come on top of Max players: with Max players 10 and 2 extra places, your people can still join as player 11 and 12.
+2. Choose who may use them: **In-game admins**, **Dashboard team** (admins and moderators of this server who linked their Discord and their BeamMP name), **Friends** (one BeamMP name per line, up to 200) and, with the Discord bot, a **Discord role** (players who linked their BeamMP name in your Discord and have that role).
+3. Press **Save**. It works right away, no restart.
+
+It only matters when the server is full. Then everyone else is told "The server is full", and a reserved player gets in and sees a private chat line about it. Nobody who is already playing is kicked. While a reserved place is used, the server list shows for example 11/10. A reserved place doesn't get anyone past bans, maintenance, the name filter, anti-bot, the invite list or Discord members only, and guests never get one.
+
+Limits: your BeamMP-Server must tell the plugin its player limit and let a player past it. If yours is too old, the card and Health tell you to update it (Updates page). It hasn't been tried on every BeamMP-Server version yet. If you rent your server, check your host's rules about the number of players first.
 </details>
 
 <details>
@@ -511,9 +605,32 @@ A page shows stats, badges, best lap times, speed traps, drift scores and champi
 
 All three are off until you turn them on.
 
-- **Challenges:** **Games → Daily and weekly challenges** → turn it on. The server picks 1 to 3 goals a day and 1 to 3 a week (you choose) from a list of 12 (6 daily, 6 weekly), such as driving a distance, winning races or busting robbers. You set the target and the reward of each one. Players type `/challenges`, `/daily` or `/weekly`, and everyone is told when someone finishes one. A week starts on Monday, server time.
+- **Challenges:** **Games → Daily and weekly challenges** → turn it on. The server picks 1 to 3 goals a day and 1 to 3 a week (you choose) from a list of 14 (7 daily, 7 weekly; the two delivery challenges only while delivery jobs are on), such as driving a distance, winning races or busting robbers. You set the target and the reward of each one. Players type `/challenges`, `/daily` or `/weekly`, and everyone is told when someone finishes one. A week starts on Monday, server time.
 - **Titles and name colours** (needs credits): **Games → Money and garage → Sell titles and name colours**. Make the title list and set the prices of the titles and the 15 colours. A title without a price can only be given by an admin, for example as a prize. Players type `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, then `/title` and `/colour` to pick what they show.
 - **Car classes:** **Games → Car classes** → turn it on. Seven classes are built in (Everyday cars, Sports cars, Supercars ...); add up to 5 of your own and move any car, also mod cars, into another class. **Fill classes from old times** puts each player's old best lap into the class of the car it was driven in. Players type `/laps <track> <class>` and `/class`.
+</details>
+
+<details>
+<summary id="delivery-jobs"><b>Delivery jobs</b></summary>
+
+**Games → Delivery jobs** (off by default):
+1. **Mark the places first** - there are none built in. Admins drive to a spot and type `/job place <name>` in the game. Or on the card, pick a player who is driving and add a place where their car is. A map needs at least 2 places, at least 40 m apart. Places belong to one map.
+2. Turn on **Players can take delivery jobs** and press **Save**. You can change the credits per km (25), the least pay (10) and the most pay (200), the shortest delivery (300 m), the minutes allowed per km (2) and **Arrived within** (20 m).
+3. In the game, a player drives to a place and types `/job take` (or `/job take <place>`). They get cargo for another place and a time limit. Arriving in the same car pays credits for the straight-line distance. `/job` shows the nearest place or your job, `/job places` lists the places, `/job cancel` stops. Another plugin already uses `/job`? Turn on **Only use /delivery**.
+
+Good to know: the pay counts toward the daily limit for games. With credits off, deliveries still count for challenges and the **Courier** badge (25 deliveries). A job ends without pay when time runs out, or when the player changes car, loses the car, teleports, resets to home, joins a game or leaves. Guests can't take jobs. Positions come from the players' own games, so a modified game can fake a delivery: the server checks the time, the distance driven and the daily limit, and the card lists deliveries that didn't count. Keep a daily limit for games set.
+</details>
+
+<details>
+<summary id="track-of-the-week"><b>Track of the week</b></summary>
+
+**Games → Track of the week** (off by default):
+1. Make sure **Lap times** are on and you have at least one race track (admins make one in the game with `/track new` and a name).
+2. Turn on **Pick a track of the week** and press **Save**. You can change the prizes (250, 100 and 50 credits; 0 to 1000 each), **Fewest drivers for prizes** (3; 2 to 20), **Which maps**, how often the chat reminds players (every hour), the Discord posts and the public leaderboard.
+3. Every Monday the server picks a track: on an installed map, at least 200 m long, and not marked **Never pick**. Tracks on the map the server is on come first, and a track isn't picked again until the others have had their turn. **Use next week** picks next week's track yourself; **Pick another track** changes this week's (its laps so far are lost).
+4. Players type `/totw` to see the board. The best lap by Sunday night wins. With car classes on, every class has its own winner. Prizes are paid in credits outside the daily limits, also to winners who are offline, and the winner gets the **Weekly winner** badge (**Track master** after 5 wins).
+
+Good to know: lap times come from the players' own games. Laps where the car's clock ran slow, or that are faster than any car, don't count, but a modified game can still fake a time: **Remove** takes a player's laps off this week's board. The map is never switched by itself: the chat says so, and the card has **Switch to this map**. If the server is off over Monday, the week is closed when it starts again; a week closed more than 8 days late pays no prizes. These weekly prizes are the only way solo laps pay credits.
 </details>
 
 ### Your team
@@ -529,7 +646,7 @@ All three are off until you turn them on.
 |---|---|
 | **Viewer** | Look at everything, change nothing |
 | **Moderator** | Kick, mute, ban, unban, who can join, restart the server, maintenance mode, chat messages |
-| **Admin** | Everything except users, passwords, two-step login, internet access, the status page and server plugins |
+| **Admin** | Everything except users, passwords, two-step login, internet access, the status page, server plugins, the AuthKey, the ntfy server, Join without port forwarding and Discord role rewards |
 | **Custom roles** | Whatever you tick: Players · Start & stop · Maps & events · Mods · Server config · Dashboard settings |
 | **Owner** (you) | Everything |
 
@@ -559,9 +676,27 @@ All three are off until you turn them on.
 
 For **Show events in Discord's Events list** (Config → Events) the bot also needs **Create Events**: click **Add the bot to your Discord** again and pick the same server (the link asks for it), or in Discord open **Server Settings → Roles →** the bot's role and turn on **Create Events**.
 
-Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` and `/join` (everyone), `/link` and `/unlink` (players, for event sign-up pings and **Discord members only**; they are there only while one of those is on), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
+Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` and `/join` (everyone), `/link` and `/unlink` (players, for event sign-up pings, **Discord members only** and role rewards; they are there only while one of those is on. A link code works once; a BeamMP name already linked to another Discord account must be unlinked there first), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
 
 **Join alerts:** **Config → Join alerts** posts when chosen players join ("Dani just joined - 3/8 online") and can ping a role.
+</details>
+
+<details>
+<summary id="discord-role-rewards"><b>Discord role rewards (roles for champions and top players)</b></summary>
+
+**Settings → Discord role rewards** (only the owner; off by default; needs the Discord bot):
+1. **In Discord** (the dashboard can't do this for you): **Server Settings → Roles** → the bot's role → **Permissions** → turn on **Manage Roles**. Then drag the bot's role above every role you want to give. Use plain roles made for rewards (a name and a colour). Back in the dashboard, press **Check again**.
+2. **Add a reward** (up to 20): pick what earns it - **Last championship or tournament winner**, **Last season's winners**, **Everyone with a badge**, or **Top players of a leaderboard** (top 1 to 10 of "Most played (last 30 days)" or "Championship standings (now)") - then the server and the role. Press **Save**.
+3. **Turn on** shows a preview first: who gets and loses which role, and about how long it takes. Nothing changes in Discord before you turn it on there.
+
+Players get roles only after they link their Discord: they type `/discord` in the game, then `/link` with the code in your Discord.
+
+Good to know:
+- The bot never creates, edits or deletes a role. It refuses @everyone, roles that Discord or another app manages, roles above its own, roles that decide who can join (Discord members only) or give reserved places, and roles with powers beyond chatting and voice. It only takes back roles it gave itself.
+- It's slow on purpose: at most 10 role changes a minute (you can pick 1 to 30), and leaderboards are counted again every 6 hours. A role is taken back only when two recounts agree. A reward that more than 300 linked players have gives the role to nobody.
+- Lap times and speeds come from the players' own games, so pick badges that are hard to fake, like Trophy winner or Season champion.
+- **Turn off and take back roles** or **Turn off and keep roles** (the bot then forgets what it gave).
+- The rewards and the list of roles given stay on this computer and are not in backups or exports. On a new computer, set them up again; roles given before stay in Discord.
 </details>
 
 <details>
@@ -570,7 +705,7 @@ Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` an
 All alert channels use the same **Notify me about** switches (Settings). Security alerts always go everywhere you set up.
 
 - **Phone (ntfy):** install the free **ntfy** app (Android / iPhone), then **Settings → Phone app** → scan the subscribe QR code. Stored privately and encrypted.
-- **Telegram:** in Telegram open **@BotFather** → `/newbot` → copy the token. **Settings → Telegram, Slack & other apps** → paste it → **Save**. Send your new bot a message (or add it to a group) → **Find my chat** → turn on **Send alerts to Telegram** → **Send test**.
+- **Telegram:** in Telegram open **@BotFather** → `/newbot` → copy the token. **Settings → Telegram, Slack & other apps** → paste it → **Save**. Send your new bot a message (or add it to a group) → **Find my chat** (it shows whose chat it found; say yes only if it's yours) → turn on **Send alerts to Telegram** → **Send test**.
 - **Slack, Teams, Mattermost, Rocket.Chat, Google Chat, Home Assistant, n8n, Zapier ...:** create an *incoming webhook* in that app, paste its address under **Any app with a webhook**, turn it on → **Send test**.
 - **Email:** **Settings → Email** - your provider's SMTP server. Gmail / Outlook need an *app password* from your account's security settings.
 - **Discord:** see the Discord guide above.
@@ -580,7 +715,7 @@ All alert channels use the same **Notify me about** switches (Settings). Securit
 <summary><b>Phone app</b></summary>
 
 - **Android:** download `BeamMP-EasyServer.apk` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), install it, then scan the QR code under **Settings → Phone app**. The app remembers your dashboard's certificate, so it only ever talks to your server. It also has a **Wake up** button when the server computer sleeps.
-- **Stay logged in:** turn on **Stay logged in on this device** on the login page (on by default in the Android app). Your phone or PC then logs in by itself for 30 days after the last visit. **Settings → Remembered devices** lists them; forget one you lost there. Logging out or changing the password forgets them too.
+- **Stay logged in:** turn on **Stay logged in on this device** on the login page (on by default in the Android app). Your phone or PC then logs in by itself for 30 days after the last visit. **Settings → Remembered devices** lists them; forget one you lost there. Logging out, changing the password (also with the reset-login tools) and turning two-step login on or off forget them too.
 - **iPhone:** open the dashboard in Safari → Share → **Add to Home Screen**.
 </details>
 
@@ -648,7 +783,7 @@ Each server runs on its own - one crashing doesn't affect the others - and one B
 
 Then forward port **30815 (TCP)** on your router. Wrong passwords lock the visitor out for 15 minutes and notify you. Users other than the owner still only work from home.
 
-Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Windows: double-click `Reset-Dashboard-Login.bat`, then open the dashboard on the server computer.
+Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Windows: double-click `Reset-Dashboard-Login.bat` (it also turns off Join without port forwarding), then open the dashboard on the server computer.
 </details>
 
 <details>
@@ -666,8 +801,8 @@ Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Window
 <details>
 <summary><b>Backups and moving to a new computer</b></summary>
 
-- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, invite list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups and mod packs, at 03:30, optionally with mods. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone).
-- **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **+ mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again.
+- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, invite list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups, mod packs, reserved places, delivery jobs and track of the week, at 03:30, optionally with mods. Not in them: keys and passwords, the tunnel's key and addresses, Discord role rewards and a server style's undo. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone; you're asked whether the backup's alert and email settings come back too).
+- **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **+ mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again. Your own alert and email settings stay, unless you tick **Also take the alert and email settings from the file** (only for a file you made yourself).
 - **A plain BeamMP server** (not EasyServer): see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
 </details>
 
@@ -702,6 +837,7 @@ All of this runs in the small EasyServerStats plugin on the server, so players d
   - **Block guests** (players without a BeamMP account)
   - **Max players from one internet connection** (your own network is never limited)
   - **Max new players per minute:** above it, new joins pause for 2 minutes and you get a security alert
+- **Reserved places** (off by default; Config → Reserved places): 1 to 5 places on top of Max players for your in-game admins, your dashboard team, friends you list and, with the Discord bot, a Discord role. Used only when the server is full; nobody is kicked, and the checks above still come first. See [Keep places free for your people](#reserved-places).
 
 ### Vehicle rules (Config page)
 
@@ -731,10 +867,12 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 
 - **Championship types:** a **league** runs until you end it and everyone can score. A **tournament** has a sign-up (`/champ join`) and 2 to 20 rounds, and ends by itself. You pick which games give points (races, demolition derby, king of the hill), whether only games started by an admin count, and how many players a round needs. Tied players get the points of the lower place. The winner gets the **Trophy winner** badge.
 - **Fairer races:** `/race leave` counts as "didn't finish". A driver who is more than 150 m from the start line at GO, drives a lap in under 3 seconds, or whose game clock runs much slower than real time gets no points and no credits for that race.
-- **Credits and garage** (off by default): credits for driving (1 a minute), finishing and winning races, cops and robbers, party games and badges, with a daily limit for driving (240) and for games (500). You set every amount. Drift scores, speed traps and solo laps never pay. A player who spawns a car they haven't unlocked gets a private message with the price. Positions come from each player's game, so a modified game can still earn up to the daily limits.
+- **Credits and garage** (off by default): credits for driving (1 a minute), finishing and winning races, cops and robbers, party games and badges, with a daily limit for driving (240) and for games (500). You set every amount. Drift scores, speed traps and solo laps never pay (the one exception: the track of the week's weekly prizes). A player who spawns a car they haven't unlocked gets a private message with the price. Positions come from each player's game, so a modified game can still earn up to the daily limits.
 - **Daily and weekly challenges** (off by default; Games → Daily and weekly challenges): the server picks a few goals each day and each week, such as driving a distance or winning races. Players see them with `/challenges`, `/daily` and `/weekly`. When credits are on, each challenge pays credits on top of the daily limits; with credits off they still count and give badges (**Go-getter** for 10 challenges, **Never idle** for 50). The card shows who finished what, the last 7 days and the top players. Guests take no part.
 - **Titles and name colours** (off by default; Games → Money and garage → **Sell titles and name colours**, needs credits): players spend credits on a chat title, like `[Drifter] Bob: hi`, and a colour for their name. You make the title list and set the prices. Players use `/shop titles`, `/shop colours`, `/buy title Drifter`, `/buy colour orange`, `/title` and `/colour`. A title that looks like a staff tag (admin, mod, owner, also written as Adm1n) can't be sold or shown, and a title with a word from your chat filter is hidden. The title and colour also show on the player's public page; Discord keeps the plain name.
 - **Lap times per car class** (off by default; Games → Car classes): every track gets a board for each car class next to the board for all cars. Players use `/laps <track> <class>` and `/class`. With classes on, a lap only counts when it is driven in the same car from start to finish. A new class record is told to everyone. Profiles and public player pages list best lap times by class. Guests' times only go on the board for all cars.
+- **Delivery jobs** (off by default; Games → Delivery jobs): admins mark delivery places with `/job place <name>` (none are built in; at least 2 per map). Players take a job with `/job take`, drive the cargo there in the same car within the time limit, and get credits for the straight-line distance (25 a km, at least 10, at most 200 by default), counted toward the daily limit for games. Two challenges and the **Courier** badge go with it. Positions come from each player's game, so a modified game can fake a delivery up to the limits. See [Delivery jobs](#delivery-jobs).
+- **Track of the week** (off by default; Games → Track of the week, needs lap times): every Monday one of your race tracks is picked, and the best laps by Sunday night win 250, 100 and 50 credits (you set them) outside the daily limits, plus the **Weekly winner** and **Track master** badges. A board pays only with at least 3 drivers. Players use `/totw`. The public leaderboard shows it, naming only players with a public page. See [Track of the week](#track-of-the-week).
 - **Public player pages** (off by default): one page per player, only after they type `/profile on`. The optional **public leaderboard page** lists only players who have a page. Pages are shown in the visitor's language. Like the status page, they open from outside your home network only when internet access to the dashboard is on.
 
 ### Privacy
@@ -745,6 +883,8 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **Mod pack lists:** once a day the dashboard downloads the newest ready-made pack lists, a public file, from the EasyServer website (GitHub Pages). GitHub sees your IP address and the EasyServer version, as for update checks; nothing about your server or players is sent. Turn it off in **Settings → Get new mod pack lists**.
 - **Event sign-up:** the start post in Discord never puts a BeamMP name next to a Discord mention, so the channel can't tell which Discord account belongs to which player. The link from `/event link` is kept on your computer; `/unlink` in Discord undoes it. Who clicked **Interested** in Discord is only kept in memory, never on disk. Viewers see only how many signed up.
 - **Public player pages** never show addresses, Discord names, bans, reports, notes or chat, only what's listed under [Let players get a public page](#games-for-your-players).
+- **Discord role rewards:** the dashboard keeps a list of which role it gave to which Discord account (account numbers and BeamMP names) on this computer only. Discord's audit log shows each change as "BeamMP EasyServer role reward: ...".
+- **Alert links:** while Hide my IP or the tunnel is on, the dashboard links in alerts use your home network address (so they open only at home), and the player-page links players get don't hold your home IP.
 
 ---
 
@@ -767,12 +907,13 @@ To turn on VirusTotal, make a free account at [virustotal.com](https://www.virus
 
 ## 🔐 Your keys are encrypted
 
-Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token**, your **ntfy topics** and the **mod page password** are never stored in plain text, and never in `ServerConfig.toml`.
+Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token**, your **ntfy topics** and your **dashboard password** are never stored in plain text, and never in `ServerConfig.toml`. They are encrypted, not hashed, so the dashboard password can be shown again (`beammp dashboard` on Linux).
 
-- **Windows:** encrypted with Windows' own DPAPI, tied to your Windows account. The file is useless on any other PC or account.
+- **Windows:** encrypted with Windows' own DPAPI, tied to your Windows account. The file is useless on any other PC or account, but programs running under your Windows account can unlock it.
 - **Linux:** AES-256 encrypted (`/var/lib/beammp-easyserver/secrets.enc`). The unlock key is a separate root-only file in `/etc/beammp-easyserver`.
-- When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up.
+- When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up (if the window is closed during those seconds, at the next start).
 - The server and the mod page run as a separate, unprivileged `beammp` user on Linux, which can't read the keys.
+- The **playit.gg secret key** (Join without port forwarding) is never exported, backed up or shown again. Windows: encrypted with DPAPI like the other keys; while the tunnel runs, playit.gg's program reads a copy in the dashboard's data folder, which is deleted when it stops. Linux and Mac: a root-only file in `/etc/beammp-easyserver/tunnel`, which only the locked-down tunnel account gets when it starts.
 - Except in the Docker version: see [Docker and Pterodactyl](#docker-and-pterodactyl).
 
 So you can share or back up your server folder and `ServerConfig.toml` without leaking your keys. Change them with `sudo beammp key` / `sudo beammp virustotal` (Linux) or by running the installer again (Windows).
@@ -793,10 +934,11 @@ Suggestions are welcome; open an issue.
 - Keys are encrypted at rest (AES-256 on Linux, DPAPI on Windows) and only decrypted in memory.
 - The dashboard uses only Python's standard library: no third-party packages to keep updated.
 - Root (and the installer) never opens files inside the server folder by name: they are read and written as the `beammp` user, so a hacked game server or a bad Lua plugin can't use links to reach system files.
-- Dashboard login: wrong passwords lock an address for 15 minutes (IPv6 counts per /64), plus a limit for the whole network and for the internet. With two-step login on, a failed login never tells whether the password part was right.
-- Remembered devices ("Stay logged in"): only a SHA-256 fingerprint of each device token is stored, in a signed file; a token stops working 30 days after its last use (90 days at most), on logout, on a password change and when its account is deleted. Extra accounts' devices only work from the home network.
-- The dashboard only answers when it is opened by its IP address or a local name (`mypc`, `mypc.local`, `*.lan`, `*.fritz.box` ...), which blocks "DNS rebinding" tricks from other websites. The first password can only be set from the server computer itself via `http://localhost:30815`.
-- Imports are checked like normal uploads: zip bombs are skipped, settings are validated, and an import can never send your saved email password to a different mail server. Changing the mail server in Settings also needs the password typed again.
+- Dashboard login: 5 wrong passwords lock an address for 15 minutes (IPv6 counts per /64), plus a limit for the whole network, for the internet and for the server computer itself (all its local addresses together). Logins are checked one at a time and every answer takes the same short time. With two-step login on, a failed login never tells whether the password part was right, and a used code can't be used again. Other websites can't send logins to your dashboard.
+- Remembered devices ("Stay logged in"): only a SHA-256 fingerprint of each device token is stored, in a signed file; a token stops working 30 days after its last use (90 days at most), on logout, on a password change (also with the reset-login tools), when two-step login is turned on or off and when its account is deleted. Extra accounts' devices only work from the home network.
+- The dashboard only answers when it is opened by its IP address or a local name (`mypc`, `mypc.local`, `*.lan`, `*.home.arpa` ...), which blocks "DNS rebinding" tricks from other websites. Names that anyone can buy on the internet don't count as local, so a name like `mypc.fritz.box` doesn't work: use the address or the plain name. The first password can only be set from the server computer itself via `http://localhost:30815`.
+- Imports are checked like normal uploads: zip bombs are skipped, settings are validated, and an import takes only what an export holds. Your AuthKey and resource folder always stay yours, and alert and email settings come from the file only when you tick that box. An uploaded import file is deleted when the import ends. Changing the mail server in Settings also needs the password typed again.
+- Only the owner sees or changes an AuthKey on the Config page, and keys that the server or a plugin writes into its log are hidden in the log viewer and the diagnostic report.
 - Windows: the install folder is locked down so only you, administrators and SYSTEM can change it (folders in `C:\` can otherwise be changed by every user of the PC).
 - **Security alerts (on by default):** password guessing, websites probing the dashboard ("DNS rebinding"), mods that fail the virus check, tampered server files (planted links), zip bombs in imports and connection floods raise an alert. It goes to every channel you set up (dashboard banner, Discord, email - even if their normal switch is off, plus pop-ups on devices where you allowed them) and repeats every 15 minutes until you click **Got it - stop alerts** (or the link / pop-up in the message). Both can be turned off under Settings -> Security alerts.
 - On your home network the dashboard uses plain HTTP unless you turn on HTTPS in Settings - turn it on if other people share your Wi-Fi.

@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference    = 'SilentlyContinue'   # makes downloads much faster
-$EasyVersion  = '1.22.1'
+$EasyVersion  = '1.23.0'
 $DefaultDir   = 'C:\BeamMP-Server'
 $StateFile    = Join-Path $env:ProgramData 'BeamMP-EasyServer\install-dir.txt'
 $ServerUrl    = 'https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe'
@@ -93,6 +93,21 @@ function Stop-OwnServer($dir) {
         if (-not $p) { try { $p = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction Stop).ExecutablePath } catch { } }
         $p -and ($p -ieq $exe)
     } | Stop-Process -Force
+}
+
+# "Join without port forwarding": the playit.gg program the dashboard started (EasyServer\data\tunnel\playit-<version>.exe).
+# Matched by its exact folder and name, never by process name alone, so another copy of playit on this PC is left alone.
+function Stop-Tunnel($dir) {
+    $tdir = [IO.Path]::GetFullPath((Join-Path $dir 'EasyServer\data\tunnel')).TrimEnd('\')
+    # Windows reports a program by its real path: with the folder reached through a junction or a folder
+    # link (moved to another drive), its real path has to match too
+    $real = ''
+    try { Initialize-EsFs; $real = [EsFs]::RealPath($tdir).TrimEnd('\') } catch { }
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'playit-%'" -ErrorAction SilentlyContinue | Where-Object {
+        $p = $_.ExecutablePath
+        $p -and (((Split-Path -Parent $p) -ieq $tdir) -or ($real -and (Split-Path -Parent $p) -ieq $real)) -and
+            ((Split-Path -Leaf $p) -match '^playit-[0-9.]+\.exe$')
+    } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
 function Download-Server($dir) {
@@ -243,6 +258,24 @@ public static class EsFs
         if (n >= b.Capacity) { b = new StringBuilder((int)n + 2); n = GetFinalPathNameByHandleW(h, b, (uint)b.Capacity, 2); }
         if (n == 0 || n >= b.Capacity) throw Last();
         return b.ToString();
+    }
+
+    // The real path of a folder or file, with every junction and link on the way followed ("" when it
+    // can't be opened). Windows reports a running program by this path.
+    public static string RealPath(string path)
+    {
+        string p = path.StartsWith(@"\\?\") ? path : (path.StartsWith(@"\\") ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path);
+        using (SafeFileHandle h = CreateFileW(p, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+        {
+            if (h.IsInvalid) return "";
+            StringBuilder b = new StringBuilder(600);
+            uint n = GetFinalPathNameByHandleW(h, b, (uint)b.Capacity, 0);
+            if (n >= b.Capacity) { b = new StringBuilder((int)n + 2); n = GetFinalPathNameByHandleW(h, b, (uint)b.Capacity, 0); }
+            if (n == 0 || n >= b.Capacity) return "";
+            string r = b.ToString();
+            if (r.StartsWith(@"\\?\UNC\")) return @"\\" + r.Substring(8);
+            return r.StartsWith(@"\\?\") ? r.Substring(4) : r;
+        }
     }
 
     // Opens "name" inside an opened folder, and makes sure that what was opened really sits in
@@ -821,6 +854,9 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     # the ready-made mod packs (Mods page)
     $packs = Join-Path $src 'modpacks.json'
     if (Test-Path $packs) { Copy-Item -Force $packs (Join-Path $dst 'modpacks.json') }
+    # the server styles (Config page)
+    $styles = Join-Path $src 'styles.json'
+    if (Test-Path $styles) { Copy-Item -Force $styles (Join-Path $dst 'styles.json') }
     # player statistics plugin, runs inside the BeamMP server
     $plug = Join-Path $dir 'Resources\Server\EasyServerStats'
     New-Item -ItemType Directory -Force -Path $plug | Out-Null
@@ -880,6 +916,9 @@ if ($Uninstall) {
     Step 'Removing BeamMP EasyServer'
     Stop-OwnServer $dir
     Stop-Dashboard
+    Stop-Tunnel $dir
+    # the playit.gg program and the key file it was started with go even when the server folder stays
+    Remove-EsTree (Join-Path $dir 'EasyServer\data\tunnel')
     Unregister-ScheduledTask -TaskName $DashTask -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $GuardTask -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Firewall; Ok 'Firewall rules removed'
@@ -901,15 +940,25 @@ if ($ResetLogin) {
     Step 'Resetting the dashboard login'
     Set-EsSecret $dir 'TOTP_SECRET' ''
     Set-EsSecret $dir 'MODS_PASSWORD' ''
-    $j = Join-Path $dir 'EasyServer\data\dashboard.json'
-    if (Test-Path $j) {
-        $d = Get-Content $j -Raw | ConvertFrom-Json
-        $d.remote_enabled = $false
-        [IO.File]::WriteAllText($j, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
-    }
+    # the dashboard stops first: while it runs it writes dashboard.json again from its memory, and could put
+    # back what is switched off below
     Stop-Dashboard
-    Start-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue
-    Ok 'Password and two-step login removed, internet access turned off'
+    Stop-Tunnel $dir
+    $j = Join-Path $dir 'EasyServer\data\dashboard.json'
+    try {
+        if (Test-Path $j) {
+            $d = Get-Content $j -Raw | ConvertFrom-Json
+            $d.remote_enabled = $false
+            # while "Join without port forwarding" is on, this computer's own browser isn't trusted to make the new
+            # password (the tunnel arrives from 127.0.0.1 too): switch it off, or nobody could log in again
+            if ($d.PSObject.Properties['tunnel_on']) { $d.tunnel_on = $false }
+            [IO.File]::WriteAllText($j, ($d | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+        }
+    } finally {
+        # whatever happened above, the dashboard comes back
+        Start-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue
+    }
+    Ok 'Password and two-step login removed, internet access and "Join without port forwarding" turned off'
     Write-Host '  Open http://localhost:30815 on THIS computer to create a new password.'
     Start-Sleep -Seconds 2
     Start-Process 'http://localhost:30815/'

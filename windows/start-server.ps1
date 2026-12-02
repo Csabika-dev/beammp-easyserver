@@ -22,9 +22,29 @@ if ($Server -eq 'main') {
 $Exe = Join-Path $Base 'BeamMP-Server.exe'
 $Cfg = Join-Path $Dir 'ServerConfig.toml'
 $Host.UI.RawUI.WindowTitle = "BeamMP Server ($Server)"
+# The temporary config with the key lives in your private AppData folder (see below)
+$runDir = Join-Path $env:LOCALAPPDATA 'BeamMP-EasyServer'
+$runCfg = Join-Path $runDir $RunName
 
-if (-not (Test-Path $Exe)) { Write-Host "BeamMP-Server.exe not found in $Base" -ForegroundColor Red; Read-Host 'Press Enter'; exit 1 }
-if (-not (Test-Path $Cfg)) { Write-Host "No server in $Dir" -ForegroundColor Red; Start-Sleep 4; exit 1 }
+# Removes the AuthKey from a temporary config (does nothing when there is none).
+# Any value goes, however it is written ("..", '..' or bare); only an empty one is left alone.
+function Clear-EsRunKey([string]$Path) {
+    for ($i = 0; $i -lt 10; $i++) {
+        try {
+            if (-not (Test-Path -LiteralPath $Path)) { return }
+            $t = [IO.File]::ReadAllText($Path)
+            $w = [regex]::Replace($t, '(?m)^(\s*AuthKey\s*=)(?!\s*(?:""|'''')?\s*(?:#.*)?$).*$', '$1 "" # wiped by BeamMP EasyServer - key is kept encrypted')
+            if ($w -cne $t) { [IO.File]::WriteAllText($Path, $w, (New-Object Text.UTF8Encoding $false)) }
+            return
+        } catch { Start-Sleep -Milliseconds 500 }
+    }
+}
+
+if (-not (Test-Path $Exe)) {
+    Clear-EsRunKey $runCfg   # a key left behind by an earlier start that crashed
+    Write-Host "BeamMP-Server.exe not found in $Base" -ForegroundColor Red; Read-Host 'Press Enter'; exit 1
+}
+if (-not (Test-Path $Cfg)) { Clear-EsRunKey $runCfg; Write-Host "No server in $Dir" -ForegroundColor Red; Start-Sleep 4; exit 1 }
 # already running? (each server runs with its own temporary config file, see below)
 $running = Get-CimInstance Win32_Process -Filter "Name='BeamMP-Server.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -and $_.CommandLine.Contains($RunName) }
@@ -33,7 +53,6 @@ if ($running) {
 }
 # Another copy of this script still getting the same server ready (the mod check can
 # take a minute)? It leaves its process id in starting.<server> until the server runs.
-$runDir = Join-Path $env:LOCALAPPDATA 'BeamMP-EasyServer'
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $mark = Join-Path $runDir "starting.$Server"
 $other = 0
@@ -45,6 +64,8 @@ if ($other -and $other -ne $PID) {
     }
 }
 [IO.File]::WriteAllText($mark, "$PID")
+# A key left behind by an earlier start that crashed (or whose window was closed too early)
+Clear-EsRunKey $runCfg
 
 Write-Host 'Checking mods for viruses...' -ForegroundColor Cyan
 try {
@@ -54,7 +75,6 @@ try {
 } catch { Write-Host "  Mod check failed: $($_.Exception.Message)" -ForegroundColor Yellow }
 
 # Temporary config with the key, in your private AppData folder
-$runCfg = Join-Path $runDir $RunName
 $txt = [IO.File]::ReadAllText($Cfg)
 $key = Get-EsSecret $Base $KeyName
 if ($null -eq $key) {
@@ -64,30 +84,32 @@ if ($null -eq $key) {
 }
 $hasKey = $key -match '^[A-Za-z0-9-]+$'
 if ($hasKey) { $txt = [regex]::Replace($txt, '(?m)^(\s*AuthKey\s*=).*$', ('$1 "' + $key + '"')) }
-[IO.File]::WriteAllText($runCfg, $txt, (New-Object Text.UTF8Encoding $false))
 $key = $null
-$before = (Get-Item $runCfg).LastWriteTimeUtc
+$p = $null
+# Whatever happens from here (the server can't be started, Ctrl+C during the wait),
+# the key is wiped from the file again. Only closing the window or killing PowerShell
+# skips this; then the next start wipes it (above).
+try {
+    [IO.File]::WriteAllText($runCfg, $txt, (New-Object Text.UTF8Encoding $false))
+    $txt = $null
+    $before = (Get-Item $runCfg).LastWriteTimeUtc
 
-Write-Host 'Starting the BeamMP server... (close this window or press Ctrl+C to stop it)' -ForegroundColor Cyan
-$p = Start-Process -FilePath $Exe -ArgumentList ('--config="' + $runCfg + '"') -WorkingDirectory $Dir -NoNewWindow -PassThru
-Remove-Item $mark -Force -ErrorAction SilentlyContinue
+    Write-Host 'Starting the BeamMP server... (close this window or press Ctrl+C to stop it)' -ForegroundColor Cyan
+    $p = Start-Process -FilePath $Exe -ArgumentList ('--config="' + $runCfg + '"') -WorkingDirectory $Dir -NoNewWindow -PassThru
+    Remove-Item $mark -Force -ErrorAction SilentlyContinue
 
-# The server reads (and rewrites) its config once at startup. Wait for that,
-# then remove the key from the file - the server keeps it in memory only.
-if ($hasKey) {
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
-        Start-Sleep -Milliseconds 500
-        if ((Get-Item $runCfg).LastWriteTimeUtc -ne $before) { Start-Sleep -Seconds 1; break }
+    # The server reads (and rewrites) its config once at startup. Wait for that,
+    # then remove the key from the file - the server keeps it in memory only.
+    if ($hasKey) {
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
+            Start-Sleep -Milliseconds 500
+            if ((Get-Item $runCfg).LastWriteTimeUtc -ne $before) { Start-Sleep -Seconds 1; break }
+        }
     }
-    for ($i = 0; $i -lt 10; $i++) {
-        try {
-            $t = [IO.File]::ReadAllText($runCfg)
-            $t = [regex]::Replace($t, '(?m)^(\s*AuthKey\s*=).*$', '$1 "" # wiped by BeamMP EasyServer - key is kept encrypted')
-            [IO.File]::WriteAllText($runCfg, $t, (New-Object Text.UTF8Encoding $false))
-            break
-        } catch { Start-Sleep -Milliseconds 500 }
-    }
+} finally {
+    if ($hasKey) { Clear-EsRunKey $runCfg }
+    if (-not $p) { Remove-Item $mark -Force -ErrorAction SilentlyContinue }
 }
 $p.WaitForExit()
 Write-Host ''

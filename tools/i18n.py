@@ -13,6 +13,7 @@ code = open(os.path.join(UI, "src", "legacy.js"), encoding="utf-8").read()     #
 jsx = "\n".join(open(os.path.join(UI, "src", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(UI, "src"))) if f.endswith(".jsx"))   # the React part
 html_head = open(os.path.join(UI, "head.html"), encoding="utf-8").read()
 M = "\x00"
+NL = "\x01"   # a \n line break inside a template string
 templates, strings = [], []   # (text with M for ${}) ; (literal, plus_before, plus_after)
 
 def skip_ws_back(i):
@@ -71,7 +72,7 @@ def parse_template(i):
     buf = []
     while True:
         c = code[i]
-        if c == "\\": buf.append(code[i+1]); i += 2; continue
+        if c == "\\": buf.append(NL if code[i+1] == "n" else code[i+1]); i += 2; continue   # \n: a line break in a pop-up
         if c == "`": templates.append("".join(buf)); return i + 1
         if c == "$" and code[i+1] == "{":
             buf.append(M); i = parse(i + 2, stop_brace=True); continue
@@ -114,6 +115,10 @@ def html_text(h, where):
         add(p, where)
 
 for t in templates:
+    if NL in t:   # a pop-up (confirm, alert): the page translates each line on its own
+        for piece in t.split(NL):
+            add(piece, "tpl")
+        continue
     if "<" in t or ">" in t:
         html_text(t, "tpl")
     else:

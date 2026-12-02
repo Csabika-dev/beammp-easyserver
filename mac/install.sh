@@ -15,7 +15,7 @@
 # =============================================================================
 set -euo pipefail
 
-EASY_VERSION="1.22.1"
+EASY_VERSION="1.23.0"
 BRANCH="stable"          # the stable branch sets this to "stable"
 REPO_RAW="https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/$BRANCH"
 VM="easyserver"

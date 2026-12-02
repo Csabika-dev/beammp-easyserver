@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Ip } from "./pages.jsx";
 import { $, S, val, chk, Toggle, useLoad, PageWait } from "./ui.jsx";
-import { Supporter, Phone, DiscordBot, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
+import { Supporter, Phone, DiscordBot, DiscordRewards, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
 import { Power } from "./power.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
@@ -108,9 +108,11 @@ function Relay({ s, reloadPage }) {
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--good-ink)" }}>✓ Much less chance of DDoS</b><div className="small muted">Your home address stays hidden. Attacks hit the relay, which is built to take them - not your home.</div></div>
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--warn-ink)" }}>✕ Higher latency (more lag)</b><div className="small muted">Every packet makes a detour through the relay: usually +10-40 ms with a relay in your country, more if it's far away. Pick one close to you and your players.</div></div>
     </div>
+    {s.tunnel_active && <div className="banner info" style={{ margin: "10px 0" }}><span className="small">The tunnel is on (Health page → Join without port forwarding). For servers with a tunnel address it takes over from the relay settings here.</span></div>}
     <Toggle id="relay_enabled" on={s.relay_enabled} title="Hide my IP - players join through a relay">Off by default. You need a relay first (see below)</Toggle>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>How do I get a relay?</b></summary><ul className="small">
-      <li><b>playit.gg</b>{` - easiest: install their app on this computer and make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814}. BeamMP needs TCP and UDP, which needs playit Premium.`}</li>
+      <li><b>playit.gg</b> - easiest: Health → Join without port forwarding sets it up for you. You don't need a relay here then.</li>
+      <li><b>playit.gg's own app</b>{` - already run it on this computer yourself? Make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814} and put its address here. BeamMP needs TCP and UDP, which needs playit Premium. Tunnel the game port only - never the dashboard's port.`}</li>
       <li><b>A VPN with port forwarding</b> (for example Proton VPN or PIA - many big VPNs don't offer it). The forwarded port can change when the VPN reconnects.</li>
       <li><b>Your own VPS</b> (about €4/month) with WireGuard - most work to set up, but you control it and the address never changes.</li>
       <li>Step-by-step: <a href="https://github.com/Csabika-dev/beammp-easyserver/blob/main/PROTECT-YOUR-IP.md" {...NEW_TAB}>PROTECT-YOUR-IP guide</a></li></ul></details>
@@ -142,7 +144,7 @@ function ExportImport() {
     if (!confirm("Import " + f.name + "? Your current server config and game records (events, credits, lap times) will be replaced by the ones in the file (mods in the file are added and virus-checked).")) return;
     setRes({ busy: true });
     const { CSRF, SERVER } = S();
-    const r = await fetch("/api/import", { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
+    const r = await fetch("/api/import" + (chk("imp_alerts") ? "?alerts=1" : ""), { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
     let j = {}; try { j = await r.json(); } catch (x) {}
     setRes(r.ok ? { ok: j } : { err: j });
   };
@@ -150,6 +152,7 @@ function ExportImport() {
     <p className="small muted">Export your server settings (and optionally all mods) into one file, then import it on another server. Keys and passwords are never exported.</p>
     <div className="row"><a className="btn" href={"/api/export?srv=" + srv} download>Export settings</a><a className="btn" href={"/api/export?mods=1&srv=" + srv} download>Export settings + mods</a>
       <span className="spacer" /><button className="btn" onClick={() => file.current.click()}>Import…</button><input ref={file} type="file" accept=".zip" hidden onChange={pick} /></div>
+    <label className="toggle"><input type="checkbox" id="imp_alerts" /><span><b>{"Also take the alert and email settings from the file"}</b><small>{"Off: your own notification and email settings stay. Only tick it for a file you made yourself."}</small></span></label>
     <div>{res && (res.busy ? <p className="muted">Importing…</p>
       : res.err ? <><div className="banner bad">{res.err.error || "Import failed"}</div>{(res.err.issues || []).map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">!</span><span>{i.message}</span></div>)}</>
         : <div className="banner info"><span>{`✓ Imported. ${res.ok.report.mods_added.length} mod(s) added${res.ok.report.mods_blocked.length ? ", " + res.ok.report.mods_blocked.length + " blocked by the virus check" : ""}. ${res.ok.note}`}</span></div>)}</div>
@@ -238,6 +241,7 @@ export function Settings({ reload }) {
 
     <Phone />
     {lv >= 1 && <DiscordBot />}
+    {lv >= 1 && owner && <DiscordRewards />}
     {lv >= 1 && <Integrations />}
     {lv >= 2 && owner && <StatusPage />}
     {lv >= 1 && !SESSION.container && <Power />}

@@ -35,6 +35,12 @@ import dashboard as D  # noqa: E402
 FAKE_SECRETS = {}
 
 
+def stored_key(name):
+    """The AuthKey that is really stored under this name. On Linux the dashboard itself only knows "(set)": the
+    value goes to the root helper (here: fake_control) and never comes back."""
+    return D.APP.secrets.get(name) if D.IS_WIN else FAKE_SECRETS.get(name)
+
+
 def fake_control(action, timeout=240, **kw):
     """Stands in for linux/control.py (the root helper)."""
     if action == "set-secret":
@@ -189,3 +195,12 @@ def routes():
             if name.startswith(m + "_"):
                 out.append((m.upper(), "/api/" + name[len(m) + 1:].replace("_", "/")))
     return out
+
+
+def pool_code(code, sid="main"):
+    """Puts a /link code in that server's pool, as the dashboard does (1.23: only pool codes are taken)."""
+    assert D.DLINK_CODE.fullmatch(code), "%s is no code the dashboard makes (no I, O, 0 or 1)" % code
+    with D.LINKPOOL_LOCK:
+        st = D.linkpool_state()
+        st.setdefault(sid, {})[code] = 0
+        D.write_json(D.LINKPOOL_FILE, st)

@@ -509,10 +509,15 @@ assert(code, "an unchecked player wasn't asked for the code: " .. to(2))
 eq(read("champ.tsv"), "", "signed up before the check")
 esOnChat(2, "Bob", "/champ leave")
 eq(read("champ.tsv"), "")
+-- 1.23.0: the check comes first for every command, the standings too
 chats = {}
 esOnChat(2, "Bob", "/champ")
-assert(to(2):find("no rounds played yet", 1, true), "the standings aren't behind the check: " .. to(2))
+assert(to(2):find("/verify " .. code, 1, true), "the standings came before the check: " .. to(2))
+assert(not to(2):find("no rounds played yet", 1, true), "the standings came before the check: " .. to(2))
 esOnChat(2, "Bob", "/verify " .. code)
+chats = {}
+esOnChat(2, "Bob", "/champ")
+assert(to(2):find("no rounds played yet", 1, true), "no standings after the check: " .. to(2))
 esOnChat(2, "Bob", "/champ join")
 eq(read("champ.tsv"), "#rounds\t0\n#id\tabcdef0123\nBob\t0\t0\t0\t0\n", "signed up after the check")
 -- ... not as a guest (the flag from the login), whatever the spelling of the command ...
@@ -1147,10 +1152,11 @@ class PluginSource(unittest.TestCase):
 
     def test_every_position_reader_checks_the_numbers(self):
         # no reader may index the raw packet itself: pos and vel go through vec3(), the clock through carClock()
-        self.assertEqual(self.src.count("MP.GetPositionRaw"), 5, "a new reader of positions: check it and add it here")
+        # 1.23.0: + G.job.cars (delivery jobs), which reads pos through vec3() and the clock through carClock()
+        self.assertEqual(self.src.count("MP.GetPositionRaw"), 6, "a new reader of positions: check it and add it here")
         self.assertNotRegex(self.src, r"raw\.vel\[")
         self.assertNotRegex(self.src, r"tonumber\(raw\.tim\)")
-        self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 4)
+        self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 5)
 
     def test_no_new_local_in_the_main_chunk(self):
         # Lua allows 200 local variables in one function, and the file's main part has 196 (luac -l -p main.lua).

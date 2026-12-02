@@ -427,7 +427,7 @@ function Overview({ reload }) {
     <Checklist />
     <News />
     <div className="grid g4">
-      <div className="card stat"><div className="label">Players online</div><div className="value">{online.length}<span className="muted small"> / {d.max_players ?? "?"}</span></div><div className="note">{online.length ? online.slice(0, 3).join(", ") + (online.length > 3 ? "…" : "") : "Nobody right now"}</div></div>
+      <div className="card stat"><div className="label">Players online</div><div className="value">{online.length}<span className="muted small"> / {d.max_players ?? "?"}</span>{d.reserved ? <span className="muted small">{` +${d.reserved} reserved`}</span> : null}</div><div className="note">{online.length ? online.slice(0, 3).join(", ") + (online.length > 3 ? "…" : "") : "Nobody right now"}</div></div>
       <div className="card stat"><div className="label">Uptime</div><div className="value">{s.state === "running" ? L.fmtDur(s.uptime) : "-"}</div><div className="note">{s.restarts ? s.restarts + " automatic restart(s)" : "No crashes"}</div></div>
       <div className="card stat"><div className="label">Mods</div><div className="value">{d.mods}</div><div className="note">{d.quarantined ? d.quarantined + " blocked" : "All virus-checked"}</div></div>
       <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "?"}</div><div className="note">{d.update_available ? "Update available" : d.update_checked === false ? "Not checked yet" : "Up to date"}</div></div>

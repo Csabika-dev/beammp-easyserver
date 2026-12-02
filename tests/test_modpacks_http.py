@@ -1190,8 +1190,8 @@ class WebLists(unittest.TestCase):
         self.assertTrue(os.path.exists(self.web))
         self.assertIn("next", D.APP.state["packs_web"])
 
-    def test_an_imported_file_that_turns_the_switch_off_deletes_the_copy_too(self):
-        # (review) an export file's settings go through clean_settings, which knows "packs_web"
+    def test_an_imported_file_never_turns_the_switch(self):
+        # 1.23 (security test): an import only sets what an export holds - an export never has "packs_web"
         path = D.INSTANCES["main"].CONFIG
         with open(path, "rb") as f:
             raw = f.read()
@@ -1208,9 +1208,8 @@ class WebLists(unittest.TestCase):
             st, j, _ = self.owner.call("/api/import", method="PUT", raw=buf.getvalue(),
                                        headers={"Content-Type": "application/zip"})
         self.assertEqual(st, 200, j)
-        self.assertFalse(D.APP.settings.get("packs_web"))
-        self.assertFalse(os.path.exists(self.web))
-        self.assertEqual(D.APP.state["packs_web"], {"t": 1700000000, "why": "new"})
+        self.assertTrue(D.APP.settings.get("packs_web"))
+        self.assertTrue(os.path.exists(self.web))
 
     def test_who_may_change_the_switch(self):
         admin = self.user("pwadmin", "admin")

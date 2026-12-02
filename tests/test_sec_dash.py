@@ -504,16 +504,28 @@ class HomeNetworkProbe(unittest.TestCase):
         self.addCleanup(lambda: D.APP.settings.update(before))
         D.APP.settings.update({"smtp_host": "", "smtp_port": 587, "smtp_lan": None, "relay_host": "", "relay_lan": None,
                                "smtp_to": "me@example.com"})
-        p = mock.patch.object(D, "public_host", lambda h: not re.match(r"(192\.168\.|127\.|10\.|localhost|rebind)", str(h)))
+        # (1.23: public_host asks public_addr, and connections go to the address it gave - one stand-in for both)
+        p = mock.patch.object(D, "public_addr", lambda h: None if re.match(r"(192\.168\.|127\.|10\.|localhost|rebind)", str(h))
+                              else "203.0.113.9")
         p.start()
         self.addCleanup(p.stop)
 
     def smtp(self):
         made = []
+        self.pins = pins = []
 
         class Smtp:
-            def __init__(self, host, port, **kw):
+            _pin = None
+
+            def __init__(self, **kw):
+                pass
+
+            def connect(self, host, port):
                 made.append((host, port))
+                pins.append(self._pin)
+
+            def close(self):
+                pass
 
             def __enter__(self):
                 return self
@@ -526,7 +538,7 @@ class HomeNetworkProbe(unittest.TestCase):
 
             def starttls(self, **kw):
                 pass
-        return made, mock.patch.object(D.smtplib, "SMTP", Smtp)
+        return made, mock.patch.object(D, "_PinnedSMTP", Smtp)
 
     def test_admin_cannot_point_the_mail_server_into_the_home_network(self):
         made, p = self.smtp()
@@ -541,6 +553,7 @@ class HomeNetworkProbe(unittest.TestCase):
             self.assertEqual(D.APP.settings.get("smtp_lan"), "")
             self.assertEqual(self.a.call("/api/notifications/test", {"channel": "email"})[0], 200)
         self.assertEqual(made, [("smtp.example.com", 587)])
+        self.assertEqual(self.pins, ["203.0.113.9"], "the connection goes to the address that was checked")
 
     def test_owner_can_and_only_that_address_and_port_is_used(self):
         made, p = self.smtp()
@@ -587,7 +600,7 @@ class HomeNetworkProbe(unittest.TestCase):
             self.assertEqual(D.APP.settings.get("relay_host"), "")
             self.assertEqual(self.a.call("/api/settings", {"relay_host": "name.playit.gg"})[0], 200)
             self.assertEqual(self.a.call("/api/relay-check")[0], 200)
-            self.assertTrue(opened and all(h == "name.playit.gg" for h, _ in opened))
+            self.assertTrue(opened and all(h == "203.0.113.9" for h, _ in opened), opened)    # the checked address
             del opened[:]
             self.assertEqual(self.o.call("/api/settings", {"relay_host": "192.168.1.1"})[0], 200)   # the owner may
             st, r, _ = self.a.call("/api/relay-check")
@@ -614,13 +627,13 @@ class HomeNetworkProbe(unittest.TestCase):
         self.assertNotIn("relay_lan", D.clean_settings({"relay_lan": "192.168.1.1", "relay_host": "name.playit.gg"}))
         D.APP.settings.update({"relay_lan": None})                                  # saved before this check existed
         self.assertTrue(D.relay_reach_ok("192.168.1.7"))
-        # every connection to the relay address is behind one of the two checks
+        # every connection to the relay address goes to the address one of the two checks gave (never a new lookup)
         src = inspect.getsource(D)
-        for m in re.finditer(r"^ +ok = .*tcp_open\((?:rhost|host), .*$", src, re.M):
-            before = src[max(0, m.start() - 900):m.end()]
-            self.assertTrue("relay_reach_ok(rhost) and tcp_open(rhost" in m.group() or "public_host(APP.settings.get(\"relay_host\"))" in before,
-                            m.group())
-        self.assertEqual(len(re.findall(r"relay_reach_ok\(rhost\) and tcp_open\(rhost", src)), 2)
+        self.assertEqual(re.findall(r"tcp_open\(rhost, .*", src), [])
+        self.assertEqual(len(re.findall(r"rip = relay_reach_ok\(rhost\)\n +ok = bool\(rip\) and tcp_open\(rip, ", src)), 2)
+        check = inspect.getsource(D.Handler.get_relay_check)
+        self.assertIn("ip = public_addr(host)", check)
+        self.assertNotIn("tcp_open(host", check)
 
     def test_network_check_does_not_connect_to_a_relay_it_may_not_test(self):
         opened = []

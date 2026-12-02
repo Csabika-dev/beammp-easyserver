@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { useApi } from "./pages.jsx";
 import { CardWait, Empty, Head, PageWait, Toggle, Warn, chk, useLoad } from "./ui.jsx";
-import { CarClasses, LapTimes, ProfileHost, Who, chalTitle, LOOK_NAMES, lookName } from "./extras.jsx";
+import { CarClasses, ClassName, LapTimes, ProfileHost, Who, chalTitle, LOOK_NAMES, lookName } from "./extras.jsx";
 import { canModerate } from "./players.jsx";
 import { BMP_COLORS } from "./config.jsx";
 import { Modal } from "./mods.jsx";
@@ -35,6 +35,9 @@ function Marker({ c, u, x, y }) {
   if (c.role === "robber") return <path d={`M${x} ${y - r * 1.25}L${x + r * 1.15} ${y + r * 0.9}L${x - r * 1.15} ${y + r * 0.9}Z`} fill={col} stroke="var(--surface)" strokeWidth={2 * u} />;
   return <circle cx={x} cy={y} r={r} fill={col} stroke="var(--surface)" strokeWidth={2 * u} />;
 }
+
+// a delivery place: a map pin with its point at (x, y)
+const PlacePin = ({ u, x, y }) => <path d={`M${x} ${y}l${-4.5 * u} ${-7 * u}a${5.4 * u} ${5.4 * u} 0 1 1 ${9 * u} 0z`} fill="var(--serious)" stroke="var(--surface)" strokeWidth={1.5 * u} />;
 
 function LiveMap() {
   const [d, setD] = useState(null), [err, setErr] = useState(""), [hover, setHover] = useState(null), [fitKey, setFit] = useState(0);
@@ -78,6 +81,8 @@ function LiveMap() {
   const pts = [];
   d.tracks.forEach(t => t.pts.forEach(p => pts.push(p)));
   d.traps.forEach(t => pts.push([t.x, t.y]));
+  const places = d.places || [];
+  places.forEach(p => pts.push([p.x, p.y]));
   d.cars.forEach(c => pts.push([c.x, c.y]));
   let v = view.current;
   if (pts.length) {
@@ -118,6 +123,9 @@ function LiveMap() {
           {d.traps.map(t => <g key={t.name}>
             <rect x={X(t.x) - 4 * u} y={Y(t.y) - 4 * u} width={8 * u} height={8 * u} transform={`rotate(45 ${X(t.x)} ${Y(t.y)})`} className="trap" />
             <text {...side(t.x, 8 * u)} y={Y(t.y) + 4 * u} fontSize={10 * u} className="maplabel muted">{"📸 " + t.name}</text></g>)}
+          {places.map((p, i) => <g key={"p" + i}>
+            <PlacePin u={u} x={X(p.x)} y={Y(p.y)} />
+            <text {...side(p.x, 8 * u)} y={Y(p.y) - 6 * u} fontSize={10 * u} className="maplabel muted">{p.name}</text></g>)}
           {[...trails.current.entries()].map(([n, tr]) => tr.length > 1 && <polyline key={"t" + n} points={tr.map(p => `${X(p[0])},${Y(p[1])}`).join(" ")}
             fill="none" stroke={(ROLE[(d.cars.find(c => c.n === n) || {}).role] || ROLE[""]).color} strokeOpacity=".35" strokeWidth={2.5 * u} strokeLinecap="round" />)}
           {d.cars.map(c => <g key={c.n} onMouseEnter={() => setHover(c)} onFocus={() => setHover(c)} tabIndex={0} className="carpin">
@@ -129,8 +137,9 @@ function LiveMap() {
         {hover && <div className="maptip small"><b>{hover.n}</b>{` · ${hover.v} km/h${hover.car ? " · " + hover.car : ""}${hover.role ? " · " + ROLE[hover.role].label : ""}`}</div>}
       </div>;
     })()}
-    {!empty && <div className="row small muted maplegend">{["cop", "robber", "out", "race", ""].filter(r => r === "" || d.cars.some(c => c.role === r)).map(r =>
-      <span key={r} className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Marker c={{ role: r }} u={1} x={0} y={0} /></svg>{ROLE[r].label}</span>)}</div>}
+    {(!empty || places.length > 0) && <div className="row small muted maplegend">{!empty && ["cop", "robber", "out", "race", ""].filter(r => r === "" || d.cars.some(c => c.role === r)).map(r =>
+      <span key={r} className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Marker c={{ role: r }} u={1} x={0} y={0} /></svg>{ROLE[r].label}</span>)}
+      {places.length > 0 && <span className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -11 16 16" aria-hidden="true"><PlacePin u={1} x={0} y={0} /></svg>{"Delivery place"}</span>}</div>}
     {!d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>The EasyServer plugin isn't on this server yet - run the installer again.</p>}
   </div>);
 }
@@ -515,7 +524,8 @@ function Traps({ d, canEdit, again }) {
 
 const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win: "🥇", race_5: "🏆", sheriff: "⭐", getaway: "💨", speed_demon: "📸",
   flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑",
-  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖", chal_10: "🎯", chal_50: "📅" };
+  tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖", chal_10: "🎯", chal_50: "📅",
+  totw_win: "🗓", totw_5: "🏆", courier: "📦" };
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
@@ -843,7 +853,7 @@ function Money({ canEdit }) {
       <Toggle id="mo_on" on={d.on} title="Players earn credits and unlock cars">{"Guests never earn credits and can only drive free cars."}</Toggle>
       <h3 className="ph">{"How players earn"}</h3>
       <div className="grid g3" style={{ gap: 10 }}>{MONEY_EARN.map(num)}</div>
-      <p className="small muted" style={{ margin: "8px 0 0" }}>{"Drift scores, speed traps and solo laps never pay credits, because they are easy to fake or repeat."}</p>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>{"Drift scores, speed traps and solo laps never pay credits, because they are easy to fake or repeat."}{" "}{"The one exception is the track of the week's weekly prizes, when it is on."}</p>
       <h3 className="ph">{"Daily limits"}</h3>
       <div className="grid g2" style={{ gap: 10 }}>{MONEY_CAPS.map(num)}</div>
       <p className="small muted" style={{ margin: "8px 0 0" }}>{"0 means no limit. A limit is safer - players with a modified game can fake driving."}</p>
@@ -859,6 +869,149 @@ function Money({ canEdit }) {
     <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
       <Board title="Most credits" rows={d.top.map(r => ({ name: r.name, n: r.balance.toLocaleString() }))} unit="Credits" empty="Nobody has credits yet" /></div>
     {mod && <MoneyPlayers canEdit={canEdit} changed={again} looks={{ on: d.cfg.looks, titles, used, damaged: d.damaged_looks }} />}
+  </div>);
+}
+
+/* ================================================================== track of the week */
+// The settings in totw.txt (the dashboard picks the track every Monday); the boards and the past weeks come from
+// totw.tsv and totwpast.tsv, which only the plugin writes. GET /api/totw sends everything this card shows.
+const TOTW_MAPS = [["prefer", "The map the server is on (any installed map when it has no track)"], ["current", "Only the map the server is on"],
+  ["any", "Any installed map"]];
+const TOTW_REMIND = [[0, "Never"], [30, "Every 30 minutes"], [60, "Every hour"], [120, "Every 2 hours"]];
+const TOTW_PRIZES = [["first", "Prize for 1st place"], ["second", "Prize for 2nd place"], ["third", "Prize for 3rd place"]];
+const driversText = n => n === 1 ? "1 driver" : `${n} drivers`;
+// a week key ("2026-11-30") and a unix time as a short date in the browser's language
+const totwDay = s => { const [y, m, dd] = String(s).split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
+const totwEnds = t => new Date((t - 1) * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+// a board's name: "All cars", a built-in class (translated) or an owner's own class (as written)
+const TotwBoardName = ({ b }) => b.cls === "all" ? <span>{"All cars"}</span> : <ClassName id={b.cls} name={b.name} />;
+
+// The settings: on/off, the three prizes, the fewest drivers, which maps, the reminders, Discord and the public page.
+function TotwSettings({ d, again }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = { on: chk("tw_on"), discord: chk("tw_discord"), public: chk("tw_public") };
+    for (const [k, lo, hi] of [["first", 0, 1000], ["second", 0, 1000], ["third", 0, 1000], ["min", 2, 20]]) {
+      const el = document.getElementById("tw_" + k), t = el.value.trim();
+      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(t);
+    }
+    body.maps = document.getElementById("tw_maps").value;
+    body.remind = Number(document.getElementById("tw_remind").value);
+    setBusy(true);
+    try { const r = await L.api("/api/totw", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  return (<div>
+    <Toggle id="tw_on" on={d.cfg.on} title="Pick a track of the week">{"Guests never take part."}</Toggle>
+    <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{TOTW_PRIZES.map(([k, label]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+      <input type="number" id={"tw_" + k} min={0} max={1000} inputMode="numeric" defaultValue={d.cfg[k]} /></label>)}</div>
+    <div className="grid g3" style={{ gap: 10, marginTop: 10 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Fewest drivers for prizes"}</span>
+        <input type="number" id="tw_min" min={2} max={20} inputMode="numeric" defaultValue={d.cfg.min} /></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Which maps"}</span>
+        <select id="tw_maps" defaultValue={d.cfg.maps}>{TOTW_MAPS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Remind players in the chat"}</span>
+        <select id="tw_remind" defaultValue={d.cfg.remind}>{TOTW_REMIND.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label></div>
+    <label className="toggle"><input type="checkbox" id="tw_discord" defaultChecked={!!d.cfg.discord} disabled={!d.webhook} />
+      <span><b>{"Post the start, the halfway standings and the results to Discord"}</b>{!d.webhook && <small>{"Set up the Discord channel in Settings first."}</small>}</span></label>
+    <Toggle id="tw_public" on={d.cfg.public} title="Show it on the public leaderboard">{"Only players with a public page are named."}</Toggle>
+    {d.credits ? <p className="small muted" style={{ margin: "8px 0 0" }}>{"Prizes are paid in credits, outside the daily limits."}{" "}{`At most ${d.week_max.toLocaleString()} credits a week from the track of the week.`}</p>
+      : <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so the track of the week pays nothing. Winners still get the badge."}</p>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Lap times come from the players' own games. Laps where the car's clock ran slow, or that are faster than any car, don't count - but a modified game can still fake a time."}</p>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+// One board of this week: Place / Driver / Time / Car, with "Remove" for admins.
+function TotwBoard({ b, min, remove }) {
+  return (<div className="card tight" style={{ overflowX: "auto" }}>
+    <table><thead><tr><th colSpan={remove ? 5 : 4}><TotwBoardName b={b} /><span className="muted small" style={{ fontWeight: 400 }}>{" · "}{driversText(b.drivers)}</span></th></tr>
+      <tr><th className="small muted">{"Place"}</th><th className="small muted">{"Driver"}</th><th className="small muted">{"Time"}</th><th className="small muted">{"Car"}</th>{remove && <th />}</tr></thead><tbody>
+      {b.rows.map(r => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{r.place <= 3 ? MEDAL[r.place - 1] : r.place}</td><td><Who name={r.name} /></td>
+        <td className="num mono">{r.time}</td><td className="small mono" data-notr>{r.car}</td>
+        {remove && <td className="num"><button className="btn sm ghost" aria-label={`Remove ${r.name}'s laps from this week`} onClick={() => remove(r.name)}>{"Remove"}</button></td>}</tr>)}
+      {b.drivers < min && <tr><td colSpan={remove ? 5 : 4} className="small muted">{`Prizes need at least ${min} drivers.`}</td></tr>}</tbody></table></div>);
+}
+
+function TrackOfWeek({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/totw");
+  const mod = canModerate();
+  const [busy, setBusy] = useState(false);
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on && !d.history.length) return null;     // a viewer: nothing to see while it was never used
+  const send = async (url, body, ask) => {
+    if (ask && !confirm(ask)) return;
+    setBusy(true);
+    try { const r = await L.api(url, { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const w = d.week, t = w.track;
+  const playable = d.tracks.filter(x => x.installed && x.long_enough);
+  const pickable = playable.filter(x => !x.never);
+  const startAgain = () => send("/api/totw/reset", {}, "Start the track of the week again from zero? This week's laps on this server are lost.");
+  const remove = name => send("/api/totw/remove", { name }, "Take this player's laps off this week's board? Their new laps this week won't count either.");
+  const switchMap = () => send("/api/map", { map: t.map }, "Switch the map now? The server restarts and everyone has to rejoin.");
+  const pickAgain = () => send("/api/totw/pick", { action: "again" }, "Pick another track for this week? The laps set on this week's track so far are lost.");
+  const pinNext = e => { const id = e.target.value; send("/api/totw/pick", id ? { action: "next", id } : { action: "unpin" }); };
+  const never = (x, on) => send("/api/totw/pick", { action: on ? "never" : "allow", id: x.id });
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg);
+  const noTracks = d.tracks.length === 0;
+  return (<div className="card">
+    <Head title="Track of the week" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge - one winner per car class when car classes are on. Off: nothing is picked, counted or saved."}</p>
+    {mod && d.damaged && <Warn>{"The track of the week file on this server is damaged, so the track of the week is paused."}
+      {canEdit && <>{" "}<button className="btn sm" disabled={busy} onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <Warn>{"The server can't save totw.tsv: laps set now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {mod && (d.on || canEdit) && !d.laps_on && <Warn>{"Lap times are off, so no lap can count. Switch them on in Lap times above."}</Warn>}
+    {mod && (d.on || canEdit) && noTracks && <Warn>{"There are no race tracks on this server yet. Admins make one in the game with /track new and a name."}</Warn>}
+    {mod && (d.on || canEdit) && !noTracks && !playable.length && <Warn>{"None of your tracks is on a map this server can play."}</Warn>}
+    {canEdit && <TotwSettings key={cfgKey} d={d} again={again} />}
+    {(d.on || w.started) && <>
+      <h3 className="ph">{"This week"}</h3>
+      {t ? <div>
+        <div className="row" style={{ gap: 8, alignItems: "baseline" }}><b className="mono" data-notr>{t.name}</b>
+          <span className="small muted">{t.map ? `Map: ${t.map}` : ""}{t.map && w.ends ? " · " : ""}{w.ends ? `Ends ${totwEnds(w.ends)}` : ""}</span>
+          <span className="spacer" />
+          {canEdit && d.on && w.current && <button className="btn sm" disabled={busy} onClick={pickAgain}>{"Pick another track"}</button>}</div>
+        {w.key && !w.current && <p className="small muted" style={{ margin: "4px 0 0" }}>{`Week of ${totwDay(w.key)}`}</p>}
+        {!w.map_now && t.map && <p className="small" style={{ margin: "6px 0 0" }}>{"Not the map the server is on now."}
+          {d.can_map && d.tracks.some(x => x.id === t.id && x.installed) && <>{" "}<button className="btn sm" disabled={busy} onClick={switchMap}>{"Switch to this map"}</button></>}</p>}
+        {!w.started && d.on && <p className="small muted" style={{ margin: "6px 0 0" }}>{"The game starts this week's board while the server is running."}</p>}
+        {w.started && (w.boards.length ? <div className="grid g2" style={{ gap: 12, marginTop: 10, alignItems: "start" }}>
+          {w.boards.map(b => <TotwBoard key={b.cls} b={b} min={d.cfg.min} remove={canEdit && d.on ? remove : null} />)}</div>
+          : <p className="small muted" style={{ margin: "6px 0 0" }}>{"No laps yet."}</p>)}
+      </div> : <p className="small muted" style={{ margin: 0 }}>{w.key && w.current ? "No track this week: none of your tracks is on a map this server can play." : "Nothing is picked yet. The track is picked on Monday."}</p>}</>}
+    {d.on && !noTracks && <>
+      <h3 className="ph">{"Next week"}</h3>
+      <div className="row" style={{ gap: 8 }}>
+        <span className="small">{d.next ? <b className="mono" data-notr>{d.next.name}</b> : <span className="muted">{"None of your tracks is on a map this server can play."}</span>}
+          {d.next && d.next.map && <span className="muted">{" · "}{`Map: ${d.next.map}`}</span>}</span>
+        <span className="spacer" />
+        {canEdit && <label className="small row" style={{ gap: 6 }}><span>{"Use next week"}</span>
+          <select id="tw_next" value={d.cfg.pin && pickable.some(x => x.id === d.cfg.pin) ? d.cfg.pin : ""} disabled={busy} onChange={pinNext} style={{ width: "auto", maxWidth: 220 }}>
+            <option value="">{"Picked by the server"}</option>
+            {pickable.map(x => <option key={x.id} value={x.id} data-notr>{x.name}</option>)}</select></label>}</div></>}
+    {canEdit && !noTracks && <details className="small" style={{ marginTop: 10 }}><summary>{"Tracks"}</summary>
+      <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><thead><tr><th>{"Track"}</th><th>{"Map"}</th><th>{"Never pick"}</th></tr></thead><tbody>
+        {d.tracks.map(x => <tr key={x.id}><td><span className="mono" data-notr>{x.name}</span>
+          {!x.installed && <>{" "}<span className="pill"><span className="dot" />{"Not installed"}</span></>}
+          {x.installed && !x.long_enough && <>{" "}<span className="pill"><span className="dot" />{"Too short"}</span></>}</td>
+          <td className="mono small">{x.map}</td>
+          <td><input type="checkbox" checked={x.never} disabled={busy || !d.on} aria-label="Never pick" onChange={e => never(x, e.target.checked)} /></td></tr>)}
+      </tbody></table></div>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"A track on a map that isn't installed, or shorter than 200 m, is never picked."}</p></details>}
+    {d.history.length > 0 && <>
+      <h3 className="ph">{"Past weeks"}</h3>
+      <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
+        <div>{d.history.map(h => <div key={h.week} className="card tight" style={{ marginBottom: 10, padding: "10px 14px", overflowX: "auto" }}>
+          <div><b>{`Week of ${totwDay(h.week)}`}</b>{" · "}<span className="mono" data-notr>{h.name}</span></div>
+          {h.late && <div className="small muted">{"No prizes: the server was off when the week ended."}</div>}
+          {h.boards.map(b => <div key={b.cls} className="small" style={{ marginTop: 4 }}><TotwBoardName b={b} />{": "}
+            {b.rows.length ? b.rows.map((r, i) => <span key={r.place}>{i > 0 && " · "}{MEDAL[r.place - 1] || r.place}{" "}<Who name={r.name} bold={r.place === 1} />{" "}
+              <span className="mono">{r.time}</span>{r.reward > 0 && <span className="muted">{" "}{`${r.reward.toLocaleString()} credits`}</span>}</span>)
+              : <span className="muted">{"Too few drivers for prizes."}</span>}</div>)}</div>)}</div>
+        <Board title="Most weekly wins" rows={d.wins_top} unit="" empty="Nobody has won a week yet" /></div></>}
   </div>);
 }
 
@@ -932,7 +1085,7 @@ function ChalSettings({ d, again }) {
         <input type="number" id="ch_daily" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.daily} /></label>
       <label className="f" style={{ margin: 0 }}><span>{"Challenges per week"}</span>
         <input type="number" id="ch_weekly" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.weekly} /></label></div>
-    <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance always counts."}</Toggle>
+    <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance and deliveries always count."}</Toggle>
     {!d.credits && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so challenges pay nothing. They still count, and give badges."}</p>}
     <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
       {head("Daily")}{rows("d")}{head("Weekly")}{rows("w")}</tbody></table></div>
@@ -978,6 +1131,148 @@ function Challenges({ canEdit }) {
   </div>);
 }
 
+/* ================================================================== delivery jobs */
+// The settings and the places made here are in jobs.txt (the plugin's G.job.readCfg). Places made in the game are in
+// jobplaces.tsv and the delivery counts in jobs.tsv, which only the plugin writes.
+const placesText = n => n === 1 ? "1 place" : `${n} places`;
+const JOB_NUMS = [["rate", "Credits per km", "0 means no pay per km: only the least pay is paid."], ["min_pay", "Least pay per delivery", "0 means no floor."],
+  ["max_pay", "Most pay per delivery", "0 means no ceiling of its own - the daily limit for games still applies."],
+  ["min_m", "Shortest delivery (m)"], ["mins_km", "Minutes allowed per km"]];
+
+// The settings: on/off, the pay, the distances, the time, the arrival radius and the command.
+function JobSettings({ d, again }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = { on: chk("jb_on"), radius: Number(document.getElementById("jb_radius").value), cmd: chk("jb_cmd") ? "delivery" : "job" };
+    for (const [k] of JOB_NUMS) {
+      const el = document.getElementById("jb_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
+      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(t);
+    }
+    if (body.max_pay > 0 && body.min_pay > body.max_pay) {
+      L.toast("The least pay can't be more than the most pay.", 6000); document.getElementById("jb_min_pay").focus(); return;
+    }
+    setBusy(true);
+    try { const r = await L.api("/api/jobs", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const num = ([k, label, hint]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"jb_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} />{hint && <small>{hint}</small>}</label>;
+  return (<div>
+    <Toggle id="jb_on" on={d.cfg.on} title="Players can take delivery jobs">{"Guests never take part."}</Toggle>
+    <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{JOB_NUMS.map(num)}
+      <label className="f" style={{ margin: 0 }}><span>{"Arrived within"}</span>
+        <select id="jb_radius" defaultValue={d.cfg.radius}>{d.radii.map(m => <option key={m} value={m}>{`${m} m`}</option>)}</select></label></div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"Pay is the straight-line distance between the two places. It counts toward the daily limit for games."}</p>
+    <Toggle id="jb_cmd" on={d.cfg.cmd === "delivery"} title="Only use /delivery">{"Turn this on if another plugin already uses /job."}</Toggle>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Positions come from the players' own games, so a modified game can fake a delivery. The daily limit for games keeps that small."}</p>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+// "Add a place where a player's car is". While it is open it asks the live map for positions every 2 seconds, so
+// the plugin (which looks at livemap.txt every 3 seconds) has written a fresh livemap.json when "Add place" is pressed.
+function JobAddPlace({ online, act, busy }) {
+  const [name, setName] = useState(""), [player, setPlayer] = useState("");
+  useEffect(() => {
+    let stop = false, timer;
+    const poll = async () => {
+      if (!document.hidden) { try { await L.api("/api/livemap"); } catch (e) { /* the add answers with its own sentence */ } }
+      if (!stop) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, []);
+  if (!online.length) return <p className="small muted" style={{ margin: "8px 0 0" }}>{"Nobody is driving right now - a place goes where a player's car is."}</p>;
+  const add = async () => {
+    if (!name.trim()) { L.toast("Give the place a name", 6000); document.getElementById("jb_pname").focus(); return; }
+    if (!player) { L.toast("Pick a player who is driving now", 6000); document.getElementById("jb_player").focus(); return; }
+    if (await act({ action: "add", name: name.trim(), player })) setName("");
+  };
+  return (<div className="row" style={{ gap: 8, marginTop: 8, alignItems: "flex-end" }}>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Name"}</span>
+      <input type="text" id="jb_pname" maxLength={32} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Where this player's car is"}</span>
+      <select id="jb_player" value={player} onChange={e => setPlayer(e.target.value)}>
+        <option value="">{"Pick a player"}</option>{online.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+    <button className="btn primary sm" disabled={busy} onClick={add}>{"Add place"}</button></div>);
+}
+
+// The places: this map's first, then the other maps' (not used while another map is on).
+function JobPlaces({ d, canEdit, again }) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const act = async body => {
+    setBusy(true);
+    try { const r = await L.api("/api/jobs/place", { json: body }); L.toast(r.note, 6000); again(); return true; }
+    catch (e) { L.toast(e.message, 8000); return false; } finally { setBusy(false); }
+  };
+  const rename = p => { const n = prompt("New name for the place", p.name); if (n !== null && n.trim() && n.trim() !== p.name) act({ action: "rename", id: p.id, name: n.trim() }); };
+  const del = p => { if (confirm(`Delete the place ${p.name}? Jobs going there are cancelled.`)) act({ action: "delete", id: p.id }); };
+  const list = [...d.places.filter(p => p.here), ...d.places.filter(p => !p.here)];
+  const row = p => <tr key={p.id}>
+    <td><span className="mono">{p.name}</span>{!p.on && <>{" "}<span className="pill"><span className="dot" />{"Off"}</span></>}
+      {!p.here && <div className="small muted">{p.map_name}{" · "}{"Not used on this map"}</div>}</td>
+    <td className="small muted">{p.src === "game" ? `Made in the game by ${p.by}` : "Made on the dashboard"}</td>
+    {canEdit && <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+      <button className="btn sm ghost" disabled={busy} onClick={() => rename(p)}>{"Rename"}</button>
+      <button className="btn sm ghost" disabled={busy} onClick={() => act({ action: p.on ? "off" : "on", id: p.id })}>{p.on ? "Turn off" : "Turn on"}</button>
+      <button className="btn sm danger" disabled={busy} onClick={() => del(p)}>{"Delete"}</button></div></td>}</tr>;
+  return (<details className="small" style={{ marginTop: 10 }} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{"Places"}<span className="muted">{" · "}{placesText(d.places.length)}</span></summary>
+    <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins add a place in the game with /job place and a name, where their car is. You can also add one here, where a player's car is now."}</p>
+    {list.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>{list.map(row)}</tbody></table></div>
+      : <p className="small muted" style={{ margin: "8px 0 0" }}>{"No places yet."}</p>}
+    {canEdit && open && <JobAddPlace online={d.online} act={act} busy={busy} />}
+  </details>);
+}
+
+// Moderators and up: who made deliveries that didn't count (a hint, never acted on by itself)
+function JobOdd() {
+  const [d] = useLoad("/api/jobs/odd");
+  const names = d ? Object.entries(d.odd || {}).sort((a, b) => b[1] - a[1]) : [];
+  if (!names.length) return null;
+  const list = names.map(([n, c]) => `${n} ${c}`).join(", ");
+  return <p className="small muted" style={{ margin: "8px 0 0" }}>{`Didn't count (too fast, or not driven): ${list}`}</p>;
+}
+
+function DeliveryJobs({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/jobs");
+  const mod = canModerate();
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on && !d.recent.length) return null;     // a viewer: nothing to see while it was never used
+  const startAgain = async () => {
+    if (!confirm("Start delivery jobs again from zero? Everyone's delivery counts on this server are lost.")) return;
+    try { const r = await L.api("/api/jobs/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const here = d.places.filter(p => p.here && p.on).length;
+  const unsaved = d.unsaved || [];
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg);
+  return (<div className="card">
+    <Head title="Delivery jobs" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Players carry cargo between places you mark and get credits by distance. Off: nothing is counted or saved."}</p>
+    {mod && d.damaged && <Warn>{"The delivery jobs file on this server is damaged, so jobs are paused."}
+      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("jobs.tsv") && <Warn>{"The server can't save jobs.tsv: deliveries made now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && unsaved.includes("jobplaces.tsv") && <Warn>{"The server can't save jobplaces.tsv, so admins can't add or remove places in the game. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && d.game_damaged && <Warn>{"The places file made in the game (jobplaces.tsv) is damaged, so those places aren't used. Places made here still work."}</Warn>}
+    {mod && d.on && !d.credits && <Warn>{"Credits are off, so deliveries pay nothing. They still count for challenges and badges."}</Warn>}
+    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Money and garage."}</Warn>}
+    {mod && d.on && here < 2 && <Warn>{"Mark at least 2 places on this map before players can take jobs."}</Warn>}
+    {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit && <JobSettings key={cfgKey} d={d} again={again} />}
+    {(canEdit || mod || d.places.length > 0) && <JobPlaces d={d} canEdit={canEdit} again={again} />}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+      <div className="card tight" style={{ overflowX: "auto" }}><table><thead><tr><th colSpan={4}>{"Last 7 days"}</th></tr></thead><tbody>
+        {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /></td>
+          <td className="small"><span className="mono">{`${r.from} → ${r.to}`}</span><div className="muted">{`${r.km} km`}</div></td>
+          <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{r.paid > 0 ? `+${r.paid} credits` : ""}</td>
+          <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
+          : <tr><td colSpan={4} className="small muted">{"Nobody has made a delivery in the last 7 days."}</td></tr>}</tbody></table></div>
+      <Board title="Most deliveries" rows={d.top} unit="" empty="Nobody has made a delivery yet" /></div>
+    {mod && <JobOdd />}
+  </div>);
+}
+
 /* ================================================================== public player pages */
 // Only the owner account switches the pages on (the server refuses everyone else), so check the role on the
 // server that is selected: an extra account has its own role there, whatever SESSION.role says.
@@ -1011,7 +1306,8 @@ function PublicPages() {
         <span><b>{"Public leaderboard page"}</b><small>{"One page with the top players and links to their pages."}</small></span></label>
       <label className="toggle"><input type="checkbox" id="pp_time" checked={d.time} disabled={busy} onChange={e => set("time", e.target.checked)} />
         <span><b>{"Show time played"}</b></span></label></>}
-    {!d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
+    {d.ip_hidden ? <Warn>{"While Hide my IP or the tunnel is on, players get no link in the chat and the links here work only at home, because the pages' internet address is your home IP."}</Warn>
+      : !d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
     {d.on && d.board && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "nowrap" }}>
       <input type="text" id="pp_link" readOnly value={board} onFocus={e => e.target.select()} className="mono" style={{ flex: 1, minWidth: 0 }} aria-label="Public leaderboard page" />
       <button className="btn sm primary" onClick={() => copy(board)}>{"Copy link"}</button>
@@ -1080,10 +1376,13 @@ const HOWTO = [
   ["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
   ["/profile on", "get a public page with your stats and a link to share"],
   ["/challenges", "today's and this week's challenges"],
+  ["/totw", "the track of the week and who leads"], ["/totw sport", "the track of the week board of one car class"],
   ["/shop titles", "titles and name colours you can buy"], ["/buy title Drifter", "buy a title"], ["/title Drifter", "wear a title"],
   ["/colour orange", "use a name colour"],
   ["/event", "the events that are coming up"], ["/event join 1", "sign up for an event and get a ping on Discord when it starts"],
   ["/event link", "link your Discord for event pings"],
+  ["/job", "the nearest delivery place, or your job"], ["/job take", "take a delivery job at a delivery place"],
+  ["/job cancel", "stop your delivery job"],
 ];
 
 export function Games({ reload }) {
@@ -1098,7 +1397,7 @@ export function Games({ reload }) {
     <LiveMap />
     <details className="card howto"><summary><b>{"Commands for players"}</b></summary>
       <table className="small" style={{ marginTop: 8 }}><tbody>{HOWTO.map(([c, w]) => <tr key={c}><td className="mono" style={{ whiteSpace: "nowrap" }}>{c}</td><td className="muted">{w}</td></tr>)}</tbody></table>
-      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make tracks with /track new and speed traps with /trap new. Everyone sees the list with /help."}</p></details>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make tracks with /track new, speed traps with /trap new and delivery places with /job place. Everyone sees the list with /help."}</p></details>
     {canEdit && <Rules d={d} again={retry} />}
     <Races d={d} />
     {(d.champ || canEdit || d.champ_history.length > 0) && <Championship d={d} canEdit={canEdit} again={retry} />}
@@ -1111,6 +1410,8 @@ export function Games({ reload }) {
     <Badges d={d} />
     <Money key={"m" + reload} canEdit={canEdit} />
     <Challenges key={"c" + reload} canEdit={canEdit} />
+    <TrackOfWeek key={"w" + reload} canEdit={canEdit} />
+    <DeliveryJobs key={"j" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
     {canModerate() && <PublicPages key={"p" + reload} />}

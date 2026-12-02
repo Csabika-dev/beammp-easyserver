@@ -1,6 +1,6 @@
 // Settings page cards: supporter, phone app, Discord bot, other apps, status page, sleep & wake-up, users, devices,
 // backups, DuckDNS and computer load.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
 import { $, S, val, chk, TIME, Pill, Mono, Toggle, Warn, useLoad, post, SkelCard, Oops } from "./ui.jsx";
@@ -73,6 +73,7 @@ export function Phone() {
     </div>
     <h3 style={{ margin: "16px 0 4px" }}>Push notifications on the phone</h3>
     <p className="small muted">Get crashes, security alerts, joins and everything else you picked under "Notify me about" as real phone notifications - through the free <b>ntfy</b> app (Android and iPhone), even when the dashboard isn't open.</p>
+    {nt.home_links && <p className="small muted">While Hide my IP or the tunnel is on, the dashboard links in alerts use your home network address, so they open only at home.</p>}
     <Toggle id="nt_on" on={nt.enabled} title="Send notifications to my phone">Off by default</Toggle>
     {nt.has_topic && <><div className="row" style={{ alignItems: "flex-start", gap: 14, margin: "8px 0", flexWrap: "wrap" }}><QR q={nt.qr} px={150} />
       <ol className="small" style={{ margin: 0, flex: 1, minWidth: 220 }}><li>Install <b>ntfy</b> from the Play Store / App Store.</li>
@@ -128,6 +129,124 @@ export function DiscordBot() {
   </div>);
 }
 
+/* ---------------- Discord role rewards (owner only; 1.23) */
+const RW_KINDS = [["champ", "Last championship or tournament winner"], ["season", "Last season's winners"], ["badge", "Everyone with a badge"], ["board", "Top players of a leaderboard"]];
+const RW_DO = { give: "give", take: "take back", keep: "keep", skip: "leave alone" };
+const rwField = { margin: 0, flex: "1 1 190px", minWidth: 0 };
+// why a saved reward isn't working (its state from the last pass); "" while it works
+const rwWhy = s => !s || s.state === "ok" ? "" : s.state === "server_gone" ? "This server was deleted. Remove the reward."
+  : s.state === "too_many" ? "More than 300 linked players have this. Pick a rarer badge." : s.why || "";
+// one reward as the route wants it: only the fields its kind uses
+const rwOut = r => {
+  const o = { id: r.id || "", kind: r.kind, server: r.server, role: r.role };
+  if (r.kind === "badge") o.badge = r.badge;
+  if (r.kind === "season") o.cat = r.cat || "any";
+  if (r.kind === "board") { o.board = r.board; o.top = Number(r.top) || 0; }
+  return o;
+};
+
+function RewardsPreview({ pv, canOn, onOn, onClose }) {
+  return (<Modal onClose={onClose} width="min(760px,100%)">
+    <h2 style={{ marginTop: 0 }}>Preview: nothing changes in Discord until you turn it on.</h2>
+    <p className="small"><b>{`${pv.give} roles to give, ${pv.take} to take back. About ${pv.minutes} minutes.`}</b></p>
+    {pv.rows.length ? <div style={{ overflowX: "auto", margin: "0 0 10px" }}><table className="small"><thead><tr><th>{"Change"}</th><th>{"Reward"}</th><th>{"Role"}</th><th>{"Player"}</th><th>{"Discord"}</th></tr></thead>
+      <tbody>{pv.rows.map((x, i) => <tr key={i}><td>{RW_DO[x.do] || x.do}</td><td>{x.reward}</td><td data-notr>{x.role}</td><td data-notr>{x.name}</td><td data-notr>{x.user}</td></tr>)}</tbody></table></div>
+      : <p className="small muted">Nothing to change right now.</p>}
+    {pv.unlinked.map((u, i) => <p key={"u" + i} className="small muted" style={{ margin: "4px 0" }}>{`${u.n} players earned "${u.reward}" but didn't link their Discord.`}</p>)}
+    {pv.problems.map((p, i) => <div key={"p" + i} className="issue warning"><span className="ic">⚠</span><span><b>{p.reward}</b>{": "}{p.why}</span></div>)}
+    <div className="row" style={{ marginTop: 12 }}>{canOn && <button className="btn primary" onClick={onOn}>Turn on</button>}<button className="btn" onClick={onClose}>Close</button></div>
+  </Modal>);
+}
+
+export function DiscordRewards() {
+  const T_ = "Discord role rewards";
+  const [d, again, v, err] = useLoad("/api/discordroles");
+  const [rows, setRows] = useState([]), [perMin, setPerMin] = useState(10);
+  const [pv, setPv] = useState(null), [busy, setBusy] = useState(false);
+  const keep = useRef(false);     // "Check again" must not throw away rows the owner is still editing
+  useEffect(() => { if (!d) return; if (keep.current) { keep.current = false; return; } setRows(d.rewards.map(r => ({ ...r }))); setPerMin(d.per_min); }, [v]);
+  if (err && !d) return <div className="card" style={{ margin: "0 0 16px" }}><Failed title={T_} err={err} retry={again} /></div>;
+  if (!d) return <SkelCard style={{ margin: "0 0 16px" }} />;
+  const dirty = JSON.stringify(rows.map(rwOut)) !== JSON.stringify(d.rewards.map(rwOut)) || Number(perMin) !== d.per_min;
+  const pill = d.bot !== "online" ? <span className="badge warn">Bot is off</span>
+    : d.perm === "missing" ? <span className="badge warn">Needs a permission</span>
+    : ["error", "other_guild", "full"].includes(d.status) || d.rewards.some(r => r.state !== "ok") ? <span className="badge bad">Problem</span>
+    : d.on ? <span className="badge good">On</span> : <span className="badge">Off</span>;
+  const run = async f => { if (busy) return; setBusy(true); try { await f(); } finally { setBusy(false); } };
+  const send = async body => { try { const r = await L.api("/api/discordroles", { json: body }); if (r.note) L.toast(r.note, 8000); again(); return r; } catch (e) { L.toast(e.message, 8000); return null; } };
+  const save = () => send({ action: "save", rewards: rows.map(rwOut), per_min: Number(perMin) });
+  // Preview (and Turn on) show what is saved: unsaved changes are saved first while role rewards are off
+  const preview = on => run(async () => {
+    if (dirty && !(await save())) return;
+    try { setPv({ ...(await L.api("/api/discordroles/preview")), on }); } catch (e) { L.toast(e.message, 8000); }
+  });
+  const turnOn = () => run(async () => { const r = await send({ action: "on", seen: pv.hash }); if (r) setPv(null); });
+  const off = take => run(async () => {
+    if (!confirm(take ? "Take back the roles the bot gave? This happens over the next minutes." : "Turn off and keep the roles? The bot forgets which roles it gave and never takes them back.")) return;
+    await send({ action: "off", take_back: take });
+  });
+  const check = () => run(() => { keep.current = true; return send({ action: "check" }); });
+  const put = (i, patch) => setRows(xs => xs.map((x, k) => k === i ? { ...x, ...patch } : x));
+  const add = () => setRows(xs => [...xs, { id: "", kind: "champ", server: (d.servers[0] || {}).id || "main", cat: "any", badge: (d.badges.find(b => b.id === "season_champ") || d.badges[0] || {}).id || "", board: "time", top: 3, role: "" }]);
+  const offButtons = (d.on || d.given > 0) && <>
+    {d.on && <button className="btn" disabled={busy} onClick={() => off(true)}>Turn off and take back roles</button>}
+    <button className="btn" disabled={busy} onClick={() => off(false)}>Turn off and keep roles</button></>;
+  const head = <><h2>{T_} {pill}</h2>
+    <p className="small muted">Give a role in your Discord to the players who earned it: the last champion, last month's season winners, everyone with a badge, or the top players. The bot also takes the role back when the reason ends.</p>
+    <p className="small muted">Only players who linked their Discord get roles: they type /discord in the game, then /link with the code in your Discord. The bot never creates or deletes roles, never gives a role with powerful permissions, and only takes back roles it gave itself.</p></>;
+  if (d.bot !== "online") return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>{head}
+    <p className="small" style={{ fontWeight: 600 }}>Set up the Discord bot above first. The role list comes from your Discord.</p>
+    {(d.on || d.given > 0) && <><p className="small muted">{d.note}</p><div className="row">{offButtons}</div></>}
+  </div>);
+  const roleIds = new Set(d.roles.map(r => r.id));
+  return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>{head}
+    <p className="small muted">Privacy: the dashboard keeps a list of which reward role it gave to which Discord account (account numbers and BeamMP names, on this computer only). Nothing is sent anywhere except to your Discord.</p>
+    {d.perm !== "ok" && <div className="issue warning"><span className="ic">⚠</span><div><div style={{ fontWeight: 600 }}>The bot can't change roles yet. In Discord:</div>
+      <ol className="small" style={{ margin: "6px 0", paddingLeft: 18 }}>
+        <li>{"Open Server Settings → Roles."}</li>
+        <li>{"Click the bot's role (it has the bot's name) → Permissions → turn on Manage Roles → Save Changes."}</li>
+        <li>{"Drag the bot's role above every role you want to give as a reward → Save."}</li>
+        <li>{"Press Check again."}</li></ol>
+      <div className="row" style={{ gap: 6 }}><button className="btn sm primary" disabled={busy} onClick={check}>Check again</button>
+        {d.invite && <a className="btn sm" style={{ textDecoration: "none" }} href={d.invite} {...NEW_TAB}>Add the bot again with Manage Roles</a>}</div></div></div>}
+    <p className="small muted">{"Use plain roles made for rewards (a name and a colour). A role that opens a private channel is fine; a role with moderator permissions is refused."}</p>
+    <p className="small muted">Reward roles need no permissions. If a role is refused for its permissions, open it in Discord → Permissions and turn every permission off.</p>
+    {rows.map((r, i) => <div key={i} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, margin: "0 0 10px" }}>
+      <div className="row" style={{ alignItems: "flex-start", gap: 8 }}>
+        <label className="f" style={rwField}><span>{"What"}</span><select value={r.kind} onChange={e => put(i, { kind: e.target.value })}>{RW_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+        {r.kind === "badge" && <label className="f" style={rwField}><span>{"Badge"}</span><select value={r.badge} onChange={e => put(i, { badge: e.target.value })}>{d.badges.map(b => <option key={b.id} value={b.id}>{b.title}</option>)}</select>
+          <small>{"Pick badges that are hard to fake, like Trophy winner or Season champion. Lap times and speeds come from the players' own games."}</small></label>}
+        {r.kind === "season" && <label className="f" style={rwField}><span>{"Category"}</span><select value={r.cat || "any"} onChange={e => put(i, { cat: e.target.value })}><option value="any">Every category</option>{d.season_cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+        {r.kind === "board" && <label className="f" style={rwField}><span>{"Leaderboard"}</span><select value={r.board} onChange={e => put(i, { board: e.target.value })}>{d.boards.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          <small>{"Leaderboards are counted again every 6 hours."}</small></label>}
+        {r.kind === "board" && <label className="f" style={{ margin: 0, flex: "0 1 110px" }}><span>{"Top places"}</span><input type="number" min={1} max={10} value={r.top} onChange={e => put(i, { top: e.target.value })} /></label>}
+        {d.servers.length > 1 && <label className="f" style={rwField}><span>{"Server"}</span><select value={r.server} data-notr onChange={e => put(i, { server: e.target.value })}>{!d.servers.some(s => s.id === r.server) && <option value={r.server}>{r.server}</option>}{d.servers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
+        <label className="f" style={rwField}><span>{"Role"}</span><select value={r.role} data-notr onChange={e => put(i, { role: e.target.value })}>
+          <option value="">{L.tr ? L.tr("- pick a role -") : "- pick a role -"}</option>
+          {r.role && !roleIds.has(r.role) && <option value={r.role}>{r.role}</option>}
+          {d.roles.map(x => <option key={x.id} value={x.id} disabled={!x.ok && x.id !== r.role}>{x.ok ? x.name : `${x.name} (${L.tr ? L.tr(x.why) : x.why})`}</option>)}</select>
+          <small>{"Role names come from your Discord."}</small></label>
+        <button className="btn sm" style={{ marginTop: 26 }} onClick={() => setRows(xs => xs.filter((_, k) => k !== i))}>Remove</button>
+      </div>
+      {rwWhy(d.rewards.find(x => x.id && x.id === r.id)) && <p className="small" style={{ color: "var(--warn-ink)", margin: "6px 0 0" }}>{rwWhy(d.rewards.find(x => x.id === r.id))}</p>}
+    </div>)}
+    <div className="row" style={{ margin: "0 0 14px" }}><button className="btn sm" disabled={rows.length >= d.max} onClick={add}>Add a reward</button></div>
+    <label className="f" style={{ maxWidth: 360 }}><span>{"Changes a minute"}</span><input type="number" min={1} max={30} value={perMin} onChange={e => setPerMin(e.target.value)} />
+      <small>{"Discord allows only a few role changes at a time. Many changes are spread over several minutes."}</small></label>
+    <p className="small">{`Given: ${d.given} roles to ${d.people} people. Waiting: ${d.waiting}.`}{d.note && <> {d.note}</>}</p>
+    {d.stuck > 0 && <p className="small" style={{ color: "var(--warn-ink)" }}>{`${d.stuck} roles can't be taken back right now: ${d.stuck_why}`}</p>}
+    <div className="row">
+      <button className="btn primary" disabled={busy} onClick={() => run(save)}>Save</button>
+      <button className="btn" disabled={busy || (d.on && dirty)} onClick={() => preview(false)}>Preview</button>
+      {!d.on && <button className="btn" disabled={busy || !rows.length} onClick={() => preview(true)}>Turn on</button>}
+      {offButtons}
+      {d.perm === "ok" && <button className="btn sm" disabled={busy} onClick={check}>Check again</button>}
+    </div>
+    <p className="small muted" style={{ marginTop: 10 }}>Moving to another computer: set this up again there. Roles given here stay in Discord.</p>
+    {pv && <RewardsPreview pv={pv} canOn={pv.on && !d.on} onOn={turnOn} onClose={() => setPv(null)} />}
+  </div>);
+}
+
 /* ---------------- Telegram, Slack & other apps */
 export function Integrations() {
   const [d, again, v, err] = useLoad("/api/integrations");
@@ -137,6 +256,8 @@ export function Integrations() {
   const T = d.telegram, W = d.webhook;
   const send = async (body, re = true) => { try { const r = await L.api("/api/integrations", { json: body }); L.toast(r.note, 6000); if (re) again(); } catch (e) { L.toast(e.message, 8000); } };
   const tgSave = () => { const b = { telegram_enabled: chk("tg_on"), telegram_chat: val("tg_chat") }; if (val("tg_token").trim()) b.telegram_token = val("tg_token").trim(); send(b); };
+  // Find only suggests the newest chat that wrote to the bot (anyone can): it is saved after the owner says it is theirs
+  const tgFind = async () => { try { const r = await L.api("/api/integrations", { json: { telegram_find: true } }); if (r.found && confirm(r.note)) send({ telegram_chat: r.found.id }); } catch (e) { L.toast(e.message, 8000); } };
   const whSave = () => { const b = { webhook_enabled: chk("wh_on") }; if (val("wh_url").trim()) b.webhook_url = val("wh_url").trim(); send(b); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>{T_}</h2>
     <p className="small muted">The same alerts as Discord and email (the switches under Notifications decide which), sent to more places. Security alerts always go to every channel that is set up.</p>
@@ -144,7 +265,7 @@ export function Integrations() {
       <div><h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Telegram</h3>
         <ol className="small muted" style={{ margin: "0 0 8px", paddingLeft: 18 }}><li>In Telegram, open <b>@BotFather</b>, send <Mono>/newbot</Mono> and copy the token.</li><li>Paste it below and save.</li><li>Send your new bot a message (or add it to a group), then click <b>Find my chat</b>.</li></ol>
         <label className="f"><span>Bot token</span><input type="password" id="tg_token" autoComplete="off" placeholder={T.has_token ? "Saved (encrypted) - paste a new one to replace" : "123456789:ABC…"} /></label>
-        <label className="f"><span>Chat ID</span><div className="row" style={{ gap: 6 }}><input type="text" id="tg_chat" defaultValue={T.chat} placeholder="found automatically" /><button className="btn sm" disabled={!T.has_token} onClick={() => send({ telegram_find: true })}>Find my chat</button></div></label>
+        <label className="f"><span>Chat ID</span><div className="row" style={{ gap: 6 }}><input type="text" id="tg_chat" defaultValue={T.chat} placeholder="found automatically" /><button className="btn sm" disabled={!T.has_token} onClick={tgFind}>Find my chat</button></div></label>
         <label className="toggle"><input type="checkbox" id="tg_on" defaultChecked={!!T.enabled} /><span><b>Send alerts to Telegram</b></span></label>
         <div className="row" style={{ gap: 6 }}><button className="btn sm primary" onClick={tgSave}>Save</button><button className="btn sm" disabled={!(T.has_token && T.chat)} onClick={() => send({ test: "telegram" }, false)}>Send test</button>
           {T.has_token && <button className="btn sm" onClick={() => confirm("Remove the Telegram bot token?") && send({ telegram_token: "" })}>Remove</button>}</div></div>
@@ -177,7 +298,7 @@ export function StatusPage() {
     <Toggle id="sp_players" on={d.players} title="Show the names of online players">Off = only the number</Toggle>
     <Toggle id="sp_map" on={d.map} title="Show a map with where the cars are">Updates every minute. Only dots, unless player names are on too - anyone with the link can see where people drive</Toggle>
     <Toggle id="sp_mods" on={d.mods} title="Show the mods and the download size">So players know what they'll download before they launch the game</Toggle>
-    <Toggle id="sp_addr" on={d.address} title="Show the address to join with">{d.relay ? "Your relay's address - your home IP stays hidden" : "BeamMP has no join links, so players copy the address into Direct Connect. This shows your home IP to anyone with the link - turn on Hide my IP first if that matters to you"}</Toggle>
+    <Toggle id="sp_addr" on={d.address} title="Show the address to join with">{d.relay ? "Your relay's address - your home IP stays hidden" : d.tunnel_all ? "The tunnel's address - your home IP stays hidden" : d.tunnel ? "Servers with a tunnel address show that address. Your other servers show your home IP to anyone with the link - give them a tunnel address or turn on Hide my IP first if that matters to you" : "BeamMP has no join links, so players copy the address into Direct Connect. This shows your home IP to anyone with the link - turn on Hide my IP first if that matters to you"}</Toggle>
     <Toggle id="sp_credit" on={d.credit} title={"\"Hosted with BeamMP EasyServer\" at the bottom"}>A small link, so players who want their own server can find it</Toggle>
     <label className="f"><span>Page title</span><input type="text" id="sp_title" maxLength={80} defaultValue={d.title} placeholder={P.title} /></label>
     <label className="f"><span>About your server (optional)</span><textarea id="sp_about" rows={3} maxLength={500} defaultValue={d.about} placeholder="Friendly drift and racing server. Race night every Friday at 20:00!" /></label>
@@ -375,7 +496,8 @@ function GoogleDrive() {
     const from = x.computer === d.computer ? "" : ` (from the computer ${x.computer})`;
     if (!confirm(`Restore the backup from ${L.fmtTime(x.t)}${from} onto this server? Its config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.`)) return;
     const mods = x.mods && confirm(["This backup has the mods in it too. Put those mods back as well?", "", "OK = settings and mods, Cancel = only the settings."].join("\n"));
-    act("restore", { id: x.id, mods });
+    const alerts = confirm(ALERTS_ASK);
+    act("restore", { id: x.id, mods, alerts });
   };
   const useText = est.known ? `About ${L.fmtSize(est.total)} of your Google Drive: the last ${est.keep} nightly backups, ${L.fmtSize(est.per_night)} each. Older ones are deleted by themselves.`
     : `It keeps the last ${est.keep} nightly backups there. They're usually small (settings only) - the exact size shows after the first backup.`;
@@ -423,6 +545,9 @@ function GoogleDrive() {
   </div>);
 }
 
+// a backup's alert and email settings only come back when the owner says so (the file could be someone else's)
+const ALERTS_ASK = ["Also put back the alert and email settings from this backup?", "", "OK = yes, Cancel = keep your current ones."].join("\n");
+
 export function Backups() {
   const [d, again, v, err] = useLoad(["/api/backups", "/api/settings", "/api/resources"]);
   const [busy, setBusy] = useState("");
@@ -434,8 +559,9 @@ export function Backups() {
     const when = L.fmtTime(b.t);
     if (!confirm("Restore the backup from " + when + "? The server's config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.")) return;
     const mods = !!b.mods && confirm("This backup has the mods in it too. Put those mods back as well?\n\nOK = settings and mods, Cancel = only the settings.");
+    const alerts = confirm(ALERTS_ASK);
     setBusy(b.file); L.toast("Restoring…", 20000);
-    try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
+    try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods, alerts } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
     setBusy("");
   };
   const now = async () => { setBusy("now"); try { const r = await L.api("/api/backups/now", { json: { mods: chk("bk_mods") } }); L.toast(r.note); again(); } catch (e) { L.toast(e.message, 6000); } setBusy(""); };

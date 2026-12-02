@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { $, S, val, chk, lines, commas, TIME, DAYS, clock, Pill, Mono, Toggle, Warn, Head, everyText, warnText, useLoad, post, SkelCard, SkelPage, CardWait, PageWait } from "./ui.jsx";
 import { canModerate } from "./players.jsx";
+import { ServerStyles } from "./serverstyles.jsx";
 
 /* ---------------- problems found in the config */
 const Issues = ({ list }) => list.length ? list.map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">{i.level === "error" ? "!" : i.level === "warning" ? "⚠" : "i"}</span><span>{i.message}</span>{i.line ? <span className="ln">{`line ${i.line}`}</span> : null}</div>)
@@ -129,7 +130,7 @@ function DiscordOnly() {
     post("/api/discordgate", { on, role: val("dg_role") }, undefined, again);
   };
   const unlink = async name => {
-    if (!confirm(`Unlink ${name}? They get a new code the next time they try to join.`)) return;
+    if (!confirm(g.on ? `Unlink ${name}? They get a new code the next time they try to join.` : `Unlink ${name}? They need a new code to link again.`)) return;
     post("/api/discordgate/unlink", { name }, undefined, again);
   };
   const ok = g.links.filter(x => x.allowed).length;
@@ -151,6 +152,57 @@ function DiscordOnly() {
         <div style={{ flex: 1, minWidth: 0 }}><b>{x.name}</b> <span className="muted">{`Discord: ${x.user} · ${L.ago(x.t)}`}</span></div>
         {!x.allowed && <span className="badge warn">{x.member ? "no role" : "left the Discord"}</span>}
         <button className="btn sm" onClick={() => unlink(x.name)}>Unlink</button></div>)}</details>}
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
+/* ---------------- reserved places: extra places above Max players for the owner's people (never kicks anyone) */
+// Viewers can't read the list (it holds players' names), so the card isn't drawn for them at all.
+const ReservedPlaces = () => canModerate() ? <ReservedCard /> : null;
+function ReservedCard() {
+  const [d, again, v, dErr] = useLoad("/api/reserved");
+  const [n, setN] = useState(null);
+  useEffect(() => { setN(null); }, [v]);
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const c = d.counts, max = d.max, places = n ?? d.places;
+  // how many people the new settings reach: the saved count when the groups didn't change, else a close estimate
+  const people = () => {
+    const admins = chk("rp_admins"), team = chk("rp_team"), role = val("rp_role"), friends = lines("rp_friends");
+    if (admins === d.admins && team === d.team && role === d.role && friends.join("\n") === d.friends.join("\n")) return c.total;
+    const names = new Set(friends.map(x => x.toLowerCase()));
+    if (team) d.team_names.forEach(x => names.add(x.toLowerCase()));
+    return names.size + (admins ? c.admins : 0) + (role && role === d.role ? c.discord : 0);
+  };
+  const save = () => {
+    const on = chk("rp_on"), p = Number(val("rp_places"));
+    if (on && !d.on && !confirm(`Keep ${p} extra place(s) for your people?\n\n• When the server is full, only the ${people()} people on your reserved list can still join\n• While they're on, the server list shows more players than Max players (for example ${max + 1}/${max})\n• Nobody already playing is kicked\n\nContinue?`)) return;
+    if (!on && d.on && !confirm("Turn reserved places off? Players already on a reserved place stay connected.")) return;
+    post("/api/reserved", { on, places: p, admins: chk("rp_admins"), team: chk("rp_team"), friends: lines("rp_friends"), role: val("rp_role") }, 6000, again);
+  };
+  const linkNote = <p className="small muted" style={{ margin: "2px 0 10px" }}>{"Only players who linked their BeamMP name in your Discord count here. They get a link code from Discord members only, by typing /event link in the game when event sign-up uses Discord, or by typing /discord in the game when the Discord bot is set up (role rewards)."}</p>;
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Reserved places" on={d.on} pill={d.on ? (d.places === 1 ? "On · 1 place" : `On · ${d.places} places`) : "Off"} />
+    <p className="small muted">{"Keep a few extra places for you, your admins and chosen friends. When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is ever kicked. Works right away, no restart."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && d.no_limit && <Warn>{"Reserved places do nothing right now: this BeamMP-Server doesn't tell the plugin its player limit. Update it on the Updates page."}</Warn>}
+    {d.on && d.bypass_miss && <Warn>{`A reserved player was let past the limit but didn't get in (${L.ago(d.bypass_miss.t)}). Your BeamMP-Server may be too old for reserved places - update it on the Updates page.`}</Warn>}
+    {d.container && <Warn>{`Your hosting plan may limit how many players you may have. Reserved places can go over Max players by up to ${places} - check your host's rules first.`}</Warn>}
+    <Toggle id="rp_on" on={d.on} title="Keep places for my people">{"Only matters when the server is full - otherwise everyone joins as usual"}</Toggle>
+    <label className="f" style={{ maxWidth: 420 }}><span>Extra places</span><select id="rp_places" defaultValue={d.places} onChange={e => setN(Number(e.target.value))}>
+      {[1, 2, 3, 4, 5].map(k => <option key={k} value={k}>{k}</option>)}</select>
+      <small>{`On top of Max players (${max}). While they're used, the server list shows more players than the maximum, for example ${max + 1}/${max}.`}</small></label>
+    <Toggle id="rp_admins" on={d.admins} title="In-game admins">{`The admins under Config → Moderation (${c.admins})`}</Toggle>
+    <Toggle id="rp_team" on={d.team} title="Dashboard team">{`Admins and moderators of this server who linked their Discord and their BeamMP name (${c.team})`}</Toggle>
+    <label className="f"><span>Friends (one BeamMP username per line, not case-sensitive)</span><textarea id="rp_friends" rows={5} spellCheck={false} placeholder={"Bazsi\nDani"} style={{ minHeight: 100 }} defaultValue={d.friends.join("\n")} /><small>{`${c.friends} on the list`}</small></label>
+    <label className="f" style={{ maxWidth: 420 }}><span>Discord role (optional)</span><select id="rp_role" defaultValue={d.role}>
+      <option value="">Nobody from Discord</option>
+      {d.roles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+      {d.role && !d.roles.some(r => r.id === d.role) && <option value={d.role}>{"(a role that's gone)"}</option>}
+    </select><small>{d.roles.length ? "Players who linked their BeamMP name in your Discord and have this role." : "The roles show up once the bot is connected."}</small></label>
+    {!d.bot_setup && <Warn>{"Set up the Discord bot first (Settings → Discord bot) to use a role."}</Warn>}
+    {linkNote}
+    <p className="small muted">{"Reserved places don't get anyone past bans, maintenance, the invite list or Discord members only. Guests never get one."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{`${c.total} people can use a reserved place.`} {d.used_7d ? `Used ${d.used_7d} times in the last 7 days.` : "Not used in the last 7 days."}</p>
     <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
   </div>);
 }
@@ -340,6 +392,7 @@ function Templates({ reloadPage }) {
   };
   return (<div className="card" style={{ marginTop: 16 }}><h2>Quick setup: server templates</h2>
     <p className="small muted">One click sets the player limit, car cleanup, AFK removal, chat tags, chat rules, a welcome message and tips for the kind of server you want. You can change everything afterwards.</p>
+    <p className="small muted">{"For a whole server with games, credits and a weekly event, use Server styles at the top of this page."}</p>
     <div className="grid g2" style={{ gap: 10 }}>{tp.templates.map(t => <div key={t.id} className="card tight" style={{ padding: "12px 14px" }}>
       <div className="row"><b>{t.label}</b>{tp.current === t.id && <span className="badge good" style={{ marginLeft: 6 }}>{"In use"}</span>}<span className="spacer" /><button className="btn sm" onClick={() => use(t)}>Use</button></div>
       <div className="small muted">{t.about}</div><div className="small" style={{ marginTop: 4 }}>{`Map ${t.map} · ${t.max_players} players · tags ${t.tags.join(", ")}`}</div>
@@ -713,8 +766,10 @@ export function Config({ reload }) {
       <div className="row" style={{ marginTop: 16 }}><button className="btn primary" onClick={saveForm}>Save changes</button><span className="muted small" /></div>
     </div>
     <div key={"c" + page + ":" + reload}>
+      <ServerStyles reloadPage={reloadPage} />
       <WhoCanJoin />
       <DiscordOnly />
+      <ReservedPlaces />
       <MapVote />
       <Restarts />
       <VehicleRules />

@@ -206,7 +206,11 @@ test("vehicle rules: admins are exempt, spawn spam is limited", function()
   eq(esVehEdited(2, 0, spawnData(2, 0, "van")), 0, "editing a car is not a spawn")
   esMsgLeft(2)
   eq(esVehSpawn(2, 4, spawnData(2, 4, "van")), 0, "limit resets when the player leaves")
-  eq(esVehSpawn(1, 9, "garbage"), 0, "data without a model is let through")
+  -- 1.23.0: while a rule about cars is on (cars are blocked here), a spawn the server can't read is not allowed
+  chats = {}
+  eq(esVehSpawn(1, 9, "garbage"), 1, "data without a model while cars are blocked")
+  eq(to(1)[1], "This car can't be used here - the server couldn't tell which car it is.")
+  eq(esVehSpawn(3, 9, "garbage"), 0, "an admin is exempt from that too")
 end)
 
 test("vehicle rules: spawns are logged for the dashboard", function()
@@ -422,6 +426,7 @@ end)
 test("lap times do nothing while they're off", function()
   write("laps.txt", "mode=off\n")
   chats = {}
+  esTestLap.forced = nil       -- 1.23.0: a command makes the plugin read the files again at most every 2 seconds
   esOnChat(3, "Boss", "/track new Off")
   assert(table.concat(to(3), " "):find("turned off"), "tracks could be made while off")
 end)
@@ -613,7 +618,7 @@ end)
 test("badges for laps and records, and /badges", function()
   assert(read("badges.tsv"):find("Boss\tfirst_lap\t"), "no first lap badge")
   esOnChat(3, "Boss", "/badges")
-  assert(table.concat(to(3), " "):find("Your badges %(%d+/20%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
+  assert(table.concat(to(3), " "):find("Your badges %(%d+/" .. #esTestG.BADGES .. "%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
   esOnChat(1, "Alice", "/badges bob")
   assert(table.concat(to(1), " "):find("Bob's badges"), "other player's badges")
 end)
@@ -2192,11 +2197,13 @@ test("Discord members only: a code to link, then in", function()
   local t0, c = os.time, 9000
   os.time = function() return c end
   write("discord.txt", "on=on\ninvite=https://discord.gg/abc\nname=carl\n")
+  write("linkcodes.txt", "t=" .. c .. "\npool=K7QM4Z\npool=PQRS23\n")
+  esTestG.dgate.pat = -1e9
   eq(esOnAuth("Carl", "", false, {}), nil, "linked player refused")
   eq(esOnAuth("Boss", "", false, {}), nil, "admin refused")
   local why = esOnAuth("Alice", "", false, {})
   local code = why and why:match("/link (%w+)")
-  assert(code and #code == 6 and why:find("discord.gg/abc", 1, true), tostring(why))
+  assert(code == "K7QM4Z" and why:find("discord.gg/abc", 1, true), tostring(why))
   assert(read("events.log"):find('"ev":"linkcode","name":"Alice","code":"' .. code .. '"', 1, true), "code not sent to the dashboard")
   c = c + 60
   eq(esOnAuth("Alice", "", false, {}):match("/link (%w+)"), code, "a new code every try")
@@ -2211,7 +2218,52 @@ test("Discord members only: a code to link, then in", function()
   write("discord.txt", "on=off\n")
   c = c + 11
   eq(esOnAuth("Mallory", "", false, {}), nil, "off but still refusing")
+  os.remove(DIR .. "linkcodes.txt")
   os.time = t0
+end)
+
+test("1.23 link codes come from the dashboard's pool, each to one name, never from math.random", function()
+  local G, t0, c, rnd = esTestG, os.time, 20000, math.random
+  os.time = function() return c end
+  local ok, err = pcall(function()
+    G.dgate.codes, G.dgate.given = {}, {}
+    math.random = function() error("math.random used for a link code") end
+    write("discord.txt", "on=on\ninvite=\nname=carl\n")
+    local function auth(n) c = c + 11 G.dgate.pat = -1e9 return esOnAuth(n, "", false, {}) end
+    local function codes() return select(2, read("events.log"):gsub('"ev":"linkcode"', "")) end
+    -- no pool (the dashboard never ran): no code, no event, a plain "try again"
+    os.remove(DIR .. "linkcodes.txt")
+    local before = codes()
+    eq(auth("Ann"), "This server is for members of its Discord. Try again in a minute to get your link code.")
+    eq(codes(), before, "a code without a pool")
+    -- a pool the dashboard wrote more than 15 minutes ago: it isn't running
+    write("linkcodes.txt", "t=" .. (c - 1000) .. "\npool=AAAA22\n")
+    assert(auth("Ann"):find("Try again in a minute", 1, true))
+    eq(codes(), before, "a code from an old pool")
+    -- fresh: each pool code goes to one name; a bad line is never handed out
+    write("linkcodes.txt", "t=" .. c .. "\npool=abcd22\npool=AAAA2\npool=AAAA22\npool=BBBB33\n")
+    eq(auth("Ann"):match("/link (%w+)"), "AAAA22")
+    eq(auth("Ann"):match("/link (%w+)"), "AAAA22", "the same name, a new code")
+    eq(auth("Ben"):match("/link (%w+)"), "BBBB33", "Ann's code given again")
+    -- the file is read again (the dashboard hasn't moved AAAA22 to live= yet): still not given twice
+    assert(auth("Cy"):find("Try again in a minute", 1, true), "a pool code given twice")
+    -- the dashboard took Ann's code out (she used it, or it is too old): she gets a new one, never the old
+    write("linkcodes.txt", "t=" .. c .. "\nlive=BBBB33\npool=CCCC44\n")
+    eq(auth("Ann"):match("/link (%w+)"), "CCCC44", "a used code handed out again")
+    eq(auth("Ben"):match("/link (%w+)"), "BBBB33", "a live code dropped")
+    -- /discord with role rewards: the same pool and the same plain line when it is empty
+    write("discord.txt", "on=off\ninvite=\nlink=on\n")
+    G.dr.stamp, chats = {}, {}
+    c = c + 11
+    G.dgate.pat = -1e9
+    esOnChat(1, "Alice", "/discord")
+    eq(to(1)[1], "Linking isn't ready right now. Try again in a minute.")
+  end)
+  math.random = rnd
+  os.time = t0
+  os.remove(DIR .. "discord.txt")
+  os.remove(DIR .. "linkcodes.txt")
+  assert(ok, err)
 end)
 
 test("/help lists /profile only while public pages are on", function()
@@ -2901,6 +2953,23 @@ test("titles: a wearer's line is re-sent as [Drifter] ^6Alice^r: hi; Discord get
   -- a message near the 500-byte limit still goes out decorated, whole
   local long = string.rep("a", 500)
   eq(line(1, long), 1) eq(to(-1)[1], "^6Alice^r: " .. long)
+  os.remove(DIR .. "bridge.txt")
+  clock = clock + 11
+end)
+
+test("1.23 honest chat: accents, an emoji and non-Latin letters arrive as typed (only odd characters are cleaned)", function()
+  lfresh()
+  wear("Alice", "drifter", "6")
+  write("bridge.txt", "bridge=on\n")
+  clock = clock + 11
+  local msg = "Szia! Árvíztűrő tükörfúrógép 🚗 Привет 名前 ¡olé!"
+  eq(line(1, msg), 1)
+  eq(to(-1)[1], "[Drifter] ^6Alice^r: " .. msg)
+  assert(read("events.log"):find('"ev":"chat","name":"Alice","msg":"' .. msg .. '"}\n', 1, true), "events.log changed the letters")
+  assert(read("chat.log"):match("([^\n]*)\n$"):find('"msg":"' .. msg .. '"}', 1, true), "chat.log changed the letters")
+  -- a player who wears nothing: the line stays BeamMP's own, and the relayed copy keeps the letters too
+  eq(line(2, msg), nil)
+  assert(read("events.log"):find('"ev":"chat","name":"Bob","msg":"' .. msg .. '"}\n', 1, true), "relay changed the letters")
   os.remove(DIR .. "bridge.txt")
   clock = clock + 11
 end)
@@ -3930,6 +3999,1728 @@ test("1.22.1: games.txt, laps, tracks, lap times, stats, badges, seasons and dis
   write("badges.tsv", keepBadges) G.readBadges()
   eq(L.CAP.cfg, 64 * 1024) eq(L.CAP.rows, 4 * 1024 * 1024) eq(L.CAP.list, 1024 * 1024)
 end)
+
+-- ------------------------------------------------------------------ 1.23.0: reserved places
+do
+local G = esTestG
+local rt, keepPlayers, keepDropped = os.time, players, #dropped
+local keepSettings, keepGet = MP.Settings, MP.Get
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "allowlist.txt", "bans.txt", "maintenance.txt", "discord.txt", "reserved.txt" }) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used (they reach months ahead), so every reader's "read again after N seconds" is due
+local rclock = rt() + 100000000
+os.time = function(t) if t then return rt(t) end return rclock end
+local function later(s) rclock = rclock + s end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\n")
+local getLive = 3
+MP.Settings = { MaxPlayers = 3 }          -- the setting's id, as BeamMP has one; MP.Get answers getLive for it
+MP.Get = function(k) if k == 3 then return getLive end end   -- 3 = MP.Settings.MaxPlayers here
+local function log() return read("events.log") end
+local function count(text, pat) local n = 0 for _ in text:gmatch(pat) do n = n + 1 end return n end
+local function since(mark) return log():sub(mark + 1) end
+local function reserved(text) write("reserved.txt", text) later(31) end   -- read again, old grants gone
+
+test("reserved places: no reserved.txt changes nothing at all", function()
+  later(31)
+  local mark = #log()
+  eq(esOnAuth("Newbie", "", false, {}), nil, "a new player while 3 of 3 are online")
+  eq(esOnAuth("Dani", "", false, {}), nil)
+  eq(esOnAuth("Boss", "", false, {}), nil, "an admin")
+  eq(esOnAuth("Guesty", "", true, {}), nil, "a guest")
+  for _, n in ipairs({ "Newbie", "Boss", "Zed" }) do
+    eq(G.reserveAuth(n, "", false, {}), G.authBeforeReserved(n, "", false, {}), n)
+  end
+  esOnJoined(1)
+  for _, c in ipairs(to(1)) do assert(not c:find("reserved place"), c) end
+  eq(since(mark), "", "events written")
+  eq(exists("reserved.txt"), false, "the plugin made the file")
+  eq(G.res.on, false)
+end)
+
+test("reserved places: a listed friend gets past a full server, everyone else gets a clear text", function()
+  reserved("# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).\non=on\nplaces=1\nadmins=on\nname=Dani\n")
+  local mark = #log()
+  local why = esOnAuth("Zed", "", false, {})
+  eq(why, "The server is full (3 players). Try again in a few minutes.")
+  local ev = since(mark)
+  eq(count(ev, '"ev":"refused"'), 1) eq(count(ev, '"name":"Zed","why":"full"'), 1, ev)
+  eq(esOnAuth("dani", "", false, {}), 2, "the friend, any case")
+  ev = since(mark)
+  eq(count(ev, '"ev":"reserved","name":"dani","n":3,"max":3'), 1, ev)
+  mark = #log()
+  eq(esOnAuth("Zed", "", false, {}), why, "the text again")
+  eq(since(mark), "", "a second refused line within 60 s")
+end)
+
+test("reserved places: admins only when ticked, guests never", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\n")
+  eq(esOnAuth("Boss", "", false, {}), 2, "the admin")
+  later(31)
+  eq(type(esOnAuth("Boss", "", true, {})), "string", "a guest named like the admin")
+  eq(type(esOnAuth("Dani", "", true, {})), "string", "a guest named like the friend")
+  reserved("on=on\nplaces=2\nadmins=off\nname=Dani\n")
+  local why = esOnAuth("Boss", "", false, {})
+  assert(type(why) == "string" and why:find("full"), tostring(why))
+end)
+
+test("reserved places: two friends back to back can't both get the last place", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\nname=Erik\n")
+  local mark = #log()
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  eq(esOnAuth("Erik", "", false, {}), "The server is full and the reserved places are taken too. Try again in a few minutes.")
+  eq(count(since(mark), '"name":"Erik","why":"reserved_full"'), 1)
+  later(31)                                        -- Dani never arrived: the place is free again
+  eq(esOnAuth("Erik", "", false, {}), 2)
+  -- once a granted player is counted by the server, the grant isn't counted twice
+  later(31)
+  players[4] = "Dani"
+  getLive = 4
+  eq(esOnAuth("Erik", "", false, {}), 2, "4 of 4 online, one place over")
+  players[5] = "Erik"
+  eq(type(esOnAuth("Fay", "", false, {})), "string")
+  players[4], players[5], getLive = nil, nil, 3
+end)
+
+test("reserved places: never 2 while the server isn't full", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\n")
+  getLive = 5
+  local mark = #log()
+  for _, n in ipairs({ "Dani", "Boss", "Zed" }) do eq(esOnAuth(n, "", false, {}), nil, n) end
+  eq(esOnAuth("Dani", "", true, {}), nil, "guest")
+  eq(since(mark), "")
+  getLive = 3
+end)
+
+test("reserved places: maintenance, bans, the name filter, anti-bot, the allow-list and Discord members only still win", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\nname=Erik\nname=badwordguy\n")
+  write("bans.txt", "Dani\t0\tcheating\tBoss\t0\n")
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("banned"), "ban")
+  os.remove(DIR .. "bans.txt")
+  write("maintenance.txt", "on\nmessage=Back soon\n")
+  later(6)
+  eq(esOnAuth("Dani", "", false, {}), "Back soon", "maintenance")
+  os.remove(DIR .. "maintenance.txt")
+  later(6)
+  write("moderation.txt", "admins=Boss\nfilter=on\nwords=badword\nantibot=off\n")
+  later(11)
+  assert(tostring(esOnAuth("badwordguy", "", false, {})):find("isn't allowed"), "name filter")
+  write("moderation.txt", "admins=Boss\nfilter=off\nantibot=on\nguests=block\nverify=off\nper_ip=0\njoin_flood=1\n")
+  later(61)
+  local gw = tostring(esOnAuth("Dani", "", true, {})) assert(gw:find("Guests can.t join"), "anti-bot guests: " .. gw)
+  eq(esOnAuth("Dani", "", false, {}), 2, "the first new player this minute")
+  assert(tostring(esOnAuth("Erik", "", false, {})):find("Lots of new players"), "anti-bot join flood")
+  write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\n")
+  later(121)
+  write("allowlist.txt", "mode=on\nAlice\n")
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("invite%-only"), "allow-list")
+  os.remove(DIR .. "allowlist.txt")
+  write("discord.txt", "on=on\ninvite=discord.gg/x\n")
+  later(11)
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("members of its Discord"), "Discord members only")
+  os.remove(DIR .. "discord.txt")
+  later(11)
+  eq(esOnAuth("Dani", "", false, {}), 2, "all doors open again")
+end)
+
+test("reserved places: only the live player limit counts; without it they do nothing", function()
+  reserved("on=on\nplaces=2\nadmins=on\nmax=3\nname=Dani\n")
+  getLive = 10
+  local mark = #log()
+  eq(esOnAuth("Dani", "", false, {}), nil, "a hand-written max= is ignored")
+  eq(esOnAuth("Zed", "", false, {}), nil)
+  eq(since(mark), "")
+  G.res.noLive = false
+  for _, get in ipairs({ function() error("no such setting") end, function() return nil end,
+                         function() return "3" end, function() return 0 end, function() return 3.5 end,
+                         function() return 1 / 0 end, function() return 0 / 0 end }) do
+    MP.Get = get
+    for _, n in ipairs({ "Dani", "Zed", "Boss" }) do eq(esOnAuth(n, "", false, {}), nil, n) end
+  end
+  local keepS = MP.Settings
+  MP.Settings = nil
+  MP.Get = function() return 3 end
+  eq(esOnAuth("Zed", "", false, {}), nil, "no MP.Settings")
+  MP.Settings = keepS
+  local ev = since(mark)
+  eq(count(ev, '"ev":"reservedoff","why":"nolimit"'), 1, ev)
+  eq(count(ev, '"ev":"refused"'), 0) eq(count(ev, '"ev":"reserved"'), 0)
+  MP.Get = function() return 3.0 end
+  later(31)
+  eq(esOnAuth("Zed", "", false, {}), "The server is full (3 players). Try again in a few minutes.")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  assert(log():sub(mark + 1):find('"n":3,"max":3}', 1, true))
+  MP.Get = function(k) if k == 3 then return getLive end end   -- 3 = MP.Settings.MaxPlayers here
+  getLive = 3
+end)
+
+test("reserved places: a guest flood while full writes at most 30 lines a minute", function()
+  reserved("on=on\nplaces=1\nadmins=on\nname=Dani\n")
+  later(61)
+  local mark, texts = #log(), 0
+  for i = 1, 40 do
+    if tostring(esOnAuth("Guest" .. i, "", true, {})):find("full") then texts = texts + 1 end
+  end
+  eq(texts, 40)
+  eq(count(since(mark), '"ev":"refused"'), 30)
+  later(61)
+  assert(tostring(esOnAuth("Guest41", "", true, {})):find("full"))
+  eq(count(since(mark), '"ev":"refused"'), 31, "a new minute")
+end)
+
+test("reserved places: a huge hand-made reserved.txt", function()
+  local t = { "on=on", "places=1", "admins=off", "garbage", "=x", "name=", "name=   ", "name=" .. string.rep("L", 65) }
+  for i = 1, 5000 do t[#t + 1] = "name=P" .. i if i % 7 == 0 then t[#t + 1] = "### junk ### " .. i end end
+  local text = table.concat(t, "\n") .. "\n"
+  text = text .. string.rep("z", 100 * 1024 - #text)
+  assert(#text >= 100 * 1024)
+  reserved(text)
+  local t0 = os.clock()
+  eq(esOnAuth("P1", "", false, {}), 2)
+  assert(os.clock() - t0 < 0.5, "slow")
+  local n = 0
+  for _ in pairs(G.res.names) do n = n + 1 end
+  eq(n, 1000)
+  later(31)
+  eq(esOnAuth("P1000", "", false, {}), 2)
+  later(31)
+  eq(type(esOnAuth("P1001", "", false, {})), "string", "name 1001")
+  eq(type(esOnAuth(string.rep("L", 65), "", false, {})), "string", "a name over 64 bytes")
+end)
+
+test("reserved places: the player who got one hears it once on joining, nobody else does", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  players[4] = "Dani"
+  esOnJoined(4)
+  local line = "You joined on a reserved place - the server is full for everyone else."
+  local n = 0
+  for _, c in ipairs(to(4)) do if c == line then n = n + 1 end end
+  eq(n, 1)
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(c ~= line, "said twice") end
+  esOnJoined(1)
+  for _, c in ipairs(to(1)) do assert(c ~= line, "an ordinary player heard it") end
+  esOnLeave(4)
+  players[4] = nil
+  -- a later login under the same name that wasn't granted (not full now) hears nothing
+  later(31)
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  getLive = 5
+  eq(esOnAuth("Dani", "", false, {}), nil)
+  players[4] = "Dani"
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(c ~= line, "line from an older grant") end
+  esOnLeave(4)
+  players[4], getLive = nil, 3
+end)
+
+test("reserved places: the guard stays outermost, and an error inside lets the login through", function()
+  eq(esOnAuth(5, "Mallory"), nil, "a call from a player's game")
+  eq(G.guarded.auth, G.reserveAuth)
+  eq(G.guarded.joined, G.reserveJoined)
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  local keepGP, out = MP.GetPlayers, {}
+  MP.GetPlayers = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  local ok, a = pcall(esOnAuth, "Dani", "", false, {})
+  local b = esOnAuth("Zed", "", false, {})
+  print = _print
+  MP.GetPlayers = keepGP
+  eq(ok, true) eq(a, nil) eq(b, nil)
+  eq(#out, 1, "logged once")
+  assert(out[1]:find("^EasyServerStats: reserved places failed: "), out[1])
+end)
+
+test("reserved places: places outside 1..5 or on= anything but on is off", function()
+  for _, text in ipairs({ "on=on\nplaces=9\nname=Zed\n", "on=yes\nplaces=2\nname=Zed\n", "on=on\nplaces=0\nname=Zed\n",
+                          "on=on\nname=Zed\n", "on=on\nplaces=1.5\nname=Zed\n", "places=2\nname=Zed\n" }) do
+    reserved(text)
+    local mark = #log()
+    eq(esOnAuth("Zed", "", false, {}), nil, text)
+    eq(esOnAuth("Bert", "", false, {}), nil, text)
+    eq(since(mark), "", text)
+    eq(G.res.on, false, text)
+  end
+  eq(#dropped, keepDropped, "somebody was kicked")
+end)
+
+test("reserved places: player names are escaped in the events, and old grants don't greet", function()
+  local evil = 'Ev"il\\\n{"ev":"x"}'
+  reserved("on=on\nplaces=1\nadmins=off\nname=" .. 'Fr"iend' .. "\n")
+  local mark = #log()
+  eq(esOnAuth(evil, "", false, {}), "The server is full (3 players). Try again in a few minutes.")
+  eq(esOnAuth('fr"iend', "", false, {}), 2)
+  local ev = since(mark)
+  eq(count(ev, "\n"), 2, ev)                      -- one line each, the name can't break out
+  assert(ev:find('"name":"Ev\\"il\\\\\\u000a{\\"ev\\":\\"x\\"}","why":"full"', 1, true), ev)
+  assert(ev:find('"name":"fr\\"iend","n":3', 1, true), ev)
+  -- a grant whose player never finished loading for over 5 minutes: no line when they finally arrive
+  later(301)
+  players[4] = 'fr"iend'
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(not c:find("reserved place"), c) end
+  esOnLeave(4)
+  players[4] = nil
+end)
+
+test("reserved places: turning them off while over the limit kicks nobody and lets nobody past", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  players[4] = "Dani"
+  reserved("on=off\nplaces=1\nadmins=off\nname=Dani\nname=Erik\n")
+  local mark = #log()
+  eq(esOnAuth("Erik", "", false, {}), nil, "off: BeamMP decides as before")
+  eq(esOnAuth("Zed", "", false, {}), nil)
+  eq(since(mark), "")
+  eq(#dropped, keepDropped, "somebody was kicked")
+  esOnLeave(4)
+  players[4] = nil
+end)
+
+test("reserved places: a clock stepped back keeps no stale grant counted and doesn't stop the refused lines", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  later(61)
+  eq(esOnAuth("Dani", "", false, {}), 2)          -- 3 of 3 online: Dani gets the reserved place, then never arrives
+  local keepBob = players[2]
+  players[2] = nil                                 -- Bob leaves: 2 of 3, a public place is free
+  rclock = rclock - 600                            -- the host clock is stepped back 10 minutes
+  eq(esOnAuth("Zed", "", false, {}), nil, "an ordinary player refused although a public place is free")
+  -- full again: the refused lines start a new minute although the clock went back
+  players[2] = keepBob
+  G.res.fullN = 30
+  local mark = #log()
+  rclock = rclock - 600
+  assert(tostring(esOnAuth("Yan", "", false, {})):find("full"))
+  eq(count(since(mark), '"name":"Yan","why":"full"'), 1, "no refused line after the clock went back")
+  -- a name refused before the step is logged again too
+  G.res.lastFull["xena"] = rclock + 600
+  mark = #log()
+  assert(tostring(esOnAuth("Xena", "", false, {})):find("full"))
+  eq(count(since(mark), '"name":"Xena","why":"full"'), 1, "the name's line stayed held back")
+  -- a reserved-place greeting from a grant stamped 10 minutes "ahead" is not sent
+  G.res.hello["dani"] = rclock + 600
+  players[4] = "Dani"
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(not c:find("reserved place"), c) end
+  esOnLeave(4)
+  players[4] = nil
+  rclock = rclock + 1300                           -- past every stamp above again
+end)
+
+os.time, players, MP.Settings, MP.Get = rt, keepPlayers, keepSettings, keepGet
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+G.res.at = -100
+end
+
+-- ------------------------------------------------------------------ track of the week (1.23.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local L, G = esTestLap, esTestG
+local W, E = G.totw, G.eco
+local keep = { tracks = read("tracks.tsv"), laptimes = read("laptimes.tsv"), laps = read("laps.txt"), games = read("games.txt"),
+               money = read("money.txt"), vote = read("mapvote.txt") }
+local keepPos, keepVeh, keepPlayers, keepTime, keepMap, keepTotw = MP.GetPositionRaw, MP.GetPlayerVehicles, players, os.time, L.map, G.F.totw
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+os.time = function(t) if t then return realTime(t) end return clock end
+-- Every test runs in a week of its own, after every date the tests before it used: the clock only goes forward.
+local MON, NEXT, BASE = "", "", nil
+local function day(off, h, m)              -- the clock to this week's Monday + off days, at h:m
+  clock = realTime({ year = BASE.year, month = BASE.month, day = BASE.day + off, hour = h, min = m or 0, sec = 0 })
+end
+local function key(off) return os.date("%Y-%m-%d", realTime({ year = BASE.year, month = BASE.month, day = BASE.day + off, hour = 12 })) end
+local function newWeek()                   -- Monday 08:00 of a week that starts more than a day from now
+  local d = os.date("*t", clock + 8 * 86400)
+  BASE = { year = d.year, month = d.month, day = d.day - (d.wday + 5) % 7 }
+  MON, NEXT = key(0), key(7)
+  day(0, 8)
+end
+write("tracks.tsv", "ring1\tRing\t/levels/utah/info.json\tloop\t0.00,0.00,0.00;300.00,0.00,0.00;300.00,300.00,0.00\n" ..
+  "long1\tLong\t/levels/utah/info.json\tsprint\t0.00,0.00,0.00;5000.00,0.00,0.00\n")
+write("laptimes.tsv", "")
+write("laps.txt", "mode=on\nradius=10\n")
+write("games.txt", "badges=on\n") G.cfgNow()
+for _, f in ipairs({ "classes.txt", "classlaps.tsv", "totw.txt", "mapvote.txt" }) do os.remove(DIR .. f) end
+L.map = ""                                -- every track is on "this map" (the server's map isn't known here)
+local function reload() L.read = -1000 esLapTick() end
+reload()
+local function track(id) for _, t in ipairs(L.tracks) do if t.id == id then return t end end end
+local function cfg(text) write("totw.txt", text) W.cfgAt = -1e9 end
+local function on(extra) cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n" .. (extra or "")) end
+local function gone(f) os.remove(DIR .. f) os.remove(DIR .. f .. ".tmp") end
+local function reset()                    -- a new week, no files of the feature, a plugin that has just started
+  newWeek()
+  G.F.totw = keepTotw
+  gone("totw.tsv") gone("totwpast.tsv") gone("totw.txt")
+  W.cfgAt = -1e9
+  W.load()
+  W.stamp, W.guestSaid, W.dropSaid, W.rollT, W.remT, W.leadT, W.gone = {}, {}, {}, -1000, -1000, -1000, nil
+end
+local function roll() W.cfgAt = -1e9 W.roll() end
+-- a lap straight into the hook, as lapDone hands it over: the car's own time, the class, the car, the run
+local function hook(pid, ms, cls, carName, wall, tid)
+  L.onWeek(pid, 0, players[pid], track(tid or "ring1"), ms, cls, carName, { wall = wall or clock })
+end
+local function row(b, name) return W.rows[b .. "\t" .. name:lower()] end
+local function count(kind) return select(2, read("events.log"):gsub('"ev":"' .. kind .. '"', "")) end
+local function totwEvents() return select(2, read("events.log"):gsub('"ev":"totw', "")) end
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function said(id) return table.concat(to(id), " | ") end
+local function credits()                  -- credits on, no wallets yet
+  for _, f in ipairs({ "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp" }) do os.remove(DIR .. f) end
+  write("money.txt", "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\nbadge=0\n")
+  E.cfgAt = -1e9
+  E.load()
+  assert(E.on(), "credits didn't switch on")
+end
+local function bal(name) local r = E.w[name:lower()] return r and r.bal or 0 end
+-- totw.tsv with a running board of this test's week (mode, rows "board name ms car t"), read as at a start
+local function board(mode, rows)
+  local out = { "#v\t1", "#week\t" .. MON .. "\tring1\t1\t" .. mode .. "\tRing\tutah\t0" }
+  for _, r in ipairs(rows) do out[#out + 1] = r end
+  out[#out + 1] = "#end"
+  write("totw.tsv", table.concat(out, "\n") .. "\n")
+  W.load()
+end
+esOnChat(3, "Boss", "/unban Bob")            -- the chat filter tests above banned Bob for a word
+local THREE = { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100" }
+local CPOS, CTIM, CCAR, T0 = {}, {}, {}, 5000
+MP.GetPositionRaw = function(pid) local p = CPOS[pid] if not p then return nil end return { pos = { p[1], p[2], 0 }, tim = CTIM[pid] } end
+MP.GetPlayerVehicles = function(pid) if CCAR[pid] == nil then return {} end return { [0] = CCAR[pid] } end
+local ROUTE = { { -20, 0 }, { 20, 0 }, { 150, 0 }, { 290, 0 }, { 310, 0 }, { 300, 150 }, { 300, 290 }, { 300, 310 },
+                { 150, 150 }, { 60, 60 }, { 5, -5 }, { -30, -10 } }
+local function drive(pid, step)            -- one lap of Ring, step seconds of the car's clock between the points
+  T0 = T0 + 1000
+  CCAR[pid] = '{"jbm":"covet","vcf":{}}'
+  for i, p in ipairs(ROUTE) do
+    CPOS[pid], CTIM[pid] = p, T0 + i * step
+    esLapTick()
+  end
+  CPOS[pid] = nil
+  esLapTick()
+end
+
+test("track of the week off: laps on the picked track write nothing, /totw says so, nothing in /help", function()
+  reset()
+  cfg("on=off\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n")
+  local before = totwEvents()
+  tick(20)
+  hook(1, 60000)
+  drive(1, 2.5)
+  tick(20)
+  eq(exists("totw.tsv"), false, "totw.tsv written while off")
+  eq(exists("totwpast.tsv"), false, "totwpast.tsv written while off")
+  eq(totwEvents(), before, "a totw event while off")
+  eq(read("totw.txt"), "on=off\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n", "totw.txt changed")
+  local t, r = cmd(1, "/totw")
+  eq(r, 1) eq(t, "Track of the week is turned off on this server.")
+  cmd(1, "/help")
+  assert(not said(1):find("/totw", 1, true), "/totw in /help while off")
+  W.dirty = true W.save(true)
+  eq(exists("totw.tsv"), false, "saved while off")
+  W.dirty = false
+  reset()
+  eq(cmd(1, "/totw"), "Track of the week is turned off on this server.", "no totw.txt at all")
+  eq(W.nrows, 0)
+end)
+
+test("track of the week on: the start, the board, and a lap slower than the all-time best still counts", function()
+  reset()
+  day(2, 10)
+  write("mapvote.txt", "mode=on\nitaly\nutah\n")
+  write("laptimes.tsv", "ring1\tAlice\t5000\tcovet\t1\n") reload()
+  on()
+  chats = {}
+  local before = count("totwstart")
+  tick()
+  eq(W.week, MON) eq(W.track, "ring1") eq(W.mode, "all") eq(W.tname, "Ring") eq(W.tmap, "utah") eq(W.mid, false)
+  eq(count("totwstart"), before + 1)
+  assert(lastEvent("totwstart"):find('"week":"' .. MON .. '","track":"Ring","map":"utah","mode":"all"', 1, true), lastEvent("totwstart"))
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap by Sunday night wins. Type /totw for the board.")
+  eq(to(-1)[2], "Track of the week: it's on utah, not on the map we're on now.")
+  eq(to(-1)[3], "Track of the week: type /vote to ask for utah.")
+  eq(read("totw.tsv"), "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\n#end\n")
+  chats = {}
+  drive(1, 2.5)                               -- about 24 s: far slower than her all-time 5 s
+  assert(said(1):find("your best is 5.000", 1, true), "lapDone's own line: " .. said(1))
+  local r = row("all", "Alice")
+  assert(r, "the lap isn't on the week's board")
+  assert(r.ms > 5000, "ms " .. r.ms)
+  eq(r.car, "covet") eq(r.t, clock)
+  assert(said(-1):find("Track of the week: Alice leads with ", 1, true), "leader line: " .. said(-1))
+  assert(read("totw.tsv"):find("\nall\tAlice\t" .. r.ms .. "\tcovet\t" .. clock .. "\n#end\n", 1, true), "saved at once: " .. read("totw.tsv"))
+  chats = {}
+  drive(1, 2.6)                               -- slower than her week's best: nothing from the track of the week
+  assert(not said(1):find("Track of the week", 1, true), said(1))
+  eq(#to(-1), 0, said(-1))
+  chats = {}
+  drive(1, 2.4)                               -- her week's best got better: the private line only (she leads already)
+  assert(said(1):find("Track of the week: your best this week is [%d%.:]+, P1%."), said(1))
+  eq(#to(-1), 0, said(-1))
+  local t = cmd(2, "/totw")
+  assert(t:find("^Track of the week: Ring on utah %- ends in 5 days%."), t)
+  assert(t:find("1) Alice ", 1, true), t)
+  cmd(1, "/help")
+  assert(said(1):find("/totw", 1, true), "no /totw in /help: " .. said(1))
+  day(6, 12)
+  t = cmd(2, "/totw")
+  assert(t:find("^Track of the week: Ring on utah %- ends tonight%."), t)
+  write("laptimes.tsv", "") reload()
+  os.remove(DIR .. "mapvote.txt")
+end)
+
+test("track of the week: only this week's track, this week's key and a running week count", function()
+  reset() on() tick()
+  hook(1, 60000, nil, nil, nil, "long1")       -- another track
+  eq(W.nrows, 0, "another track counted")
+  cfg("on=on\nweek=" .. NEXT .. "\ntrack=long1\nseq=1\n")   -- a key that isn't this week's: no new board
+  roll()
+  eq(W.week, MON) eq(W.track, "ring1")
+  hook(2, 60000)
+  eq(row("all", "Bob").ms, 60000)
+  day(7, 0, 0) clock = clock - 1             -- Sunday 23:59:59: still counts
+  hook(3, 61000)
+  assert(row("all", "Boss"), "Sunday night")
+  clock = clock + 2                          -- Monday: the week is over and not closed yet (no tick in between)
+  local n = W.nrows
+  hook(1, 59000)
+  eq(W.nrows, n, "a lap after the week ended") eq(W.week, MON)
+  reset()
+  cfg("on=on\nweek=" .. MON .. "\ntrack=nosuch\nseq=1\n")
+  roll()
+  eq(W.week, "", "started on a track that isn't there")
+  eq(cmd(1, "/totw"), "Track of the week: this week's track was deleted.")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=\nseq=1\n")
+  eq(cmd(1, "/totw"), "Track of the week: there's no track this week - no race track is on a map this server can play.")
+  cfg("on=on\nweek=2000-01-03\ntrack=ring1\nseq=1\n")
+  eq(cmd(1, "/totw"), "Track of the week: the new track is being picked - try again in a minute.")
+end)
+
+test("track of the week: guests and players an admin took off get nothing, each told once", function()
+  reset() on() tick()
+  MP.IsPlayerGuest = function(pid) return pid == 2 end
+  chats = {}
+  hook(2, 60000)
+  hook(2, 59000)
+  eq(W.nrows, 0, "a guest's lap counted")
+  eq(said(2), "Guests' laps don't count for the track of the week - log in with your BeamMP account.")
+  MP.IsPlayerGuest = nil
+  hook(1, 60000) hook(3, 61000)
+  eq(W.nrows, 2)
+  on("drop=" .. MON .. "\tboss\n")           -- lower case in the file: names are compared lower-case
+  clock = clock + 11
+  tick()
+  eq(row("all", "Boss"), nil, "the dropped player's row is still there")
+  eq(W.nrows, 1)
+  assert(not read("totw.tsv"):find("Boss", 1, true), "still in the file: " .. read("totw.tsv"))
+  chats = {}
+  hook(3, 50000) hook(3, 49000)
+  eq(row("all", "Boss"), nil, "a dropped player's lap counted")
+  eq(said(3), "Track of the week: an admin took your laps off this week's board.")
+  on("drop=2000-01-03\tAlice\n")             -- a line of another week: not this board
+  clock = clock + 11 tick()
+  assert(row("all", "Alice"), "a line of another week removed Alice")
+end)
+
+test("track of the week: a slow car's clock, a speed no car reaches and a lap from before the update don't count", function()
+  reset() on() tick()
+  chats = {}
+  hook(1, 20000, nil, nil, clock - 60)        -- 60 s on the server's clock, 20 s on the car's
+  eq(row("all", "Alice"), nil)
+  eq(said(1), "Track of the week: that lap didn't count - your car's clock ran slow.")
+  hook(1, 50000, nil, nil, clock - 60)        -- 50 of 60 s: fine
+  eq(row("all", "Alice").ms, 50000)
+  chats = {}
+  cfg("on=on\nweek=" .. MON .. "\ntrack=long1\nseq=1\n") roll()
+  eq(W.track, "long1")
+  hook(2, 3500, nil, nil, nil, "long1")       -- 5 km in 3.5 s
+  eq(row("all", "Bob"), nil)
+  eq(said(2), "Track of the week: that lap didn't count - it was faster than any car can go.")
+  hook(2, 60000, nil, nil, nil, "long1")      -- 300 km/h: fine
+  eq(row("all", "Bob").ms, 60000)
+  L.onWeek(3, 0, "Boss", track("long1"), 70000, nil, nil, {})    -- no s.wall: the lap started before the update
+  L.onWeek(3, 0, "Boss", track("long1"), 70000, nil, nil, nil)
+  eq(row("all", "Boss"), nil, "a lap without the server's start time")
+  -- the sums: a loop has one leg more (back to the start line)
+  eq(math.floor(W.length(track("ring1"))), 1024)
+  eq(W.length(track("long1")), 5000)
+  -- Ring's shortest line is 1024 - 2 x 10 m x 3 legs = 964 m: 6.8 s is 141.8 m/s (refused), 7 s is 137.8 m/s
+  cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=2\n") roll()
+  hook(1, 6800) eq(row("all", "Alice"), nil, "141 m/s")
+  hook(1, 7000) eq(row("all", "Alice").ms, 7000)
+end)
+
+test("track of the week with car classes: a board per class; classes off mid-week: no count", function()
+  reset()
+  write("classes.txt", "mode=on\nrev=9001\nclass=street\ton\tEveryday cars\nclass=sport\ton\tSports cars\nclass=open\ton\tOpen (other cars)\n" ..
+    "car=covet\tstreet\ncar=sunburst2\tsport\n")
+  reload()
+  eq(L.cls.on, true)
+  on() chats = {} tick()
+  eq(W.mode, "class")
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap in each car class by Sunday night wins. Type /totw for the board.")
+  chats = {}
+  CCAR[3] = '{"jbm":"covet","vcf":{}}'
+  hook(1, 60000, "street", "covet")
+  hook(2, 61000, "sport", "sunburst2")
+  hook(3, 62000, "gone", "")                   -- a class that was removed: Open; no car name from the game: the car now
+  hook(2, 59000, "street", "covet")
+  eq(row("street", "Alice").ms, 60000) eq(row("sport", "Bob").ms, 61000) eq(row("open", "Boss").car, "covet")
+  eq(row("street", "Bob").ms, 59000)
+  assert(said(-1):find("Track of the week: Alice leads Everyday cars with 1:00.000!", 1, true), said(-1))
+  assert(said(2):find("Track of the week: your best in Sports cars this week is 1:01.000, P1.", 1, true), "inside 20 s: " .. said(2))
+  W.save(true)
+  assert(read("totw.tsv"):find("\nopen\tBoss\t62000\tcovet\t", 1, true), read("totw.tsv"))
+  hook(1, 60000, nil, "covet")                 -- a lap that has no class (it began before classes were on)
+  eq(W.nrows, 4)
+  local t = cmd(1, "/totw")
+  assert(t:find("Track of the week, Everyday cars: 1) Bob 59.000", 1, true), t)
+  assert(t:find("Track of the week, Sports cars: 1) Bob 1:01.000", 1, true), t)
+  assert(t:find("Track of the week, Open (other cars): 1) Boss 1:02.000", 1, true), t)
+  assert(t:find("Track of the week: your best in Everyday cars this week is 1:00.000, P2.", 1, true), t)
+  t = cmd(1, "/totw sports cars")
+  assert(t:find("Track of the week, Sports cars: 1%) Bob 1:01%.000$"), t)
+  t = cmd(1, "/totw STREET")
+  assert(t:find("Track of the week, Everyday cars: 1%) Bob 59%.000   2%) Alice 1:00%.000$"), t)
+  t = cmd(1, "/totw " .. string.rep("x", 40))
+  assert(t:find("Track of the week: no class called " .. string.rep("x", 20) .. ".", 1, true), t)
+  write("classes.txt", "mode=off\nrev=9002\n") reload()
+  eq(L.cls.on, false)
+  hook(1, 50000, nil, nil)                     -- classes off: lapDone hands over no class
+  eq(row("street", "Alice").ms, 60000, "counted with classes off")
+  eq(W.nrows, 4)
+  os.remove(DIR .. "classes.txt") reload()
+end)
+
+test("track of the week: a new pick in the same week drops the board", function()
+  reset() on() tick()
+  hook(1, 60000)
+  local before = count("totwskip")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=2\n")
+  roll()
+  eq(count("totwskip"), before + 1)
+  assert(lastEvent("totwskip"):find('"week":"' .. MON .. '","track":"Ring"', 1, true), lastEvent("totwskip"))
+  eq(W.nrows, 0, "the old board stayed") eq(W.seq, 2)
+  roll()
+  eq(count("totwskip"), before + 1, "dropped twice")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=long1\nseq=3\n") roll()
+  eq(W.track, "long1") eq(count("totwskip"), before + 2)
+end)
+
+test("track of the week: the week's end pays 250/100/50 once, an offline winner too, ties go to the earlier lap", function()
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tZed\t61000\tpickup\t50",
+                 "all\tAnn\t63000\tetk800\t100" })
+  on()
+  day(7, 0, 5)                               -- the next Monday, 00:05
+  local wins, ends = count("totwwin"), count("totwend")
+  chats = {}
+  tick()
+  eq(bal("Alice"), 250) eq(bal("Zed"), 100, "the offline winner (and the earlier of two equal times)") eq(bal("Bob"), 50)
+  eq(bal("Ann"), 0)
+  eq(E.w.zed.games, 100, "counted with games") eq(E.w.zed.dgames, 0, "inside the daily limit")
+  eq(count("totwwin"), wins + 3) eq(count("totwend"), ends + 1)
+  assert(lastEvent("totwend"):find('"week":"' .. MON .. '","track":"Ring","boards":1,"paid":400,"late":false', 1, true), lastEvent("totwend"))
+  assert(read("events.log"):find('"ev":"totwwin","name":"Zed","week":"' .. MON .. '","track":"Ring","cls":"all","place":2,"ms":61000,"reward":100', 1, true))
+  local past = read("totwpast.tsv")
+  eq(past, "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n" ..
+    "R\t" .. MON .. "\tall\t1\tAlice\t60000\tcovet\t250\t4\n" ..
+    "R\t" .. MON .. "\tall\t2\tZed\t61000\tpickup\t100\t4\n" ..
+    "R\t" .. MON .. "\tall\t3\tBob\t61000\tcovet\t50\t4\n#end\n")
+  assert(read("badges.tsv"):find("Alice\ttotw_win\t", 1, true), "no Weekly winner badge")
+  assert(read("wallet.tsv"):find("\nZed\t100\t", 1, true), "the payment isn't saved: " .. read("wallet.tsv"))
+  eq(read("totw.tsv"), "#v\t1\n#week\n#end\n")
+  assert(said(-1):find("Track of the week is over: Ring.", 1, true), said(-1))
+  assert(said(-1):find("Track of the week winner: Alice (1:00.000)", 1, true), said(-1))
+  assert(said(1):find("+250 credits (track of the week)", 1, true), said(1))
+  -- the history and the wallets agree: what an R row says was paid
+  for line in past:gmatch("R\t[^\n]+") do
+    local p = E.split(line)
+    eq(bal(p[5]), tonumber(p[8]), p[5])
+  end
+  tick(20) roll()
+  eq(count("totwwin"), wins + 3, "paid twice") eq(bal("Alice"), 250)
+  -- a restart with the same board on disk (a crash after the history was written): nothing more
+  board("all", THREE)
+  eq(W.week, MON)
+  roll()
+  eq(bal("Alice"), 250, "paid again after a crash") eq(count("totwwin"), wins + 3)
+  eq(read("totw.tsv"), "#v\t1\n#week\n#end\n", "the board wasn't cleared")
+  eq(select(2, read("totwpast.tsv"):gsub("\nW\t", "")), 1, "a second W row")
+end)
+
+test("track of the week: too few drivers, a late close, a removed player and credits off", function()
+  reset() credits()
+  board("class", { "street\tAlice\t60000\tcovet\t100", "street\tBob\t61000\tcovet\t100", "sport\tBoss\t60000\tx\t1",
+                   "sport\tAnn\t61000\tx\t2", "sport\tZed\t62000\tx\t3", "sport\tCid\t63000\tx\t4" })
+  on("drop=" .. MON .. "\tAnn\n")
+  day(7, 0, 5) chats = {}
+  tick()
+  eq(bal("Alice"), 0, "a board of 2 with min 3 paid") eq(bal("Bob"), 0)
+  eq(bal("Ann"), 0, "a removed player was paid")
+  eq(bal("Boss"), 250) eq(bal("Zed"), 100) eq(bal("Cid"), 50)
+  local past = read("totwpast.tsv")
+  assert(past:find("\nR\t" .. MON .. "\tstreet\t0\t\t0\t\t0\t2\n", 1, true), past)
+  assert(past:find("\nR\t" .. MON .. "\tsport\t2\tZed\t62000\tx\t100\t3\n", 1, true), past)
+  assert(said(-1):find("Track of the week: too few drivers in Everyday cars for prizes.", 1, true), said(-1))
+  assert(said(-1):find("Track of the week winner in Sports cars: Boss (1:00.000)", 1, true), said(-1))
+  -- a week closed more than 8 days after it ended: the history, no prizes
+  reset() credits()
+  board("all", { "all\tLou\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100" })
+  on()
+  day(7 + 9, 10)
+  local wins = count("totwwin")
+  tick()
+  eq(bal("Lou"), 0, "a late week paid") eq(bal("Bob"), 0) eq(count("totwwin"), wins + 3)
+  eq(G.badges.lou, nil, "a badge for a stale week")
+  assert(lastEvent("totwend"):find('"paid":0,"late":true', 1, true), lastEvent("totwend"))
+  assert(read("totwpast.tsv"):find("\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t1\n", 1, true), read("totwpast.tsv"))
+  -- 7 days late still pays (the owner's 8 days)
+  reset() credits()
+  board("all", THREE)
+  on()
+  day(7 + 7, 10)
+  tick()
+  eq(bal("Alice"), 250, "7 days after the end")
+  -- a server stopped over Monday: last week's drop line still takes the player off at the late start
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100",
+                 "all\tZed\t63000\tcovet\t100" })
+  cfg("on=on\nweek=" .. NEXT .. "\ntrack=ring1\nseq=1\ndrop=" .. MON .. "\talice\n")
+  day(9, 10)
+  tick()
+  eq(bal("Alice"), 0, "dropped last week, paid at the close") eq(bal("Bob"), 250) eq(bal("Zed"), 50)
+  eq(W.week, NEXT, "the new week didn't start after the close")
+  -- a banned player and a guest at the end: no place, the next one moves up
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tMallory\t60500\tcovet\t100", "all\tBob\t61000\tcovet\t100",
+                 "all\tBoss\t62000\tcovet\t100", "all\tZed\t63000\tcovet\t100" })
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\n")
+  MP.IsPlayerGuest = function(pid) return pid == 1 end
+  on() day(7, 1) tick()
+  MP.IsPlayerGuest = nil
+  os.remove(DIR .. "bans.txt")
+  eq(bal("Alice"), 0, "a guest was paid") eq(bal("Mallory"), 0, "a banned player was paid")
+  eq(bal("Bob"), 250) eq(bal("Boss"), 100) eq(bal("Zed"), 50)
+  assert(read("totwpast.tsv"):find("\tall\t3\tZed\t63000\tcovet\t50\t3\n", 1, true), read("totwpast.tsv"))
+  -- credits off: the places and the badge, no credits (0 in the history)
+  reset()
+  write("money.txt", "on=off\n") E.cfgAt = -1e9
+  board("all", THREE)
+  on() day(7, 1) tick()
+  assert(read("totwpast.tsv"):find("\tall\t1\tAlice\t60000\tcovet\t0\t3\n", 1, true), read("totwpast.tsv"))
+  assert(lastEvent("totwend"):find('"paid":0,"late":false', 1, true), lastEvent("totwend"))
+end)
+
+test("track of the week: totw.tsv that can't be saved at the close pays nothing; a restart never pays twice", function()
+  reset() credits()
+  board("all", THREE)
+  on()
+  G.F.totw = DIR .. "no-such-folder/totw.tsv"         -- like a folder in its place: every write fails
+  day(7, 0, 5)
+  local wins = count("totwwin")
+  local shown = print print = function() end
+  tick()
+  print = shown
+  eq(bal("Alice"), 0, "paid although the board couldn't be cleared") eq(count("totwwin"), wins)
+  assert(lastEvent("totwend"):find('"paid":0', 1, true), lastEvent("totwend"))
+  assert(read("totwpast.tsv"):find("\nW\t" .. MON, 1, true), "the history")
+  local rows = 0
+  for line in read("totwpast.tsv"):gmatch("[^\n]+") do
+    local paid = line:sub(1, #MON + 3) == "R\t" .. MON .. "\t" and line:match("\t(%d+)\t%d+\r?$")
+    if paid then
+      rows = rows + 1
+      eq(paid, "0", "the history says a prize was paid:\n" .. read("totwpast.tsv"))
+    end
+  end
+  eq(rows, 3, "the places in the history")
+  -- the restart: the board is still on disk, the history has the week: nothing is paid
+  G.F.totw = keepTotw
+  W.load() eq(W.week, MON)
+  roll()
+  eq(bal("Alice"), 0) eq(count("totwwin"), wins) eq(W.week, "")
+  -- with a damaged history as well: the board is paid once (it never was), then cleared
+  board("all", THREE)
+  write("totwpast.tsv", "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n")        -- no #end
+  roll()
+  eq(bal("Alice"), 250) eq(W.pastBad, true)
+  roll()
+  W.load() roll()
+  eq(bal("Alice"), 250, "paid twice")
+  eq(read("totwpast.tsv"), "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n", "a damaged history was written")
+end)
+
+test("track of the week: 5 first places give Track master", function()
+  reset() credits()
+  local rows = {}
+  for i = 4, 1, -1 do
+    local wk = key(-7 * i)
+    rows[#rows + 1] = "W\t" .. wk .. "\tring1\tRing\tutah\tall\t0\nR\t" .. wk .. "\tall\t1\tBoss\t6000" .. i .. "\tx\t250\t3\n"
+  end
+  write("totwpast.tsv", "#v\t1\n" .. table.concat(rows) .. "#end\n")
+  board("all", { "all\tBoss\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tAlice\t62000\tcovet\t100" })
+  on() day(7, 1) tick()
+  assert(read("badges.tsv"):find("Boss\ttotw_5\t", 1, true), "no Track master")
+  local w = 0
+  for _ in read("totwpast.tsv"):gmatch("\nW\t") do w = w + 1 end
+  eq(w, 5)
+end)
+
+test("track of the week: a damaged totw.tsv pauses it, told once and only while on; fixed: on again", function()
+  reset()
+  local bad = "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\nall\tAlice\t60000\tcovet\t1\n"   -- no #end
+  write("totw.tsv", bad)
+  cfg("on=off\n")
+  W.load()
+  eq(W.paused, true)
+  local before = count("totwerror")
+  for _ = 1, 30 do clock = clock + 1 tick(4) end
+  eq(count("totwerror"), before, "told while off")
+  on()
+  for _ = 1, 25 do clock = clock + 1 tick(4) end
+  eq(count("totwerror"), before + 1, "told once")
+  eq(read("totw.tsv"), bad, "a damaged file was written")
+  eq(W.on(), false)
+  hook(2, 60000)
+  eq(row("all", "Bob"), nil, "counted while paused")
+  eq(cmd(1, "/totw"), "Track of the week is turned off on this server.")
+  write("totw.tsv", bad .. "#end\n")
+  for _ = 1, 11 do clock = clock + 1 tick(4) end
+  eq(W.paused, false) eq(W.on(), true) eq(row("all", "Alice").ms, 60000)
+  eq(count("totwerror"), before + 1)
+  write("totw.tsv", "#v\t1\n#week\n" .. string.rep("all\tX\t5000\tc\t1\n", 40000) .. "#end\n")      -- over 512 KB
+  W.load() eq(W.paused, true, "over 512 KB")
+  reset()
+  write("totw.tsv", "#v\t1\n#week\t" .. MON .. "\tring1\t0x10\tall\tRing\tutah\t0\n#end\n")   -- a hex number
+  W.load() eq(W.paused, true, "a broken #week line")
+  -- hostile rows: skipped one by one, the first of two kept
+  write("totw.tsv", "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\n" ..
+    "all\tAlice\t1e999\tc\t1\nall\t#Bob\t60000\tc\t1\nall\t Ann\t60000\tc\t1\nBAD\tZed\t60000\tc\t1\nall\tCid\t2000\tc\t1\n" ..
+    "all\tDee\t0x5000\tc\t1\nall\tEve\t70000\tc\t1\nall\teve\t60000\tc\t1\n#end\n")
+  W.load()
+  eq(W.paused, false) eq(W.nrows, 2)
+  eq(row("all", "Eve").ms, 70000, "the first row is kept")
+  eq(row("all", "Alice").ms, 2147483648, "1e999 is clamped")
+  reset()
+end)
+
+test("track of the week: totw.txt is read with a cap, numbers are clamped, at most 50 drop lines", function()
+  reset()
+  cfg("on=on\nfirst=1e999\nsecond=0x50\nthird=-5\nmin=1\nremind=45\nweek=" .. MON .. "\ntrack=" .. string.rep("a", 33) .. "\nseq=nan\n" ..
+      "drop=" .. MON .. "\tBob\n" .. string.rep("never=" .. string.rep("b", 100) .. "\n", 400))
+  W.readCfg(clock)
+  eq(W.c.on, true) eq(W.c.prize[1], 1000) eq(W.c.prize[2], 100) eq(W.c.prize[3], 0) eq(W.c.min, 2)
+  eq(W.c.remind, 60) eq(W.c.track, "") eq(W.c.seq, 0) eq(W.c.drop[MON].bob, true)
+  local lines = {}
+  for i = 1, 60 do lines[#lines + 1] = "drop=" .. MON .. "\tP" .. i end
+  cfg("on=on\nremind=0\n" .. table.concat(lines, "\n") .. "\n")
+  W.readCfg(clock)
+  eq(W.c.remind, 0)
+  eq(W.c.drop[MON].p50, true) eq(W.c.drop[MON].p51, nil, "more than 50 drop lines")
+  reset()
+end)
+
+test("track of the week: 2000 rows at most, totwfull once", function()
+  reset() on() tick()
+  local out = { "#v\t1", "#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0" }
+  for i = 1, 2000 do out[#out + 1] = "all\tP" .. i .. "\t" .. (70000 + i) .. "\tc\t1" end
+  out[#out + 1] = "#end"
+  write("totw.tsv", table.concat(out, "\n") .. "\n")
+  W.load() eq(W.nrows, 2000)
+  local before = count("totwfull")
+  hook(1, 60000) hook(2, 60000)
+  eq(row("all", "Alice"), nil) eq(count("totwfull"), before + 1)
+  hook(3, 60000)
+  eq(count("totwfull"), before + 1, "told twice")
+  reset()
+end)
+
+test("track of the week: Thursday 18:00 once a week (also after a restart), the reminder every few minutes", function()
+  reset()
+  on("remind=30\n")
+  day(1, 9) tick()                          -- Tuesday: the start
+  eq(W.week, MON)
+  hook(1, 60000)
+  chats = {}
+  clock = clock + 29 * 60 tick() tick()
+  eq(#to(-1), 0, "reminded too early: " .. said(-1))
+  clock = clock + 61 tick()
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap by Sunday night wins. Type /totw for the board.")
+  day(3, 17, 59) chats = {} tick()
+  assert(not said(-1):find("halfway", 1, true), "halfway before 18:00")
+  day(3, 18, 0) chats = {} tick()
+  eq(said(-1), "Track of the week, halfway: Alice leads with 1:00.000.")
+  assert(read("totw.tsv"):find("\tutah\t1\n", 1, true), "the halfway flag isn't saved")
+  W.load()
+  eq(W.mid, true)
+  clock = clock + 5 chats = {} tick()
+  assert(not said(-1):find("halfway", 1, true), "said again after a restart")
+  -- remind=0: no reminder; no laps yet at halfway
+  reset() on("remind=0\n") day(1, 9) tick()
+  chats = {}
+  day(4, 10) tick()
+  eq(said(-1), "Track of the week, halfway: no laps yet - there's still time.")
+  clock = clock + 7200 chats = {} tick()
+  eq(#to(-1), 0, "reminded with remind=0")
+  -- nobody online: not said (and not used up)
+  reset() on() day(1, 9)
+  local keepP = players
+  players = {}
+  tick()
+  day(3, 19) tick()
+  players = keepP
+  eq(W.mid, false, "halfway said to nobody")
+  -- a week that starts on Friday has no halfway line left
+  reset() on() day(4, 10) tick()
+  eq(W.week, MON) eq(W.mid, true)
+  reset()
+end)
+
+test("track of the week: the badges and the numbers the dashboard relies on", function()
+  local found = {}
+  for _, b in ipairs(G.BADGES) do found[b[1]] = b[2] end
+  eq(found.totw_win, "Weekly winner") eq(found.totw_5, "Track master")
+  eq(W.MAX.cfg, 16384) eq(W.MAX.rows, 2000) eq(W.MAX.bytes, 512 * 1024) eq(W.MAX.past, 256 * 1024) eq(W.LATE, 8 * 86400)
+  eq(W.mapShort("/levels/italy/info.json"), "italy") eq(W.mapShort("italy"), "") eq(W.mapShort(nil), "")
+end)
+
+test("track of the week: the history never grows past the 256 KB its readers take", function()
+  reset() credits()
+  -- 104 weeks of 12 class boards, 3 places each, 60-character names and 40-character cars: about 600 KB unchecked
+  local weeks, long = {}, string.rep("n", 58)
+  for i = 104, 1, -1 do
+    local wk = { week = key(-7 * i), track = "ring1", name = "Ring", map = "utah", mode = "class", late = false, rows = {} }
+    for b = 1, 12 do
+      for p = 1, 3 do
+        wk.rows[#wk.rows + 1] = { b = "c" .. string.rep("x", 10) .. string.char(96 + b), place = p, name = "P" .. p .. long,
+                                  ms = 60000 + p, car = string.rep("c", 40), paid = 250, n = 3 }
+      end
+    end
+    weeks[#weeks + 1] = wk
+  end
+  local text = W.pastText(weeks)
+  local lines = select(2, text:gsub("\n", ""))
+  assert(#text + lines <= W.MAX.past, "too big: " .. #text .. " bytes and " .. lines .. " lines")
+  assert(text:find("\nW\t" .. key(-7) .. "\t", 1, true), "the newest week was dropped")
+  assert(not text:find("\nW\t" .. key(-7 * 104) .. "\t", 1, true), "the oldest week stayed")
+  write("totwpast.tsv", text)
+  local past = W.readPast()
+  assert(past, "the history reads as damaged")
+  -- a close on top of the full history: the new week is written, the file stays readable, Boss is paid once
+  board("all", { "all\tBoss\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tAlice\t62000\tcovet\t100" })
+  on() day(7, 1) tick()
+  eq(bal("Boss"), 250)
+  local after = W.readPast()
+  assert(after, "damaged after the close")
+  eq(after[#after].week, MON) eq(W.pastBad, false)
+  board("all", THREE) roll()
+  eq(bal("Boss"), 250, "paid twice") eq(bal("Alice"), 50, "paid twice")
+end)
+
+reset()
+gone("totw.txt")
+MP.GetPositionRaw, MP.GetPlayerVehicles, players, os.time, L.map = keepPos, keepVeh, keepPlayers, keepTime, keepMap
+write("tracks.tsv", keep.tracks) write("laptimes.tsv", keep.laptimes) write("laps.txt", keep.laps) write("games.txt", keep.games)
+write("money.txt", keep.money)
+if keep.vote ~= "" then write("mapvote.txt", keep.vote) end
+E.cfgAt = -1e9 G.cfgNow() L.read = -1000
+end
+
+-- ------------------------------------------------------------------ 1.23: Discord role rewards (/discord, discord.txt link=)
+test("1.23 role rewards: /discord gives the link code while link=on", function()
+  local G, t0, c = esTestG, os.time, 50000
+  os.time = function() return c end
+  local ok, err = pcall(function()
+    write("discord.txt", "on=off\ninvite=\nlink=on\n")
+    write("linkcodes.txt", "t=" .. c .. "\npool=ABCD23\npool=EFGH45\n")
+    G.dgate.pat, G.dgate.codes = -1e9, {}
+    G.dr.stamp = {}
+    chats = {}
+    eq(esOnChat(1, "Alice", "/discord"), 1)
+    local said = to(1)
+    eq(#said, 1, "lines said")
+    local code = said[1]:match("^In our Discord, type /link (%w+) within 25 minutes%.$")
+    assert(code and #code == 6, said[1])
+    assert(read("events.log"):find('"ev":"linkcode","name":"Alice","code":"' .. code .. '"', 1, true), "code not sent to the dashboard")
+    -- a second /discord within 2 seconds says nothing
+    chats = {}
+    c = c + 1
+    eq(esOnChat(1, "Alice", "/DISCORD"), 1)
+    eq(#to(1), 0, "said again within 2 s")
+    -- later: the same code (one per name, as for "Discord members only" and /event link)
+    c = c + 5
+    chats = {}
+    esOnChat(1, "Alice", "/discord")
+    eq(to(1)[1]:match("/link (%w+)"), code, "a new code inside 25 minutes")
+    c = c + 11
+    write("discord.txt", "on=on\ninvite=\nlink=on\nname=carl\n")
+    eq(esOnAuth("Alice", "", false, {}):match("/link (%w+)"), code, "the gate's code differs")
+    G.su.c.link, G.su.c.linked = true, {}
+    chats = {}
+    G.su.link(1)
+    G.su.c.link = false
+    eq(to(1)[1], "In our Discord, type /link " .. code .. " within 25 minutes.", "/event link")
+    -- a guest gets no code
+    MP.IsPlayerGuest = function(pid) return pid == 2 end
+    chats = {}
+    local before = select(2, read("events.log"):gsub('"ev":"linkcode"', ""))
+    esOnChat(2, "Bob", "/discord")
+    MP.IsPlayerGuest = nil
+    eq(to(2)[1], "Log in with a BeamMP account to link your Discord.")
+    eq(select(2, read("events.log"):gsub('"ev":"linkcode"', "")), before, "a code for a guest")
+    -- leaving clears the 2-second stamp
+    esMsgLeft(1)
+    eq(G.dr.stamp[1], nil)
+    -- /help lists /discord
+    chats = {}
+    esOnChat(3, "Boss", "/help")
+    assert(table.concat(to(3), "\n"):find("/discord  -  Link your Discord for role rewards", 1, true), table.concat(to(3), "\n"))
+  end)
+  os.time = t0
+  MP.IsPlayerGuest = nil
+  os.remove(DIR .. "discord.txt")
+  os.remove(DIR .. "linkcodes.txt")
+  assert(ok, err)
+end)
+
+test("1.23 role rewards: with link=off /discord is passed on untouched", function()
+  local G, t0, c = esTestG, os.time, 60000
+  os.time = function() return c end
+  local keep, got = G.prev.drChat, {}
+  G.prev.drChat = function(id, name, message, cmd, arg)
+    if cmd == "discord" then got[#got + 1] = { id, cmd, arg } end     -- every other command passes here too
+    return keep(id, name, message, cmd, arg)
+  end
+  local ok, err = pcall(function()
+    for _, text in ipairs({ "on=off\ninvite=\nlink=off\n", "on=on\ninvite=\n", false }) do
+      if text then write("discord.txt", text) else os.remove(DIR .. "discord.txt") end
+      c = c + 11
+      G.dr.stamp, chats = {}, {}
+      local before = select(2, read("events.log"):gsub('"ev":"linkcode"', ""))
+      esOnChat(1, "Alice", "/discord me")
+      eq(#got, 1, "the previous chat handler didn't get /discord")
+      eq(got[1][2], "discord") eq(got[1][3], "me")
+      got = {}
+      for _, x in ipairs(to(1)) do
+        assert(not x:find("/link", 1, true) and not x:find("Discord", 1, true), "said: " .. x)
+      end
+      eq(select(2, read("events.log"):gsub('"ev":"linkcode"', "")), before, "a code while link is off")
+      eq(G.dr.stamp[1], nil, "stamped while off")
+      chats = {}
+      esOnChat(3, "Boss", "/help")
+      assert(not table.concat(to(3), "\n"):find("/discord", 1, true), "/discord listed while link is off")
+    end
+  end)
+  G.prev.drChat = keep
+  os.time = t0
+  os.remove(DIR .. "discord.txt")
+  assert(ok, err)
+end)
+
+
+-- ------------------------------------------------------------------ delivery jobs (1.23.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local J, L = G.job, esTestLap
+local rt = os.time
+os.time = function(t) if t then return realTime(t) end return clock end     -- the tests above put the real clock back
+local keep = { games = read("games.txt"), map = L.map }
+local keepPos, keepVeh, keepPlayers = MP.GetPositionRaw, MP.GetPlayerVehicles, players
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+local MAP = "/levels/test/info.json"
+local FILES = { "jobs.txt", "jobplaces.tsv", "jobs.tsv", "jobplaces.tsv.tmp", "jobs.tsv.tmp" }
+local jpos, jtim, jcar = {}, {}, {}         -- pid -> { x, y, z }; the car's clock; its model ("" = the game names none)
+MP.GetPositionRaw = function(pid, vid)
+  local p = jpos[pid]
+  if not p or vid ~= 0 then return nil end
+  return { pos = { p[1], p[2], p[3] or 0 }, tim = jtim[pid] }
+end
+MP.GetPlayerVehicles = function(pid)
+  if jcar[pid] == nil then return {} end
+  if jcar[pid] == "" then return { [0] = '{"vcf":{}}' } end
+  return { [0] = '{"jbm":"' .. jcar[pid] .. '","vcf":{}}' }
+end
+local function edit(jbm) return jbm and ('{"jbm":"' .. jbm .. '","vcf":{}}') or '{"vcf":{"paint":"red"}}' end
+local CFG = "on=on\nrate=25\nmin_pay=10\nmax_pay=200\nmin_m=300\nmins_km=2\nradius=20\ncmd=job\n"
+local function place(id, name, x, y, state) return string.format("place=%s\t%s\t%s\t%.2f,%.2f,0.00\t%s\n", id, name, MAP, x, y, state or "on") end
+local PLACES = place("aaaaaa01", "Harbor", 0, 0) .. place("aaaaaa02", "Airfield", 2400, 0) .. place("aaaaaa03", "Depot", 900, 0)
+local function jobs(text) write("jobs.txt", text) J.cfgAt = -1e9 end
+local function jfresh(text)              -- no totals, no game places, these settings, nobody on a job
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  jobs(text or (CFG .. PLACES))
+  J.run, J.stamp, J.lastEnd, J.sampT, J.savedAt, J.full, J.errSaid = {}, {}, {}, -1000, -1000, false, false
+  J.load()
+  J.readCfg(clock)
+  jpos, jtim, jcar = {}, {}, {}
+  chats = {}
+end
+local function at(pid, x, y) jpos[pid] = { x, y, 0 } jtim[pid] = (jtim[pid] or 100) + 1 jcar[pid] = jcar[pid] or "pickup" end
+local function sec(n) for _ = 1, (n or 1) do clock = clock + 1 esGameTick() end end
+-- drive from where the car is to (x, y) at v m/s, one step a second, the car's clock running (or frozen)
+local function driveTo(pid, x, y, v, frozen)
+  local p = jpos[pid]
+  local sx, sy = p[1], p[2]
+  local n = math.max(1, math.ceil(math.sqrt((x - sx) ^ 2 + (y - sy) ^ 2) / v))
+  for i = 1, n do
+    jpos[pid] = { sx + (x - sx) * i / n, sy + (y - sy) * i / n, 0 }
+    if not frozen then jtim[pid] = jtim[pid] + 1 end
+    sec()
+    if not J.run[pid] then return end
+  end
+end
+local function said(id) return table.concat(to(id), " | ") end
+local function jobLines() local n = 0 for _ in read("events.log"):gmatch('"ev":"job"') do n = n + 1 end return n end
+local function evCount(kind) local n = 0 for _ in read("events.log"):gmatch('"ev":"' .. kind .. '"') do n = n + 1 end return n end
+local function lastJob() local l for x in read("events.log"):gmatch('[^\n]*"ev":"job"[^\n]*') do l = x end return l or "" end
+write("games.txt", "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\ntag=on\nderby=on\nkoth=on\nhide=on\nchamp=off\n")
+G.cfgNow()
+write("vehicles.txt", VEH)
+money("on=off\n")
+L.map = MAP
+
+test("delivery jobs 1: off by default - /job, /jobs and /delivery are left to other plugins, no file in 10 minutes", function()
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " before") end
+  J.cfgAt = -1e9
+  eq(J.cmd(1, "job", ""), nil) eq(J.cmd(1, "jobs", "take"), nil) eq(J.cmd(1, "delivery", ""), nil)
+  eq(J.cmd(1, "delivery", "take"), nil)
+  at(1, 0, 0)
+  local before = jobLines()
+  for _ = 1, 600 do sec() end
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " written while off") end
+  eq(jobLines(), before) eq(evCount("joberror"), 0)
+  eq(J.cmd(2, "job", "take"), nil)
+  eq(said(1):find("deliver", 1, true), nil, "said something while off: " .. said(1))
+  jpos = {}
+end)
+
+test("delivery jobs 2: admins add places in the game; too close, the same name and the 61st on a map are refused", function()
+  jfresh(CFG)
+  at(1, 100, 100) at(3, 100, 100)
+  local t, r = cmd(1, "/job place Harbor")
+  eq(r, 1) eq(t, "Only the server's admins can add delivery places.")
+  eq(exists("jobplaces.tsv"), false)
+  t = cmd(3, "/job place Harbor")
+  eq(t, "Added the delivery place Harbor.")
+  local f = read("jobplaces.tsv")
+  assert(f:find("^#v\t1\n"), f)
+  assert(f:find("\tHarbor\t" .. MAP:gsub("%p", "%%%0") .. "\t100.00,100.00,0.00\tBoss\t%d+\n#end\n$"), f)
+  local id = f:match("\n([0-9a-z]+)\tHarbor")
+  assert(id and #id >= 6 and #id <= 16, tostring(id))
+  sec(11)
+  eq(J.list[1] and J.list[1].name, "Harbor")
+  at(3, 110, 100)
+  eq(cmd(3, "/job place Pier"), "That's too close to Harbor - places must be at least 40 m apart.")
+  at(3, 900, 100)
+  eq(cmd(3, "/job place harbor"), "There's already a place called Harbor on this map.")
+  eq(cmd(3, "/job place"), "Give the place a name: /job place <name>")
+  eq(cmd(3, "/job place ;,"), "Give the place a name: /job place <name>")
+  -- 60 on this map already (the dashboard's): the 61st is refused
+  local rows = {}
+  for i = 1, 59 do rows[#rows + 1] = place(string.format("bbbbbb%02d", i), "P" .. i, i * 100, 5000) end
+  jobs(CFG .. table.concat(rows))
+  sec()
+  eq(#J.list, 60)
+  at(3, 9000, 9000)
+  eq(cmd(3, "/job place Far"), "This map has 60 places - that's the most. Remove one first.")
+  eq(select(2, read("jobplaces.tsv"):gsub("\n", "")), 3, "a row written for a refused place")
+  -- places on another map don't count for this one
+  rows[60] = string.format("place=cccccc01\tElse\t/levels/other/info.json\t0.00,0.00,0.00\ton\n")
+  table.remove(rows, 1)
+  jobs(CFG .. table.concat(rows))
+  sec()
+  eq(cmd(3, "/job place Far"), "Added the delivery place Far.")
+end)
+
+test("delivery jobs 3: a guest gets the guest line and no job", function()
+  jfresh()
+  MP.IsPlayerGuest = function(pid) return pid == 2 end
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job take Airfield")
+  MP.IsPlayerGuest = nil
+  eq(r, 1) eq(t, "Guests can't take delivery jobs - log in with your BeamMP account.")
+  eq(J.run[2], nil)
+end)
+
+test("delivery jobs 4: a full delivery pays 60 credits toward the games limit, logs it and counts it", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  local cargo = t:match("^Job: take (.-) from Harbor to Airfield, 2%.4 km%. Pay: 60 credits%. Time: 6:18%. /job cancel stops it%.$")
+  assert(cargo, t)
+  eq(J.run[2].pay, 60) eq(J.run[2].m, 2400) eq(J.run[2].model, "pickup")
+  t = cmd(2, "/job")
+  assert(t:find("^Taking " .. cargo .. " to Airfield: 2400 m east, 6:1%d left%.$"), t)
+  chats = {}
+  driveTo(2, 2400, 0, 20)
+  eq(J.run[2], nil, "the job ended")
+  local s = said(2)
+  assert(s:find("Delivered " .. cargo .. " to Airfield in 2:%d%d!"), s)
+  assert(s:find("+60 credits (delivery)", 1, true), s)
+  eq(E.w.bob.dgames, 60) eq(bal("Bob"), 60)
+  local ev = lastJob()
+  assert(ev:find('"name":"Bob","from":"Harbor","to":"Airfield","cargo":"' .. cargo .. '","m":2400,"secs":%d+,"paid":60,"ok":true'), ev)
+  assert(read("jobs.tsv"):find("^#v\t1\nBob\t1\t2400\t60\t%d+\n#end\n$"), read("jobs.tsv"))
+  t = cmd(2, "/job")
+  assert(t:find("No job right now. You've made 1 delivery.", 1, true), t)
+  assert(t:find("Nearest place: Airfield, 20 m east. Type /job take there.", 1, true), t)
+  -- a new job waits 15 seconds after the last one ended
+  t = cmd(2, "/job take Harbor")
+  assert(t:find("^Wait %d+ seconds before the next job%.$"), t)
+  money("on=off\n")
+end)
+
+test("delivery jobs 5: the daily limit for games caps the pay and says so", function()
+  jfresh()
+  fresh()
+  money((MONEY:gsub("cap_games=500", "cap_games=50")))
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  assert(t:find("Pay: 60 credits", 1, true), t)
+  driveTo(2, 2400, 0, 20)
+  local s = said(2)
+  assert(s:find("+50 credits (delivery)", 1, true), s)
+  assert(s:find("You reached today's limit for credits from games.", 1, true), s)
+  eq(E.w.bob.dgames, 50)
+  assert(lastJob():find('"paid":50,"ok":true', 1, true), lastJob())
+  assert(read("jobs.tsv"):find("Bob\t1\t2400\t50\t", 1, true), read("jobs.tsv"))
+  money("on=off\n")
+end)
+
+test("delivery jobs 6: arriving faster than a car can drive doesn't count", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  driveTo(2, 2400, 0, 240)                 -- 10 seconds for 2.4 km
+  eq(J.run[2], nil)
+  local s = said(2)
+  assert(s:find("That was faster than any car can drive, so the delivery doesn't count.", 1, true), s)
+  eq(s:find("credits", 1, true), nil, s)
+  eq(bal("Bob"), 0)
+  assert(lastJob():find('"paid":0,"ok":false,"why":"fast"', 1, true), lastJob())
+  eq(exists("jobs.tsv"), false, "a delivery that didn't count was counted")
+  money("on=off\n")
+end)
+
+test("delivery jobs 7: hops with a frozen car clock aren't driving", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Depot")
+  chats = {}
+  for _, x in ipairs({ 300, 600, 900 }) do
+    jpos[2] = { x, 0, 0 }                  -- the car's clock doesn't move
+    sec(8)
+  end
+  eq(J.run[2], nil)
+  assert(said(2):find("The server didn't see you drive from Harbor to Depot, so the delivery doesn't count.", 1, true), said(2))
+  assert(lastJob():find('"m":900,"secs":%d+,"paid":0,"ok":false,"why":"drive"'), lastJob())
+end)
+
+test("delivery jobs 8: a jump of 1000 m cancels the job without an event", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 200, 0, 20)
+  local n = jobLines()
+  chats = {}
+  at(2, 1200, 0)
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "Your car jumped (a teleport or a reset to home), so the job was cancelled.")
+  eq(jobLines(), n)
+end)
+
+test("delivery jobs 9: standing still past the time limit fails with no pay", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  local cargo = t:match("^Job: take (.-) from")
+  chats = {}
+  sec(377)
+  assert(J.run[2], "ended early: " .. said(2))
+  sec(3)
+  eq(J.run[2], nil)
+  eq(said(2), "Out of time - the " .. cargo .. " didn't reach Airfield. No pay.")
+  eq(bal("Bob"), 0)
+  money("on=off\n")
+end)
+
+test("delivery jobs 10: leaving, a removed car and another car end the job; the same car or a refused edit don't", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  esMsgLeft(2)
+  eq(J.run[2], nil) eq(#to(2), 0, "said something to a player who left")
+  clock = clock + 20
+  cmd(2, "/job take Airfield")
+  assert(J.run[2])
+  chats = {}
+  esOnDeleted(2, 0)
+  eq(J.run[2], nil) eq(said(2), "Your car was removed, so the cargo is gone - job cancelled.")
+  clock = clock + 20
+  cmd(2, "/job take Airfield")
+  chats = {}
+  esVehEdited(2, 0, edit("pickup"))
+  assert(J.run[2], "the same car ended the job")
+  eq(esVehEdited(2, 0, edit("Pigeon")), 1, "the vehicle rules refuse the pigeon")
+  assert(J.run[2], "a refused edit ended the job")
+  esVehEdited(2, 0, edit("etk800"))
+  eq(J.run[2], nil)
+  assert(said(2):find("You changed car, so the cargo is gone - job cancelled.", 1, true), said(2))
+end)
+
+test("delivery jobs 11: a reset in place keeps the job", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 100, 0, 20)
+  esOnReset(2, 0)
+  sec(2)
+  assert(J.run[2], "a reset ended the job: " .. said(2))
+end)
+
+test("delivery jobs 12: joining a race ends the job at the next look", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  sec()
+  G.race = nil
+  eq(J.run[2], nil)
+  eq(said(2), "You joined a game, so the job was cancelled.")
+end)
+
+test("delivery jobs 13: switched off mid-job: cancelled, then no file changes", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  jobs("on=off\n" .. PLACES)
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "Delivery jobs were turned off - job cancelled.")
+  local before = {}
+  for _, f in ipairs(FILES) do before[f] = read(f) end
+  sec(60)
+  for _, f in ipairs(FILES) do eq(read(f), before[f], f .. " changed while off") end
+  eq(J.cmd(2, "job", ""), nil)
+end)
+
+test("delivery jobs 14: a damaged jobs.tsv pauses jobs once; removing it works again within 10 seconds", function()
+  jfresh()
+  write("jobs.tsv", "#v\t1\nBob\t3\t900\t30\t5\n")
+  J.load()
+  local n = evCount("joberror")
+  J.cfgAt = -1e9
+  sec(30)
+  eq(evCount("joberror"), n + 1, "told once")
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job take Airfield")
+  eq(r, 1) eq(t, "Delivery jobs are paused - the server's jobs file is damaged.")
+  eq(J.run[2], nil)
+  eq(read("jobs.tsv"), "#v\t1\nBob\t3\t900\t30\t5\n", "the damaged file was touched")
+  os.remove(DIR .. "jobs.tsv")
+  sec(11)
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  -- more than 5000 rows is damaged too
+  local rows = { "#v\t1" }
+  for i = 1, 5001 do rows[#rows + 1] = "P" .. i .. "\t1\t1\t1\t1" end
+  write("jobs.tsv", table.concat(rows, "\n") .. "\n#end\n")
+  J.load()
+  eq(J.paused, true)
+  os.remove(DIR .. "jobs.tsv")
+  J.load()
+  eq(J.paused, false)
+end)
+
+test("delivery jobs 15: cmd=delivery leaves /job to other plugins, /delivery works", function()
+  jfresh((CFG:gsub("cmd=job", "cmd=delivery")) .. PLACES)
+  at(2, 0, 0)
+  eq(J.cmd(2, "job", "take"), nil) eq(J.cmd(2, "jobs", "take"), nil)
+  local t, r = cmd(2, "/delivery take Airfield")
+  eq(r, 1)
+  assert(t:find("^Job: take .- from Harbor to Airfield"), t)
+end)
+
+test("delivery jobs 19: over= lines: gone isn't used, off isn't a pickup, a new name shows", function()
+  jfresh()
+  at(3, 0, 1000)
+  eq(cmd(3, "/job place North"), "Added the delivery place North.")
+  at(3, 1000, 1000)
+  eq(cmd(3, "/job place East"), "Added the delivery place East.")
+  local f = read("jobplaces.tsv")
+  local north, east = f:match("\n([0-9a-z]+)\tNorth"), f:match("\n([0-9a-z]+)\tEast")
+  jobs(CFG .. PLACES .. "over=" .. north .. "\tgone\t\nover=" .. east .. "\toff\t\nover=aaaaaa01\tgone\t\n")
+  sec()
+  jpos[3] = nil
+  local t = cmd(3, "/job places")
+  eq(t, "Delivery places on this map: Airfield, Depot, Harbor")    -- by name without a car; over= only changes game places
+  at(2, 1000, 1000)
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Drive to a delivery place first%. Nearest: "), t)
+  jobs(CFG .. PLACES .. "over=" .. east .. "\ton\tEast Gate\n")
+  sec()
+  jpos[3] = nil
+  t = cmd(3, "/job places")
+  eq(t, "Delivery places on this map: Airfield, Depot, East Gate, Harbor, North")
+  clock = clock + 20
+  t = cmd(2, "/job take Airfield")
+  assert(t:find(" from East Gate to Airfield, ", 1, true), t)
+  -- the dashboard turns a place off during a job: cancelled
+  chats = {}
+  jobs(CFG .. PLACES .. "over=" .. east .. "\toff\tEast Gate\n")
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "East Gate isn't a delivery place any more - job cancelled.")
+end)
+
+test("delivery jobs 20: race and cops-and-robbers sign-ups block a job; paint and a nameless car keep it", function()
+  jfresh()
+  at(2, 0, 0)
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  local t = cmd(2, "/job take Airfield")
+  G.race = nil
+  eq(t, "You're in a game right now - finish it first.")
+  G.cnr = { state = "join", by = 3, byName = "Boss", byAdmin = true, untilT = clock + 100, minutes = 5,
+            join = { [2] = "any" }, names = { [2] = "Bob" } }
+  t = cmd(2, "/job take Airfield")
+  G.cnr = nil
+  eq(t, "You're in a game right now - finish it first.")
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  esVehEdited(2, 0, edit(nil))
+  assert(J.run[2], "a paint edit ended the job")
+  cmd(2, "/job cancel")
+  eq(J.run[2], nil)
+  -- a car the game didn't name: a named edit doesn't end the job
+  clock = clock + 20
+  jcar[2] = ""
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  eq(J.run[2].model, "")
+  esVehEdited(2, 0, edit("etk800"))
+  assert(J.run[2], "a named edit ended a job in a nameless car")
+end)
+
+test("delivery jobs 21: writing jobplaces.tsv leaves out the places an over=...gone line deletes", function()
+  jfresh()
+  at(3, 0, 1000) cmd(3, "/job place North")
+  at(3, 1000, 1000) cmd(3, "/job place East")
+  at(3, 2000, 1000) cmd(3, "/job place West")
+  local f = read("jobplaces.tsv")
+  local north = f:match("\n([0-9a-z]+)\tNorth")
+  jobs(CFG .. PLACES .. "over=" .. north .. "\tgone\t\n")
+  sec()
+  eq(read("jobplaces.tsv"), f, "rewritten without a change")
+  eq(cmd(3, "/job unplace east"), "Removed the delivery place East.")
+  f = read("jobplaces.tsv")
+  eq(f:find("North", 1, true), nil, f) eq(f:find("East", 1, true), nil, f)
+  assert(f:find("\tWest\t", 1, true), f)
+  eq(cmd(3, "/job unplace Harbor"), "No place called Harbor that was made in the game. Places made on the dashboard are removed there.")
+  eq(cmd(3, "/job unplace North"), "No place called North that was made in the game. Places made on the dashboard are removed there.")
+  -- a damaged places file: both refuse, the dashboard's places still work
+  write("jobplaces.tsv", "#v\t1\nxxxxxx01\tBroken\t" .. MAP .. "\t0.00,3000.00,0.00\tBoss\t1\n")
+  at(3, 5000, 5000)
+  eq(cmd(3, "/job place Somewhere"), "The places file is damaged - fix or remove jobplaces.tsv first.")
+  eq(cmd(3, "/job unplace West"), "The places file is damaged - fix or remove jobplaces.tsv first.")
+  at(2, 0, 0)
+  assert(cmd(2, "/job take Airfield"):find("^Job: take"))
+end)
+
+test("delivery jobs 22: an unknown map, a long list of places and a long name", function()
+  jfresh()
+  L.map = ""
+  J.cfgAt = -1e9
+  at(3, 5000, 5000)
+  eq(cmd(3, "/job place Harbor2"), "The server's map isn't known, so delivery places can't be added.")
+  eq(exists("jobplaces.tsv"), false)
+  at(2, 0, 0)
+  eq(cmd(2, "/job take"), "There are no delivery places on this map yet.")
+  L.map = MAP
+  local rows = {}
+  for i = 1, 25 do rows[#rows + 1] = place(string.format("dddddd%02d", i), string.format("Spot %02d", i), i * 100, 0) end
+  jobs(CFG .. table.concat(rows))
+  sec()
+  jpos[1] = nil
+  local t = cmd(1, "/job places")
+  eq(t, "Delivery places on this map: Spot 01, Spot 02, Spot 03, Spot 04, Spot 05, Spot 06, Spot 07, Spot 08, Spot 09, " ..
+        "Spot 10, Spot 11, Spot 12, Spot 13, Spot 14, Spot 15, Spot 16, Spot 17, Spot 18, Spot 19, Spot 20 and 5 more.")
+  at(1, 2500, 0)                           -- with a car: nearest first
+  t = cmd(1, "/job places")
+  assert(t:find("^Delivery places on this map: Spot 25, Spot 24, "), t)
+  at(2, 100, 0)
+  t = cmd(2, "/job take " .. string.rep("x", 70))
+  eq(t, "No place called " .. string.rep("x", 32) .. " on this map.")
+  t = cmd(2, "/job take " .. string.rep("é", 20))
+  eq(t, "No place called " .. string.rep("é", 16) .. " on this map.")
+end)
+
+test("delivery jobs 23: a second /job within 2 seconds is handled and says nothing", function()
+  jfresh()
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job")
+  eq(r, 1)
+  assert(t ~= "", "the first /job said nothing")
+  chats = {}
+  eq(esOnChat(2, "Bob", "/job take Airfield"), 1)
+  eq(#to(2), 0, said(2))
+  eq(J.run[2], nil)
+end)
+
+test("delivery jobs: pay rules, the place file rules and the help line", function()
+  jfresh(CFG:gsub("max_pay=200", "max_pay=40"):gsub("min_pay=10", "min_pay=50") .. PLACES)
+  eq(J.c.min_pay, 40, "the most pay wins") eq(J.payFor(2400), 40) eq(J.payFor(300), 40)
+  jfresh(CFG:gsub("max_pay=200", "max_pay=0") .. PLACES)
+  eq(J.payFor(100000), 2500, "0 = no ceiling of its own")
+  jfresh(CFG:gsub("rate=25", "rate=0") .. PLACES)
+  eq(J.payFor(2400), 0)
+  jfresh(CFG:gsub("rate=25", "rate=0x10"):gsub("radius=20", "radius=25"):gsub("mins_km=2", "mins_km=99") .. PLACES)
+  eq(J.c.rate, 25, "hex is no number") eq(J.c.radius, 20, "a radius off the list") eq(J.c.mins_km, 10, "clamped")
+  eq(J.parse("ab", "X", MAP, "1,2,3"), nil, "a short id")
+  eq(J.parse("abcdef", "#X", MAP, "1,2,3"), nil, "# first")
+  eq(J.parse("abcdef", "X", "", "1,2,3"), nil, "no map")
+  eq(J.parse("abcdef", "X", MAP, "1,2,inf"), nil, "infinity")
+  eq(J.parse("abcdef", "X", MAP, "1,2,2000000"), nil, "too far")
+  eq(J.parse("abcdef", "X", MAP, "0x10,2,3"), nil, "hex")
+  eq(J.parse("abcdef", string.rep("n", 33), MAP, "1,2,3"), nil, "a long name")
+  eq(J.parse("abcdef", " A;b, ", MAP, "1.5,-2,3").name, "Ab")
+  jfresh()
+  at(2, 0, 0)
+  local t = cmd(2, "/job help")
+  eq(t, "Delivery jobs: drive to a delivery place, type /job take, and take the cargo where it has to go. /job cancel stops a job.")
+  eq(cmd(2, "/job cancel"), "You don't have a job.")
+  eq(cmd(2, "/job take Harb"), "Harbor is too close - pick a place at least 300 m away.")
+  eq(cmd(2, "/job take Nowhere"), "No place called Nowhere on this map.")
+  assert(cmd(2, "/job take Air"):find("^Job: take .- from Harbor to Airfield"))
+  eq(cmd(2, "/job take Depot"), "You already have a job: Harbor to Airfield. Type /job cancel to stop it.")
+  eq(cmd(2, "/job cancel"), "Job cancelled.")
+  at(2, 5000, 5000)
+  clock = clock + 20
+  eq(cmd(2, "/job take"), "Drive to a delivery place first. Nearest: Airfield, 5636 m south-west.")
+  jcar[2], jpos[2] = nil, nil
+  eq(cmd(2, "/job take"), "Get in a car first.")
+end)
+
+test("delivery jobs: /help has /job only while on, the place line only for admins", function()
+  jfresh()
+  local function help(id) clock = clock + 2 chats = {} esOnChat(id, players[id], "/help") return said(id) end
+  local t = help(1)
+  assert(t:find("/job take or cancel  -  Delivery jobs: carry cargo for credits", 1, true), t)
+  eq(t:find("/job place name", 1, true), nil, t)
+  t = help(3)
+  assert(t:find("/job place name  -  Admin: add a delivery place where you are", 1, true), t)
+  jobs((CFG:gsub("cmd=job", "cmd=delivery")) .. PLACES)
+  assert(help(1):find("/delivery take or cancel", 1, true), help(1))
+  jobs("on=off\n")
+  sec()
+  eq(help(1):find("/job", 1, true), nil, "listed while off")
+end)
+
+test("delivery jobs (review): a full jobs.tsv drops the oldest delivery and tells it once", function()
+  jfresh()
+  local rows = { "#v\t1" }
+  for i = 1, 5000 do rows[#rows + 1] = string.format("P%d\t1\t1\t1\t%d", i, 1000 + i) end
+  write("jobs.tsv", table.concat(rows, "\n") .. "\n#end\n")
+  J.load()
+  eq(J.paused, false) eq(J.nrows, 5000)
+  local n = evCount("jobfull")
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 2400, 0, 20)
+  eq(J.run[2], nil)
+  eq(evCount("jobfull"), n + 1)
+  local f = read("jobs.tsv")
+  eq(select(2, f:gsub("\n", "")), 5002, "5000 rows, #v and #end")
+  eq(f:find("\nP1\t", 1, true), nil, "the oldest row stayed")
+  assert(f:find("\nP2\t", 1, true), "a newer row went")
+  assert(f:find("\nBob\t1\t2400\t", 1, true), "the delivery wasn't counted")
+end)
+
+test("delivery jobs (review): /job place refuses a place that would make jobplaces.tsv too big to read back", function()
+  jfresh()
+  local function row(i, mapLen)
+    return string.format("eeeeeeee%04d\tLong place name number %04d\t/levels/%s\t0.00,0.00,0.00\t%s\t1764680000\n", i, i,
+      string.rep("m", mapLen - 8), string.rep("b", 60))
+  end
+  local out, size, i = { "#v\t1\n" }, 5, 0
+  while size + #row(0, 128) + 5 <= 65480 do i = i + 1 out[#out + 1] = row(i, 128) size = size + #row(i, 128) end
+  local last = 65480 - 5 - size - #row(0, 9) + 9
+  if last >= 9 then i = i + 1 out[#out + 1] = row(i, math.min(128, last)) end
+  out[#out + 1] = "#end\n"
+  local text = table.concat(out)
+  assert(#text > 65400 and #text <= 65480, #text)
+  write("jobplaces.tsv", text)
+  at(3, 9000, 9000)
+  eq(cmd(3, "/job place Far"), "The places file is full - remove a place first.")
+  eq(read("jobplaces.tsv"), text, "the file was changed")
+  J.readPlaces()
+  eq(J.gameBad, false)
+end)
+
+test("delivery jobs (review): a damaged jobs.tsv isn't read again or told while jobs are off", function()
+  jfresh()
+  local n = evCount("joberror")
+  jobs("on=off\n")
+  write("jobs.tsv", "#v\t1\nBob\t3\t900\t30\t5\n")
+  J.load()
+  local t = J.loadT
+  for _ = 1, 4 do clock = clock + 15 J.cfgAt = -1e9 sec() end
+  eq(J.loadT, t, "jobs.tsv was read again while off")
+  eq(evCount("joberror"), n, "told while off")
+  os.remove(DIR .. "jobs.tsv")
+  jobs(CFG .. PLACES)
+  sec()
+  eq(J.paused, false, "not read again once on")
+end)
+
+-- ---- delivery jobs: HUD, challenge, badge (1.23.0)
+local C = G.chal
+-- challenges.txt with only these items on, then the first picks of a fresh challenges.tsv
+local function chalOnly(list)
+  local on, out = {}, { "on=on", "daily=3", "weekly=3" }
+  for _, id in ipairs(list) do on[id] = true end
+  for _, r in ipairs(C.CAT) do out[#out + 1] = "item=" .. r[1] .. (on[r[1]] and "\ton\t\t" or "\toff\t\t") end
+  os.remove(DIR .. "challenges.tsv") os.remove(DIR .. "challenges.tsv.tmp")
+  write("challenges.txt", table.concat(out, "\n") .. "\n") C.cfgAt = -1e9
+  C.load()
+  C.stamp, C.pos, C.sampT, C.rollT, C.drvT, C.savedAt, C.full = {}, {}, -1000, -1000, -1000, -1000, false
+  C.day, C.week = nil, nil
+  assert(C.on(), "challenges didn't switch on")
+  C.roll()
+end
+local function chalOff()
+  write("challenges.txt", "on=off\n") C.cfgAt = -1e9
+  os.remove(DIR .. "challenges.tsv") os.remove(DIR .. "challenges.tsv.tmp")
+  C.load()
+end
+-- one delivery from where the player's car is (a place) to the place at (x, 0), 15 seconds after the last one
+local function deliver(pid, dest, x)
+  clock = clock + 16
+  local t = cmd(pid, "/job take " .. dest)
+  assert(t:find("^Job: "), t)
+  driveTo(pid, x, 0, 20)
+  assert(not J.run[pid], "still on the job: " .. said(pid))
+end
+
+test("delivery jobs 16: a delivery challenge is picked only while jobs are on, and completes after 2 deliveries", function()
+  jfresh()
+  chalOnly({ "d_jobs", "w_jobs" })
+  eq(C.needs("jobs"), true)
+  local ids = {}
+  for _, pk in ipairs(C.picks.d) do ids[#ids + 1] = pk.id end
+  for _, pk in ipairs(C.picks.w) do ids[#ids + 1] = pk.id end
+  eq(table.concat(ids, ","), "d_jobs,w_jobs")
+  eq(C.title("d_jobs", 2), "Make 2 deliveries") eq(C.title("w_jobs", 1), "Make a delivery")
+  chats = {}
+  at(2, 0, 0)
+  deliver(2, "Airfield", 2400)
+  eq(C.rows.bob.d.d_jobs.p, 1) eq(C.rows.bob.d.d_jobs.done, 0)
+  deliver(2, "Harbor", 0)
+  assert(C.rows.bob.d.d_jobs.done > 0, "not completed")
+  eq(C.rows.bob.w.w_jobs.p, 2) eq(C.rows.bob.w.w_jobs.done, 0)
+  assert(table.concat(to(-1), " | "):find("Bob completed today's challenge: Make 2 deliveries!", 1, true), table.concat(to(-1), " | "))
+  -- jobs off: the delivery challenges aren't wanted, and a fresh pick leaves them out
+  jobs("on=off\n" .. PLACES)
+  J.readCfg(clock)
+  eq(C.needs("jobs"), false)
+  eq(#C.pick("d", "2026-12-07"), 0) eq(#C.pick("w", "2026-12-07"), 0)
+  chalOff()
+end)
+
+test("delivery jobs 16b: with jobs off, the picks for a date are the same as before the delivery challenges existed", function()
+  jfresh("on=off\n" .. PLACES)
+  write("challenges.txt", "on=on\ndaily=3\nweekly=3\n") C.cfgAt = -1e9
+  C.readCfg(clock)
+  local function ids(list) local out = {} for _, pk in ipairs(list) do out[#out + 1] = pk.id .. ":" .. pk.target .. ":" .. pk.reward end return table.concat(out, ",") end
+  local keepCat, old = C.CAT, {}
+  for _, r in ipairs(keepCat) do if r[3] ~= "jobs" then old[#old + 1] = r end end
+  eq(#old, #keepCat - 2)
+  for d = 1, 30 do
+    local key = string.format("2026-12-%02d", d)
+    local nowD, nowW = ids(C.pick("d", key)), ids(C.pick("w", key))
+    C.CAT = old
+    local thenD, thenW = ids(C.pick("d", key)), ids(C.pick("w", key))
+    C.CAT = keepCat
+    eq(nowD, thenD, "daily " .. key) eq(nowW, thenW, "weekly " .. key)
+    assert(not nowD:find("jobs", 1, true) and not nowW:find("jobs", 1, true), "a delivery challenge picked while jobs are off")
+  end
+  chalOff()
+end)
+
+test("delivery jobs 17: the Courier badge comes with the 25th delivery, once", function()
+  jfresh()
+  G.badges.bob = G.badges.bob or {}
+  G.badges.bob.courier = nil
+  write("jobs.tsv", "#v\t1\nBob\t23\t9000\t0\t5\n#end\n")
+  J.load()
+  at(2, 0, 0)
+  chats = {}
+  deliver(2, "Airfield", 2400)
+  eq(J.rows.bob.n, 24)
+  eq(read("badges.tsv"):find("Bob\tcourier\t", 1, true), nil, "the badge at 24")
+  deliver(2, "Harbor", 0)
+  eq(J.rows.bob.n, 25)
+  eq(select(2, read("badges.tsv"):gsub("Bob\tcourier\t", "")), 1, "no badge at 25")
+  assert(table.concat(to(-1), " | "):find("Bob earned a badge: Courier (make 25 deliveries)", 1, true), table.concat(to(-1), " | "))
+  deliver(2, "Airfield", 2400)
+  eq(select(2, read("badges.tsv"):gsub("Bob\tcourier\t", "")), 1, "the badge twice")
+  eq(G.badge("courier")[2], "Courier")
+end)
+
+test("delivery jobs 18: the job's panel goes to the helper mod; a race's panel wins over it", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  client = {}
+  sec()
+  local h = sent(2, "esHud") or ""
+  for _, s in ipairs({ '"k":"job"', '"st":"on"', '"track":"Airfield"', '"cp":[2400,0,0]', '"lbl":"DROP-OFF"', '"rad":20', '"left":' }) do
+    assert(h:find(s, 1, true), s .. " missing: " .. h)
+  end
+  eq(sent(1, "esHud"), nil, "a player without a job got the panel")
+  -- a race the player signed up for: its panel is sent, and the job ends at the same look
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  client = {}
+  sec()
+  h = sent(2, "esHud") or ""
+  assert(h:find('"k":"race"', 1, true), "the race's panel didn't win: " .. h)
+  G.race = nil
+  eq(J.run[2], nil)
+  -- no job: the panel is cleared
+  client = {}
+  sec(3)
+  eq(sent(2, "esHud"), "", "the panel stayed on screen")
+end)
+
+MP.GetPositionRaw, MP.GetPlayerVehicles, players = keepPos, keepVeh, keepPlayers
+for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+J.cfgAt = -1e9
+J.readCfg(clock)
+J.load()
+J.run = {}
+write("games.txt", keep.games) G.cfgNow()
+L.map = keep.map
+os.time = rt
+end
 
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

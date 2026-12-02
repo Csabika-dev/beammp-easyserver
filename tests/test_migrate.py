@@ -171,7 +171,7 @@ class MigrateLogic(_Base):
         for line in ("AuthKey = %s" % KEY, 'AuthKey = "%s' % KEY, 'AuthKey = "%s\x0c"' % KEY):   # (review) + a control character
             cfg = '[General]\nName = "Old"\n%s\nPort = 30814\n' % line
             if '"' not in line:
-                self.assertIn("TESTKEY", json.dumps(D.toml_parse(cfg)[2]))      # what the plain parser would have shown
+                self.assertNotIn("TESTKEY", json.dumps(D.toml_parse(cfg)[2]))   # 1.23.0: not even the plain parser shows it
             pv, priv = self.preview({"ServerConfig.toml": cfg})
             no_key(self, pv, priv)
             self.assertIs(pv["authkey"], False)
@@ -2253,7 +2253,9 @@ class ImportCommand(unittest.TestCase):
         self.fake("sudo", "#!/usr/bin/env bash\necho SUDO-CALLED; exit 99\n")
         b = helper_text()
         for old, new in (('DIR="/opt/beammp-server"; SVC=', 'DIR="$ES_TEST_DIR"; SVC='),
-                         ('[[ $EUID -eq 0 ]] || exec sudo "$0" import "$@"', '[[ 0 -eq 0 ]] || exec sudo "$0" import "$@"')):
+                         ('[[ $EUID -eq 0 ]] || exec sudo "$0" import "$@"', '[[ 0 -eq 0 ]] || exec sudo "$0" import "$@"'),
+                         # the helper's fixed program folders would hide the fakes in self.bin
+                         ("\nexport PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n", "\n")):
             self.assertEqual(b.count(old), 1, old)
             b = b.replace(old, new)
         self.helper = os.path.join(self.tmp, "beammp")

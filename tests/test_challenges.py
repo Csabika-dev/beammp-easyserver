@@ -725,7 +725,7 @@ class Page(unittest.TestCase):
                 "Daily and weekly challenges",
                 "Players get a few challenges each day and each week, like driving a distance or winning races. They are paid in credits when credits are on. Off: nothing is counted or saved.",
                 "Players do challenges", "Guests never take part.", "Challenges per day", "Challenges per week",
-                "Only games started by an admin count", "Distance always counts.", "Target", "Reward", "Daily", "Weekly",
+                "Only games started by an admin count", "Distance and deliveries always count.", "Target", "Reward", "Daily", "Weekly",
                 "Credits are off, so challenges pay nothing. They still count, and give badges.",
                 "New targets and rewards apply from the next day or week.",
                 "At most {} credits a week per player from challenges.", "Challenge rewards don't count toward the daily limits.",

@@ -19,7 +19,32 @@ if (-not (Test-Path $Exe)) {
 }
 New-Item -ItemType Directory -Force -Path $Client | Out-Null
 
+# Add-Mods.bat hands the dropped names over through the environment (ES_ADDMODS_N and
+# ES_ADDMODS_1, _2, ...), never as text on a command line (cmd would run the part of a name
+# after "&"). cmd splits a name at , ; = when its folder path has no spaces: such pieces are
+# put back together here when the whole name is a file or folder that exists.
+function Join-EsDroppedParts($parts) {
+    $out = @(); $i = 0
+    while ($i -lt $parts.Count) {
+        $found = $null; $cands = @($parts[$i]); $j = $i
+        while ($true) {
+            $hit = @($cands | Where-Object { try { Test-Path -LiteralPath $_ } catch { $false } }) | Select-Object -First 1
+            if ($hit) { $found = $hit; break }
+            $j++
+            if ($j -ge $parts.Count -or $j -gt $i + 3) { break }
+            $cands = @(foreach ($c in $cands) { foreach ($sep in ',', ';', '=') { $c + $sep + $parts[$j] } })
+        }
+        if ($found) { $out += $found; $i = $j + 1 } else { $out += $parts[$i]; $i++ }
+    }
+    return $out
+}
+
 $files = @($args | Where-Object { $_ })
+if ($null -ne $env:ES_ADDMODS_N) {
+    $n = 0; [void][int]::TryParse($env:ES_ADDMODS_N, [ref]$n)
+    $parts = @(for ($i = 1; $i -le [Math]::Min($n, 1000); $i++) { [Environment]::GetEnvironmentVariable("ES_ADDMODS_$i") })
+    $files = @(Join-EsDroppedParts @($parts | Where-Object { $_ }))
+}
 if ($files.Count -eq 0) {
     Write-Host 'Tip: drag mod .zip files onto the "Drop BeamMP Mods Here" shortcut.'
     Write-Host "Opening the mods folder: $Client"
@@ -32,7 +57,13 @@ function Get-ZipMaps($path) {
     $maps = @()
     try {
         $z = [IO.Compression.ZipFile]::OpenRead($path)
-        foreach ($e in $z.Entries) { if ($e.FullName -match '^levels/([^/]+)/info\.json$') { $maps += $matches[1] } }
+        # only a name the dashboard also takes as a map name (switch_map): it goes into ServerConfig.toml
+        foreach ($e in $z.Entries) {
+            if ($e.FullName -match '^levels/([^/]+)/info\.json$') {
+                $m = $matches[1]
+                if ($m -cmatch '\A[A-Za-z0-9_.\-]{1,80}\z') { $maps += $m }
+            }
+        }
         $z.Dispose()
     } catch { }
     return ($maps | Sort-Object -Unique)
@@ -63,7 +94,9 @@ foreach ($m in ($foundMaps | Sort-Object -Unique)) {
     $a = Read-Host "This mod contains the map '$m'. Use it as the server map now? (y/N)"
     if ($a -match '^[Yy]') {
         $txt = [IO.File]::ReadAllText($Config)
-        $txt = [regex]::Replace($txt, '(?m)^\s*Map\s*=.*$', "Map = `"/levels/$m/info.json`"")
+        $line = "Map = `"/levels/$m/info.json`""
+        # "$" in a replacement text is a substitution token ("$'" = the rest of the file): write it as text
+        $txt = [regex]::Replace($txt, '(?m)^\s*Map\s*=.*$', $line.Replace('$', '$$'))
         [IO.File]::WriteAllText($Config, $txt, (New-Object Text.UTF8Encoding $false))
         Write-Host "  Map set to $m" -ForegroundColor Green
         break

@@ -29,6 +29,7 @@ Both features are **off by default**. Turn them on in the dashboard under **Sett
 - the dashboard, Discord join alerts and the network check give players the **relay address**, never your home IP
 - **Test the relay** checks that the relay really reaches your server and shows roughly how long the detour takes
 - the **Network** page warns you if your home address can still be reached directly (router port forward still on) or shows up in the public server list
+- the player-page links players get don't hold your home IP, and the dashboard links in your alerts use your home network address, so they open only at home (the same while Join without port forwarding is on)
 
 When you turn it on:
 
@@ -42,6 +43,8 @@ When you turn it on:
 ## Who runs the relay?
 
 **Not EasyServer.** The project doesn't run any relay, and your game traffic never goes through the project or its author. The "Hide my IP" setting only stores the address of a relay *you* choose and tests that it works.
+
+EasyServer doesn't run any tunnel or relay, and your game traffic never goes through the EasyServer project. If you turn on Join without port forwarding, the game traffic goes through playit.gg, a separate company: they see your players' IP addresses and when they connect, and could read what is sent. Your playit.gg password is only ever typed on playit.gg. The agent's secret key is stored encrypted on your computer and is never exported or backed up.
 
 The relay is run by whoever you pick below:
 
@@ -57,14 +60,14 @@ Keep in mind:
 
 ## Getting a relay
 
-### Option 1 - playit.gg (easiest)
+### Option 1 - playit.gg (easiest): built into the dashboard
 
-[playit.gg](https://playit.gg) is built for game servers and gives players a public address that hides your real IP.
+[playit.gg](https://playit.gg) is built for game servers and gives players a public address that hides your real IP. It also works when your router can't forward ports at all (CGNAT).
 
-- BeamMP needs **both TCP and UDP** on port 30814.
-- playit's free tier covers UDP, but **TCP now needs playit premium**, so a full BeamMP tunnel requires the paid plan.
-- Install the playit app on the same computer as the server and make a TCP+UDP tunnel to local port 30814.
-- Put the address and port playit gives you into **Settings → Hide your IP**.
+- BeamMP needs **both TCP and UDP** on port 30814, and playit.gg only offers that with **playit Premium, a paid plan** - see their website for the price. You pay playit.gg, not EasyServer.
+- **Easiest:** **Health → Join without port forwarding** (off by default; only the owner can switch it on). You don't need a relay in Hide your IP then. The dashboard downloads one fixed, checked version of playit.gg's program, runs it while a server runs, and gives friends the tunnel address in invites, the status page and Discord. You make the account and the tunnel on playit.gg's website and paste the agent's secret key and the address into the card. Step by step and what we can't promise: [README → Join without port forwarding](README.md#join-without-port-forwarding).
+- Make the tunnel to the **game port** (local port 30814) only - never to the dashboard's port (30815).
+- Already run playit.gg's own app? That works too: put the address and port it gives you into **Settings → Hide your IP**. Tunnel the game port only: EasyServer can't see an app it didn't install, so it can't stop a tunnel to the dashboard's port there.
 - See playit's own BeamNG/BeamMP guide: https://playit.gg/support/playit-beamng-beammp-server/
 
 ### Option 2 - a VPN with port forwarding
@@ -84,6 +87,17 @@ Rent a small VPS (about €3-5/month) close to you and your players, run **WireG
 - The address never changes, and it's often cheaper than full game-server hosting.
 - The VPS only relays traffic - the game still runs on your PC.
 - It's the most work to set up; follow a "WireGuard port forwarding" guide for your VPS provider. Then enter the VPS's IP in **Settings → Hide your IP**.
+
+## Only a few friends? A free mesh VPN also works
+
+If you only play with a fixed group of friends, a **mesh VPN** (Tailscale, ZeroTier and the like) is another way to play without port forwarding, and the free plans are enough for a few people.
+
+- Every friend installs the VPN app and joins your VPN network. Then they connect to your server's VPN address (BeamMP → Direct connect) instead of your home address.
+- No router port forward, no relay, nothing to pay for a small group (check the provider's current free plan and terms).
+- Your home IP isn't shown to players; the VPN company sees who is in your network.
+- It never works from the public BeamMP server list, and anyone new has to install the app first. For a public server, use a relay or the tunnel above.
+
+EasyServer doesn't set this up for you; follow the VPN's own guide.
 
 ## Other things that help
 

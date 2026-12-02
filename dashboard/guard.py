@@ -34,10 +34,14 @@ WIN_STATES = {1: "CLOSED", 2: "LISTEN", 3: "SYN_SENT", 4: "SYN_RECV", 5: "ESTABL
 
 
 def norm_ip(ip):
-    """Plain address text; IPv4 written as IPv6 (::ffff:1.2.3.4) becomes 1.2.3.4."""
+    """Plain address text; IPv4 written as IPv6 (::ffff:1.2.3.4) becomes 1.2.3.4. None for anything else, also for
+    an IPv6 address with a zone id ("fe80::1%eth0"): after the "%" any text is taken, line breaks too, and the
+    address goes into the firewall's block list as it is written."""
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:
+        return None
+    if getattr(a, "scope_id", None):
         return None
     if a.version == 6 and a.ipv4_mapped:
         a = a.ipv4_mapped
@@ -136,7 +140,10 @@ class Guard:
 
     def __init__(self, state=None):
         st = state or {}
-        self.blocked = {k: dict(v) for k, v in (st.get("blocked") or {}).items()}   # ip -> {until, times, why}
+        # ip -> {until, times, why}. Only plain addresses come back from a saved file: one odd entry there would
+        # make the firewall helper refuse the whole list, and no new address would be blocked any more.
+        self.blocked = {k: dict(v) for k, v in (st.get("blocked") or {}).items()
+                        if isinstance(v, dict) and isinstance(k, str) and norm_ip(k) == k}
         self.good = dict(st.get("good") or {})                                        # ip -> last seen playing
         self.open = {}         # (ip, port) -> first seen
         self.knocks = {}       # ip -> [times]

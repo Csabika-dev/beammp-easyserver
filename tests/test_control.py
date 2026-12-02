@@ -358,8 +358,8 @@ class InstallerMode(unittest.TestCase):
     def test_mod_check_has_a_time_limit(self):
         hits = [l for l in SH.splitlines() if "modscan.py" in l and "--sweep" in l]
         self.assertEqual(len(hits), 2)
-        self.assertIn('"${AS_DASH[@]}" timeout -k 10 3600 python3 "$ES/dashboard/modscan.py" --sweep', hits[0])
-        self.assertIn("--init-groups -- timeout -k 10 3600 \\\n    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep", SH)
+        self.assertIn('"${AS_DASH[@]}" timeout -k 10 3600 python3 -I "$ES/dashboard/modscan.py" --sweep', hits[0])
+        self.assertIn("--init-groups -- timeout -k 10 3600 \\\n    python3 -I /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep", SH)
 
 
 class MacInstaller(unittest.TestCase):
@@ -439,7 +439,7 @@ class InstallerRun(unittest.TestCase):
         # the release, unpacked the way the ZIP is: install.sh and control.py next to dashboard/
         self.put(self.rel + "/install.sh", sh)
         self.put(self.rel + "/control.py", "# new helper\n")
-        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json"):
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json", "styles.json"):
             self.put(self.rel + "/dashboard/" + f, "new " + f + "\n")
         for lang in LANGS:
             self.put(self.rel + "/dashboard/lang/%s.json" % lang, "{}\n")
@@ -496,7 +496,7 @@ class InstallerRun(unittest.TestCase):
         # all that is asked of the system: read the unit files again, restart the dashboard if it runs
         self.assertEqual(calls, ["systemctl daemon-reload", "systemctl try-restart beammp-dashboard"])
         es = self.es
-        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json"):
+        for f in ("dashboard.py", "webui.html", "modscan.py", "tlsgen.py", "upnp.py", "guard.py", "selfupdate.py", "whatsnew.json", "modpacks.json", "styles.json"):
             self.assertEqual(self.read(es + "/dashboard/" + f), "new " + f + "\n")
         self.assertEqual(self.read(es + "/control.py"), "# new helper\n")
         self.assertEqual(self.read(es + "/selfupdate.py"), "new selfupdate.py\n", "root's own copy of the updater")
