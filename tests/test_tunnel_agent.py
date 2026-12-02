@@ -179,8 +179,9 @@ class Base(unittest.TestCase):
         self.addCleanup(p.stop)
 
     # ---------- helpers
-    def tunnel_calls(self):
-        return [c for c in self.calls if c[0].startswith("tunnel-")]
+    def tunnel_calls(self, status=False):
+        """The root helper calls; the read-only "tunnel-status" (the tick's fence check) only when asked."""
+        return [c for c in self.calls if c[0].startswith("tunnel-") and (status or c[0] != "tunnel-status")]
 
     def wait_job(self):
         for _ in range(500):
@@ -322,7 +323,7 @@ class Roles(Base):
         for path, body in self.POSTS:
             st, r, _ = a.call(path, body)
             self.assertEqual(st, 403, (path, r))
-        self.assertEqual(self.tunnel_calls(), [("tunnel-status", {})], "reading asks the helper for facts, nothing else")
+        self.assertEqual(self.tunnel_calls(status=True), [("tunnel-status", {})], "reading asks the helper for facts, nothing else")
         self.assertTrue(D.APP.settings.get("tunnel_on"))
 
     def test_custom_role_with_every_group_cant_change_it(self):
@@ -821,6 +822,67 @@ class TickLinux(Base):
         self.tick()
         self.assertEqual(self.tunnel_calls(), [("tunnel-start", {"ports": [30814]})])
 
+    def test_a_flushed_fence_is_put_back(self):
+        self.ready()
+        self.running.add("main")
+        self.tick()
+        self.assertEqual(self.tunnel_calls(), [("tunnel-start", {"ports": [30814]})])
+        fence = {"nft": True}
+        self.answers["tunnel-status"] = lambda kw: {"ok": True, "installed": V, "key": True, "nft": fence["nft"]}
+        for _ in range(12):                               # 2 minutes, fence there: asked at most once a minute
+            self.tick()
+        st = [c for c in self.calls if c[0] == "tunnel-status"]
+        self.assertTrue(1 <= len(st) <= 2, st)
+        self.assertEqual(len(self.tunnel_calls()), 1, "nothing written while the fence is there")
+        starts = list(D.APP.tunnel.starts)
+        fence["nft"] = False                              # "nft flush ruleset" - the program keeps running
+        self.answers["tunnel-start"] = lambda kw: (fence.update(nft=True), {"ok": True, "msg": "started"})[1]
+        for _ in range(7):
+            self.tick()
+        self.assertEqual(self.tunnel_calls(), [("tunnel-start", {"ports": [30814]})] * 2)
+        self.assertEqual(self.note_titles().count("The tunnel's safety rule was removed"), 1)
+        self.assertEqual(D.APP.tunnel.starts, starts, "not counted as a start (no crash notice from flushes)")
+        fence["nft"] = False                              # again within 6 hours: put back, no second notice
+        for _ in range(7):
+            self.tick()
+        self.assertEqual(len(self.tunnel_calls()), 3)
+        self.assertEqual(self.note_titles().count("The tunnel's safety rule was removed"), 1)
+
+    def test_a_fence_that_cant_be_put_back_stops_the_program(self):
+        self.ready()
+        self.running.add("main")
+        self.tick()
+        self.answers["tunnel-status"] = {"ok": True, "installed": V, "key": True, "nft": False}
+        self.answers["tunnel-start"] = {"ok": False, "code": "nft_failed"}
+        for _ in range(7):
+            self.tick()
+        self.assertEqual([c[0] for c in self.tunnel_calls()], ["tunnel-start", "tunnel-start", "tunnel-stop"])
+        self.assertEqual(self.unit["ActiveState"], "inactive")
+        # the card says why, as after a start that failed
+        self.assertEqual(D.APP.tunnel.error, D.TUNNEL_T_START % "nft_failed")
+
+    def test_a_fence_lost_with_nftables_gone_says_so(self):
+        self.ready()
+        self.running.add("main")
+        self.tick()
+        self.answers["tunnel-status"] = {"ok": True, "installed": V, "key": True, "nft": False}
+        self.answers["tunnel-start"] = {"ok": False, "code": "no_nft"}
+        for _ in range(7):
+            self.tick()
+        self.assertEqual(D.APP.tunnel.error, D.TUNNEL_T_NO_NFT)
+        self.assertIsNone(D.APP.tunnel.sent)
+
+    def test_a_helper_that_doesnt_answer_the_fence_check_is_asked_less_often(self):
+        self.ready()
+        self.running.add("main")
+        self.tick()
+        self.answers["tunnel-status"] = {"ok": False, "msg": "timed out waiting for the server helper"}
+        for _ in range(30):                               # 5 minutes
+            self.tick()
+        st = [c for c in self.calls if c[0] == "tunnel-status"]
+        self.assertEqual(len(st), 1, "each try waits up to 15 s with the runner's lock held")
+        self.assertEqual(len(self.tunnel_calls()), 1, "nothing is stopped or started on a guess")
+
     def test_off_stops_a_unit_that_still_runs(self):
         with open(D.TUNNEL_UNIT_FILE, "w") as f:
             f.write("[Unit]\n")
@@ -985,6 +1047,23 @@ class TickWindowsForReal(Base):
         p.wait(10)
         self.assertFalse(D.win_proc_alive(p.pid, image))
         self.assertEqual(D.win_proc_image(p.pid), "")
+
+    def test_found_through_a_junction(self):
+        """A server folder reached through a junction (moved to another drive): Windows reports the program's real
+        path, and the program must still be found and stopped by the path it was started with."""
+        import _winapi
+        real, link = os.path.join(self.tmp, "real"), os.path.join(self.tmp, "link")
+        os.makedirs(os.path.join(real, "tunnel"))
+        _winapi.CreateJunction(real, link)
+        self.addCleanup(lambda: os.path.isdir(link) and os.rmdir(link))
+        ping = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "PING.EXE")
+        shutil.copy(ping, os.path.join(real, "tunnel", "playit-1.0.exe"))
+        exe = os.path.join(link, "tunnel", "playit-1.0.exe")
+        p = subprocess.Popen([exe, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        self.assertTrue(D.win_proc_alive(p.pid, exe))
+        self.assertTrue(D.win_proc_stop(p.pid, exe))
+        p.wait(10)
 
 
 REAL_SPAWN = D.tunnel_win_spawn
@@ -1199,6 +1278,37 @@ class OldPinStillRunning(Base):
         self.assertEqual([c[0] for c in self.tunnel_calls()], ["tunnel-start", "tunnel-stop"])
         self.tick()
         self.assertEqual(len(self.tunnel_calls()), 2)
+
+    def unit_from_before_the_restart(self):
+        """A self-update restarted the dashboard: the unit of the old pin still runs, this runner never sent a start."""
+        with open(D.TUNNEL_UNIT_FILE, "w") as f:
+            f.write("[Unit]\n")
+        self.unit["ActiveState"] = "active"
+        self.answers["tunnel-stop"] = lambda kw: (self.unit.update(ActiveState="inactive"), {"ok": True})[1]
+        self.answers["tunnel-start"] = lambda kw: (self.unit.update(ActiveState="active"), {"ok": True})[1]
+
+    def test_the_new_pin_replaces_the_old_program_after_a_restart(self):
+        self.ready()
+        self.running.add("main")
+        self.unit_from_before_the_restart()
+        self.assertIsNone(D.APP.tunnel.sent)
+        with D.APP.tunnel.lock:
+            D.APP.tunnel.installed_now()          # the download of the new pin finished
+        self.tick()
+        self.assertEqual([c[0] for c in self.tunnel_calls()], ["tunnel-stop", "tunnel-start"],
+                         "systemctl start on a running unit does nothing: the old program must be stopped first")
+
+    def test_an_old_unit_stops_when_no_server_needs_it_after_a_restart(self):
+        self.ready(version=False)                 # the new pin isn't in yet
+        self.unit_from_before_the_restart()
+
+        def down(url):
+            raise urllib.error.URLError("down")
+        self.serve = down
+        self.tick()
+        self.wait_job()
+        self.tick(D.TUNNEL_GRACE + 10)
+        self.assertIn("tunnel-stop", [c[0] for c in self.tunnel_calls()])
 
 
 if __name__ == "__main__":

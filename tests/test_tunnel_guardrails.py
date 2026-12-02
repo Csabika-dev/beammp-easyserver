@@ -159,6 +159,35 @@ class WindowsGate(unittest.TestCase):
             self.assertEqual(D.tunnel_peer_verdict("172.30.1.1", 1, self.AGENT, broken, own_ip="172.30.1.1"), "error")
             self.assertEqual(D.tunnel_peer_verdict("172.30.1.9", 1, self.AGENT, broken, own_ip="172.30.1.1"), "ok")
 
+    def test_a_local_peer_without_a_row_is_refused(self):
+        # the program reset its side between the request and the table read: its rows are gone
+        with mock.patch.object(D.tlsgen, "local_ips", return_value=["127.0.0.1", "192.168.1.20"]):
+            self.assertEqual(D.tunnel_peer_verdict("127.0.0.1", 50009, self.AGENT, lambda: []), "error")
+            self.assertEqual(D.tunnel_peer_verdict("::1", 50009, self.AGENT, lambda: []), "error")
+            self.assertEqual(D.tunnel_peer_verdict("192.168.1.20", 50009, self.AGENT, lambda: []), "error")
+            self.assertEqual(D.tunnel_peer_verdict("172.30.1.1", 50009, self.AGENT, lambda: [], own_ip="172.30.1.1"),
+                             "error")
+            # another computer never has a row: let in, as before
+            self.assertEqual(D.tunnel_peer_verdict("192.168.1.77", 50009, self.AGENT, lambda: []), "ok")
+            self.assertEqual(D.tunnel_peer_verdict("203.0.113.9", 50009, self.AGENT, lambda: []), "ok")
+        with mock.patch.object(D.tlsgen, "local_ips", side_effect=OSError("boom")):
+            self.assertEqual(D.tunnel_peer_verdict("192.168.1.77", 50009, self.AGENT, lambda: []), "ok",
+                             "a readable table with no row: only a known local address is refused")
+
+    def test_any_row_of_the_program_decides_and_stale_rows_dont_count(self):
+        rows = [("127.0.0.1", 50001, "127.0.0.1", 30900, 0),              # a stale row of an older connection
+                ("127.0.0.1", 50001, "127.0.0.1", 30815, 777),            # another PID listed first
+                ("127.0.0.1", 50001, "127.0.0.1", 30815, self.AGENT)]
+        self.assertEqual(D.tunnel_peer_verdict("127.0.0.1", 50001, self.AGENT, lambda: rows), "agent")
+        self.assertEqual(D.tunnel_peer_verdict("127.0.0.1", 50001, self.AGENT, lambda: rows, "127.0.0.1", 30815), "agent")
+        # with the dashboard's own side known, a stale row to another port doesn't count as the peer's row
+        stale = [("127.0.0.1", 50001, "127.0.0.1", 30900, 777)]
+        self.assertEqual(D.tunnel_peer_verdict("127.0.0.1", 50001, self.AGENT, lambda: stale, "127.0.0.1", 30815), "error")
+        self.assertEqual(D.tunnel_peer_verdict("127.0.0.1", 50001, self.AGENT, lambda: stale), "ok")
+        mine = [("127.0.0.1", 50001, "127.0.0.1", 30815, 777)]
+        self.assertEqual(D.tunnel_peer_verdict("::ffff:127.0.0.1", 50001, self.AGENT, lambda: mine,
+                                               "::ffff:127.0.0.1", 30815), "ok", "the owner's browser")
+
     def test_gate_refuses_the_agent_with_s16_and_notifies_once(self):
         with TunnelSwitch(pid=self.AGENT):
             for _ in range(3):
@@ -266,6 +295,34 @@ class WindowsGateForReal(unittest.TestCase):
         with TunnelSwitch(pid=os.getpid() + 100000):
             self.assertEqual(self.get()[0], 200)
         self.assertEqual(self.get()[0], 200)
+
+
+
+class ResetLogin(unittest.TestCase):
+    """Windows "Reset-Dashboard-Login" removes the password and sends the owner to http://localhost:30815 to make
+    a new one. While the switch is on, 127.0.0.1 isn't trusted to do that, so the reset turns the switch off and
+    stops the program too - otherwise nobody could ever log in again."""
+
+    def test_the_reset_turns_the_tunnel_off(self):
+        with open(os.path.join(harness.ROOT, "windows", "install.ps1"), encoding="utf-8-sig") as f:
+            src = f.read()
+        reset = src[src.rindex("if ($ResetLogin) {"):src.rindex("if ($Update) {")]
+        self.assertIn("$d.tunnel_on = $false", reset)
+        self.assertIn("Stop-Tunnel $dir", reset)
+        self.assertLess(reset.index("$d.tunnel_on = $false"), reset.index("Start-ScheduledTask -TaskName $DashTask"))
+        self.assertLess(reset.index("Stop-Tunnel $dir"), reset.index("Start-ScheduledTask -TaskName $DashTask"))
+        # the dashboard is stopped before its settings are edited: while it runs it writes the file again from
+        # memory and could switch the tunnel back on
+        self.assertLess(reset.index("Stop-Dashboard"), reset.index("$d = Get-Content $j -Raw"))
+        self.assertLess(reset.index("Stop-Tunnel $dir"), reset.index("$d = Get-Content $j -Raw"))
+        self.assertLess(reset.index("} finally {"), reset.index("Start-ScheduledTask -TaskName $DashTask"))
+
+    def test_why_new_password_needs_the_switch_off(self):
+        harness.start()
+        with TunnelSwitch():
+            self.assertFalse(D.at_server("127.0.0.1"), "no setup from 127.0.0.1 while the switch is on")
+        with TunnelSwitch(on=False):
+            self.assertTrue(D.at_server("127.0.0.1"), "setup works again once the reset turned it off")
 
 
 if __name__ == "__main__":

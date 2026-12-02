@@ -181,6 +181,23 @@ class CreateHttp(_Servers, unittest.TestCase):
         saved = saved_servers()
         self.assertNotIn(iid, [m["id"] for m in saved])
 
+    def test_delete_forgets_the_tunnel_address_and_relay_port(self):
+        iid, port = next_id(), free_port()
+        self.assertEqual(self.owner.call("/api/servers/create", {"name": "Tunneled", "port": port, "start": False})[0], 200)
+        old = {k: D.APP.settings.get(k) for k in ("tunnel_addrs", "relay_ports")}
+        self.addCleanup(D.APP.settings.update, old)
+        D.APP.settings.update({"tunnel_addrs": {iid: "a.gl.at.ply.gg:1234", "main": "b.gl.at.ply.gg:5"},
+                               "relay_ports": {iid: 40001}})
+        st, body, _ = self.owner.call("/api/servers/delete", {"id": iid, "confirm": "Tunneled"})
+        self.assertEqual(st, 200, body)
+        self.assertEqual(D.APP.settings.get("tunnel_addrs"), {"main": "b.gl.at.ply.gg:5"})
+        self.assertEqual(D.APP.settings.get("relay_ports"), {})
+        # the next server may take the id again, and has no address of its own
+        st, body, _ = self.owner.call("/api/servers/create", {"name": "Fresh", "port": port, "start": False})
+        self.assertEqual(st, 200, body)
+        self.assertEqual(next(i for i in D.INSTANCES.values() if i.name == "Fresh").id, iid)
+        self.assertIsNone(D.tunnel_addr(D.INSTANCES[iid]))
+
 
 class CreateInstance(_Servers, unittest.TestCase):
     """create_instance() on its own: both code paths (the Windows one is plain file work, so it runs on Linux too)."""
@@ -224,6 +241,38 @@ class CreateInstance(_Servers, unittest.TestCase):
                 D.create_instance("Made", 31555, self.TEXT, start=False)
         self.assertEqual(str(cm.exception), "helper said no")
         self.assertEqual(set(D.INSTANCES), self._before)
+
+    def test_ids_that_settings_still_name_are_not_reused(self):
+        """A deleted server's id named by a role reward, a tunnel address or a relay port: a new server must not
+        inherit what was set up for the old one (security review of 1.23.0)."""
+        first = next_id()
+        old = {k: D.APP.settings.get(k) for k in ("tunnel_addrs", "relay_ports")}
+        self.addCleanup(D.APP.settings.update, old)
+        for setting in ({"tunnel_addrs": {first: "a.gl.at.ply.gg:1234"}}, {"relay_ports": {first: 40001}}, "reward"):
+            D.APP.settings.update(old)
+            rw = {"on": False, "rewards": [{"id": "ab12cd34", "kind": "joined", "server": first, "role": "123456789012345678"}]}
+            with mock.patch.object(D, "IS_WIN", True), \
+                    mock.patch.object(D, "rw_cfg", return_value=rw if setting == "reward" else {"rewards": []}):
+                if setting != "reward":
+                    D.APP.settings.update(setting)
+                iid = D.create_instance("Made", 31555, self.TEXT, start=False)[0]
+            self.assertNotEqual(iid, first, setting)
+            with D.LOCK:
+                D.INSTANCES.pop(iid, None)
+            shutil.rmtree(os.path.join(D.SERVERS_DIR, iid), ignore_errors=True)
+        D.APP.settings.update(old)
+        with mock.patch.object(D, "IS_WIN", True):
+            self.assertEqual(D.create_instance("Made", 31555, self.TEXT, start=False)[0], first, "free again")
+
+    def test_forget_server_addresses(self):
+        old = {k: D.APP.settings.get(k) for k in ("tunnel_addrs", "relay_ports")}
+        self.addCleanup(D.APP.settings.update, old)
+        D.APP.settings.update({"tunnel_addrs": {"s7": "a.gl.at.ply.gg:1", "s8": "b.gl.at.ply.gg:2"}, "relay_ports": {"s7": 1}})
+        with mock.patch.object(D, "tunnel_addresses_changed") as changed:
+            D.forget_server_addresses("s7")
+            D.forget_server_addresses("s9")
+        self.assertEqual(D.APP.settings.get("tunnel_addrs"), {"s8": "b.gl.at.ply.gg:2"})
+        self.assertEqual(D.APP.settings.get("relay_ports"), {})
 
     def test_limit(self):
         fake = {"x%d" % n: D.Instance("x%d" % n, {}) for n in range(20 - len(D.INSTANCES))}

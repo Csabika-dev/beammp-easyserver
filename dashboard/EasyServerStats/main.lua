@@ -7338,7 +7338,12 @@ function G.totw.close(now)
   end
   local tname, mode = w.tname, w.mode
   if not clear() then
-    -- totw.tsv still holds the board: paying now could pay again after a restart. Nothing is paid.
+    -- totw.tsv still holds the board: paying now could pay again after a restart. Nothing is paid,
+    -- and the history written above is corrected to say so.
+    if past then
+      for _, x in ipairs(wk.rows) do x.paid = 0 end
+      G.eco.put(G.F.totwpast, G.totw.pastText(past))
+    end
     event("totwend", string.format(',"week":"%s","track":"%s","boards":%d,"paid":0,"late":%s', week, jsonEscape(tname),
       #boards, late and "true" or "false"))
     print("EasyServerStats: totw.tsv can't be saved - the track of the week's prizes were not paid")
@@ -9110,14 +9115,14 @@ end
 function G.reserveRefused(name, lname, why, t)
   local r = G.res
   local last = r.lastFull[lname]
-  if last and t - last < 60 then return end
-  if t - r.fullMin >= 60 then r.fullMin, r.fullN = t, 0 end
+  if last and math.abs(t - last) < 60 then return end
+  if math.abs(t - r.fullMin) >= 60 then r.fullMin, r.fullN = t, 0 end
   if r.fullN >= 30 then return end
   r.fullN = r.fullN + 1
   local n = 0
   for _ in pairs(r.lastFull) do n = n + 1 end
   if n > 200 then
-    for k, x in pairs(r.lastFull) do if t - x >= 60 then r.lastFull[k] = nil end end
+    for k, x in pairs(r.lastFull) do if math.abs(t - x) >= 60 then r.lastFull[k] = nil end end
   end
   r.lastFull[lname] = t
   event("refused", string.format(',"name":"%s","why":"%s"', jsonEscape(name), why))
@@ -9134,14 +9139,14 @@ function G.reserveCheck(name, isGuest)
     if not r.noLive then r.noLive = true; event("reservedoff", ',"why":"nolimit"') end
     return nil
   end
-  for k, h in pairs(r.hello) do if t - h > 300 then r.hello[k] = nil end end
+  for k, h in pairs(r.hello) do if math.abs(t - h) > 300 then r.hello[k] = nil end end
   local online = {}
   for _, p in pairs(MP.GetPlayers() or {}) do online[tostring(p):lower()] = true end
   local n = MP.GetPlayerCount()
   n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
   -- a player let in a moment ago may not be counted yet: two friends at the same second can't both get the last place
   for k, gt in pairs(r.granted) do
-    if online[k] or t - gt > 30 then r.granted[k] = nil else n = n + 1 end
+    if online[k] or math.abs(t - gt) > 30 then r.granted[k] = nil else n = n + 1 end
   end
   if n < max then return nil end
   local lname = name:lower()
@@ -9181,7 +9186,7 @@ function esOnJoined(id)
   local h = G.res.hello[lname]
   if h then
     G.res.hello[lname] = nil
-    if os.time() - h <= 300 then say(id, "You joined on a reserved place - the server is full for everyone else.") end
+    if math.abs(os.time() - h) <= 300 then say(id, "You joined on a reserved place - the server is full for everyone else.") end
   end
 end
 G.reserveJoined = esOnJoined

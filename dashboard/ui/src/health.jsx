@@ -87,7 +87,7 @@ function Tunnel() {
       <li>You make the playit.gg account yourself, on their website. The dashboard never sees your playit.gg password.</li>
       <li>Players get a little more lag: usually 10-40 ms.</li>
       <li>{win ? "On Windows the program runs with your account's rights, like any program you install. It could read your files and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices on your home network. Keep your playit.gg account safe."
-        : "It runs in a locked-down account that can't read your server or dashboard files, and can only reach your game ports on this computer."}</li>
+        : "It runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports, and on your home network only devices that have a public address of their own (and name lookups)."}</li>
       <li>If playit.gg changes its plans or is down, friends can't join through the tunnel until it's back - or until you turn this off and use port forwarding.</li>
     </ul></>;
   const version = <p className="small muted" style={{ margin: "6px 0 0" }}>{`Version ${d.version} from github.com/playit-cloud/playit-agent. Before it runs - every time - the dashboard checks that the file is exactly the one EasyServer was tested with.`}</p>;
@@ -96,7 +96,7 @@ function Tunnel() {
   if (!d.available) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}
     <p className="small muted" style={{ margin: "8px 0 0" }}>Not available on this computer: playit.gg has no program for it.</p></div>);
   if (!d.on) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
-    <h3 style={{ margin: "12px 0 4px" }}>Before you turn it on</h3>{facts}
+    <h3 className="ph" style={{ margin: "12px 0 4px" }}>Before you turn it on</h3>{facts}
     {owner ? <>
       <label className="toggle" style={{ marginTop: 8 }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} /><span><b>I understand that the playit.gg program will run on this computer and that the game traffic goes through playit.gg.</b></span></label>
       <div className="row" style={{ marginTop: 8 }}><button className="btn primary" disabled={!agree || busy === "on"} onClick={turnOn}>Turn on and download</button></div>
@@ -108,7 +108,7 @@ function Tunnel() {
   const canDownload = owner && !jobRuns && (d.state === "changed" || d.state === "not_installed" || d.installed !== d.version);
   return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
     {!owner && <p className="small muted" style={{ margin: "6px 0 0" }}>Only the owner can change this.</p>}
-    <details style={{ margin: "8px 0" }}><summary className="small"><b>Before you turn it on</b></summary>{facts}{version}</details>
+    <details style={{ margin: "8px 0" }}><summary className="small"><b>What to know about playit.gg</b></summary>{facts}{version}</details>
     <Check state={scls}><b>{stext}</b>
       {jobRuns && <div className="small muted">{`Downloading the playit.gg program… ${job.percent || 0}%`}</div>}
       {job && job.finished && job.ok === false && job.error && <div className="small"><Blur text={job.error} /></div>}
@@ -116,7 +116,7 @@ function Tunnel() {
       {canDownload && <div style={{ marginTop: 6 }}><button className="btn sm" disabled={busy === "download"} onClick={download}>Download again</button></div>}</Check>
     {mac && d.mac_ports_open && tunneled.length > 0 && <div className="banner warn" style={{ margin: "10px 0 0" }}><span className="small">{`Your Mac still opens port ${tunneled.map(s => s.port).join(", ")} on your router, so your home address can still be reached. To stop that, run the Mac installer again and don't let it open the port.`}</span></div>}
 
-    <h3 style={{ margin: "14px 0 4px" }}>Connect it to your playit.gg account</h3>
+    <h3 className="ph" style={{ margin: "14px 0 4px" }}>Connect it to your playit.gg account</h3>
     <ol className="small" style={{ margin: "4px 0", paddingLeft: 0, listStyle: "none" }}>
       <li>1. Open playit.gg, log in or make an account, and get playit Premium. <a href="https://playit.gg" {...NEW_TAB} data-notr>{"playit.gg ↗"}</a></li>
       <li>2. Add an agent for a server without a screen (playit.gg calls it Docker or manual setup). It shows a secret key - copy it.</li>
@@ -128,7 +128,7 @@ function Tunnel() {
           <input type="password" autoComplete="off" spellCheck={false} value={key} onChange={e => setKey(e.target.value)} onKeyDown={e => { if (e.key === "Enter") saveKey(); }} /></label>
         <button className="btn primary" style={{ alignSelf: "flex-end" }} disabled={busy === "key" || !key.trim()} onClick={saveKey}>Save key</button></div> : null}
 
-    <h3 style={{ margin: "14px 0 4px" }}>Make a tunnel for each server</h3>
+    <h3 className="ph" style={{ margin: "14px 0 4px" }}>Make a tunnel for each server</h3>
     {d.servers.map(s => { const r = results[s.id]; return (<div key={s.id} style={{ margin: "8px 0" }}>
       <p className="small" style={{ margin: "0 0 4px" }}>{`On playit.gg, add a tunnel to this agent: type TCP+UDP (or BeamMP), 1 port, local address 127.0.0.1, local port ${s.port}. Then copy the address playit.gg shows and paste it here.`}</p>
       <p className="small" style={{ margin: "0 0 4px", color: "var(--warn-ink)" }}>{`Use the game port ${s.port} only. Never make a tunnel to the dashboard's port (${d.dashport}) or to anything else on this computer.`}</p>

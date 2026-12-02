@@ -290,7 +290,7 @@ class Roles(Base):
         self.assertEqual(D.rw_role_problem(R2, GID, self.roles, self.btop), "gate")
         self.assertIsNone(D.rw_role_problem(R1, GID, self.roles, self.btop))
         self.assertIn("Administrator, Ban Members or Manage Roles", D.RW_WHY["danger"])
-        self.assertEqual(set(D.RW_WHY), {"gone", "everyone", "managed", "danger", "channel", "above", "gate"})
+        self.assertEqual(set(D.RW_WHY), {"gone", "everyone", "managed", "danger", "channel", "above", "gate", "reserved"})
 
     def test_allow_list(self):
         """Critic's test 24: only bits on the allow-list pass; any other bit, also ones Discord may add later, is

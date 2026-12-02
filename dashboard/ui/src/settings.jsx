@@ -111,7 +111,8 @@ function Relay({ s, reloadPage }) {
     {s.tunnel_active && <div className="banner info" style={{ margin: "10px 0" }}><span className="small">The tunnel is on (Health page → Join without port forwarding). For servers with a tunnel address it takes over from the relay settings here.</span></div>}
     <Toggle id="relay_enabled" on={s.relay_enabled} title="Hide my IP - players join through a relay">Off by default. You need a relay first (see below)</Toggle>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>How do I get a relay?</b></summary><ul className="small">
-      <li><b>playit.gg</b>{` - easiest: install their app on this computer and make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814}. BeamMP needs TCP and UDP, which needs playit Premium.`}</li>
+      <li><b>playit.gg</b> - easiest: Health → Join without port forwarding sets it up for you. You don't need a relay here then.</li>
+      <li><b>playit.gg's own app</b>{` - already run it on this computer yourself? Make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814} and put its address here. BeamMP needs TCP and UDP, which needs playit Premium. Tunnel the game port only - never the dashboard's port.`}</li>
       <li><b>A VPN with port forwarding</b> (for example Proton VPN or PIA - many big VPNs don't offer it). The forwarded port can change when the VPN reconnects.</li>
       <li><b>Your own VPS</b> (about €4/month) with WireGuard - most work to set up, but you control it and the address never changes.</li>
       <li>Step-by-step: <a href="https://github.com/Csabika-dev/beammp-easyserver/blob/main/PROTECT-YOUR-IP.md" {...NEW_TAB}>PROTECT-YOUR-IP guide</a></li></ul></details>

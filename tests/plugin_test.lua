@@ -4215,6 +4215,37 @@ test("reserved places: turning them off while over the limit kicks nobody and le
   players[4] = nil
 end)
 
+test("reserved places: a clock stepped back keeps no stale grant counted and doesn't stop the refused lines", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  later(61)
+  eq(esOnAuth("Dani", "", false, {}), 2)          -- 3 of 3 online: Dani gets the reserved place, then never arrives
+  local keepBob = players[2]
+  players[2] = nil                                 -- Bob leaves: 2 of 3, a public place is free
+  rclock = rclock - 600                            -- the host clock is stepped back 10 minutes
+  eq(esOnAuth("Zed", "", false, {}), nil, "an ordinary player refused although a public place is free")
+  -- full again: the refused lines start a new minute although the clock went back
+  players[2] = keepBob
+  G.res.fullN = 30
+  local mark = #log()
+  rclock = rclock - 600
+  assert(tostring(esOnAuth("Yan", "", false, {})):find("full"))
+  eq(count(since(mark), '"name":"Yan","why":"full"'), 1, "no refused line after the clock went back")
+  -- a name refused before the step is logged again too
+  G.res.lastFull["xena"] = rclock + 600
+  mark = #log()
+  assert(tostring(esOnAuth("Xena", "", false, {})):find("full"))
+  eq(count(since(mark), '"name":"Xena","why":"full"'), 1, "the name's line stayed held back")
+  -- a reserved-place greeting from a grant stamped 10 minutes "ahead" is not sent
+  G.res.hello["dani"] = rclock + 600
+  players[4] = "Dani"
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(not c:find("reserved place"), c) end
+  esOnLeave(4)
+  players[4] = nil
+  rclock = rclock + 1300                           -- past every stamp above again
+end)
+
 os.time, players, MP.Settings, MP.Get = rt, keepPlayers, keepSettings, keepGet
 for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
 G.res.at = -100
@@ -4632,6 +4663,15 @@ test("track of the week: totw.tsv that can't be saved at the close pays nothing;
   eq(bal("Alice"), 0, "paid although the board couldn't be cleared") eq(count("totwwin"), wins)
   assert(lastEvent("totwend"):find('"paid":0', 1, true), lastEvent("totwend"))
   assert(read("totwpast.tsv"):find("\nW\t" .. MON, 1, true), "the history")
+  local rows = 0
+  for line in read("totwpast.tsv"):gmatch("[^\n]+") do
+    local paid = line:sub(1, #MON + 3) == "R\t" .. MON .. "\t" and line:match("\t(%d+)\t%d+\r?$")
+    if paid then
+      rows = rows + 1
+      eq(paid, "0", "the history says a prize was paid:\n" .. read("totwpast.tsv"))
+    end
+  end
+  eq(rows, 3, "the places in the history")
   -- the restart: the board is still on disk, the history has the week: nothing is paid
   G.F.totw = keepTotw
   W.load() eq(W.week, MON)

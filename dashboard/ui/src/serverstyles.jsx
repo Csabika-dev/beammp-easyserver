@@ -3,7 +3,7 @@
 // dashboard/styles.json; GET /api/styles, GET /api/styles/preview, POST /api/styles/apply and /api/styles/undo.
 // The names and about texts of the shipped styles are ordinary UI strings (translated like the rest of the page).
 // Chat lines, event names and step texts go to the game in English: they are only ever React text in data-notr.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { S, DAYS, useLoad, CardWait } from "./ui.jsx";
 import { openPackLater } from "./modpacks.jsx";
@@ -160,7 +160,15 @@ function Preview({ id, onClose, onApplied, onChanged }) {
     } catch (e) { if (e.message !== "Please log in") setErr(e.message); }
   };
   useEffect(() => { setP(null); load(); }, [id]);
-  if (!p) return (<div className="card tight" style={{ marginTop: 12, padding: "12px 14px" }}>
+  // On a phone the styles stack, so the preview opens far below the card that was tapped: bring it into view.
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.scrollIntoView && (el.getBoundingClientRect().top < 0 || el.getBoundingClientRect().top > innerHeight - 80))
+      el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [id]);
+  const box = { marginTop: 12, padding: "12px 14px", scrollMarginTop: 60 };
+  if (!p) return (<div ref={ref} className="card tight" style={box}>
     {err ? <div className="row"><span className="small" role="alert" style={{ color: "var(--crit-ink)" }}>{err}</span><span className="spacer" /><button className="btn sm" onClick={load}>Try again</button><button className="btn sm" onClick={onClose}>{"Cancel"}</button></div>
       : <p className="small muted" style={{ margin: 0 }}>{"Loading…"}</p>}</div>);
   const lines = p.lines || [], ev = lines.find(l => l.id === "event.add");
@@ -180,7 +188,7 @@ function Preview({ id, onClose, onApplied, onChanged }) {
     setBusy(false);
   };
   const name = nameOf(p.id, p.name);
-  return (<div className="card tight" style={{ marginTop: 12, padding: "12px 14px" }} aria-live="polite">
+  return (<div ref={ref} className="card tight" style={box} aria-live="polite">
     <h3 style={{ margin: "0 0 4px", fontSize: 16 }}>{known(p.id) ? `What ${name} changes on this server` : <Notr>{fill("What {} changes on this server", name)}</Notr>}</h3>
     {p.chat_lang && <p className="small" style={{ margin: "4px 0", color: "var(--warn-ink)" }}>{"These chat lines are in English. Your game chat is set to another language: you can edit them after applying."}</p>}
     {p.replaces_undo && <p className="small" style={{ margin: "4px 0", color: "var(--warn-ink)" }}><Notr>{fill("Applying this replaces the undo of {}: only the newest style can be undone.", p.replaces_undo.name)}</Notr></p>}

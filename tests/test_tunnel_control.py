@@ -63,11 +63,21 @@ class Pins(unittest.TestCase):
     def test_no_request_field_can_reach_the_unit(self):
         self.assertNotIn("%(", " ".join(C.TUNNEL_AGENT["args"]["linux"]))
         text = C.tunnel_unit_text()
-        self.assertIn("\nExecStart=/usr/local/lib/beammp-easyserver-tunnel/playit-%s --secret-path %%d/playit "
+        self.assertIn("\nExecStart=/usr/local/lib/beammp-easyserver-tunnel/playit-%s --secret-path ${CREDENTIALS_DIRECTORY}/playit "
                       "--socket-path %%t/beammp-tunnel/playitd.sock --cert-dir %%S/beammp-tunnel/certs\n"
                       % C.TUNNEL_AGENT["version"], text)
         fn = PY.split("def tunnel_unit_text(", 1)[1].split("\ndef ", 1)[0]
         self.assertNotIn("req", fn)
+
+    def test_only_specifiers_systemd_249_knows(self):
+        # Ubuntu 22.04 / Mint 21 have systemd 249: an unknown specifier (%d came after 250) makes systemd refuse the
+        # ExecStart line, so the tunnel could never start there. The key folder comes from ${CREDENTIALS_DIRECTORY}.
+        text = C.tunnel_unit_text()
+        for line in text.splitlines():
+            for spec in re.findall(r"%(.)", line.replace("%%", "")):
+                self.assertIn(spec, "tS", line)
+        self.assertIn(" --secret-path ${CREDENTIALS_DIRECTORY}/playit ", text)
+        self.assertIn("\nLoadCredential=playit:", text, "sets CREDENTIALS_DIRECTORY (systemd 247+)")
 
 
 class UnitText(unittest.TestCase):
@@ -97,7 +107,14 @@ class NftText(unittest.TestCase):
         t = C.tunnel_nft_text([30814, 30816], 991)
         self.assertIn("table inet beammp_easyserver_tunnel {", t)
         self.assertIn("type filter hook output priority 0; policy accept;", t)
-        self.assertIn("meta skuid != 991 accept", t)
+        self.assertNotIn("skuid !=", t, "socket-less kernel packets of the whole computer would reach the drops")
+        self.assertIn("meta skuid 991 jump agent", t)
+        # the base chain does nothing but send the agent's own packets to its chain
+        base = t.split("chain output {", 1)[1].split("}", 1)[0]
+        rules = [ln.strip() for ln in base.strip().splitlines()]
+        self.assertEqual(rules, ["type filter hook output priority 0; policy accept;", "meta skuid 991 jump agent"])
+        self.assertIn("chain agent {", t)
+        self.assertLess(t.index("chain agent {"), t.index("jump agent"))
         self.assertIn("meta l4proto { tcp, udp } th dport 53 accept", t)
         self.assertIn("ip daddr 127.0.0.0/8 meta l4proto { tcp, udp } th dport { 30814, 30816 } accept", t)
         self.assertIn("ip6 daddr ::1 meta l4proto { tcp, udp } th dport { 30814, 30816 } accept", t)
@@ -117,8 +134,45 @@ class NftText(unittest.TestCase):
         self.assertLess(t.index("ip6 daddr ::1 meta"), t.index('meta oifname "lo" counter drop'))
         # the accepts come before the drops, and nothing else is accepted
         self.assertLess(t.index("th dport { 30814"), t.index("counter drop"))
-        self.assertEqual(len(re.findall(r"\baccept\b", t)), 5)
+        self.assertEqual(len(re.findall(r"\baccept\b", t)), 4, "the policy, DNS and the two game-port rules")
         self.assertNotIn("30815", t)
+
+
+class StopKeepsFence(unittest.TestCase):
+    """tunnel-stop deletes the fence only once the program is really gone (security review of 1.23.0): a stop that
+    failed must not leave it running without the nft table. Runs everywhere (no file work)."""
+
+    def test_a_failed_stop_keeps_the_fence(self):
+        drop = ["nft", "delete", "table", "inet", "beammp_easyserver_tunnel"]
+        for state, deleted in (("active", False), ("deactivating", False), ("activating", False),
+                               ("inactive", True), ("failed", True), ("unknown", True)):
+            ran = []
+
+            def run(cmd, **kw):
+                ran.append(cmd)
+                if cmd[:2] == ["systemctl", "stop"]:
+                    return ok(1)
+                if cmd[:2] == ["systemctl", "is-active"]:
+                    return ok(0 if state == "active" else 3, state + "\n")
+                return ok(0)
+            with mock.patch.object(C, "run", run), mock.patch.object(C.shutil, "which", return_value="/usr/sbin/nft"):
+                r = C.handle({"action": "tunnel-stop"})
+            self.assertEqual(r["ok"], deleted, state)
+            self.assertEqual(drop in ran, deleted, state)
+            self.assertEqual(ran[:2], [["systemctl", "stop", "beammp-tunnel"], ["systemctl", "is-active", "beammp-tunnel"]])
+
+    def test_remove_takes_nothing_away_under_a_program_that_still_runs(self):
+        ran = []
+
+        def run(cmd, **kw):
+            ran.append(cmd)
+            return ok(0, "active\n") if cmd[:2] == ["systemctl", "is-active"] else ok(1)
+        with mock.patch.object(C, "run", run), mock.patch.object(C.shutil, "which", return_value="/usr/sbin/nft"), \
+                mock.patch.object(C.shutil, "rmtree") as rmtree, mock.patch.object(C.os, "remove") as remove:
+            r = C.handle({"action": "tunnel-remove"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(ran, [["systemctl", "disable", "--now", "beammp-tunnel"], ["systemctl", "is-active", "beammp-tunnel"]])
+        self.assertEqual((rmtree.call_count, remove.call_count), (0, 0))
 
 
 class Requests(unittest.TestCase):
@@ -499,7 +553,8 @@ class KeyStartStop(FakeSystem):
         self.assertTrue(C.handle({"action": "tunnel-status"})["nft"])
         self.ran.clear()
         self.assertTrue(C.handle({"action": "tunnel-stop"})["ok"])
-        self.assertEqual(self.ran, [["systemctl", "stop", "beammp-tunnel"], ["nft", "delete", "table", "inet", "beammp_easyserver_tunnel"]])
+        self.assertEqual(self.ran, [["systemctl", "stop", "beammp-tunnel"], ["systemctl", "is-active", "beammp-tunnel"],
+                                    ["nft", "delete", "table", "inet", "beammp_easyserver_tunnel"]])
 
     def test_remove(self):
         self.ready()

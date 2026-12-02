@@ -177,26 +177,30 @@ class Health(ReservedHealth):
 
     def test_self_check_warns_after_two_misses_and_clears_on_a_confirmed_grant(self):
         self.save(friends=["Bazsi", "Dani"], admins=False)
-        self.ev(1000, "reserved", name="Bazsi", n=8, max=8)
-        _, c = self.health()
-        self.assertEqual(c["reserved"]["state"], "pass", "one miss alone can be a player who gave up")
-        self.ev(500, "reserved", name="Dani", n=8, max=8)
-        self.ev(400, "join", id=5, name="Someone")         # someone else's join confirms nothing
-        _, c = self.health()
-        self.assertEqual(c["reserved"]["state"], "warn")
-        self.assertEqual(c["reserved"]["detail"], "A reserved player was let past the limit but didn't get in (%s)." % D.ago_text(D.now() - 500))
-        self.assertEqual(c["reserved"]["fix"], "Your BeamMP-Server may be too old for reserved places. Update it on the Updates page, then try again.")
-        r = self.get()[1]
-        self.assertEqual(r["bypass_miss"]["name"], "Dani")
-        self.assertEqual(r["bypass_miss"]["t"], D.now() - 500)
-        self.assertEqual(r["used_7d"], 2)
-        # a grant still waiting (under 2 minutes) changes nothing yet
-        self.ev(30, "reserved", name="Bazsi", n=8, max=8)
-        self.assertEqual(self.health()[1]["reserved"]["state"], "warn")
-        # ... and once it is confirmed by a join, the warning is gone
-        self.ev(20, "join", id=6, name="BAZSI")
-        self.assertEqual(self.health()[1]["reserved"]["state"], "pass")
-        self.assertIsNone(self.get()[1]["bypass_miss"])
+        # one clock for the whole test: ev() and the code under test must see the same second, or the exact
+        # comparisons below fail when a second passes in between
+        T = D.now()
+        with mock.patch.object(D, "now", return_value=T):
+            self.ev(3000, "reserved", name="Bazsi", n=8, max=8)
+            _, c = self.health()
+            self.assertEqual(c["reserved"]["state"], "pass", "one miss alone can be a player who gave up")
+            self.ev(2500, "reserved", name="Dani", n=8, max=8)
+            self.ev(2400, "join", id=5, name="Someone")         # someone else's join confirms nothing
+            _, c = self.health()
+            self.assertEqual(c["reserved"]["state"], "warn")
+            self.assertEqual(c["reserved"]["detail"], "A reserved player was let past the limit but didn't get in (%s)." % D.ago_text(T - 2500))
+            self.assertEqual(c["reserved"]["fix"], "Your BeamMP-Server may be too old for reserved places. Update it on the Updates page, then try again.")
+            r = self.get()[1]
+            self.assertEqual(r["bypass_miss"]["name"], "Dani")
+            self.assertEqual(r["bypass_miss"]["t"], T - 2500)
+            self.assertEqual(r["used_7d"], 2)
+            # a grant still waiting (under 20 minutes: the mod download) changes nothing yet
+            self.ev(30, "reserved", name="Bazsi", n=8, max=8)
+            self.assertEqual(self.health()[1]["reserved"]["state"], "warn")
+            # ... and once it is confirmed by a join, the warning is gone
+            self.ev(20, "join", id=6, name="BAZSI")
+            self.assertEqual(self.health()[1]["reserved"]["state"], "pass")
+            self.assertIsNone(self.get()[1]["bypass_miss"])
 
     # 8b
     def test_no_limit(self):
@@ -244,23 +248,38 @@ class SelfCheck(unittest.TestCase):
         return {"t": self.T - ago, "ev": "join", "name": name}
 
     def test_rules(self):
+        W = D.RESERVED_CONFIRM_SECS
+        self.assertGreaterEqual(W, 15 * 60, "the join comes after the mod download, which can take minutes")
         self.assertIsNone(self.run_it([]))
-        self.assertIsNone(self.run_it([self.g(500)]), "one miss")
-        self.assertEqual(self.run_it([self.g(500), self.g(400, "B")]), {"t": self.T - 400, "name": "B"})
-        # a join more than 2 minutes after the grant doesn't confirm it
-        self.assertIsNotNone(self.run_it([self.g(500), self.g(400), self.j(279)]))
-        # a join within 2 minutes does (any case)
-        self.assertIsNone(self.run_it([self.g(500), self.g(400), self.j(281, "a")]))
+        self.assertIsNone(self.run_it([self.g(W + 380)]), "one miss")
+        self.assertEqual(self.run_it([self.g(W + 380), self.g(W + 280, "B")]), {"t": self.T - W - 280, "name": "B"})
+        # a join later than the window after the grant doesn't confirm it
+        self.assertIsNotNone(self.run_it([self.g(W + 380), self.g(W + 280), self.j(279)]))
+        # a join within the window does (any case)
+        self.assertIsNone(self.run_it([self.g(W + 380), self.g(W + 280), self.j(281, "a")]))
+        # a join 5 minutes after the grant (a few GB of mods to download) confirms it
+        self.assertIsNone(self.run_it([self.g(W + 380), self.g(W + 280), self.j(W + 280 - 300)]))
         # a join before the grant doesn't
-        self.assertIsNotNone(self.run_it([self.j(600), self.g(500), self.g(400)]))
-        # undecided grants (under 2 minutes, no join yet) are skipped
-        self.assertIsNotNone(self.run_it([self.g(500), self.g(400), self.g(60)]))
+        self.assertIsNotNone(self.run_it([self.j(W + 480), self.g(W + 380), self.g(W + 280)]))
+        # undecided grants (inside the window, no join yet) are skipped
+        self.assertIsNotNone(self.run_it([self.g(W + 380), self.g(W + 280), self.g(60)]))
+        self.assertIsNone(self.run_it([self.g(W - 60), self.g(W - 100)]), "still waiting for the download")
         # a confirmed grant after two misses clears it
-        self.assertIsNone(self.run_it([self.g(900), self.g(800), self.g(500), self.j(490)]))
+        self.assertIsNone(self.run_it([self.g(W + 780), self.g(W + 680), self.g(W + 380), self.j(W + 370)]))
         # two misses after a confirmed one warn again
-        self.assertEqual(self.run_it([self.g(900), self.j(890), self.g(800), self.g(500)])["t"], self.T - 500)
+        self.assertEqual(self.run_it([self.g(W + 780), self.j(W + 770), self.g(W + 680), self.g(W + 380)])["t"],
+                         self.T - W - 380)
         # junk is ignored
         self.assertIsNone(self.run_it([{"t": self.T - 900, "ev": "reserved"}, {"t": self.T - 800, "ev": "reserved", "name": 5}]))
+
+    def test_a_player_who_tried_again(self):
+        W = D.RESERVED_CONFIRM_SECS
+        # A was let past the limit, gave up twice during the download and got in the third time: the join confirms
+        # the newest grant, and the newest grants decide
+        evs = [self.g(W + 900), self.g(W + 840), self.g(W + 780), self.j(W + 600)]
+        self.assertIsNone(self.run_it(evs))
+        # ... and two newer misses of other players warn again
+        self.assertEqual(self.run_it(evs + [self.g(W + 500, "B"), self.g(W + 400, "C")])["name"], "C")
 
 
 if __name__ == "__main__":

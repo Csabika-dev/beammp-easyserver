@@ -149,6 +149,21 @@ class FolderPermissions(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return json.loads(r.stdout.strip().splitlines()[-1])
 
+    def test_real_path_follows_a_junction(self):
+        # Stop-Tunnel compares with Win32_Process's ExecutablePath, which is the program's real path: a server folder
+        # reached through a junction must still match (security review of 1.23.0)
+        out = self.run_ps(r'''
+$real = Join-Path $Work 'real'; New-Item -ItemType Directory -Force -Path (Join-Path $real 'EasyServer\data\tunnel') | Out-Null
+$link = Join-Path $Work 'link'; Junction $link $real
+@{ got = [EsFs]::RealPath((Join-Path $link 'EasyServer\data\tunnel')); want = [IO.Path]::GetFullPath((Join-Path $real 'EasyServer\data\tunnel'))
+   gone = [EsFs]::RealPath((Join-Path $Work 'missing')) } | ConvertTo-Json -Compress
+''')
+        self.assertEqual(os.path.normcase(out["got"]), os.path.normcase(os.path.realpath(out["want"])))
+        self.assertEqual(out["gone"], "")
+        with open(INSTALL, encoding="utf-8-sig") as f:
+            st = function_text(f.read(), "Stop-Tunnel")
+        self.assertIn("[EsFs]::RealPath($tdir)", st)
+
     def test_prepared_folder_loses_foreign_rights_and_users_cannot_read(self):
         out = self.run_ps(r'''
 $srv = Join-Path $Work 'srv'

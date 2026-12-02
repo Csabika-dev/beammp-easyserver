@@ -527,6 +527,15 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+def write_json_retry(path, data):
+    """write_json for a file that routes read while a worker writes it: on Windows a file another thread has open
+    can't be replaced ("Access is denied"), so the replace is tried again for up to half a second."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    shared_replace(tmp, path)
+
+
 # ----------------------------------------------------------------------------- settings
 class Settings:
     def __init__(self):
@@ -2107,13 +2116,17 @@ def reserved_people(inst, cfg=None, links=None, users=None):
     return people
 
 
-RESERVED_CONFIRM_SECS = 120         # a grant is confirmed by a join of the same name within this time
+RESERVED_CONFIRM_SECS = 1200        # a grant is confirmed by a join of the same name within this time: "join" is
+                                    # logged when the player has downloaded the server's mods, which takes minutes
 
 
 def reserved_selfcheck(evs, t_now):
     """Does this BeamMP honour "let past the limit" (return 2)? From events only: a "reserved" grant is confirmed when
-    a "join" of the same name follows within 2 minutes, a miss when none did and 2 minutes have passed. One miss can
-    be a player who gave up; the newest miss is returned only when the two newest decided grants are both misses."""
+    a "join" of the same name follows within 20 minutes (the plugin logs "join" from onPlayerJoining, after the mod
+    download, which on a big mod list takes minutes), a miss when none did and 20 minutes have passed. One miss can
+    be a player who gave up; the newest miss is returned only when the two newest decided grants are both misses.
+    (A join that also follows the same name's NEXT grant confirms that newer grant too, and the newest grants
+    decide - so an older grant it confirms as well never changes the answer.)"""
     joins = {}
     for e in evs:
         if e.get("ev") == "join" and isinstance(e.get("name"), str):
@@ -2140,6 +2153,23 @@ def reserved_status():
     off = [e["t"] for e in evs if e.get("ev") == "reservedoff" and e.get("why") == "nolimit"]
     return {"used_7d": len(grants), "bypass_miss": reserved_selfcheck(evs, t),
             "no_limit": bool(off) and max(off) > max(grants, default=0)}
+
+
+def dlink_new_code_how():
+    """How a player gets a new link code right now: ("join", []) while a server has "Discord members only" on
+    (trying to join gives one), else ("cmd", the chat commands that give one: /discord with role rewards on,
+    /event link with event sign-up on), else ("", [])."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    if any(dgate_cfg(i)["on"] for i in insts):
+        return "join", []
+    cmds = []
+    if signup_link_on():
+        if rw_cfg()["on"]:
+            cmds.append("/discord")
+        if any(signup_cfg(i)["on"] for i in insts):
+            cmds.append("/event link")
+    return ("cmd" if cmds else ""), cmds
 
 
 def dlink_find_code(code, max_age=1800):
@@ -7643,7 +7673,10 @@ def network_check(cfg, status, deep):
         if fw.get("ok") and fw.get("data"):
             c("Firewall", "info", fw["data"])
     if pip and not vr and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
-        tips.append("Your provider uses CGNAT (shared IP) - port forwarding won't work. Ask them for a public IPv4 address.")
+        tips.append("Your provider uses CGNAT (shared IP) - port forwarding won't work. Ask them for a public IPv4 address."
+                    if CONTAINER else
+                    "Your provider uses CGNAT (shared IP) - port forwarding won't work. Use a tunnel (Health page → Join "
+                    "without port forwarding) or ask them for a public IPv4 address.")
     kind, wan, _ = nat_now(pip=pip)          # the router's own internet address (spec 6; nothing new is asked here)
     ntip = "" if vr else nat_tip(kind, wan, pip)      # through a relay or tunnel the home address stays off this page
     if ntip:
@@ -8126,7 +8159,8 @@ def connection_doctor(player):
             if st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
                 f("warn", "Port forwarding not confirmed", CONTAINER_PORT_TIP % port)
         elif kind != "cgnat" and pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
-            f("fail", "Your internet uses CGNAT", "Port forwarding can't work - ask your provider for a public IPv4 address, or use a relay (Settings → Hide your IP).")
+            f("fail", "Your internet uses CGNAT", "Port forwarding can't work on this connection - use a tunnel (Health page → "
+              "Join without port forwarding) or ask your provider for a public IPv4 address.")
         elif kind == "cgnat":
             pass                      # said above: port forwarding can't work, so no "not confirmed" on top
         elif st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
@@ -8753,29 +8787,45 @@ def _plain_ip(ip):
         return str(ip)
 
 
-def tunnel_peer_verdict(ip, port, agent_pid, rows_fn=None, own_ip=None):
+def _peer_on_this_computer(peer, own_ip, fail):
+    """Is this (plain) peer address one of this computer's own? fail = the answer when that can't be told."""
+    if ip_is_loopback(peer) or (own_ip is not None and _plain_ip(own_ip) == peer):
+        return True
+    try:
+        return peer in tlsgen.local_ips()
+    except Exception:
+        return fail
+
+
+def tunnel_peer_verdict(ip, port, agent_pid, rows_fn=None, own_ip=None, own_port=None):
     """Did the playit.gg program (agent_pid) open this connection? Pure apart from rows_fn.
-    'ok' = let it in; 'agent' = it came from the program; 'error' = the table couldn't be read and the peer is on
-    this computer (refused while the program runs: fail closed). A visitor from another computer has no row
-    with its address as the local side, so it is 'ok'. own_ip = the dashboard's side of this connection: a peer
-    with that same address is on this computer too (any network adapter, not only the main one)."""
+    'ok' = let it in; 'agent' = it came from the program; 'error' = the peer is on this computer and its row
+    can't be found (the table couldn't be read, or the program reset its side first): refused while the program
+    runs (fail closed) - a real browser on this computer always has a row while its connection is open. A visitor
+    from another computer has no row with its address as the local side, so it is 'ok'. own_ip / own_port = the
+    dashboard's side of this connection: a peer with that same address is on this computer too (any network
+    adapter, not only the main one), and only rows whose other side is exactly that count (a stale row of an older
+    connection on the same address and port can't hide the program's row). Any matching row of the program
+    decides."""
     if not agent_pid:
         return "ok"
     peer = _plain_ip(ip)
     try:
         rows = (rows_fn or win_tcp_rows)()
     except Exception:
-        local = ip_is_loopback(peer) or (own_ip is not None and _plain_ip(own_ip) == peer)
-        if not local:
-            try:
-                local = peer in tlsgen.local_ips()
-            except Exception:
-                local = True
-        return "error" if local else "ok"
-    for lip, lport, _rip, _rport, pid in rows:
-        if lport == port and _plain_ip(lip) == peer:
-            return "agent" if pid == agent_pid else "ok"
-    return "ok"
+        return "error" if _peer_on_this_computer(peer, own_ip, True) else "ok"
+    found = False
+    for lip, lport, rip, rport, pid in rows:
+        if lport != port or _plain_ip(lip) != peer:
+            continue
+        if own_ip is not None and own_port is not None and (_plain_ip(rip) != _plain_ip(own_ip) or rport != own_port):
+            continue
+        if pid == agent_pid:
+            return "agent"
+        found = True
+    if found:
+        return "ok"
+    return "error" if _peer_on_this_computer(peer, own_ip, False) else "ok"
 
 
 def tunnel_refusal_noted(ip):
@@ -8813,8 +8863,9 @@ TUNNEL_AGENT = {
         "linux-aarch64": ("playit-linux-aarch64", "aed86fc2b82a772ca0e1d5cddec6c3123f96e12a099f7ae45aaa59a9a430a2cd"),
     },
     "args": {
-        # systemd specifiers: %d = the credentials folder (LoadCredential), %t = /run, %S = /var/lib
-        "linux": ["--secret-path", "%d/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
+        # systemd: ${CREDENTIALS_DIRECTORY} = the credentials folder (LoadCredential, set since 247; the %d
+        # specifier only came after 250, so Ubuntu 22.04 / Mint 21 refuse it), %t = /run, %S = /var/lib
+        "linux": ["--secret-path", "${CREDENTIALS_DIRECTORY}/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
                   "--cert-dir", "%S/beammp-tunnel/certs"],
         # filled in by the Windows runner: {secret} a key file in DATA_DIR\tunnel, {pipe} a private pipe name
         # (\\.\pipe\beammp-easyserver-playitd-<random>), {certs} DATA_DIR\tunnel\state\certs
@@ -9176,7 +9227,9 @@ def _win_proc(pid, exe, kill):
             return "" if exe is None else False
         if exe is None:
             return buf.value
-        if os.path.normcase(os.path.abspath(buf.value)) != os.path.normcase(os.path.abspath(exe)):
+        # Windows reports the program's real path: compare real paths, so a server folder reached through a
+        # junction or a folder link (moved to another drive) still finds its own program after a restart
+        if os.path.normcase(os.path.realpath(buf.value)) != os.path.normcase(os.path.realpath(exe)):
             return False
         if kill:
             k.TerminateProcess(h, 1)
@@ -9309,7 +9362,8 @@ class TunnelRunner:
     """Runs the playit.gg program while the switch is on and a server with a tunnel address runs (plus 5 minutes).
     Windows: the dashboard starts it itself and finds it again after a restart (agent.pid, checked by its exact
     program path). Linux and the Mac VM: the root helper's unit; its state is read with "systemctl show" as the
-    dashboard user, and the root helper is asked only when something changes."""
+    dashboard user, and the root helper is asked only when something changes - and once a minute, while the
+    program runs, whether its nft fence is still there (check_fence)."""
 
     def __init__(self, app):
         self.app = app
@@ -9331,6 +9385,8 @@ class TunnelRunner:
         self.booted = False
         self.off_check = 0
         self.helper = {"t": 0, "v": None}
+        self.fence_t = 0            # Linux: next time the tick asks whether the nft fence is still there
+        self.fence_noted = 0        # until when a "fence was removed" notice isn't repeated
 
     # ---------- facts
     def s(self, k):
@@ -9360,8 +9416,15 @@ class TunnelRunner:
         """A download put the pinned version in place."""
         self.changed = self.changed_noted = False
         self.error, self.retry_at = "", 0
-        if self.pid or self.sent is not None:
-            self.restart = True
+        if self.pid or self.sent is not None or self.unit_may_run():
+            self.restart = True             # (Linux after a dashboard restart: sent is None, but the old one runs)
+
+    def unit_may_run(self):
+        """Linux: could our unit be running though this dashboard didn't start it (self-update, restart)? Asks
+        systemd only when the unit file exists, so nothing is asked while the tunnel was never used."""
+        if tunnel_os() == "windows" or not os.path.exists(TUNNEL_UNIT_FILE):
+            return False
+        return tunnel_unit_show().get("ActiveState") in ("active", "activating", "reloading", "deactivating")
 
     # ---------- Windows
     def win_running(self):
@@ -9461,7 +9524,12 @@ class TunnelRunner:
         if r.get("ok"):
             self.starts.append(t)
             self.sent, self.error, self.status, self.failed_seen = list(ports), "", "starting", False
+            self.fence_t = t + 60           # just written
             return
+        self.linux_start_failed(r, t)
+
+    def linux_start_failed(self, r, t):
+        """What a refused tunnel-start means for the card and the next try."""
         code, msg = r.get("code"), str(r.get("msg") or "")
         if code == "changed":
             self.mark_changed()
@@ -9479,6 +9547,33 @@ class TunnelRunner:
     def linux_stop(self):
         control("tunnel-stop", timeout=60)
         self.sent = None
+
+    def check_fence(self, ports, t):
+        """Linux, while our unit runs: "nft flush ruleset" (nftables.service reload, other firewall tools) removes
+        the fence but leaves the program running. Asked at most once a minute; a missing fence is written again
+        (tunnel-start on a running unit only rewrites the table), and if that fails the program is stopped."""
+        if t < self.fence_t:
+            return
+        self.fence_t = t + 60
+        r = control("tunnel-status", timeout=15)
+        if not r.get("ok"):
+            self.fence_t = t + 300          # the helper didn't answer: this waited 15 s with the lock held, so ask less often
+            return
+        if r.get("nft") is not False:
+            return
+        # not linux_start(): that counts a start, and repeated flushes would look like crashes
+        r = control("tunnel-start", timeout=60, ports=ports)
+        if not r.get("ok"):
+            self.linux_stop()               # (the helper stops it itself when nft is missing or refuses the table)
+            self.linux_start_failed(r, t)   # the same card text and next try as a start that failed
+        if t >= self.fence_noted:
+            self.fence_noted = t + 6 * 3600
+            self.app.notifier.add("network", "The tunnel's safety rule was removed",
+                                  "Something (another firewall tool?) removed the rule that keeps the playit.gg program "
+                                  "away from the rest of this computer. The dashboard put it back." if r.get("ok") else
+                                  "Something (another firewall tool?) removed the rule that keeps the playit.gg program "
+                                  "away from the rest of this computer. It couldn't be put back, so the program was "
+                                  "stopped.", "warning")
 
     # ---------- both
     def mark_changed(self):
@@ -9596,7 +9691,8 @@ class TunnelRunner:
                 # an older program of ours that still runs keeps serving players until the new one is in, but it
                 # still stops when no tunneled server needs it any more (a download that keeps failing mustn't
                 # leave it running for good)
-                if (self.pid or self.sent is not None) and self.observe(t) and not self.wanted(t):
+                if ((self.pid or self.sent is not None or (tunnel_os() != "windows" and os.path.exists(TUNNEL_UNIT_FILE)))
+                        and self.observe(t) and not self.wanted(t)):
                     self.stop()
                     self.status = "stopped"
                 return
@@ -9612,6 +9708,8 @@ class TunnelRunner:
                 return
             ports = self.ports()
             if alive and not self.restart and (tunnel_os() == "windows" or ports == self.sent):
+                if tunnel_os() != "windows":
+                    self.check_fence(ports, t)
                 return
             if alive and self.restart:
                 if not self.stop():
@@ -9673,7 +9771,7 @@ class TunnelRunner:
 
     def helper_facts(self):
         """Linux, while on: what the root helper knows (installed version, key there), asked at most once a minute
-        when the card is open - never from the 10-second tick."""
+        when the card is open (the 10-second tick asks only for the fence, in check_fence)."""
         if tunnel_os() != "linux" or CONTAINER or not self.s("tunnel_on"):
             return None
         t = tunnel_clock()
@@ -9682,6 +9780,8 @@ class TunnelRunner:
         r = control("tunnel-status", timeout=15)
         v = {k: r.get(k) for k in ("installed", "key", "nft")} if r.get("ok") else None
         self.helper = {"t": t, "v": v}
+        if v and v.get("nft") is False and self.sent is not None:
+            self.fence_t = 0                    # the fence is gone while ours runs: the next tick writes it again
         if v and not tunnel_job_running():
             upd = {}
             if isinstance(v["installed"], str) and v["installed"] != TUNNEL_AGENT["version"] and self.installed():
@@ -18667,6 +18767,7 @@ RW_WHY = {
     "channel": "This role can manage a channel or its messages (channel permissions).",
     "above": "This role is above the bot's own role. Drag the bot's role above it (Server Settings → Roles).",
     "gate": "This role decides who can join a server (Discord members only).",
+    "reserved": "This role gives reserved places on a server (Config → Reserved places).",
 }
 RW_STATE_WHY = {
     "server_gone": "This server was deleted. Remove the reward.",
@@ -18748,7 +18849,7 @@ def rw_save_cfg(cfg):
     out = {"v": 1, "on": cfg.get("on") is True, "per_min": _rw_int(cfg.get("per_min"), 1, 30) or RW_PER_MIN,
            "gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "rewards": rewards}
     with _RW_LOCK:
-        write_json(RW_FILE, out)
+        write_json_retry(RW_FILE, out)
 
 
 def rw_new_id(taken=()):
@@ -18831,7 +18932,8 @@ def _rw_led_store(led):
         except OSError:
             pass
         return
-    write_json(RW_GIVEN_FILE, {"v": 1, "gid": led.get("gid") or "", "given": led["given"], "had": led["had"], "hand": led["hand"]})
+    write_json_retry(RW_GIVEN_FILE, {"v": 1, "gid": led.get("gid") or "", "given": led["given"], "had": led["had"],
+                                     "hand": led["hand"]})
 
 
 def rw_gen():
@@ -18926,14 +19028,27 @@ def rw_bot_perms(roles, member_roles, gid):
 
 
 def rw_gate_roles():
+    """{role id: RW_WHY key} - roles a reward must never give, because having one opens something on a server:
+    "gate" (Discord members only: who can join) or "reserved" (Config → Reserved places, while they are on: a
+    reward would hand out reserved places)."""
     with LOCK:
         insts = list(INSTANCES.values())
-    return {dgate_cfg(i)["role"] for i in insts} - {""}
+    out = {}
+    for i in insts:
+        rc = reserved_cfg(i)
+        if rc["on"] and rc["role"]:
+            out[rc["role"]] = "reserved"
+    for i in insts:
+        role = dgate_cfg(i)["role"]
+        if role:
+            out[role] = "gate"
+    return out
 
 
 def rw_role_problem(role_id, gid, roles, top, gate=None):
     """None when the bot may give this role, else the RW_WHY key: "gone", "everyone", "managed", "danger",
-    "channel", "above", "gate" (in that order). roles: rw_parse_roles(); top: the bot's highest role position."""
+    "channel", "above", "gate" or "reserved" (in that order). roles: rw_parse_roles(); top: the bot's highest role
+    position; gate: rw_gate_roles() (a plain set of role ids counts as "gate")."""
     r = roles.get(str(role_id)) if isinstance(roles, dict) else None
     if not r:
         return "gone"
@@ -18947,8 +19062,9 @@ def rw_role_problem(role_id, gid, roles, top, gate=None):
         return "channel"
     if not isinstance(r.get("position"), int) or not isinstance(top, int) or r["position"] >= top:
         return "above"
-    if str(role_id) in (rw_gate_roles() if gate is None else gate):
-        return "gate"
+    gate = rw_gate_roles() if gate is None else gate
+    if str(role_id) in gate:
+        return gate[str(role_id)] if isinstance(gate, dict) else "gate"
     return None
 
 
@@ -19208,6 +19324,7 @@ RW_ROUTE_NOTES = {
     "on": "Role rewards are on. %d roles to give - at most %d changes a minute.",
     "off_take": "Role rewards are off. The bot takes back the %d roles it gave, at most %d a minute.",
     "off_keep": "Role rewards are off. The roles the bot gave stay in Discord.",
+    "off_none": "Role rewards are off. No roles are left to take back.",
     "checked": "Checked. The bot can change roles.",
 }
 RW_PREVIEW_ROWS = 500
@@ -19484,6 +19601,7 @@ class DiscordBot:
         self.rw_check_at = 0                  # the route's last "Check again"
         self._rw_per_min = RW_PER_MIN         # this pass's role changes a minute (the settings' per_min)
         self._rw_forgot = 0                   # rw_forgot() at the start of this pass
+        self.rw_pending = []                  # gives Discord made whose ledger write failed: (row, gid, forgot)
         self._rw_wstats, self._rw_want_key = {}, None
 
     def info(self):
@@ -19874,6 +19992,12 @@ class DiscordBot:
             return "That doesn't look like a code from the game. It has 6 letters and numbers, like `7KQ4MZ`."
         name = dlink_find_code(code)
         if not name:
+            how, cmds = dlink_new_code_how()
+            if how == "cmd":           # no "Discord members only": joining again gives no code
+                return ("❌ That code isn't known (or is older than 30 minutes). Type %s in the game for a new one."
+                        % " or ".join(cmds))
+            if not how:
+                return "❌ That code isn't known (or is older than 30 minutes). Get a new one in the game."
             return "❌ That code isn't known (or is older than 30 minutes). Try to join the server again for a new one."
         with LOCK:
             links = dlinks()
@@ -20446,6 +20570,18 @@ class DiscordBot:
         Discord than the one the rewards were set up for (except taking back after the owner turned it off)."""
         # the counters first: a route that turns off (or forgets) after this is seen by every write of the pass
         gen, forgot = rw_gen(), rw_forgot()
+        # a role Discord gave last pass whose ledger write failed is recorded first: else this pass's member read
+        # would find it and record it as "had" (never taken back)
+        if self.rw_pending:
+            pend, self.rw_pending = self.rw_pending, []
+            for row, pgid, pforgot in pend:
+                try:
+                    rw_ledger_edit(lambda lg, r=row, g=pgid: rw_led_put(lg, "given", r, g), forgot=pforgot)
+                except OSError as e:
+                    self.rw_pending.append((row, pgid, pforgot))
+                    self.rw_state, self.rw_err, self.rw_wait_until = "error", short_err(e), now() + 300
+            if self.rw_pending:
+                return
         cfg, led = rw_cfg(), rw_ledger()
         if not cfg["on"] and not led["given"]:
             self.rw_waiting, self.rw_stuck, self.rw_full, self.rw_stats = 0, 0, False, {}
@@ -20647,7 +20783,11 @@ class DiscordBot:
             row = {"uid": uid, "role": role, "name": x["name"], "why": list(x["why"]), "t": t, "chk": t}
             # Discord already gave it: recorded even if a route turned role rewards off meanwhile (so the next pass
             # takes it back), but not after "Turn off and keep roles" (the owner told the bot to forget)
-            rw_ledger_edit(lambda lg: rw_led_put(lg, "given", row, gid), forgot=self._rw_forgot)
+            try:
+                rw_ledger_edit(lambda lg: rw_led_put(lg, "given", row, gid), forgot=self._rw_forgot)
+            except OSError:
+                self.rw_pending.append((row, gid, self._rw_forgot))     # written first thing next pass
+                raise
             activity("Role rewards", "Gave the Discord role %s to %s (%s)" % (rname(role), x["name"], label), "discord")
         # the daily check with the reads left: is a role the bot gave (or someone had) still there?
         if cfg["on"] and not remote:
@@ -21937,7 +22077,9 @@ class App:
         st = getattr(self, "upnp_state", None) or {}
         if self.settings.get("upnp_mode") == "needed":
             is_open = bool(self.settings.get("upnp_mapped"))
-            if self.upnp_needed() != is_open:              # time to open or close: do it now, not in 20 minutes
+            # time to open or close: do it now, not in 20 minutes. Compared with what would really be forwarded:
+            # with every server on the tunnel nothing is, so "needed" alone would run this every tick
+            if bool(self.upnp_wanted()) != is_open:
                 self.upnp_apply()
                 return
         every = 20 * 60 if not st.get("error") and all(r["ok"] for r in st.get("ports", [])) else 5 * 60
@@ -21959,6 +22101,13 @@ class App:
             insts = list(INSTANCES.values())
         return sorted({i.port() or 30814 for i in insts if not via_tunnel(i)})
 
+    def guard_stale(self, ports):
+        """Does the firewall hold another block list or other ports than the guard wants now? The ports change when
+        a server gets or loses its tunnel address - also without a route (the tunnel's key or program went, so
+        tunnel_active() flipped by itself)."""
+        a = self.guard_applied or ((), ())
+        return self.guard.block_list() != list(a[1]) or tuple(ports) != tuple(a[0])
+
     def guard_loop(self):
         """Look at the connection table every second (cheap) while the guard is on."""
         saved = 0
@@ -21970,9 +22119,10 @@ class App:
                 time.sleep(4)
                 continue
             try:
+                ports = self.guard_ports()
                 with self.guard_lock:
-                    new = self.guard.see(guard.connections(self.guard_ports()))
-                    changed = new or self.guard.block_list() != list(self.guard_applied[1] if self.guard_applied else ())
+                    new = self.guard.see(guard.connections(ports))
+                    changed = new or self.guard_stale(ports)
                 if changed or self.guard_applied is None:
                     self.guard_apply()
                 for ip in new:
@@ -24161,10 +24311,10 @@ class Handler(BaseHTTPRequestHandler):
             verdict = getattr(self, "_tunnel_verdict", None)
             if verdict is None or verdict[0] != pid:
                 try:
-                    own = self.connection.getsockname()[0]
-                except (AttributeError, OSError, IndexError, TypeError):
-                    own = None
-                verdict = (pid, tunnel_peer_verdict(self.ip, self.client_address[1], pid, own_ip=own))
+                    own, own_port = self.connection.getsockname()[:2]
+                except (AttributeError, OSError, IndexError, TypeError, ValueError):
+                    own = own_port = None
+                verdict = (pid, tunnel_peer_verdict(self.ip, self.client_address[1], pid, own_ip=own, own_port=own_port))
                 self._tunnel_verdict = verdict
             if verdict[1] != "ok":
                 if verdict[1] == "agent":
@@ -24759,6 +24909,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             INSTANCES.pop(iid, None)
         save_servers()
+        forget_server_addresses(iid)
         try:
             APP.bot.ev_orphan(inst)               # its events in Discord's Events list: the bot's worker removes them
         except Exception as e:
@@ -25307,7 +25458,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(404, "That player isn't linked")
         write_dgate_all(links)
         rw_wake_if_used(APP.bot)       # Discord role rewards: a role given for this name is taken back
-        self.send(200, {"ok": True, "note": "Unlinked %s. They get a new code the next time they try to join." % gone["name"]})
+        how, cmds = dlink_new_code_how()
+        if how == "cmd":               # no "Discord members only": joining again gives no code
+            note = "Unlinked %s. They get a new code by typing %s in the game." % (gone["name"], " or ".join(cmds))
+        elif not how:
+            note = "Unlinked %s." % gone["name"]
+        else:
+            note = "Unlinked %s. They get a new code the next time they try to join." % gone["name"]
+        self.send(200, {"ok": True, "note": note})
 
     # ---------- reserved places (1.23): Config -> Reserved places. GET is for moderators (it lists players' names),
     # POST for admins (custom roles: "Players"). Neither writes anything while the feature was never turned on.
@@ -27992,9 +28150,13 @@ class Handler(BaseHTTPRequestHandler):
     def get_statuspage(self, q):
         s = APP.settings
         base = dashboard_url().rstrip("/")
+        with LOCK:
+            insts = list(INSTANCES.values())
+        tun = [via_tunnel(i) for i in insts]       # the address the page shows is the tunnel's for these servers
         self.send(200, {"on": bool(s.get("statuspage_on")), "players": bool(s.get("statuspage_players")), "mods": bool(s.get("statuspage_mods")),
                         "map": bool(s.get("statuspage_map")),
                         "address": bool(s.get("statuspage_address")), "relay": relay_on(),
+                        "tunnel": any(tun), "tunnel_all": bool(tun) and all(tun),
                         "title": s.get("statuspage_title") or "", "about": s.get("statuspage_about") or "",
                         "discord": s.get("statuspage_discord") or "", "url": base + "/status",
                         "lan_url": "" if CONTAINER else "http://%s:%s/status" % (lan_ip(), s.get("port")),
@@ -30082,7 +30244,7 @@ class Handler(BaseHTTPRequestHandler):
             bot.rw_wake.set()
         if take_back and n:
             return self._rw_answer(bot, RW_ROUTE_NOTES["off_take"] % (n, cfg["per_min"]), cfg)
-        return self._rw_answer(bot, RW_ROUTE_NOTES["off_keep"], cfg)
+        return self._rw_answer(bot, RW_ROUTE_NOTES["off_none" if take_back else "off_keep"], cfg)
 
     def _rw_check(self, b, bot):
         bot.rw_perm_retry = 0
@@ -30697,6 +30859,43 @@ class CreateLimitError(RuntimeError):
     """create_instance: the 20-server limit."""
 
 
+def forget_server_addresses(iid):
+    """A server was deleted: its tunnel address and relay port go with it, so a server made later can never
+    inherit them (the address would point players at a tunnel the owner never set up for it)."""
+    if not APP:
+        return
+    lock = getattr(getattr(APP, "tunnel", None), "lock", None) or threading.RLock()
+    upd = {}
+    with lock:
+        for key in ("tunnel_addrs", "relay_ports"):
+            cur = APP.settings.get(key)
+            if isinstance(cur, dict) and iid in cur:
+                upd[key] = {k: v for k, v in cur.items() if k != iid}
+        if upd:
+            APP.settings.update(upd)
+    if upd:
+        _PUBLIC_IP["t"] = 0
+        _STATUS_CACHE["t"] = 0
+    if "tunnel_addrs" in upd:
+        threading.Thread(target=tunnel_addresses_changed, args=(APP,), daemon=True).start()
+
+
+def server_ids_still_named():
+    """Ids of deleted servers that settings still name (a Discord role reward, a tunnel address, a relay port):
+    a new server never gets one of them, so it can't inherit what was set up for the old one."""
+    ids = set()
+    try:
+        ids.update(r["server"] for r in rw_cfg()["rewards"])
+    except Exception:                       # noqa: BLE001
+        pass
+    if APP:
+        for key in ("tunnel_addrs", "relay_ports"):
+            cur = APP.settings.get(key)
+            if isinstance(cur, dict):
+                ids.update(str(k) for k in cur)
+    return ids
+
+
 def create_instance(name, port, text, start, autostart=True, meta_extra=None):
     """Make a new extra server: its folders and ServerConfig.toml (Windows: here; Linux: the root helper builds
     it), then register it. Returns (id, note); raises RuntimeError with a text for the owner. The id choice,
@@ -30706,8 +30905,9 @@ def create_instance(name, port, text, start, autostart=True, meta_extra=None):
             used = set(INSTANCES)
         if len(used) >= 20:
             raise CreateLimitError("That's a lot of servers - 20 is the limit")
+        named = server_ids_still_named()
         n = 2
-        while "s%d" % n in used or os.path.exists(os.path.join(SERVERS_DIR, "s%d" % n)):
+        while "s%d" % n in used or "s%d" % n in named or os.path.exists(os.path.join(SERVERS_DIR, "s%d" % n)):
             n += 1
         iid = "s%d" % n
         if IS_WIN:

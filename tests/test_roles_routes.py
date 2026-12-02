@@ -99,6 +99,12 @@ class Off(Routes):
         self.assertIsNone(self.dtxt(), "discord.txt made while everything is off")
         self.assertEqual(self.api.calls, [])
 
+    def test_off_with_take_back_and_nothing_given_doesnt_say_the_roles_stay(self):
+        st, r = self.post({"action": "off"})                        # take back is the default
+        self.assertEqual((st, r["note"]), (200, "Role rewards are off. No roles are left to take back."))
+        self.assertFalse(os.path.exists(D.RW_FILE))
+        self.assertEqual(self.api.calls, [])
+
     def test_no_discord_txt_and_no_link_command_while_everything_is_off(self):
         D.write_dgate_all()
         self.assertIsNone(self.dtxt())
@@ -259,6 +265,31 @@ class Save(Routes):
         # a role that only lets people see a private channel is fine
         st, r = self.save(dict(BADGE, role=RCHAN_OK))
         self.assertEqual(st, 200, r)
+
+    def test_the_reserved_places_role_cant_be_a_reward(self):
+        """The six features together: a reward that gives the role of Config → Reserved places would hand out
+        reserved places. Refused on save while reserved places are on, and an existing reward waits."""
+        res = {"on": True, "places": 2, "admins": True, "team": True, "friends": [], "role": RCHAN_OK}
+        with mock.patch.dict(self.inst.meta, {"reserved": res}):
+            st, msg = self.save(dict(BADGE, role=RCHAN_OK))
+            self.assertEqual((st, msg), (400, 'The role "VIP" can\'t be a reward: %s' % D.RW_WHY["reserved"]))
+            self.assertEqual(D.RW_WHY["reserved"], "This role gives reserved places on a server (Config → Reserved places).")
+            by = {x["id"]: x for x in self.call("get_discordroles")[1]["roles"]}
+            self.assertEqual((by[RCHAN_OK]["ok"], by[RCHAN_OK]["why"]), (False, D.RW_WHY["reserved"]))
+        self.assertFalse(os.path.exists(D.RW_FILE))
+        with mock.patch.dict(self.inst.meta, {"reserved": dict(res, on=False)}):     # reserved places off: allowed
+            st, r = self.save(dict(BADGE, role=RCHAN_OK))
+            self.assertEqual(st, 200, r)
+        # the owner picks that role on the reserved card later: the reward gives nothing while that lasts
+        self.badges(("Alice", "champ_win"))
+        self.turn_on()
+        with mock.patch.dict(self.inst.meta, {"reserved": res}):
+            self.go(woken=True)
+            self.assertEqual(self.api.puts(), [])
+            rw = self.call("get_discordroles")[1]["rewards"][0]
+            self.assertEqual(rw["why"], D.RW_WHY["reserved"], rw)
+        self.go(dt=D.RW_WANT_EVERY + 1, woken=True)
+        self.assertEqual(self.api.puts(), [(UID["Alice"], RCHAN_OK)], "given once the role is free again")
 
     def test_save_keeps_ids_and_makes_new_ones(self):
         st, r = self.save(BADGE, dict(CHAMP, id="not-an-id"), dict(SEASON, id=BADGE["id"]),

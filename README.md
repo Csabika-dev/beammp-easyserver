@@ -255,6 +255,8 @@ The dashboard can't run the tunnel inside Docker, but you can run [playit.gg](ht
 4. On playit.gg, make a **TCP+UDP** tunnel to local address `127.0.0.1`, local port `30814` (the game port - never the dashboard's port 30815).
 5. Give friends the address playit.gg shows. The invite, the status page and the Network check in the dashboard keep showing the Docker host's address: the container's dashboard can't see the tunnel.
 
+In Docker nothing limits where a tunnel made on playit.gg can point: the dashboard's login page, other containers and devices on your home network can be reached, as on Windows. Keep your playit.gg account safe.
+
 The file uses one fixed version of playit.gg's image (`ghcr.io/playit-cloud/playit-agent:2.0.2`, the same version the dashboard uses), never a moving tag. It shares the network of the `beammp` service (`network_mode: "service:beammp"`), which is how it reaches `127.0.0.1:30814`. To stop: `docker compose -f docker-compose.yml -f docker-compose.playit.yml down`, then go back to plain `docker compose up -d`.
 
 Hosting panels (Pterodactyl): not available.
@@ -366,7 +368,7 @@ From then on the dashboard runs the program while a server with a tunnel address
 4. Through the tunnel every player arrives from the same local address, so "players per address" and the BeamMP-only guard can't tell players apart. Bans by name still work.
 5. A little more lag: one detour, usually 10-40 ms.
 6. On Windows the program runs with your own account's rights, like any program you install. It could read your files and the keys the dashboard saved (the Discord bot token, AuthKeys, the email password and the rest).
-7. Whoever controls your playit.gg account (you, someone who stole that login, or playit.gg itself) decides where the program connects on your side. On Linux and the Mac it runs in a locked-down account that can't read your server or dashboard files and can only reach your game ports on this computer. On Windows only the dashboard itself is protected: a tunnel made on playit.gg could reach other programs on the PC and devices on your home network (like the router's settings page). Keep your playit.gg account safe.
+7. Whoever controls your playit.gg account (you, someone who stole that login, or playit.gg itself) decides where the program connects on your side. On Linux and the Mac it runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports; on your home network it can't reach devices with a private address, but it can still reach devices that have a public address of their own (IPv6 devices, often the router's own internet address) and name lookups (DNS, port 53). On Windows only the dashboard itself is protected: a tunnel made on playit.gg could reach other programs on the PC and devices on your home network (like the router's settings page). In Docker nothing limits where a tunnel made on playit.gg can point: the dashboard's login page, other containers and devices on your home network can be reached, as on Windows. Keep your playit.gg account safe.
 8. Not tested yet: whether BeamMP tells players apart correctly when they all arrive from one address. playit.gg's own BeamMP guide says normal play works; try it with two friends driving at the same time.
 
 On a Mac, the Mac itself still opens the game port on your router if you picked "Do it for me" in the installer. To keep your home address closed, run the Mac installer again and don't let it open the port.

@@ -130,7 +130,7 @@ function DiscordOnly() {
     post("/api/discordgate", { on, role: val("dg_role") }, undefined, again);
   };
   const unlink = async name => {
-    if (!confirm(`Unlink ${name}? They get a new code the next time they try to join.`)) return;
+    if (!confirm(g.on ? `Unlink ${name}? They get a new code the next time they try to join.` : `Unlink ${name}? They need a new code to link again.`)) return;
     post("/api/discordgate/unlink", { name }, undefined, again);
   };
   const ok = g.links.filter(x => x.allowed).length;
@@ -179,7 +179,7 @@ function ReservedCard() {
     if (!on && d.on && !confirm("Turn reserved places off? Players already on a reserved place stay connected.")) return;
     post("/api/reserved", { on, places: p, admins: chk("rp_admins"), team: chk("rp_team"), friends: lines("rp_friends"), role: val("rp_role") }, 6000, again);
   };
-  const linkNote = <p className="small muted" style={{ margin: "2px 0 10px" }}>{"Only players who linked their BeamMP name in your Discord count here. They get a link code from Discord members only, or by typing /event link in the game when event sign-up uses Discord."}</p>;
+  const linkNote = <p className="small muted" style={{ margin: "2px 0 10px" }}>{"Only players who linked their BeamMP name in your Discord count here. They get a link code from Discord members only, by typing /event link in the game when event sign-up uses Discord, or by typing /discord in the game when the Discord bot is set up (role rewards)."}</p>;
   return (<div className="card" style={{ marginTop: 16 }} key={v}>
     <Head title="Reserved places" on={d.on} pill={d.on ? (d.places === 1 ? "On · 1 place" : `On · ${d.places} places`) : "Off"} />
     <p className="small muted">{"Keep a few extra places for you, your admins and chosen friends. When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is ever kicked. Works right away, no restart."}</p>

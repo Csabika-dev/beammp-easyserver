@@ -333,6 +333,51 @@ class Giving(Base):
         self.assertIn(R1, self.roles_of("Alice"))
         self.assertEqual(D.rw_ledger()["had"], [])                  # forgotten, not taken
 
+    def test_a_failed_ledger_write_after_a_give_is_not_lost(self):
+        """Security review of 1.23.0: Discord gave the role but the ledger write failed (on Windows a route reading
+        the file at that moment makes the replace fail). The row must stay "given" - not turn into "had", which is
+        never taken back."""
+        self.badges(("Alice", "champ_win"))
+        self.cfg(BADGE)
+        real = D.rw_ledger_edit
+        fails = [1]
+
+        def flaky(change, gen=None, forgot=None):
+            if fails and forgot is not None:
+                fails.pop()
+                raise PermissionError(13, "Access is denied")
+            return real(change, gen, forgot)
+        with mock.patch.object(D, "rw_ledger_edit", flaky):
+            self.go(woken=True)
+        self.assertEqual(self.api.puts(), [(UID["Alice"], R1)])
+        self.assertEqual(self.bot.rw_state, "error")
+        self.assertEqual(len(self.bot.rw_pending), 1)
+        for _ in range(3):
+            self.go(dt=D.RW_WANT_EVERY + 300, woken=True)
+        led = D.rw_ledger()
+        self.assertEqual([(r["uid"], r["role"]) for r in led["given"]], [(UID["Alice"], R1)])
+        self.assertEqual(led["had"], [])
+        self.assertEqual(self.bot.rw_pending, [])
+        self.cfg(BADGE, on=False)                       # turn off with take back: the role goes
+        D.rw_gen_bump()
+        self.go(dt=60, woken=True)
+        self.assertEqual(self.api.deletes(), [(UID["Alice"], R1)])
+
+    def test_ledger_write_survives_a_short_lock(self):
+        self.badges(("Alice", "champ_win"))
+        self.cfg(BADGE)
+        real, n = os.replace, [0]
+
+        def busy(a, b):
+            if b == D.RW_GIVEN_FILE and n[0] < 2:
+                n[0] += 1
+                raise PermissionError(13, "Access is denied")
+            return real(a, b)
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D.os, "replace", busy):
+            self.go(woken=True)
+        self.assertEqual(n[0], 2)
+        self.assertEqual(self.given(), [("Alice", R1)])
+
     def test_daily_check_hand_removed(self):
         """Test 7: removed by hand after the bot gave it -> "hand", no PUT again; when the reason ends the row goes,
         and when it comes again -> PUT."""

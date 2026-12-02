@@ -1135,7 +1135,8 @@ function Challenges({ canEdit }) {
 // The settings and the places made here are in jobs.txt (the plugin's G.job.readCfg). Places made in the game are in
 // jobplaces.tsv and the delivery counts in jobs.tsv, which only the plugin writes.
 const placesText = n => n === 1 ? "1 place" : `${n} places`;
-const JOB_NUMS = [["rate", "Credits per km"], ["min_pay", "Least pay per delivery"], ["max_pay", "Most pay per delivery"],
+const JOB_NUMS = [["rate", "Credits per km", "0 means no pay per km: only the least pay is paid."], ["min_pay", "Least pay per delivery", "0 means no floor."],
+  ["max_pay", "Most pay per delivery", "0 means no ceiling of its own - the daily limit for games still applies."],
   ["min_m", "Shortest delivery (m)"], ["mins_km", "Minutes allowed per km"]];
 
 // The settings: on/off, the pay, the distances, the time, the arrival radius and the command.
@@ -1154,15 +1155,14 @@ function JobSettings({ d, again }) {
     setBusy(true);
     try { const r = await L.api("/api/jobs", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
-  const num = ([k, label]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
-    <input type="number" id={"jb_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} /></label>;
+  const num = ([k, label, hint]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"jb_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} />{hint && <small>{hint}</small>}</label>;
   return (<div>
     <Toggle id="jb_on" on={d.cfg.on} title="Players can take delivery jobs">{"Guests never take part."}</Toggle>
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{JOB_NUMS.map(num)}
       <label className="f" style={{ margin: 0 }}><span>{"Arrived within"}</span>
         <select id="jb_radius" defaultValue={d.cfg.radius}>{d.radii.map(m => <option key={m} value={m}>{`${m} m`}</option>)}</select></label></div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>{"Pay is the straight-line distance between the two places. It counts toward the daily limit for games."}</p>
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{"0 means no ceiling of its own - the daily limit for games still applies."}</p>
     <Toggle id="jb_cmd" on={d.cfg.cmd === "delivery"} title="Only use /delivery">{"Turn this on if another plugin already uses /job."}</Toggle>
     <p className="small muted" style={{ margin: "4px 0 0" }}>{"Positions come from the players' own games, so a modified game can fake a delivery. The daily limit for games keeps that small."}</p>
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>

@@ -10,6 +10,9 @@
 # 3. docker compose -f docker-compose.yml -f docker-compose.playit.yml up -d
 # 4. On playit.gg make a TCP+UDP tunnel to local address 127.0.0.1, local port 30814 (the game port - never 30815,
 #    the dashboard).
+#
+# In Docker nothing limits where a tunnel made on playit.gg can point: the dashboard's login page, other containers
+# and devices on your home network can be reached, as on Windows. Keep your playit.gg account safe.
 # To stop using it: docker compose -f docker-compose.yml -f docker-compose.playit.yml down, then go back to plain
 # docker compose up -d.
 #

@@ -28,6 +28,7 @@ UI_TEXTS = [
     "Your router can't forward ports, or your internet provider shares one address between many homes? A tunnel gives "
     "your server an internet address of its own. Friends join it like any other address and install nothing.",
     "Before you turn it on",
+    "What to know about playit.gg",
     "The tunnel is run by playit.gg, a company that isn't part of EasyServer. Their program runs on this computer and "
     "keeps a connection open to their servers.",
     "All game traffic goes through playit.gg. They can see who connects and when, and could read what is sent.",
@@ -38,8 +39,9 @@ UI_TEXTS = [
     "On Windows the program runs with your account's rights, like any program you install. It could read your files "
     "and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices "
     "on your home network. Keep your playit.gg account safe.",
-    "It runs in a locked-down account that can't read your server or dashboard files, and can only reach your game "
-    "ports on this computer.",
+    "It runs in a locked-down account that can't read your server or dashboard files. On this computer it can only "
+    "reach your game ports, and on your home network only devices that have a public address of their own (and name "
+    "lookups).",
     "If playit.gg changes its plans or is down, friends can't join through the tunnel until it's back - or until you "
     "turn this off and use port forwarding.",
     "I understand that the playit.gg program will run on this computer and that the game traffic goes through playit.gg.",

@@ -957,8 +957,9 @@ TUNNEL_AGENT = {
         "linux-aarch64": ("playit-linux-aarch64", "aed86fc2b82a772ca0e1d5cddec6c3123f96e12a099f7ae45aaa59a9a430a2cd"),
     },
     "args": {
-        # systemd specifiers: %d = the credentials folder (LoadCredential), %t = /run, %S = /var/lib
-        "linux": ["--secret-path", "%d/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
+        # systemd: ${CREDENTIALS_DIRECTORY} = the credentials folder (LoadCredential, set since 247; the %d
+        # specifier only came after 250, so Ubuntu 22.04 / Mint 21 refuse it), %t = /run, %S = /var/lib
+        "linux": ["--secret-path", "${CREDENTIALS_DIRECTORY}/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
                   "--cert-dir", "%S/beammp-tunnel/certs"],
         # filled in by the Windows runner: {secret} a key file in DATA_DIR\tunnel, {pipe} a private pipe name
         # (\\.\pipe\beammp-easyserver-playitd-<random>), {certs} DATA_DIR\tunnel\state\certs
@@ -1041,20 +1042,26 @@ def tunnel_nft_text(ports, uid):
     ("add" makes the table if it's missing, so "delete" never fails): a running agent is never left without it,
     and if the new text is refused the old table stays.
     'oifname "lo"' is everything sent to this computer's own addresses (its public or LAN address too), which
-    would otherwise reach the dashboard and other local programs past the loopback rules."""
+    would otherwise reach the dashboard and other local programs past the loopback rules.
+    The agent's user is matched positively ("meta skuid N jump agent"): a packet the kernel makes with no socket
+    or no open file (IPv6 neighbour discovery, ping replies, resets, closed sockets) can't load skuid, so it
+    skips that rule and takes the accept policy - "skuid != N accept" would send those of the WHOLE computer to
+    the drop rules."""
     pl = ", ".join(str(p) for p in ports)
     return """add table inet %(t)s
 delete table inet %(t)s
 table inet %(t)s {
-  chain output {
-    type filter hook output priority 0; policy accept;
-    meta skuid != %(u)d accept
+  chain agent {
     meta l4proto { tcp, udp } th dport 53 accept
     ip daddr 127.0.0.0/8 meta l4proto { tcp, udp } th dport { %(p)s } accept
     ip6 daddr ::1 meta l4proto { tcp, udp } th dport { %(p)s } accept
     meta oifname "lo" counter drop
     ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } counter drop
     ip6 daddr { ::/128, ::1, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } counter drop
+  }
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid %(u)d jump agent
   }
 }
 """ % {"t": TUNNEL_TABLE, "u": uid, "p": pl}
@@ -1295,8 +1302,18 @@ def tunnel_start(ports):
     return {"ok": True, "msg": "started"}
 
 
+def _tunnel_still_runs():
+    """The unit's state when the agent (still) runs, else "". Asked after every stop: the fence goes only when the
+    agent is really gone - a stop that failed must not leave it running unfenced."""
+    state = run(["systemctl", "is-active", TUNNEL_UNIT_NAME]).stdout.strip()
+    return state if state in ("active", "activating", "deactivating", "reloading") else ""
+
+
 def tunnel_stop():
     res = systemctl("stop", TUNNEL_UNIT_NAME)
+    state = _tunnel_still_runs()
+    if state:
+        return {"ok": False, "msg": "The playit.gg program is still running (%s)." % state}
     if shutil.which("nft"):
         run(["nft", "delete", "table", "inet", TUNNEL_TABLE])
     return {"ok": True, "msg": "stopped" if res["ok"] else "not running"}
@@ -1313,6 +1330,9 @@ def tunnel_status():
 
 def tunnel_remove():
     run(["systemctl", "disable", "--now", TUNNEL_UNIT_NAME], timeout=90)
+    state = _tunnel_still_runs()
+    if state:                                # nothing is taken away under a program that still runs
+        return {"ok": False, "msg": "The playit.gg program is still running (%s)." % state}
     if shutil.which("nft"):
         run(["nft", "delete", "table", "inet", TUNNEL_TABLE])
     for p in (TUNNEL_UNIT, TUNNEL_UNIT + ".tmp"):
