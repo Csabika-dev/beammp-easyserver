@@ -477,7 +477,7 @@ export function Mods({ reload }) {
     <div className="row"><div><h1>Mods</h1><p className="sub">Drop mod .zip files here, or find mods in the BeamNG repository. Every mod is virus-checked before players can download it.</p></div><span className="spacer" /><button className="btn primary" onClick={() => L.modBrowser()}>Browse mods</button></div>
     <Uploads roomLeft={roomLeft} onDone={again} />
     {anyOn && <div className="row" style={{ marginTop: 8 }}><button type="button" className="linkbtn small mp-jump" onClick={savePack}>{"Save the mods that are on as a mod pack"}</button></div>}
-    <p className="small muted" style={{ margin: "10px 0 16px" }}>{`🛡 Active checks: ${d.checks.join(" + ")}. ${d.auto_apply ? "The server restarts by itself ~15 s after a change." : "Restart the server after changes."}`}</p>
+    <p className="small muted" style={{ margin: "10px 0 16px" }}>{`🛡 Active checks: ${d.checks.map(x => L.tr(x)).join(" + ")}. ${d.auto_apply ? "The server restarts by itself ~15 s after a change." : "Restart the server after changes."}`}</p>
     <ModUpdates mu={mu} mods={d.mods} busyHere={!!batch && !batch.finished} onStarted={started} onChange={again} />
     <BrokenMods mods={d.mods} hidden={gone} later={later} onChange={again} />
     <ModAdvice version={d} onChange={again} />

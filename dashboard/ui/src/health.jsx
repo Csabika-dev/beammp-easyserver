@@ -45,7 +45,7 @@ function HealthReport({ tick }) {
       <a className={"btn sm" + (h.failed ? " primary" : "")} href={"/api/health/report?srv=" + srv()} download>Download diagnostic report</a></div>
     <div style={{ marginTop: 8 }}>{h.checks.map((c, i) => <Check key={i} state={c.state}>
       <b>{c.title}</b> <span className="small muted">{word(c.state)}</span>
-      <div className="small muted"><Blur text={c.detail} /></div>
+      <div className="small muted">{String(c.detail ?? "").split("\n").map((l, j) => <div key={j}><Blur text={l} /></div>)}</div>
       {c.fix && <div className="small"><b>What to do:</b> <Blur text={c.fix} />
         {c.go && c.go !== L.state().TAB && c.state !== "pass" && L.myTabs().some(t => t[0] === c.go) && <>{" "}<button className="btn sm" style={{ marginLeft: 4 }}
           onClick={() => { if (c.go === "settings") window.esSettingsAll = true; L.bridge.show(c.go); }}>{"Fix it"}</button></>}</div>}

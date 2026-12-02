@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.22.0"
+EASY_VERSION = "1.22.1"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -463,6 +463,26 @@ def open_shared(path, mode="r"):
 
 
 DAMAGED_JSON = []      # (file, kept as) moved aside since the start; App turns them into notifications
+
+LOG_SEEN = {}          # line (or key) -> when it was last written
+LOG_REPEAT = 3600      # the same line again after an hour at the earliest
+LOG_LOCK = threading.Lock()
+
+
+def log_throttled(line, key=None):
+    """1.22.1: a line for the dashboard log that is written again only after LOG_REPEAT seconds when it is the same
+    (an unwritable file or a damaged value would else repeat it on every 10-second monitor pass). True if written."""
+    k = key or line
+    t = time.time()
+    with LOG_LOCK:
+        last = LOG_SEEN.get(k)
+        if last is not None and 0 <= t - last < LOG_REPEAT:
+            return False
+        if len(LOG_SEEN) > 2000:
+            LOG_SEEN.clear()
+        LOG_SEEN[k] = t
+    sys.stderr.write(line if line.endswith("\n") else line + "\n")
+    return True
 
 
 def read_json(path, default, keep=False):
@@ -1310,7 +1330,8 @@ def light_sync(inst, cur=None):
     if not inst.meta.get("light_maps"):
         return []
     cur = cur or current_map()
-    parked = list(inst.meta.get("parked_maps") or [])
+    parked = inst.meta.get("parked_maps")
+    parked = [n for n in parked if isinstance(n, str)] if isinstance(parked, list) else []     # 1.22.1: no wrong types
     before = list(parked)
     moved = []
     try:
@@ -4350,8 +4371,9 @@ def champ_switched_on(cfg):
 def read_champ_file():
     """champ.tsv as the plugin keeps it: {"rows": best first, "rounds": rounds played, "id": the championship's id
     ("" in a file from before 1.19, "?" when it is no id at all), "done": unix time it finished (0 while it runs),
-    "why": "rounds" or "asked"}. Every line that starts with # is a header, never a player. Like the plugin,
-    only the first 64 kB count and each name only once."""
+    "why": "rounds" or "asked", "damaged": True when something is there but not one header or row can be read}.
+    Every line that starts with # is a header, never a player. Like the plugin, only the first 64 kB count and
+    each name only once."""
     path = laps_file("champ.tsv")
     for _ in range(10):
         # On Windows the plugin deletes champ.tsv just before it renames champ.tsv.tmp into its place. Read in
@@ -4360,20 +4382,25 @@ def read_champ_file():
             break
         time.sleep(0.05)
     text = shared_read(path, CHAMP_FILE_MAX)
-    if len(text) >= CHAMP_FILE_MAX:
+    huge = len(text) >= CHAMP_FILE_MAX
+    if huge:
         text = text[:text.rfind("\n") + 1]           # cut off: the last line may be half a row
-    out = {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+    out = {"rows": [], "rounds": 0, "id": "", "done": 0, "why": "", "damaged": False}
+    known = False                                    # a header or a row that could be read
     seen = set()
     num = lambda x: min(10 ** 9, int(x)) if re.fullmatch(r"[0-9]{1,12}", x or "") else None
     for line in text.splitlines():
         p = line.split("\t")
         if p[0].startswith("#"):
             if p[0] == "#rounds" and len(p) >= 2 and num(p[1]) is not None:
-                out["rounds"] = num(p[1])
+                out["rounds"], known = num(p[1]), True
             elif p[0] == "#id" and len(p) >= 2:
                 out["id"] = "" if p[1] == "" else p[1].lower() if CHAMP_ID_RE.fullmatch(p[1].lower()) else "?"
-            elif p[0] == "#done" and len(p) >= 2 and re.fullmatch(r"[0-9]{1,12}", p[1]) and int(p[1]):
-                out["done"], out["why"] = int(p[1]), "asked" if len(p) > 2 and p[2] == "asked" else "rounds"
+                known = True
+            elif p[0] == "#done" and len(p) >= 2 and re.fullmatch(r"[0-9]{1,12}", p[1]):
+                known = True
+                if int(p[1]):
+                    out["done"], out["why"] = int(p[1]), "asked" if len(p) > 2 and p[2] == "asked" else "rounds"
             continue
         name = re.sub(r"[\x00-\x1f\x7f]", "", p[0])[:60]
         if len(p) != 5 or not name or name.lower() in seen or len(out["rows"]) >= CHAMP_ROWS["league"]:
@@ -4382,8 +4409,10 @@ def read_champ_file():
         if None in vals:
             continue
         seen.add(name.lower())
+        known = True
         out["rows"].append({"name": name, "points": vals[0], "races": vals[1], "wins": vals[2], "podiums": vals[3]})
     out["rows"].sort(key=champ_sort_key)
+    out["damaged"] = not known and bool(text.strip() or huge)
     return out
 
 
@@ -4396,7 +4425,7 @@ def champ_open(cfg):
     championship's id counts as empty; one without an id (from before 1.19, or just emptied) is this one's."""
     f = read_champ_file()
     if f["id"] and f["id"] != cfg.get("champ_id"):
-        return {"rows": [], "rounds": 0, "id": "", "done": 0, "why": ""}
+        return {"rows": [], "rounds": 0, "id": "", "done": 0, "why": "", "damaged": False}
     return f
 
 
@@ -4517,10 +4546,32 @@ def read_champ_rounds(evs, cid):
     return out
 
 
-def end_champ(cfg):
+def keep_damaged_champ():
+    """1.22.1: champ.tsv that is there but can't be read is moved aside as champ.damaged.tsv (replacing an older
+    one) before the standings are emptied, so nothing is wiped. Its name, or "" when there was nothing to keep."""
+    path = laps_file("champ.tsv")
+    kept = laps_file("champ.damaged.tsv")
+    try:
+        os.replace(path, kept)
+    except OSError:
+        try:                                         # in use (Windows): a copy keeps it just as well
+            shutil.copyfile(path, kept)
+        except OSError as e:
+            sys.stderr.write("champ.tsv can't be read and can't be moved aside: %s\n" % short_err(e))
+            return ""
+    sys.stderr.write("champ.tsv can't be read: kept as champ.damaged.tsv\n")
+    return os.path.basename(kept)
+
+
+def end_champ(cfg, notes=None):
     """Keep the finished championship (if it had a round): its winner in champs.tsv and its full standings in
-    champfinal.tsv (for the newest 20). Then empty the standings. Returns the winner's name, or None."""
+    champfinal.tsv (for the newest 20). Then empty the standings. Returns the winner's name, or None.
+    A champ.tsv that can't be read is kept aside first; notes (a list) then gets a sentence that says so."""
     f = champ_open(cfg)
+    if f.get("damaged"):
+        kept = keep_damaged_champ()
+        if kept and notes is not None:
+            notes.append("The standings file couldn't be read, so it was kept as %s." % kept)
     rows, rounds = f["rows"], f["rounds"]
     if rows and rounds:
         clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
@@ -5606,7 +5657,18 @@ def rotation_cfg(inst):
     r = json.loads(json.dumps(ROTATION_DEFAULTS))
     m = inst.meta.get("rotation")
     if isinstance(m, dict):
-        r.update({k: m[k] for k in ROTATION_DEFAULTS if k in m})
+        for k, d in ROTATION_DEFAULTS.items():
+            if k not in m:
+                continue
+            v = m[k]
+            # 1.22.1: a value of the wrong type (a hand-edited servers.json) is skipped, not the whole rotation
+            ok = isinstance(v, bool) if isinstance(d, bool) else \
+                isinstance(v, int) and not isinstance(v, bool) if isinstance(d, int) else \
+                isinstance(v, list) and all(isinstance(x, str) for x in v) if isinstance(d, list) else isinstance(v, type(d))
+            if ok:
+                r[k] = v
+            else:
+                log_throttled("map rotation %s: the setting %s in servers.json can't be read - left out" % (inst.id, k))
     return r
 
 
@@ -6411,16 +6473,18 @@ def health_report(deep=False):
     mapname = str(g.get("Map") or "").replace("/levels/", "").replace("/info.json", "").strip("/")
     map_ok = (not mapname) or mapname in BUILTIN_MAPS or mapname in enabled_mod_maps()
     total = sum(m["size"] for m in on)
+    # 1.22.1: one whole sentence per problem, one per line: each is translated on its own, and file and map
+    # names keep their case (no capitalize())
     problems = []
     if bad:
-        problems.append("blocked by the virus check: " + ", ".join(m["name"] for m in bad[:3]))
+        problems.append("Blocked by the virus check: %s." % ", ".join(m["name"] for m in bad[:3]))
     if broken:
-        problems.append("damaged zip files: " + ", ".join(broken[:3]))
+        problems.append("Damaged zip files: %s." % ", ".join(broken[:3]))
     if not map_ok:
-        problems.append("the map \"%s\" isn't built in and no enabled mod contains it" % mapname)
+        problems.append("The map \"%s\" isn't built in and no enabled mod contains it." % mapname)
     warned = [] if problems else mod_warn_notifying(mod_warnings(inst, mods), mods)
     if problems:
-        c("mods", "Mod configuration", "fail", "; ".join(problems).capitalize() + ".",
+        c("mods", "Mod configuration", "fail", "\n".join(problems),
           "Open Mods: remove or replace the listed files, or pick another map under Config.")
     elif warned:
         big = (" %d mods, %s to download before joining - slow connections may time out." % (len(on), fmt_bytes(total))
@@ -6579,7 +6643,7 @@ def diagnostic_report():
     h = health_report(deep=True)
     w("== Health checks ==")
     for x in h["checks"]:
-        w("[%s] %s: %s%s" % (x["state"].upper(), x["title"], x["detail"], (" -> " + x["fix"]) if x["fix"] else ""))
+        w("[%s] %s: %s%s" % (x["state"].upper(), x["title"], x["detail"].replace("\n", " "), (" -> " + x["fix"]) if x["fix"] else ""))
     w("")
     try:
         data, _, _ = toml_parse(APP.read_config_text())
@@ -9956,7 +10020,8 @@ def ensure_chat_lang(inst=None):
     """Keep the plugin's chatlang.tsv in step with the chosen language (and with updated translations)."""
     inst = inst or I()
     path = os.path.join(inst.STATS_DIR, "chatlang.tsv")
-    want = chat_lang_text(inst.meta.get("chat_lang") or "")
+    code = inst.meta.get("chat_lang")
+    want = chat_lang_text(code if isinstance(code, str) else "")       # 1.22.1: a wrong type counts as English
     if shared_read(path, 1024 * 1024) != want:
         shared_write(path, want)
 
@@ -13969,9 +14034,51 @@ def apply_mod_set(inst, names):
 EVENT_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
-def events_cfg(inst):
+def events_cfg(inst, all_=False):
+    """The server's events. all_=False (what the clock works with) leaves out an event whose stored settings have
+    the wrong shape (a hand-edited servers.json), with one log line: one such event must not stop all the others.
+    all_=True is every event as stored, for writing the list back without losing one."""
     ev = inst.meta.get("events")
-    return [e for e in ev if isinstance(e, dict)] if isinstance(ev, list) else []
+    ev = [e for e in ev if isinstance(e, dict)] if isinstance(ev, list) else []
+    if all_:
+        return ev
+    out = []
+    for e in ev:
+        bad = event_shape_problem(e)
+        if bad:
+            log_throttled("events %s: the event %s is left out - its %s in servers.json can't be read"
+                          % (inst.id, str((e.get("name") if isinstance(e.get("name"), str) else "") or e.get("id") or "?")[:60], bad))
+        else:
+            out.append(e)
+    return out
+
+
+def event_shape_problem(e):
+    """The first stored event setting the clock can't work with (wrong type), or "" when it is fine. Only types are
+    checked: what Config -> Events saves (clean_event) always passes, and so do events from older versions."""
+    num = lambda v: (isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e12) or \
+        (isinstance(v, str) and v.strip().isdigit() and len(v.strip()) <= 9)
+    if not isinstance(e.get("name"), str):
+        return "name"
+    if not isinstance(e.get("map"), str):
+        return "map"
+    if not (isinstance(e.get("at"), str) and re.fullmatch(r"\s*\d{1,2}:\d{1,2}\s*", e["at"])):
+        return "start time"
+    if not num(e.get("minutes")):
+        return "length"
+    if "announce" in e and not num(e["announce"]):
+        return "announce time"
+    if e.get("date") not in (None, "") and not isinstance(e.get("date"), str):
+        return "date"
+    if not e.get("date") and not (isinstance(e.get("days"), list) and all(isinstance(d, int) for d in e["days"])):
+        return "days"
+    for k, what in (("mods", "mods"), ("skip", "skipped days"), ("steps", "steps")):
+        if e.get(k) not in (None, "") and not isinstance(e.get(k), list):
+            return what
+    for k in ("text", "game"):
+        if e.get(k) is not None and not isinstance(e.get(k), str):
+            return k
+    return ""
 
 
 EVENT_GAMES = {"race": "Races (/race)", "drift": "Drift points (/drift)", "cnr": "Cops and robbers (/cnr)"}
@@ -14116,7 +14223,8 @@ def signup_removed(inst, t=None):
     """The meta "signup_removed" list as {(occ key, lower-case name)}, without the ones a day after their start."""
     t = now() if t is None else t
     out = set()
-    for x in inst.meta.get("signup_removed") or []:
+    raw = inst.meta.get("signup_removed")
+    for x in raw if isinstance(raw, list) else []:          # 1.22.1: a wrong type (hand-edited servers.json) is none
         if isinstance(x, list) and len(x) == 2 and all(isinstance(y, str) for y in x) and SIGNUP_OCC_RE.fullmatch(x[0]) \
                 and int(x[0].split("@")[1]) + 86400 > t:
             out.add((x[0], x[1]))
@@ -17823,7 +17931,7 @@ class App:
                 name = save_diagnostic_report(inst.id, diagnostic_report())
                 titles = [x["title"] for x in h["checks"] if x["state"] == "fail"]
                 self.notifier.add("crash", "Health check failed: " + ", ".join(titles),
-                                  "; ".join("%s - %s" % (x["title"], x["detail"]) for x in h["checks"] if x["state"] == "fail")[:900] +
+                                  "; ".join("%s - %s" % (x["title"], x["detail"].replace("\n", " ")) for x in h["checks"] if x["state"] == "fail")[:900] +
                                   " A diagnostic report was saved (Overview → Health → Reports): " + name, "warning")
             self.state[key] = bad
         use_server("main")
@@ -18045,14 +18153,26 @@ class App:
         act = inst.meta.get("event_active")
         t = now()
         if isinstance(act, dict):
-            if t < act.get("end", 0):
-                self._event_steps(inst, act, t)
+            end = act.get("end", 0)
+            if isinstance(end, bool) or not isinstance(end, (int, float)) or end != end:
+                # 1.22.1: an end time that can't be read (hand-edited servers.json) ends the event, rather than
+                # stopping the events of this server on every pass
+                log_throttled("events %s: the running event's end time in servers.json can't be read - it ends now" % inst.id)
+                end = 0
+            if t < end:
+                try:
+                    self._event_steps(inst, act, t)
+                except Exception as ex:          # a damaged step is skipped; the event still ends on time
+                    log_throttled("events %s: event steps: %s" % (inst.id, short_err(ex)))
                 return
             # the event is over: put the map, mods and games back, post the results
-            for m in act.get("mods") or []:
-                set_mod_enabled(m, False)
-            back = [g for g in (act.get("on_games") or []) if g in GAME_SWITCHES]     # switched on for the event (1.20)
-            if act.get("game") in GAME_SWITCHES and act.get("game_prev") is False and act["game"] not in back:
+            for m in (act.get("mods") if isinstance(act.get("mods"), list) else []):
+                if isinstance(m, str):
+                    set_mod_enabled(m, False)
+            back = [g for g in (act.get("on_games") if isinstance(act.get("on_games"), list) else [])
+                    if isinstance(g, str) and g in GAME_SWITCHES]     # switched on for the event (1.20)
+            if isinstance(act.get("game"), str) and act["game"] in GAME_SWITCHES and act.get("game_prev") is False \
+                    and act["game"] not in back:
                 back.append(act["game"])                                               # an event_active from 1.19
             if back:
                 with GAMES_LOCK:
@@ -18061,7 +18181,7 @@ class App:
                         cfg[g] = False
                     write_games_cfg(cfg)
             try:
-                res = event_results(act, min(t, act.get("end") or t))
+                res = event_results(act, min(t, end or t))
             except Exception as ex:
                 sys.stderr.write("event results: %s\n" % short_err(ex))
                 res = None
@@ -18074,14 +18194,15 @@ class App:
                     except Exception as ex:
                         sys.stderr.write("event results: %s\n" % short_err(ex))
             if act.get("once"):
-                set_server_meta(inst.id, events=[dict(e, on=False) if e.get("id") == act.get("id") else e for e in events_cfg(inst)])
+                set_server_meta(inst.id, events=[dict(e, on=False) if e.get("id") == act.get("id") else e for e in events_cfg(inst, True)])
+            prev = act.get("prev_map") if isinstance(act.get("prev_map"), str) else None
             if online_names():
                 bye = "%s is over - thanks for joining!" % act.get("name", "The event")
-                chat_say(bye + (" Switching back to %s." % act.get("prev_map") if act.get("prev_map") else ""))
+                chat_say(bye + (" Switching back to %s." % prev if prev else ""))
                 time.sleep(2)
             set_server_meta(inst.id, event_active=None)
-            ok, note = self.switch_map(act.get("prev_map")) if act.get("prev_map") else (True, "")
-            if act.get("mods") and not act.get("prev_map"):
+            ok, note = self.switch_map(prev) if prev else (True, "")
+            if act.get("mods") and not prev:
                 self.config_changed()
             self.notifier.add("rotation", "Event ended: %s" % act.get("name"), note or "Back to normal.", "info")
             return
@@ -18124,7 +18245,7 @@ class App:
                     skipped[k] = True                        # once per occurrence
                     self.notifier.add("rotation", "Event skipped: %s" % e["name"], "Nobody was on the server and nobody signed up.", "info")
                     if e.get("date"):                        # a one-off event is done, as after a run
-                        set_server_meta(inst.id, events=[dict(x, on=False) if x.get("id") == e.get("id") else x for x in events_cfg(inst)])
+                        set_server_meta(inst.id, events=[dict(x, on=False) if x.get("id") == e.get("id") else x for x in events_cfg(inst, True)])
                     continue
                 self._event_start(inst, e, st, t)
                 return
@@ -18389,17 +18510,26 @@ class App:
                               "this computer, press Start in the dashboard.", "info")
         if now() >= S.get("maint_next", 0):
             S["maint_next"] = now() + 300
-            try:
-                if not map_timeline(inst):
-                    record_map(inst, current_map())
-                ensure_chat_lang(inst)           # picks up translations that came with a dashboard update
-                if not online_names():           # never pull mods away under players' feet
-                    moved = light_sync(inst)
-                    how = ensure_tools_mod(inst)
-                    if moved or how:
-                        self.config_changed()
-            except Exception as e:
-                sys.stderr.write("map/tools upkeep %s: %s\n" % (inst.id, short_err(e)))
+            # 1.22.1: each piece on its own, so one that fails (an unwritable file, a damaged value) doesn't
+            # stop the others; the same line is logged at most once an hour
+            moved = how = None
+            for step in ("timeline", "chat", "light", "tools"):
+                try:
+                    if step == "timeline":
+                        if not map_timeline(inst):
+                            record_map(inst, current_map())
+                    elif step == "chat":
+                        ensure_chat_lang(inst)           # picks up translations that came with a dashboard update
+                    elif online_names():                 # never pull mods away under players' feet
+                        break
+                    elif step == "light":
+                        moved = light_sync(inst)
+                    else:
+                        how = ensure_tools_mod(inst)
+                except Exception as e:
+                    log_throttled("map/tools upkeep %s: %s" % (inst.id, short_err(e)))
+            if moved or how:
+                self.config_changed()
         try:
             self._bridge_flag(inst, S)
         except OSError:
@@ -18407,37 +18537,37 @@ class App:
         try:
             self._event_tick(inst, S)
         except Exception as e:
-            sys.stderr.write("events %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("events %s: %s" % (inst.id, short_err(e)))
         try:
             self._signup_tick(inst)
         except Exception as e:
-            sys.stderr.write("event sign-up %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("event sign-up %s: %s" % (inst.id, short_err(e)))
         try:
             self._recap_tick(inst)
         except Exception as e:
-            sys.stderr.write("weekly recap %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("weekly recap %s: %s" % (inst.id, short_err(e)))
         try:
             self._results_tick(inst)
         except Exception as e:
-            sys.stderr.write("results cards %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("results cards %s: %s" % (inst.id, short_err(e)))
         try:
             self._champ_tick(inst)
         except Exception as e:
-            sys.stderr.write("championship %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("championship %s: %s" % (inst.id, short_err(e)))
         try:
             if os.path.isdir(inst.STATS_DIR):
                 write_profiles_txt(inst)     # the link the plugin gives players follows the dashboard's address
         except Exception as e:
-            sys.stderr.write("public player pages %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("public player pages %s: %s" % (inst.id, short_err(e)))
         try:
             if os.path.isdir(inst.STATS_DIR):
                 write_signup_txt(inst)       # the open events and the linked names follow the clock and the links
         except Exception as e:
-            sys.stderr.write("event sign-up %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("event sign-up %s: %s" % (inst.id, short_err(e)))
         try:
             self._rotation_tick(inst, S)
         except Exception as e:
-            sys.stderr.write("map rotation %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("map rotation %s: %s" % (inst.id, short_err(e)))
         try:
             self._pubmap_tick(inst)
         except OSError:
@@ -18445,7 +18575,7 @@ class App:
         try:
             self._restart_tick(inst, S)
         except Exception as e:
-            sys.stderr.write("scheduled restart %s: %s\n" % (inst.id, short_err(e)))
+            log_throttled("scheduled restart %s: %s" % (inst.id, short_err(e)))
         srv = inst.server
         st = srv.status()
         last = S["last"]
@@ -18607,10 +18737,11 @@ class App:
 
     def join_alert(self, inst, joined):
         """Discord ping to your friends when chosen players join ("Join alerts")."""
-        ja = inst.meta.get("join_alerts") or {}
+        ja = inst.meta.get("join_alerts")
+        ja = ja if isinstance(ja, dict) else {}           # 1.22.1: a wrong type (hand-edited servers.json) is off
         if not ja.get("enabled") or not self.secrets.has("DISCORD_WEBHOOK"):
             return
-        watch = [w.lower() for w in ja.get("players") or []]
+        watch = [w.lower() for w in (ja.get("players") if isinstance(ja.get("players"), list) else []) if isinstance(w, str)]
         hits = [n for n in joined if not watch or n.lower() in watch]
         if not hits:
             return
@@ -20916,9 +21047,11 @@ class Handler(BaseHTTPRequestHandler):
                     cfg["champ_finish"] = now()
                     write_games_cfg(cfg)
                 return self.send(200, {"ok": True, "note": "Ending - the winner is announced in the game within 15 seconds."})
-            winner = end_champ(cfg)
+            kept = []
+            winner = end_champ(cfg, kept)
             note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
             note += "Ended. The game server is off, so no badge was given." if f["rounds"] > 0 and not f["done"] else "Championship ended."
+            note += "".join(" " + k for k in kept)
             cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
             write_games_cfg(cfg)
             return self.send(200, {"ok": True, "note": note})
@@ -20953,6 +21086,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "Pick a value in the allowed range")
             me["points"] = pts
             note = "Points corrected."
+        if f.get("damaged"):
+            kept = keep_damaged_champ()
+            if kept:
+                note += " The standings file couldn't be read, so it was kept as %s." % kept
         write_champ_file(rows, f["rounds"], f["id"])
         return self.send(200, {"ok": True, "note": note})
 
@@ -20975,8 +21112,10 @@ class Handler(BaseHTTPRequestHandler):
         count, guests = b.get("count", "all"), b.get("guests", False)
         if least is None or count not in CHAMP_COUNT or not isinstance(guests, bool):
             return self.fail(400, "Pick a value from the list")
-        winner = end_champ(cfg)
+        kept = []
+        winner = end_champ(cfg, kept)
         note = ("%s won %s. " % (winner, cfg["champ_name"] or "the championship")) if winner else ""
+        note += "".join(k + " " for k in kept)
         cfg.update(champ=True, champ_name=name, champ_started=now(), champ_id=new_champ_id(), champ_format=fmt, champ_total=total,
                    champ_games=[g for g in CHAMP_GAMES if g in games], champ_min=least, champ_count=count, champ_guests=guests,
                    champ_state="signup" if fmt == "cup" else "running", champ_finish=0)
@@ -24031,9 +24170,11 @@ class Handler(BaseHTTPRequestHandler):
         act = I().meta.get("event_active")
         evs = []
         t = now()
-        for e in events_cfg(I()):
+        # every stored event, also one the clock leaves out (1.22.1): Config -> Events still shows it, so a save
+        # doesn't silently drop it and the owner can correct it
+        for e in events_cfg(I(), True):
             try:
-                nxt = event_starts(e, t, 3) if e.get("on", True) else []
+                nxt = event_starts(e, t, 3) if e.get("on", True) and not event_shape_problem(e) else []
             except (KeyError, ValueError, TypeError, OverflowError):
                 nxt = []
             # next_date: the local date of the next start, as "Skip next" stores it (the browser's zone never matters)
@@ -24118,7 +24259,7 @@ class Handler(BaseHTTPRequestHandler):
                 n = len(rows.get("%s@%d" % (e["id"], st)) or []) + discord_interested_count(I(), e["id"], st)
                 if n:
                     had[e["id"]] = (e, st)
-        before = {e.get("id") for e in events_cfg(I())}
+        before = {e.get("id") for e in events_cfg(I(), True)}
         set_server_meta(I().id, **meta)
         act = I().meta.get("event_active")
         ended = isinstance(act, dict) and act.get("end") != 0 and act.get("id") not in {e["id"] for e in out}
@@ -24243,7 +24384,8 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             t = now()
             live = signup_removed(inst, t)      # oldest first, without the ones a day after their start
-            cur = [list(x) for x in inst.meta.get("signup_removed") or [] if isinstance(x, list) and all(isinstance(y, str) for y in x) and tuple(x) in live]
+            raw = inst.meta.get("signup_removed")
+            cur = [list(x) for x in (raw if isinstance(raw, list) else []) if isinstance(x, list) and all(isinstance(y, str) for y in x) and tuple(x) in live]
             if [occ, lua_lower(name)] not in cur:
                 cur.append([occ, lua_lower(name)])
             set_server_meta(inst.id, signup_removed=cur[-500:])
