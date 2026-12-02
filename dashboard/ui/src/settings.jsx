@@ -108,6 +108,7 @@ function Relay({ s, reloadPage }) {
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--good-ink)" }}>✓ Much less chance of DDoS</b><div className="small muted">Your home address stays hidden. Attacks hit the relay, which is built to take them - not your home.</div></div>
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--warn-ink)" }}>✕ Higher latency (more lag)</b><div className="small muted">Every packet makes a detour through the relay: usually +10-40 ms with a relay in your country, more if it's far away. Pick one close to you and your players.</div></div>
     </div>
+    {s.tunnel_active && <div className="banner info" style={{ margin: "10px 0" }}><span className="small">The tunnel is on (Health page → Join without port forwarding). For servers with a tunnel address it takes over from the relay settings here.</span></div>}
     <Toggle id="relay_enabled" on={s.relay_enabled} title="Hide my IP - players join through a relay">Off by default. You need a relay first (see below)</Toggle>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>How do I get a relay?</b></summary><ul className="small">
       <li><b>playit.gg</b>{` - easiest: install their app on this computer and make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814}. BeamMP needs TCP and UDP, which needs playit Premium.`}</li>

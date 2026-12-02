@@ -182,6 +182,9 @@ BUILTIN_MAPS = ["gridmap_v2", "west_coast_usa", "east_coast_usa", "utah", "italy
 SECRET_NAMES = ("MODS_PASSWORD", "VT_API_KEY", "DISCORD_WEBHOOK", "SMTP_PASSWORD", "TOTP_SECRET",
                 "BEAMMP_AUTH_KEY", "DISCORD_BOT_TOKEN", "DUCKDNS_TOKEN", "NTFY_TOPIC", "WAKE_TOPIC", "USERS_KEY",
                 "TELEGRAM_TOKEN", "CUSTOM_WEBHOOK", "SUPPORTER_KEY", "GDRIVE_SECRET", "GDRIVE_REFRESH")
+# Kept in secrets.dat on Windows only. On Linux the tunnel's key goes straight to the root helper (tunnel-key) and the
+# dashboard never holds it; the Docker supervisor's key store doesn't know it either (the tunnel is off there).
+WIN_SECRET_NAMES = ("PLAYIT_SECRET",)
 
 DEFAULT_SETTINGS = {
     "port": 30815,
@@ -208,6 +211,13 @@ DEFAULT_SETTINGS = {
     "relay_host": "",
     "relay_lan": None,             # a relay address inside the home network that the owner saved (see relay_reach_ok)
     "relay_ports": {},             # server id -> port players use on the relay
+    # Join without port forwarding (a tunnel through playit.gg). Changed only through /api/tunnel/* (clean_settings
+    # doesn't know these, so neither /api/settings nor an import can touch them) and never sent by /api/settings.
+    "tunnel_on": False,            # the owner's switch: the playit.gg program may be downloaded and run
+    "tunnel_ok": "",               # "playit" once the owner ticked the text naming playit.gg (cleared by Remove)
+    "tunnel_addrs": {},            # server id -> "host:port" players use (from playit.gg's website)
+    "tunnel_key_set": False,       # an agent secret key was saved (the key itself is never in settings)
+    "tunnel_version": "",          # the pinned version that is installed and verified ("" = none)
     "flood_protect": False,        # Linux: per-address limits on the game ports (nftables)
     "guard_on": False,             # BeamMP-only guard: block addresses that keep knocking on the game port but never play
     "auto_update": False,          # install BeamMP updates at a scheduled restart
@@ -588,7 +598,7 @@ class Secrets:
         self.cache = {}
         if IS_WIN:
             self.file = os.path.join(ES_DIR, "secrets.dat")
-            for n in list(SECRET_NAMES) + [k for k in self._win_lines() if k.startswith("BEAMMP_AUTH_KEY_")]:
+            for n in list(SECRET_NAMES) + list(WIN_SECRET_NAMES) + [k for k in self._win_lines() if k.startswith("BEAMMP_AUTH_KEY_")]:
                 v = self._win_read(n)
                 if v:
                     self.cache[n] = v
@@ -647,7 +657,8 @@ class Secrets:
     def set(self, name, value, start=True):
         """start=False (Docker): the supervisor does not start a server that was off for want of an AuthKey when
         this key arrives. An import asks for that: it starts the server itself, last, and only when asked to."""
-        if name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", name):
+        if name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", name) \
+                and not (name in WIN_SECRET_NAMES and tunnel_os() == "windows"):
             raise ValueError("unknown secret")
         value = (value or "").strip()
         if "\n" in value or len(value) > 2048:
@@ -7245,11 +7256,105 @@ def relay_on():
     return bool(APP and APP.settings.get("relay_enabled") and APP.settings.get("relay_host")) and not CONTAINER
 
 
+TUNNEL_HOST_RE = re.compile(r"(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?"
+                            r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*")     # as relay_host in clean_settings
+TUNNEL_MAX_ADDRS = 16         # playit Premium's port count
+TUNNEL_T_ADDR = "The address must look like name.gl.at.ply.gg:12345 - a host name and the port, without http://."  # S10
+TUNNEL_T_PORT = "The port must be a number from 1 to 65535."                                         # S11
+TUNNEL_T_NOT_PUBLIC = "%s doesn't point to an internet address. Use the address playit.gg shows."    # S12
+TUNNEL_T_UNKNOWN = "Unknown server."                                                                 # S13
+TUNNEL_T_TOO_MANY = "At most %d servers can have a tunnel address." % TUNNEL_MAX_ADDRS
+
+
+def clean_tunnel_addr(text):
+    """(host, port) from what the owner pasted from playit.gg: spaces, any "scheme://" and any path are dropped,
+    an IPv6 address must be in [...]. Raises ValueError with the text to show. Pure: no name is looked up here
+    (public_host() is asked by the route when saving and again right before every test connection)."""
+    t = str(text if text is not None else "").strip()
+    if len(t) > 300 or not t:
+        raise ValueError(TUNNEL_T_ADDR)
+    t = re.sub(r"^[A-Za-z][A-Za-z0-9+.\-]*://", "", t)
+    t = re.split(r"[/?#]", t, maxsplit=1)[0].strip()
+    m = re.fullmatch(r"\[([0-9A-Fa-f:.]+)\]:([^:]*)", t)
+    if m:
+        host, port = m.group(1), m.group(2)
+        try:
+            if ipaddress.ip_address(host).version != 6:
+                raise ValueError
+        except ValueError:
+            raise ValueError(TUNNEL_T_ADDR) from None
+    else:
+        if t.count(":") != 1:
+            raise ValueError(TUNNEL_T_ADDR)                # no port, or an IPv6 address without [...]
+        host, port = t.split(":")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            if not TUNNEL_HOST_RE.fullmatch(host):
+                raise ValueError(TUNNEL_T_ADDR) from None
+    if not port:
+        raise ValueError(TUNNEL_T_ADDR)
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        raise ValueError(TUNNEL_T_PORT)
+    return host.lower(), int(port)
+
+
+def tunnel_addr(inst=None):
+    """(host, port) players use to join this server through the tunnel, or None (spec 7.1): only while the tunnel
+    is active (switched on, a key saved, addresses) and only for a server that has an address of its own."""
+    if not tunnel_active():
+        return None
+    addrs = APP.settings.get("tunnel_addrs")
+    v = addrs.get((inst or I()).id) if isinstance(addrs, dict) else None
+    if not isinstance(v, str) or not v:
+        return None
+    try:
+        return clean_tunnel_addr(v)
+    except ValueError:
+        return None
+
+
+def tunnel_hosts():
+    """Every host name in the saved tunnel addresses (whether or not the tunnel is active)."""
+    addrs = APP.settings.get("tunnel_addrs") if APP else None
+    out = set()
+    for v in (addrs.values() if isinstance(addrs, dict) else ()):
+        try:
+            out.add(clean_tunnel_addr(v)[0])
+        except ValueError:
+            continue
+    return out
+
+
+def via_tunnel(inst=None):
+    """Do players join this server through the tunnel?"""
+    return tunnel_addr(inst or I()) is not None
+
+
+def via_relay(inst=None):
+    """Do players join this server through a relay or the tunnel (not the home address)? The same as
+    game_address(inst)[2], without looking up the public IP."""
+    return via_tunnel(inst) or relay_on()
+
+
+def upnp_all_relayed():
+    """True when no server needs a port on the router: "Hide my IP" is on, or every server has a tunnel address."""
+    if relay_on():
+        return True
+    with LOCK:
+        insts = list(INSTANCES.values())
+    return bool(insts) and all(via_tunnel(i) for i in insts)
+
+
 def game_address(inst=None):
     """(host, port, via_relay): the address players should use to join a server.
-    With "Hide my IP" on it's the relay, never the home address."""
+    Through the tunnel when this server has a tunnel address; with "Hide my IP" on it's the relay; never the home
+    address in either case."""
     inst = inst or I()
     port = inst.port() or 30814
+    t = tunnel_addr(inst)
+    if t:
+        return t[0], t[1], True
     if relay_on():
         rp = relay_ports().get(inst.id)
         return APP.settings.get("relay_host"), (rp if isinstance(rp, int) else port), True
@@ -7264,7 +7369,10 @@ def relay_reach_ok(host):
     """May the dashboard connect to the relay address to test it? Yes when it is an internet address, or the
     exact address inside the home network that the owner saved (a VPN, for example). Otherwise someone with
     the settings permission could save a name of their own, point it at a device in the home network later
-    and read from the setup checks which of its ports are open. None = saved before this check existed."""
+    and read from the setup checks which of its ports are open. None = saved before this check existed.
+    A tunnel address always has to be an internet address (no home-network exception)."""
+    if str(host).lower() in tunnel_hosts():
+        return public_host(host)
     lan = APP.settings.get("relay_lan")
     return lan is None or (bool(lan) and lan == host) or public_host(host)
 
@@ -7326,6 +7434,112 @@ def server_list_lookup(ip, port):
     return {"listed": False}
 
 
+# ----------------------------------------------------------------------------- CGNAT / two routers (spec 6)
+NAT_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+NAT_PRIVATE = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+NAT_TITLES = {"cgnat": "Your internet uses CGNAT", "double": "Two routers in a row", "mismatch": "Port forwarding may not work"}
+
+
+def nat_kind(router_wan, pip):
+    """What the router's own internet address (UPnP) says about port forwarding: "cgnat" (100.64.0.0/10),
+    "double" (a private address: another router in front, or a provider that uses 10.x for CGNAT), "mismatch"
+    (both public but different), "ok" (the same) or None (unknown). Pure."""
+    try:
+        w = ipaddress.ip_address(str(router_wan or "").strip())
+    except ValueError:
+        return None
+    if w.version != 4:
+        return None
+    if w in NAT_CGNAT:
+        return "cgnat"
+    if any(w in n for n in NAT_PRIVATE):
+        return "double"
+    if not w.is_global:
+        return None                      # 0.0.0.0 (not connected), link-local, documentation addresses ...
+    try:
+        p = ipaddress.ip_address(str(pip or "").strip())
+    except ValueError:
+        return None
+    if p.version != 4 or not p.is_global:
+        return None
+    return "ok" if p == w else "mismatch"
+
+
+def nat_tip(kind, wan, pip=None):
+    """T-N3 / T-N4 / T-N5, or "" when there is nothing to say."""
+    if kind == "cgnat":
+        return ("Your router's internet address (%s) is shared by your provider with other homes (CGNAT). Port "
+                "forwarding can't work on this connection - use a tunnel (Health page → Join without port forwarding) "
+                "or ask your provider for a public IPv4 address." % wan)
+    if kind == "double":
+        return ("Your router's internet address (%s) is a private address. Either another router sits in front of it "
+                "(forward the port there too, or put one of them in bridge mode), or your provider shares addresses "
+                "(CGNAT, then port forwarding can't work). A tunnel works in both cases." % wan)
+    if kind == "mismatch":
+        return ("Your router says its internet address is %s, but the internet sees %s. Your provider probably uses "
+                "CGNAT, or this computer uses a VPN. Port forwarding may not work - a tunnel does." % (wan, pip))
+    return ""
+
+
+def upnp_probe_state():
+    """Look for a UPnP router without changing anything (one SSDP search on the home network; the Automatic port
+    forwarding card does the same when it opens). Fills APP.upnp_state."""
+    st = {"t": now(), "ports": [], "error": None, "router": None, "external_ip": None, "local_ip": None, "probe": True}
+    try:
+        gw = APP.upnp_gateway(fresh=True)
+    except Exception as e:
+        gw, st["error"] = None, short_err(e)
+    if not gw:
+        st["error"] = st["error"] or "Your router didn't answer - UPnP is off or not supported."
+    else:
+        st.update(router=gw.name or gw.host, local_ip=gw.local_ip)
+        try:
+            st["external_ip"] = gw.external_ip()
+        except Exception:
+            pass
+    APP.upnp_state = st
+    return st
+
+
+def nat_applies(inst=None):
+    """The router's view only means something for a server that players reach at the home address, on a normal
+    install: not through a relay or the tunnel, not in Docker (lan_ip() is the container's own), not on a Mac (the
+    Mac host does UPnP; from inside the VM only Lima's network would be seen)."""
+    return bool(APP) and not CONTAINER and not on_mac() and not via_relay(inst)
+
+
+def nat_probe(inst=None):
+    """The Full check: one SSDP search for the router, only when nothing asked it yet and it matters."""
+    if nat_applies(inst) and APP.upnp_state is None:
+        try:
+            upnp_probe_state()
+        except Exception as e:                  # noqa: BLE001
+            sys.stderr.write("upnp probe: %s\n" % short_err(e))
+
+
+def nat_now(inst=None, pip=False, probe=False):
+    """(kind, wan, pip) for the selected server, from what UPnP already knows (no new traffic unless probe=True
+    and the router was never asked). The public IP is looked up only when the router's address is public."""
+    if not nat_applies(inst):
+        return None, None, None
+    st = APP.upnp_state
+    if st is None and probe:
+        st = upnp_probe_state()
+    wan = (st or {}).get("external_ip")
+    if not wan:
+        return None, None, None
+    kind = nat_kind(wan, None)
+    if kind is None:
+        try:
+            public = ipaddress.ip_address(str(wan)).is_global
+        except ValueError:
+            public = False
+        if public:
+            pip = public_ip() if pip is False else pip
+            kind = nat_kind(wan, pip)
+    return kind, wan, (pip if pip is not False else None)
+
+
 def network_check(cfg, status, deep):
     g = cfg.get("General", {})
     port = g.get("Port") if isinstance(g.get("Port"), int) else 30814
@@ -7356,13 +7570,21 @@ def network_check(cfg, status, deep):
           ("Friends on your Wi-Fi can connect to %s:%d" % (lip, port)) if ok else
           "Couldn't connect via %s - a firewall may be blocking it" % lip)
     pip = public_ip()
-    if relay_on():
+    vr, vt = via_relay(), via_tunnel()       # this server only: another one may go through the tunnel and this not
+    if vr:
         rhost, rport, _ = game_address()
-        c("Hide my IP", "ok", "On - players join through the relay at %s instead of your home address" % fmt_addr(rhost, rport))
+        if vt:
+            c("Tunnel (playit.gg)", "ok", "On - players join at %s through playit.gg instead of your home address" %
+              fmt_addr(rhost, rport))
+        else:
+            c("Hide my IP", "ok", "On - players join through the relay at %s instead of your home address" % fmt_addr(rhost, rport))
         if running and tcp:
             ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
             c("Reachable through the relay (quick test)", "ok" if ok else "bad",
               "The relay forwards to this server" if ok else
+              ("Nothing answers at %s. Check that the playit.gg program runs (Health page → Join without port "
+               "forwarding) and that the tunnel on playit.gg points to local port %d." % (fmt_addr(rhost, rport), port))
+              if vt else
               "Nothing answers at %s. Check that the relay (playit.gg, VPN or your VPS tunnel) is running "
               "and forwards TCP and UDP to port %d on this computer." % (fmt_addr(rhost, rport), port))
             if pip:
@@ -7402,7 +7624,7 @@ def network_check(cfg, status, deep):
                             "\"<your router model> port forwarding\"." % (port, lip))
     else:
         c("Public IP address", "warn", "Couldn't find your public IP (no internet?)")
-    if deep and pip and not relay_on():
+    if deep and pip and not vr:
         if private:
             c("Public server list", "info", "Your server is private, so it's hidden from the list on purpose")
         else:
@@ -7420,16 +7642,21 @@ def network_check(cfg, status, deep):
         fw = control("firewall-status", timeout=20)
         if fw.get("ok") and fw.get("data"):
             c("Firewall", "info", fw["data"])
-    if pip and not relay_on() and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
+    if pip and not vr and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
         tips.append("Your provider uses CGNAT (shared IP) - port forwarding won't work. Ask them for a public IPv4 address.")
+    kind, wan, _ = nat_now(pip=pip)          # the router's own internet address (spec 6; nothing new is asked here)
+    ntip = "" if vr else nat_tip(kind, wan, pip)      # through a relay or tunnel the home address stays off this page
+    if ntip:
+        tips.append(ntip)
     if any(x["state"] == "ok" and (x["name"].startswith("Reachable") or x["name"] == "Public server list") for x in checks):
         reach = dict(APP.state.get("reach_ok") or {})
         reach[I().id] = now()
         APP.state.update({"reach_ok": reach})
-    if relay_on():
+    if vr:
         pip = None      # don't show the home address on a page that's about the relay
     return {"port": port, "lan_ip": "" if CONTAINER else lip, "public_ip": pip, "checks": checks, "tips": tips,
-            "relay": fmt_addr(*game_address()[:2]) if relay_on() else None}
+            "relay": fmt_addr(*game_address()[:2]) if vr else None, "tunnel": vt, "nat": kind,
+            "nat_tip": ntip}      # the same words as the tip, for the port forwarding card
 
 
 # ----------------------------------------------------------------------------- health report
@@ -7457,7 +7684,41 @@ def beammp_backend_ok():
 
 HEALTH_GO = {"process": "overview", "port": "logs", "config": "config", "authkey": "config", "plugin": "logs", "mods": "mods",
              "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods",
-             "reserved": "config"}
+             "reserved": "config", "tunnel": "network"}
+
+
+def tunnel_check(c):
+    """Health check "tunnel" (only while the switch is on): the playit.gg program and servers without an address.
+    It is about the whole computer, so it looks at every server, not only the selected one."""
+    if not APP or CONTAINER or not APP.settings.get("tunnel_on"):
+        return
+    state = APP.tunnel.state()
+    title = "Join without port forwarding"
+    if state == "changed":
+        return c("tunnel", title, "fail", "The playit.gg program file was changed, so it wasn't started.",
+                 "Press Download again under Join without port forwarding.")
+    if state == "crashing":
+        return c("tunnel", title, "warn", "The playit.gg program keeps stopping.",
+                 "Check the secret key and that your playit Premium is active, on playit.gg.")
+    addrs = APP.settings.get("tunnel_addrs")
+    addrs = addrs if isinstance(addrs, dict) else {}
+    with LOCK:
+        insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+    missing = []
+    for inst in insts:
+        if addrs.get(inst.id):
+            continue
+        try:
+            if inst.server.status().get("state") == "running":
+                missing.append(inst.name)
+        except Exception:                       # noqa: BLE001
+            continue
+    if missing:
+        return c("tunnel", title, "warn",
+                 "\n".join("%s has no tunnel address, so friends need port forwarding for it." % n for n in missing),
+                 "Add a tunnel for it on playit.gg and paste the address.")
+    if state == "running":
+        c("tunnel", title, "pass", "The playit.gg program runs.")
 
 
 def health_report(deep=False):
@@ -7560,10 +7821,17 @@ def health_report(deep=False):
     else:
         c("mods", "Mod configuration", "pass", "%d mod%s on, %s to download, map OK." % (len(on), "" if len(on) == 1 else "s", fmt_bytes(total)))
     # 6. reachable from outside
-    if relay_on():
-        rhost, rport, _ = game_address()
+    nat_fix = nat_tip(*nat_now(inst)) if net and running else ""     # the router's own address (spec 6)
+    if via_relay(inst):
+        rhost, rport, _ = game_address(inst)
         if running:
             ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
+        if running and via_tunnel(inst):
+            c("external", "External connectivity", "pass" if ok else "fail",
+              "Players can reach the server through the tunnel." if ok else "Nothing answers at the tunnel address.",
+              "" if ok else "Check that the playit.gg program runs and that the tunnel points to local port %d - Health "
+                            "page → Join without port forwarding." % port)
+        elif running:
             c("external", "External connectivity", "pass" if ok else "fail",
               "Players can reach the server through the relay." if ok else "Nothing answers at the relay address.",
               "" if ok else "Check that the relay (playit.gg / VPN / VPS tunnel) is running - Network page has details.")
@@ -7587,6 +7855,9 @@ def health_report(deep=False):
             c("external", "External connectivity", "warn",
               "Couldn't confirm from inside your home - many routers block this test even when it works.",
               "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.")
+        if nat_fix and checks[-1]["id"] == "external" and checks[-1]["state"] != "pass":
+            checks[-1]["fix"] = (checks[-1]["fix"] + " " + nat_fix).strip()
+    tunnel_check(c)
     # 7. the computer
     try:
         du = shutil.disk_usage(inst.SERVER_DIR)
@@ -7746,9 +8017,9 @@ def diagnostic_report():
     s = APP.settings.public()
     keep = ("port", "https", "remote_enabled", "relay_enabled", "flood_protect", "auto_restart", "auto_update",
             "discord_bot", "discord_bridge", "discord_status_msg", "backup_on", "sleep_on", "sleep_idle", "ntfy_enabled",
-            "easy_auto_update", "easy_auto_hour")
+            "easy_auto_update", "easy_auto_hour", "tunnel_on")
     w("== Dashboard settings ==")
-    w(json.dumps({k: s.get(k) for k in keep}, sort_keys=True))
+    w(json.dumps(dict({k: s.get(k) for k in keep}, tunnel_state=APP.tunnel.state()), sort_keys=True))
     w("")
     w("== Recent notifications ==")
     with LOCK:
@@ -7836,7 +8107,9 @@ def connection_doctor(player):
             f("info", "Server log lines about %s" % player, "\n".join(hits[-8:]))
     # common network causes
     rhost, rport, _ = game_address()
-    if relay_on():
+    if via_tunnel():
+        f("info", "The address to give friends", "%s (through the playit.gg tunnel)." % fmt_addr(rhost, rport))
+    elif relay_on():
         f("info", "The address to give friends", "%s (through your relay)." % fmt_addr(rhost, rport))
     else:
         pip = public_ip()
@@ -7846,11 +8119,16 @@ def connection_doctor(player):
         else:
             f("info", "The address to give friends", "%s%s. Friends at your home use %s:%d instead." % (
                 fmt_addr(dom or pip or "your public IP", port), (" (or %s)" % fmt_addr(pip, port)) if dom and pip else "", lan_ip(), port))
+        kind, wan, _ = nat_now(inst, pip=pip)        # the router's own internet address (spec 6)
+        if nat_tip(kind, wan, pip):
+            f("fail" if kind == "cgnat" else "warn", NAT_TITLES[kind], nat_tip(kind, wan, pip))
         if CONTAINER:
             if st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
                 f("warn", "Port forwarding not confirmed", CONTAINER_PORT_TIP % port)
-        elif pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
+        elif kind != "cgnat" and pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
             f("fail", "Your internet uses CGNAT", "Port forwarding can't work - ask your provider for a public IPv4 address, or use a relay (Settings → Hide your IP).")
+        elif kind == "cgnat":
+            pass                      # said above: port forwarding can't work, so no "not confirmed" on top
         elif st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
             f("warn", "Port forwarding not confirmed", "Forward TCP and UDP port %d on your router to %s. (Some routers block this test even when it works.)" % (port, lan_ip()))
     total = sum(m["size"] for m in list_mods() if m["enabled"])
@@ -8391,8 +8669,1079 @@ def ip_is_loopback(ip):
 def at_server(ip):
     """True when the request really comes from the server computer itself. On a Mac the server runs in a
     small VM and EVERY connection (other devices included) arrives through the Mac's port forwarder as
-    127.0.0.1 - so there, a local address proves nothing and gets no special trust."""
-    return ip_is_loopback(ip) and not on_mac() and not CONTAINER
+    127.0.0.1 - so there, a local address proves nothing and gets no special trust. The same while
+    "Join without port forwarding" is switched on: the playit.gg program forwards internet visitors from
+    127.0.0.1 too, so a tunnel pointed at the dashboard's port by mistake must not get a lockout exemption."""
+    return ip_is_loopback(ip) and not on_mac() and not CONTAINER and not tunnel_may_run()
+
+
+# ----------------------------------------------------------------------------- tunnel guardrails
+def tunnel_may_run():
+    """The owner's "Join without port forwarding" switch is on, so the playit.gg program may run - or (Windows) a
+    program of ours still runs after the switch went off because stopping it failed: until it is gone, gate() keeps
+    refusing what it sends and 127.0.0.1 gets no special trust."""
+    return bool(APP and APP.settings.get("tunnel_on")) or bool(TUNNEL_PROC.get("pid"))
+
+
+# The PID of the playit.gg program while the dashboard runs it on Windows (set and cleared by the Windows
+# runner; 0 = not running). While it is known, gate() refuses every connection that this program opened.
+TUNNEL_PROC = {"pid": 0}
+TUNNEL_REFUSED = {"act": 0.0, "note": 0.0}      # when the last refusal was logged / notified
+TUNNEL_REFUSED_TEXT = ("The tunnel sent this request to the dashboard. On playit.gg, point the tunnel at the "
+                       "game port only.")
+
+
+def tunnel_agent_pid():
+    """PID of the running playit.gg program on Windows, else 0. Linux and the Mac VM keep it away from the
+    dashboard with an nftables rule for its own user (linux/control.py), so nothing is checked there."""
+    if not IS_WIN or not tunnel_may_run():
+        return 0
+    pid = TUNNEL_PROC.get("pid")
+    return pid if isinstance(pid, int) and pid > 0 else 0
+
+
+def win_tcp_rows():
+    """This computer's TCP connections, IPv4 and IPv6: [(local ip, local port, remote ip, remote port, pid)].
+    Windows only (iphlpapi GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS). Raises OSError on failure.
+    About 10 ms with 4000 connections open (measured 2 Dec 2026)."""
+    import ctypes
+    fn = ctypes.WinDLL("iphlpapi.dll").GetExtendedTcpTable
+    fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong), ctypes.c_int, ctypes.c_ulong, ctypes.c_int,
+                   ctypes.c_ulong]
+    fn.restype = ctypes.c_ulong
+    rows = []
+    for af in (socket.AF_INET, 23):               # 23 = AF_INET6 on Windows
+        size, buf = ctypes.c_ulong(0), None
+        for _ in range(6):
+            r = fn(buf, ctypes.byref(size), 0, af, 4, 0)
+            if r == 0:
+                break
+            if r != 122:                           # ERROR_INSUFFICIENT_BUFFER: the table grew, ask again
+                raise OSError("GetExtendedTcpTable failed (%d)" % r)
+            buf = ctypes.create_string_buffer(size.value + 8192)
+            size = ctypes.c_ulong(len(buf))
+        else:
+            raise OSError("GetExtendedTcpTable: the table kept growing")
+        if buf is None:
+            continue
+        raw = buf.raw
+        n = struct.unpack_from("<I", raw, 0)[0]
+        if af == socket.AF_INET:
+            if 4 + n * 24 > len(raw):
+                raise OSError("GetExtendedTcpTable: short table")
+            for i in range(n):
+                _st, la, lp, ra, rp, pid = struct.unpack_from("<6I", raw, 4 + i * 24)
+                rows.append((socket.inet_ntoa(struct.pack("<I", la)), socket.ntohs(lp & 0xFFFF),
+                             socket.inet_ntoa(struct.pack("<I", ra)), socket.ntohs(rp & 0xFFFF), pid))
+        else:
+            if 4 + n * 56 > len(raw):
+                raise OSError("GetExtendedTcpTable: short table")
+            for i in range(n):
+                o = 4 + i * 56
+                lp = struct.unpack_from("<I", raw, o + 20)[0]
+                rp, _st, pid = struct.unpack_from("<3I", raw, o + 44)
+                rows.append((str(ipaddress.IPv6Address(raw[o:o + 16])), socket.ntohs(lp & 0xFFFF),
+                             str(ipaddress.IPv6Address(raw[o + 24:o + 40])), socket.ntohs(rp & 0xFFFF), pid))
+    return rows
+
+
+def _plain_ip(ip):
+    try:
+        a = ipaddress.ip_address(str(ip).split("%", 1)[0])
+        return str(a.ipv4_mapped) if a.version == 6 and a.ipv4_mapped else str(a)
+    except ValueError:
+        return str(ip)
+
+
+def tunnel_peer_verdict(ip, port, agent_pid, rows_fn=None, own_ip=None):
+    """Did the playit.gg program (agent_pid) open this connection? Pure apart from rows_fn.
+    'ok' = let it in; 'agent' = it came from the program; 'error' = the table couldn't be read and the peer is on
+    this computer (refused while the program runs: fail closed). A visitor from another computer has no row
+    with its address as the local side, so it is 'ok'. own_ip = the dashboard's side of this connection: a peer
+    with that same address is on this computer too (any network adapter, not only the main one)."""
+    if not agent_pid:
+        return "ok"
+    peer = _plain_ip(ip)
+    try:
+        rows = (rows_fn or win_tcp_rows)()
+    except Exception:
+        local = ip_is_loopback(peer) or (own_ip is not None and _plain_ip(own_ip) == peer)
+        if not local:
+            try:
+                local = peer in tlsgen.local_ips()
+            except Exception:
+                local = True
+        return "error" if local else "ok"
+    for lip, lport, _rip, _rport, pid in rows:
+        if lport == port and _plain_ip(lip) == peer:
+            return "agent" if pid == agent_pid else "ok"
+    return "ok"
+
+
+def tunnel_refusal_noted(ip):
+    """A request from the playit.gg program was refused: one activity line a minute, notification N4 once per 6 h."""
+    t = now()
+    act = note = False
+    with LOCK:
+        if t - TUNNEL_REFUSED["act"] >= 60:
+            TUNNEL_REFUSED["act"], act = t, True
+        if t - TUNNEL_REFUSED["note"] >= 6 * 3600:
+            TUNNEL_REFUSED["note"], note = t, True
+    if act:
+        activity("tunnel", "Refused a request that came through the playit.gg tunnel", "system", ip, ok=False)
+    if note and APP:
+        ports = game_ports()
+        APP.notifier.add("network", "The tunnel points at the dashboard",
+                         "Someone came in through the playit.gg tunnel and reached the dashboard. It was refused. On "
+                         "playit.gg, change the tunnel's local port to your game port (%s)." % (
+                             ", ".join(str(p) for p in ports) or "30814"), "warning")
+
+
+# ----------------------------------------------------------------------------- tunnel: the playit.gg program
+# "Join without port forwarding": the owner switches it on, the dashboard downloads ONE pinned version of playit.gg's
+# own agent, checks its fingerprint (SHA-256) against the table below, and runs it while a server with a tunnel
+# address runs (plus 5 minutes). Nothing here runs, downloads or writes anything while the switch is off.
+# TUNNEL_AGENT is a copy of the one in linux/control.py (a test checks that both match); see there for where the
+# version, the fingerprints and the arguments come from (read in playit's public source and GitHub's release data).
+TUNNEL_AGENT = {
+    "service": "playit",
+    "version": "2.0.2",
+    "repo": "playit-cloud/playit-agent",
+    "assets": {                       # platform key -> (asset file name, sha256)
+        "windows-x86_64": ("playitd-windows-x86_64-signed.exe", "6e62da9f56a3bcf72e0c62c29e94609c847cc9b110c460f68b20035525985238"),
+        "linux-x86_64": ("playit-linux-amd64", "9d27a8dbb4d2d8a7107fcabfa33028c789a30a64c97a36447fe4afb94e08dde9"),
+        "linux-aarch64": ("playit-linux-aarch64", "aed86fc2b82a772ca0e1d5cddec6c3123f96e12a099f7ae45aaa59a9a430a2cd"),
+    },
+    "args": {
+        # systemd specifiers: %d = the credentials folder (LoadCredential), %t = /run, %S = /var/lib
+        "linux": ["--secret-path", "%d/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
+                  "--cert-dir", "%S/beammp-tunnel/certs"],
+        # filled in by the Windows runner: {secret} a key file in DATA_DIR\tunnel, {pipe} a private pipe name
+        # (\\.\pipe\beammp-easyserver-playitd-<random>), {certs} DATA_DIR\tunnel\state\certs
+        "windows": ["--secret-path", "{secret}", "--socket-path", "{pipe}", "--cert-dir", "{certs}"],
+    },
+    "max_bytes": 64 * 1024 ** 2,
+}
+TUNNEL_DIR = os.path.join(DATA_DIR, "tunnel")
+# where the release file may come from: GitHub sends release downloads on to one of its file hosts
+TUNNEL_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+TUNNEL_UNIT_NAME = "beammp-tunnel"
+TUNNEL_UNIT_FILE = "/etc/systemd/system/beammp-tunnel.service"     # Linux: written by the root helper on install
+TUNNEL_KEY_RE = re.compile(r"(?:[0-9a-fA-F]{2}){8,256}")              # playit's keys are hex (as control.py checks)
+TUNNEL_GRACE = 300            # the program keeps running this long after the last tunneled server stopped
+TUNNEL_DL_EVERY = 3600        # automatic downloads: at most one an hour ...
+TUNNEL_DL_MAX = 5             # ... and 5 per pinned version, then it waits for the owner's "Download again"
+TUNNEL_CRASH_WAIT = 15 * 60   # 3 starts in 10 minutes that didn't stay up a minute: wait this long
+TUNNEL_JOB = {"job": None}    # the one download (a dict like the plugin jobs), shown by GET /api/tunnel
+TUNNEL_JOB_LOCK = threading.Lock()
+
+TUNNEL_T_OFF = "Turn on \"Join without port forwarding\" first."                                     # S1
+TUNNEL_T_ACCEPT = "Tick the box to confirm you've read what playit.gg does."                         # S2
+TUNNEL_T_NO_PLATFORM = "Not available on this computer: playit.gg has no program for it."            # S3
+TUNNEL_T_BUSY = "A download is already running."                                                     # S4
+TUNNEL_T_HOST = "The download was sent to an unexpected website - stopped."                          # S5 (as in _plug_get)
+TUNNEL_T_BIG = "The download is bigger than expected - stopped."                                     # S6
+TUNNEL_T_HASH = ("The downloaded file isn't the one EasyServer expects (its fingerprint doesn't match), so it was "
+                 "deleted and not run. Try again later; if it keeps happening, tell us on GitHub.")  # S7
+TUNNEL_T_DOWNLOAD = "Couldn't download the playit.gg program (%s). Check the internet connection and try again."  # S8
+TUNNEL_T_BAD_KEY = "The secret key looks wrong - copy it again from playit.gg (no spaces)."          # S9
+TUNNEL_T_HELPER = "The server helper didn't answer - try again in a minute."                         # S14
+TUNNEL_T_INSTALL = "Couldn't install the playit.gg program - press Download again."
+TUNNEL_T_START = "Couldn't start the playit.gg program (%s)."
+TUNNEL_T_NO_NFT = ("The tunnel needs nftables to keep the playit.gg program away from the rest of this computer "
+                   "(sudo apt install nftables).")                                                   # S17
+
+
+class TunnelError(RuntimeError):
+    """A download or install step failed with a text for the owner."""
+
+
+def tunnel_clock():
+    """The tunnel's clock (the tests move it)."""
+    return now()
+
+
+def tunnel_os():
+    """Which runner: "windows" (the dashboard starts the program itself) or "linux" (the root helper's unit; the Mac
+    VM is Linux too). A function so the tests can try both on any computer."""
+    return "windows" if IS_WIN else "linux"
+
+
+def tunnel_platform():
+    """The pin table's key for this computer, or None (Windows on ARM, 32-bit, a container ...)."""
+    if CONTAINER:
+        return None
+    import platform
+    m = (platform.machine() or "").lower()
+    if tunnel_os() == "windows":
+        return "windows-x86_64" if m in ("amd64", "x86_64") else None
+    return {"x86_64": "linux-x86_64", "amd64": "linux-x86_64", "aarch64": "linux-aarch64", "arm64": "linux-aarch64"}.get(m)
+
+
+def tunnel_asset():
+    """(file name, sha256) of the pinned program for this computer, or None."""
+    p = tunnel_platform()
+    return TUNNEL_AGENT["assets"].get(p) if p else None
+
+
+def tunnel_url(asset_name):
+    """Built only from the pin table: nothing from a request ever reaches it."""
+    return "https://github.com/%s/releases/download/v%s/%s" % (TUNNEL_AGENT["repo"], TUNNEL_AGENT["version"], asset_name)
+
+
+def tunnel_path(name):
+    return os.path.join(TUNNEL_DIR, name)
+
+
+def tunnel_exe(version=None):
+    """Windows: the checked program."""
+    return tunnel_path("playit-%s.exe" % (version or TUNNEL_AGENT["version"]))
+
+
+def tunnel_host_ok(url):
+    u = urllib.parse.urlparse(url or "")
+    return u.scheme == "https" and (u.hostname or "") in TUNNEL_HOSTS
+
+
+class _TunnelRedirect(urllib.request.HTTPRedirectHandler):
+    """Every redirect step is checked, not only where the download ends up."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not tunnel_host_ok(urllib.parse.urljoin(req.full_url, newurl)):
+            raise TunnelError(TUNNEL_T_HOST)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _tunnel_open_raw(url):
+    """The only place that goes to the internet for the tunnel (the tests replace it)."""
+    req = urllib.request.Request(url, headers={"User-Agent": "BeamMP-EasyServer/%s (tunnel)" % EASY_VERSION,
+                                               "Accept": "application/octet-stream"})
+    return urllib.request.build_opener(_TunnelRedirect).open(req, timeout=30)
+
+
+def tunnel_get(url):
+    if not tunnel_host_ok(url):
+        raise TunnelError(TUNNEL_T_HOST)
+    r = _tunnel_open_raw(url)
+    if not tunnel_host_ok(r.geturl()):
+        r.close()
+        raise TunnelError(TUNNEL_T_HOST)
+    return r
+
+
+def tunnel_file_sha(path, limit=None):
+    """SHA-256 of a file (hex), or "" when it can't be read or is bigger than the pin table allows."""
+    limit = limit or TUNNEL_AGENT["max_bytes"]
+    h, got = hashlib.sha256(), 0
+    try:
+        with open(path, "rb") as f:
+            while True:
+                b = f.read(1024 * 1024)
+                if not b:
+                    break
+                got += len(b)
+                if got > limit:
+                    return ""
+                h.update(b)
+    except OSError:
+        return ""
+    return h.hexdigest()
+
+
+def tunnel_rm(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def tunnel_clear_dir(path):
+    """Delete a folder of the tunnel's without following links or junctions into somewhere else."""
+    try:
+        entries = list(os.scandir(path))
+    except OSError:
+        entries = []
+    for e in entries:
+        try:
+            is_link = e.is_symlink() or (hasattr(e, "is_junction") and e.is_junction())
+            if not is_link and e.is_dir(follow_symlinks=False):
+                tunnel_clear_dir(e.path)
+            elif is_link and e.is_dir():
+                os.rmdir(e.path)                   # a link to a folder: remove the link only
+            else:
+                os.remove(e.path)
+        except OSError:
+            pass
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
+def tunnel_job_running():
+    j = TUNNEL_JOB["job"]
+    return bool(j and not j.get("finished"))
+
+
+def tunnel_job_public():
+    j = TUNNEL_JOB["job"]
+    if not j:
+        return None
+    pct = int(j["done"] * 100 / j["total"]) if j.get("total") else 0
+    return {"state": j["state"], "done": j["done"], "total": j["total"], "percent": min(100, pct),
+            "finished": j["finished"], "ok": j["ok"], "error": j["error"], "note": j.get("note", ""),
+            "version": j["version"], "t": j["t"]}
+
+
+def tunnel_start_download(auto=False):
+    """Start the background download of the pinned version. None when one is running already. Counts the try for
+    the backoff (automatic downloads: once an hour, 5 per version); the owner's own press starts the count again."""
+    v = TUNNEL_AGENT["version"]
+    with TUNNEL_JOB_LOCK:
+        if tunnel_job_running():
+            return None
+        job = {"state": "starting", "done": 0, "total": 0, "finished": False, "ok": None, "error": "", "note": "",
+               "version": v, "t": tunnel_clock(), "auto": bool(auto)}
+        TUNNEL_JOB["job"] = job
+    with LOCK:
+        dl = APP.state.get("tunnel_dl")
+        n = dl.get("n") if isinstance(dl, dict) and dl.get("version") == v and auto else 0
+        n = n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else 0
+        APP.state["tunnel_dl"] = {"version": v, "n": n + 1, "t": tunnel_clock()}
+    APP.save_state()
+    threading.Thread(target=tunnel_download, args=(job,), daemon=True).start()
+    return job
+
+
+def tunnel_download(job):
+    """Background job: download the pinned program, check its fingerprint, then put it in place (Windows) or hand it
+    to the root helper, which checks its own copy again (Linux)."""
+    app = APP
+    v = job["version"]
+    prev = app.settings.get("tunnel_version") or ""
+    part = None
+    try:
+        asset = tunnel_asset()
+        if not asset:
+            raise TunnelError(TUNNEL_T_NO_PLATFORM)
+        name, want = asset
+        limit = TUNNEL_AGENT["max_bytes"]
+        os.makedirs(TUNNEL_DIR, exist_ok=True)
+        if tunnel_os() == "linux":
+            try:
+                os.chmod(TUNNEL_DIR, 0o700)
+            except OSError:
+                pass
+        part = tunnel_path("playit-%s.part" % v)
+        tunnel_rm(part)
+        h, got = hashlib.sha256(), 0
+        job.update(state="downloading")
+        try:
+            with tunnel_get(tunnel_url(name)) as r:
+                try:
+                    total = int(r.headers.get("Content-Length") or 0)
+                except (TypeError, ValueError):
+                    total = 0
+                if total > limit:
+                    raise TunnelError(TUNNEL_T_BIG)
+                job.update(total=total)
+                fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+                             | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    while True:
+                        if not app.settings.get("tunnel_on"):
+                            raise TunnelError("Tunnel turned off.")
+                        chunk = r.read(256 * 1024)
+                        if not chunk:
+                            break
+                        got += len(chunk)
+                        if got > limit:
+                            raise TunnelError(TUNNEL_T_BIG)
+                        h.update(chunk)
+                        f.write(chunk)
+                        job.update(done=got)
+        except TunnelError:
+            raise
+        except (OSError, ValueError, http.client.HTTPException) as e:      # URLError and HTTPError are OSErrors
+            raise TunnelError(TUNNEL_T_DOWNLOAD % (getattr(e, "reason", None) or e.__class__.__name__))
+        job.update(state="checking")
+        if not hmac.compare_digest(h.hexdigest(), want):
+            raise TunnelError(TUNNEL_T_HASH)
+        if not app.settings.get("tunnel_on"):
+            raise TunnelError("Tunnel turned off.")
+        if tunnel_os() == "windows":
+            try:
+                os.replace(part, tunnel_exe(v))
+            except OSError:
+                # "Download again" while the program runs: Windows doesn't let a running program's file be replaced.
+                # That's fine when the file in place is exactly the pinned one already.
+                if not hmac.compare_digest(tunnel_file_sha(tunnel_exe(v)), want):
+                    raise
+                tunnel_rm(part)
+            part = None
+            for n in os.listdir(TUNNEL_DIR):            # older versions (one that still runs stays until it stops)
+                if re.fullmatch(r"playit-[0-9.]+\.(exe|part)", n, re.I) and n.lower() != "playit-%s.exe" % v:
+                    tunnel_rm(tunnel_path(n))
+        else:
+            ok = tunnel_path("playit-%s.ok" % v)
+            os.replace(part, ok)
+            part = None
+            job.update(state="installing")
+            try:
+                res = control("tunnel-install", timeout=120, version=v)
+            finally:
+                tunnel_rm(ok)                           # never stored twice, whether it worked or not
+            if not res.get("ok"):
+                if str(res.get("msg") or "").startswith(("timed out", "control channel")):
+                    raise TunnelError(TUNNEL_T_HELPER)
+                raise TunnelError(TUNNEL_T_HASH if res.get("code") == "hash" else TUNNEL_T_INSTALL)
+        runner = app.tunnel
+        with runner.lock:
+            app.settings.update({"tunnel_version": v})
+            runner.installed_now()
+        with LOCK:
+            app.state.pop("tunnel_dl", None)
+        app.save_state()
+        job.update(ok=True, state="done", note="Downloaded and checked playit.gg %s." % v)
+        if job.get("auto") and prev and prev != v:
+            app.notifier.add("network", "playit.gg program updated",
+                             "EasyServer downloaded and checked playit.gg %s." % v, "info")
+    except TunnelError as e:
+        job.update(ok=False, state="failed", error=str(e))
+    except Exception as e:                              # noqa: BLE001 - never kill the thread silently
+        job.update(ok=False, state="failed", error=TUNNEL_T_DOWNLOAD % e.__class__.__name__)
+    finally:
+        if part:
+            tunnel_rm(part)
+        job.update(finished=True)
+
+
+def tunnel_unit_show():
+    """Linux: the agent unit's state, read as the dashboard user (no root helper)."""
+    try:
+        out = subprocess.run(["systemctl", "show", TUNNEL_UNIT_NAME, "-p",
+                              "ActiveState,SubState,NRestarts,ActiveEnterTimestampMonotonic,LoadState"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return dict(l.split("=", 1) for l in (out or "").splitlines() if "=" in l)
+
+
+def tunnel_win_env():
+    """Windows: the program gets only these, not the dashboard's environment. Its profile folders point into its own
+    folder, so it keeps its files there and not in the owner's profile."""
+    sr = os.environ.get("SYSTEMROOT") or os.environ.get("SystemRoot") or "C:\\Windows"
+    state, tmp = tunnel_path("state"), tunnel_path("tmp")
+    return {"SYSTEMROOT": sr, "WINDIR": os.environ.get("WINDIR") or sr, "TEMP": tmp, "TMP": tmp,
+            "PATH": os.path.join(sr, "System32"), "APPDATA": state, "LOCALAPPDATA": state, "PROGRAMDATA": state}
+
+
+def tunnel_win_args(secret, pipe, certs):
+    fill = {"{secret}": secret, "{pipe}": pipe, "{certs}": certs}
+    return [fill.get(a, a) for a in TUNNEL_AGENT["args"]["windows"]]
+
+
+def tunnel_win_spawn(cmd, cwd, env):
+    """Windows: start the program hidden, in its own process group, with no output kept (nothing that could hold the
+    key ends up in a log)."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    return subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+
+
+def _win_proc(pid, exe, kill):
+    """Windows: the program path of a running pid ("" = not running / not readable). With exe given, the answer is
+    whether it runs exactly exe (checked on the opened process, so a reused PID can't fool it), and kill=True also
+    ends it then. Never kills by PID alone."""
+    import ctypes
+    from ctypes import wintypes as wt
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = wt.HANDLE
+    k.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    k.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+    k.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+    k.TerminateProcess.argtypes = [wt.HANDLE, wt.UINT]
+    k.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    k.CloseHandle.argtypes = [wt.HANDLE]
+    access = 0x1000 | ((0x0001 | 0x00100000) if kill else 0)    # QUERY_LIMITED_INFORMATION (+ TERMINATE, SYNCHRONIZE)
+    h = k.OpenProcess(access, False, int(pid))
+    if not h:
+        return "" if exe is None else False
+    try:
+        code = wt.DWORD()
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wt.DWORD(len(buf))
+        if (not k.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259      # STILL_ACTIVE
+                or not k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))):
+            return "" if exe is None else False
+        if exe is None:
+            return buf.value
+        if os.path.normcase(os.path.abspath(buf.value)) != os.path.normcase(os.path.abspath(exe)):
+            return False
+        if kill:
+            k.TerminateProcess(h, 1)
+            k.WaitForSingleObject(h, 5000)
+        return True
+    finally:
+        k.CloseHandle(h)
+
+
+def win_proc_image(pid):
+    try:
+        return _win_proc(pid, None, False)
+    except (OSError, AttributeError, ValueError):
+        return ""
+
+
+def win_proc_alive(pid, exe):
+    try:
+        return _win_proc(pid, exe, False)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def win_proc_stop(pid, exe):
+    try:
+        return _win_proc(pid, exe, True)
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def tunnel_active():
+    """The tunnel gives players an address: switched on, a key saved and at least one address (spec 7.1)."""
+    return bool(APP and APP.settings.get("tunnel_on") and APP.settings.get("tunnel_key_set")
+                and APP.settings.get("tunnel_addrs")) and not CONTAINER
+
+
+TUNNEL_TEST = {"t": -1e9, "results": {}}     # GET /api/tunnel/test: when it last ran (for the whole dashboard)
+TUNNEL_TEST_LOCK = threading.Lock()
+TUNNEL_TEST_EVERY = 10        # at most one test run every 10 s, however many sessions ask
+TUNNEL_TEST_BUDGET = 6.0      # one run never holds the request longer than this (the tests run side by side)
+
+
+def public_addr(host):
+    """The address to connect to for host when EVERY address the name points to is on the internet (the same rule
+    as public_host()), else None. The test connects to this very address, so the name can't be pointed at the home
+    network between the check and the connection."""
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError, OSError):
+        return None
+    ips = []
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        except ValueError:
+            return None
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast:
+            return None
+        ips.append(ip)
+    if not ips:
+        return None
+    return str(next((i for i in ips if i.version == 4), ips[0]))
+
+
+def tunnel_test_run():
+    """Test every server that has a tunnel address: an internet address (checked again now) that answers on TCP.
+    UDP can't be tested from here. Side by side, at most TUNNEL_TEST_BUDGET seconds in all."""
+    addrs = APP.settings.get("tunnel_addrs")
+    addrs = addrs if isinstance(addrs, dict) else {}
+    with LOCK:
+        insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+    jobs = []
+    for inst in insts:
+        try:
+            host, port = clean_tunnel_addr(addrs.get(inst.id))
+        except ValueError:
+            continue
+        jobs.append({"id": inst.id, "name": inst.name, "address": fmt_addr(host, port), "port": inst.port() or 30814,
+                     "host": host, "rport": port})
+    jobs = jobs[:TUNNEL_MAX_ADDRS]
+
+    def one(j):
+        ip = public_addr(j["host"])
+        if not ip:
+            j["res"] = (False, None, False)
+            return
+        t0 = time.time()
+        ok = tcp_open(ip, j["rport"], timeout=5)
+        j["res"] = (ok, int((time.time() - t0) * 1000) if ok else None, True)
+
+    threads = [threading.Thread(target=one, args=(j,), daemon=True) for j in jobs]
+    for th in threads:
+        th.start()
+    end = time.monotonic() + TUNNEL_TEST_BUDGET
+    for th in threads:
+        th.join(max(0.0, end - time.monotonic()))
+    out = []
+    for j in jobs:
+        ok, ms, public = j.get("res") or (False, None, True)          # still waiting at the end: nothing answered
+        out.append({"id": j["id"], "name": j["name"], "address": j["address"], "port": j["port"], "ok": bool(ok),
+                    "ms": ms, "public": public})
+    return out
+
+
+def tunnel_addresses_changed(app):
+    """A server got or lost its tunnel address: the router forward (UPnP) and the guard's ports follow at once
+    instead of at their next round."""
+    try:
+        if app.settings.get("upnp_on") and not relay_on() and not on_mac() and not CONTAINER:
+            app.upnp_apply()
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write("upnp: %s\n" % short_err(e))
+    try:
+        if app.settings.get("guard_on") and app.guard_applied is not None:
+            app.guard_apply()
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write("guard: %s\n" % short_err(e))
+
+
+def tunnel_follow(was):
+    """After a tunnel route: when the tunnel started or stopped counting (switch, key, remove), the router forward
+    and the guard's ports follow at once, in the background, instead of at their next round."""
+    if tunnel_active() != was:
+        threading.Thread(target=tunnel_addresses_changed, args=(APP,), daemon=True).start()
+
+
+class TunnelRunner:
+    """Runs the playit.gg program while the switch is on and a server with a tunnel address runs (plus 5 minutes).
+    Windows: the dashboard starts it itself and finds it again after a restart (agent.pid, checked by its exact
+    program path). Linux and the Mac VM: the root helper's unit; its state is read with "systemctl show" as the
+    dashboard user, and the root helper is asked only when something changes."""
+
+    def __init__(self, app):
+        self.app = app
+        self.lock = threading.RLock()
+        self.proc = None            # Windows: the program we started (subprocess.Popen)
+        self.pid, self.exe = 0, ""  # Windows: the running program (started or adopted)
+        self.sent = None            # Linux: the game ports of the last tunnel-start (None = we didn't start it)
+        self.want_t = 0             # when a tunneled server last ran
+        self.starts = []            # start times that haven't stayed up a minute yet
+        self.crash_until = 0
+        self.crash_noted = False
+        self.failed_seen = False    # Linux: this "failed" of the unit was counted already
+        self.changed = False        # the program file isn't the pinned one: waits for "Download again"
+        self.changed_noted = False
+        self.error = ""
+        self.retry_at = 0
+        self.restart = False        # a new key or a new version: start it again
+        self.status = "stopped"     # running | starting | stopped | waiting
+        self.booted = False
+        self.off_check = 0
+        self.helper = {"t": 0, "v": None}
+
+    # ---------- facts
+    def s(self, k):
+        return self.app.settings.get(k)
+
+    def installed(self):
+        return self.s("tunnel_version") == TUNNEL_AGENT["version"]
+
+    def tunneled(self):
+        addrs = self.s("tunnel_addrs")
+        with LOCK:
+            return [i for k, i in INSTANCES.items() if isinstance(addrs, dict) and addrs.get(k)]
+
+    def ports(self):
+        return sorted({i.port() or 30814 for i in self.tunneled()})
+
+    def server_runs(self):
+        for inst in self.tunneled():
+            try:
+                if inst.server.status().get("state") == "running":
+                    return True
+            except Exception:                   # noqa: BLE001
+                continue
+        return False
+
+    def installed_now(self):
+        """A download put the pinned version in place."""
+        self.changed = self.changed_noted = False
+        self.error, self.retry_at = "", 0
+        if self.pid or self.sent is not None:
+            self.restart = True
+
+    # ---------- Windows
+    def win_running(self):
+        if not self.pid:
+            return False
+        if self.proc is not None:
+            return self.proc.poll() is None
+        return win_proc_alive(self.pid, self.exe)
+
+    def win_forget(self):
+        self.proc, self.pid, self.exe = None, 0, ""
+        TUNNEL_PROC["pid"] = 0
+        tunnel_rm(tunnel_path("secret"))
+        tunnel_rm(tunnel_path("agent.pid"))
+
+    def win_stop(self):
+        if self.proc is not None:
+            try:
+                self.proc.terminate()               # on Windows a hard stop already
+                self.proc.wait(5)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        elif self.pid:
+            win_proc_stop(self.pid, self.exe)
+        if self.win_running():
+            return False                        # still there: keep refusing its requests (gate) and try again
+        self.win_forget()
+        return True
+
+    def boot(self):
+        """Once, before the dashboard answers anyone: find our own program left running by the last dashboard
+        (self-update, crash). Adopted while the switch is on, else stopped. Without one, a key file left by a crash
+        is deleted. Touches nothing when there is no tunnel folder."""
+        if tunnel_os() != "windows" or CONTAINER:
+            return
+        pf = tunnel_path("agent.pid")
+        if os.path.exists(pf):
+            d = read_json(pf, {})
+            pid, exe = (d.get("pid"), d.get("exe")) if isinstance(d, dict) else (None, None)
+            ours = (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and isinstance(exe, str)
+                    and os.path.normcase(os.path.dirname(os.path.abspath(exe))) == os.path.normcase(os.path.abspath(TUNNEL_DIR))
+                    and re.fullmatch(r"playit-[0-9.]+\.exe", os.path.basename(exe), re.I))
+            if ours and win_proc_alive(pid, exe):
+                if self.s("tunnel_on"):
+                    self.pid, self.exe = pid, exe
+                    TUNNEL_PROC["pid"] = pid
+                    self.status = "running"
+                    return
+                win_proc_stop(pid, exe)
+                if win_proc_alive(pid, exe):
+                    # couldn't stop it: keep it known, so gate() refuses what it sends and the tick tries again
+                    self.pid, self.exe = pid, exe
+                    TUNNEL_PROC["pid"] = pid
+                    return
+            tunnel_rm(pf)
+        if os.path.exists(tunnel_path("secret")):
+            tunnel_rm(tunnel_path("secret"))
+
+    def win_start(self, t):
+        exe = tunnel_exe()
+        want = (tunnel_asset() or ("", ""))[1]
+        if not os.path.isfile(exe):
+            self.app.settings.update({"tunnel_version": ""})       # gone: download it again
+            return
+        if not want or not hmac.compare_digest(tunnel_file_sha(exe), want):    # before EVERY start
+            self.mark_changed()
+            return
+        key = self.app.secrets.get("PLAYIT_SECRET")
+        if not key:
+            self.app.settings.update({"tunnel_key_set": False})
+            return
+        secret, certs = tunnel_path("secret"), os.path.join(tunnel_path("state"), "certs")
+        try:
+            for d in (tunnel_path("state"), certs, tunnel_path("tmp")):
+                os.makedirs(d, exist_ok=True)
+            fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(key + "\n")
+            pipe = "\\\\.\\pipe\\beammp-easyserver-playitd-" + secrets.token_hex(8)
+            self.starts.append(t)
+            proc = tunnel_win_spawn([exe] + tunnel_win_args(secret, pipe, certs), tunnel_path("state"), tunnel_win_env())
+        except (OSError, ValueError) as e:
+            tunnel_rm(secret)
+            self.error, self.retry_at = TUNNEL_T_START % e.__class__.__name__, t + 300
+            return
+        self.proc, self.pid, self.exe = proc, proc.pid, exe
+        TUNNEL_PROC["pid"] = proc.pid                # from now on gate() refuses what this program opens
+        try:
+            write_json(tunnel_path("agent.pid"), {"pid": proc.pid, "exe": exe, "started": t})
+        except OSError:
+            pass
+        self.error, self.status = "", "starting"
+
+    # ---------- Linux
+    def linux_start(self, ports, t):
+        r = control("tunnel-start", timeout=60, ports=ports)
+        if r.get("ok"):
+            self.starts.append(t)
+            self.sent, self.error, self.status, self.failed_seen = list(ports), "", "starting", False
+            return
+        code, msg = r.get("code"), str(r.get("msg") or "")
+        if code == "changed":
+            self.mark_changed()
+        elif code == "not_installed":
+            self.app.settings.update({"tunnel_version": ""})
+        elif code == "no_key":
+            self.app.settings.update({"tunnel_key_set": False})
+        elif code == "no_nft":
+            self.error, self.retry_at = TUNNEL_T_NO_NFT, t + TUNNEL_CRASH_WAIT
+        elif msg.startswith(("timed out", "control channel")):
+            self.error, self.retry_at = TUNNEL_T_HELPER, t + 300
+        else:
+            self.error, self.retry_at = TUNNEL_T_START % (code or "error"), t + 300
+
+    def linux_stop(self):
+        control("tunnel-stop", timeout=60)
+        self.sent = None
+
+    # ---------- both
+    def mark_changed(self):
+        self.changed = True
+        if not self.changed_noted:
+            self.changed_noted = True
+            self.app.notifier.add("network", "The playit.gg program file was changed",
+                                  "It wasn't started. Press Download again on the Health page (Join without port "
+                                  "forwarding).", "error")
+
+    def crashing(self, t):
+        self.crash_until, self.starts = t + TUNNEL_CRASH_WAIT, []
+        if not self.crash_noted:
+            self.crash_noted = True
+            self.app.notifier.add("network", "The tunnel keeps stopping",
+                                  "The playit.gg program stopped 3 times in 10 minutes, so friends can't join through the "
+                                  "tunnel. Check the secret key and your playit Premium on playit.gg. The dashboard tries "
+                                  "again in 15 minutes.", "error")
+
+    def observe(self, t):
+        """Is the program running now? Also notices crashes."""
+        if tunnel_os() == "windows":
+            if self.pid and self.win_running():
+                if self.starts and t - self.starts[-1] >= 60:
+                    self.starts, self.crash_noted = [], False
+                self.status = "running"
+                return True
+            if self.pid:
+                self.win_forget()                   # it ended by itself
+            self.status = "stopped"
+            return False
+        v = tunnel_unit_show()
+        a = v.get("ActiveState", "")
+        if a == "failed":                           # systemd gave up (StartLimitBurst=3 in 10 minutes)
+            self.sent = None
+            if not self.failed_seen:                # (it stays "failed" until our next tunnel-start resets it)
+                self.failed_seen = True
+                self.crashing(t)
+            self.status = "stopped"
+            return False
+        if a in ("active", "reloading"):
+            if self.starts and t - self.starts[-1] >= 60:
+                self.starts, self.crash_noted = [], False
+            self.status = "running"
+            return True
+        if a in ("activating", "deactivating"):
+            self.status = "starting"
+            return True
+        self.sent = None
+        self.status = "stopped"
+        return False
+
+    def stop(self):
+        if tunnel_os() == "windows":
+            return self.win_stop()
+        self.linux_stop()
+        return True
+
+    def ensure_stopped(self):
+        """The switch is off: stop a program of ours that still runs. Looks only when there is something to find, so
+        nothing is written or asked while the tunnel was never used."""
+        if tunnel_os() == "windows":
+            if self.pid:
+                self.win_stop()
+            return
+        self.sent = None
+        if not os.path.exists(TUNNEL_UNIT_FILE):
+            return
+        t = tunnel_clock()
+        if t < self.off_check:
+            return
+        self.off_check = t + 300
+        if tunnel_unit_show().get("ActiveState") in ("active", "activating", "reloading", "deactivating"):
+            self.linux_stop()
+
+    def maybe_download(self, t):
+        """The pinned version isn't installed (first switch-on that failed, or an EasyServer update with a new pin):
+        try again by itself at most once an hour and 5 times per version."""
+        if tunnel_job_running() or not tunnel_asset():
+            return
+        dl = self.app.state.get("tunnel_dl")
+        if isinstance(dl, dict) and dl.get("version") == TUNNEL_AGENT["version"]:
+            n, last = dl.get("n"), dl.get("t")
+            n = n if isinstance(n, int) else TUNNEL_DL_MAX
+            last = last if isinstance(last, (int, float)) and last <= t else t
+            if n >= TUNNEL_DL_MAX or t - last < TUNNEL_DL_EVERY:
+                return
+        tunnel_start_download(auto=True)
+
+    def wanted(self, t):
+        """Should the program run now: a key, a pinned file that wasn't changed, and a tunneled server that runs or
+        stopped less than TUNNEL_GRACE ago."""
+        ok = bool(self.s("tunnel_key_set")) and not self.changed
+        if ok and self.server_runs():
+            self.want_t = t
+            return True
+        return bool(ok and self.want_t and t - self.want_t < TUNNEL_GRACE)
+
+    def tick(self):
+        if CONTAINER:
+            return
+        with self.lock:
+            if not self.booted:
+                self.booted = True
+                self.boot()
+            if not self.s("tunnel_on"):
+                self.ensure_stopped()
+                self.status = "stopped"
+                return
+            if not tunnel_asset():
+                return
+            t = tunnel_clock()
+            if not self.installed():
+                self.maybe_download(t)
+                # an older program of ours that still runs keeps serving players until the new one is in, but it
+                # still stops when no tunneled server needs it any more (a download that keeps failing mustn't
+                # leave it running for good)
+                if (self.pid or self.sent is not None) and self.observe(t) and not self.wanted(t):
+                    self.stop()
+                    self.status = "stopped"
+                return
+            alive = self.observe(t)
+            want = self.wanted(t)
+            if not want:
+                if alive:
+                    self.stop()
+                    alive = self.observe(t) if tunnel_os() == "windows" else False
+                self.status = "running" if alive else "waiting"
+                return
+            if self.crash_until > t or self.retry_at > t:
+                return
+            ports = self.ports()
+            if alive and not self.restart and (tunnel_os() == "windows" or ports == self.sent):
+                return
+            if alive and self.restart:
+                if not self.stop():
+                    return
+                alive = False
+            if alive and tunnel_os() == "windows":
+                return
+            if len([x for x in self.starts if t - x < 600]) >= 3:
+                self.crashing(t)
+                return
+            self.restart = False
+            if tunnel_os() == "windows":
+                self.win_start(t)
+            else:
+                self.linux_start(ports, t)          # also when only the game ports changed: rewrites the fence
+
+    # ---------- what the routes do
+    def turn_off(self):
+        with self.lock:
+            if tunnel_os() == "windows":
+                self.win_stop()
+                tunnel_rm(tunnel_path("secret"))
+            elif self.sent is not None or os.path.exists(TUNNEL_UNIT_FILE):
+                self.linux_stop()
+            self.app.settings.update({"tunnel_on": False})
+            self.want_t, self.starts, self.crash_until, self.retry_at, self.error = 0, [], 0, 0, ""
+            self.restart, self.status = False, "stopped"
+
+    def key_changed(self):
+        with self.lock:
+            self.crash_until, self.crash_noted, self.retry_at, self.error, self.starts = 0, False, 0, "", []
+            if self.pid or self.sent is not None:
+                self.restart = True
+
+    def remove(self):
+        """Stop it and delete the program and the key from this computer. Returns an error text or ""."""
+        with self.lock:
+            if tunnel_os() == "windows":
+                self.win_stop()
+                tunnel_clear_dir(TUNNEL_DIR)
+                try:
+                    self.app.secrets.set("PLAYIT_SECRET", "")
+                except (OSError, ValueError, RuntimeError):
+                    pass
+            else:
+                r = control("tunnel-remove", timeout=120)
+                if not r.get("ok"):
+                    return TUNNEL_T_HELPER
+                self.sent = None
+                tunnel_clear_dir(TUNNEL_DIR)            # what a download left for the root helper
+            self.app.settings.update({"tunnel_on": False, "tunnel_ok": "", "tunnel_key_set": False, "tunnel_version": ""})
+            with LOCK:
+                self.app.state.pop("tunnel_dl", None)
+            self.app.save_state()
+            self.want_t, self.starts, self.crash_until, self.retry_at, self.error = 0, [], 0, 0, ""
+            self.changed = self.changed_noted = self.crash_noted = self.restart = False
+            self.status = "stopped"
+            return ""
+
+    def helper_facts(self):
+        """Linux, while on: what the root helper knows (installed version, key there), asked at most once a minute
+        when the card is open - never from the 10-second tick."""
+        if tunnel_os() != "linux" or CONTAINER or not self.s("tunnel_on"):
+            return None
+        t = tunnel_clock()
+        if t - self.helper["t"] < 60:
+            return self.helper["v"]
+        r = control("tunnel-status", timeout=15)
+        v = {k: r.get(k) for k in ("installed", "key", "nft")} if r.get("ok") else None
+        self.helper = {"t": t, "v": v}
+        if v and not tunnel_job_running():
+            upd = {}
+            if isinstance(v["installed"], str) and v["installed"] != TUNNEL_AGENT["version"] and self.installed():
+                upd["tunnel_version"] = ""
+            if isinstance(v["key"], bool) and v["key"] != bool(self.s("tunnel_key_set")):
+                upd["tunnel_key_set"] = v["key"]
+            if upd:
+                self.app.settings.update(upd)
+        return v
+
+    def state(self):
+        """off | not_installed | downloading | no_key | no_address | waiting | starting | running | stopped |
+        crashing | changed | failed"""
+        if not self.s("tunnel_on"):
+            return "off"
+        if tunnel_job_running():
+            return "downloading"
+        if not self.installed():
+            return "not_installed"
+        if self.changed:
+            return "changed"
+        if not self.s("tunnel_key_set"):
+            return "no_key"
+        if not self.tunneled():
+            return "no_address"
+        if self.crash_until > tunnel_clock():
+            return "crashing"
+        if self.error:
+            return "failed"
+        return self.status if self.status in ("running", "starting", "waiting") else "stopped"
+
+    def info(self):
+        s = self.app.settings
+        asset = tunnel_asset()
+        addrs = s.get("tunnel_addrs") if isinstance(s.get("tunnel_addrs"), dict) else {}
+        rows = []
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        for inst in insts:
+            g = {}
+            try:
+                with open_shared(inst.CONFIG) as f:
+                    g = toml_parse(f.read(262144))[0].get("General", {})
+            except OSError:
+                pass
+            port = g.get("Port") if isinstance(g.get("Port"), int) and not isinstance(g.get("Port"), bool) else 30814
+            address = str(addrs.get(inst.id) or "")
+            test = TUNNEL_TEST["results"].get(inst.id)
+            rows.append({"id": inst.id, "name": inst.name, "port": port, "private": g.get("Private") is not False,
+                         "address": address,
+                         "test": dict(test) if test and address and test.get("address") == address else None})
+        on = bool(s.get("tunnel_on"))
+        return {"available": bool(asset), "why": "" if asset else TUNNEL_T_NO_PLATFORM,
+                "platform": "mac" if on_mac() else tunnel_os(), "service": TUNNEL_AGENT["service"],
+                "company": "playit.gg", "version": TUNNEL_AGENT["version"], "repo": TUNNEL_AGENT["repo"],
+                "installed": s.get("tunnel_version") or "", "on": on, "ok": s.get("tunnel_ok") == "playit",
+                "key": bool(s.get("tunnel_key_set")), "state": self.state(), "error": self.error if on else "",
+                "job": tunnel_job_public(), "servers": rows, "dashport": s.get("port") or 30815,
+                "mac_ports_open": bool(on_mac() and host_info().get("ports") == "auto"),
+                "nat": nat_now()[0]}
 
 
 # Docker / Pterodactyl: routes refused for every method (the host or panel does these, or they need root, or -
@@ -8401,8 +9750,10 @@ def at_server(ip):
 CONTAINER_OFF = {"/api/servers/create", "/api/servers/delete", "/api/servers/limits",
                  "/api/upnp", "/api/relay-check", "/api/duckdns", "/api/flood-status", "/api/power", "/api/power/helper",
                  "/api/power/offline", "/api/power/sleep", "/api/power/wol", "/api/machines", "/api/pi",
-                 "/api/updates/easyinstall", "/api/remote"}
-CONTAINER_OFF_SETTINGS = ("upnp_on", "guard_on", "flood_protect", "sleep_on", "relay_enabled")
+                 "/api/updates/easyinstall", "/api/remote",
+                 "/api/tunnel", "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key", "/api/tunnel/remove",
+                 "/api/tunnel/address", "/api/tunnel/test"}
+CONTAINER_OFF_SETTINGS = ("upnp_on", "guard_on", "flood_protect", "sleep_on", "relay_enabled", "tunnel_on")
 CONTAINER_SETUP_API = {"/api/2fa/begin", "/api/2fa/confirm", "/api/logout", "/api/password", "/api/license/ok"}
 
 
@@ -19424,7 +20775,7 @@ class DiscordBot:
         for _ in range(20):
             time.sleep(1.5)
             if inst.server.status()["state"] == "running":
-                where = (" - join at `%s`" % fmt_addr(*game_address(inst)[:2])) if relay_on() else ""
+                where = (" - join at `%s`" % fmt_addr(*game_address(inst)[:2])) if via_relay(inst) else ""
                 return "🟢 %s is %s (by %s)%s." % (label, "running" if what == "start" else "back up",
                                                    discord_escape(who), where)
         return "🟡 %s is starting (by %s) - it can take a minute. Check with /status." % (label, discord_escape(who))
@@ -19447,12 +20798,15 @@ VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/a
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
                "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall", "/api/profiles",
-               "/api/migrate", "/api/migrate/upload", "/api/discordroles"}
+               "/api/migrate", "/api/migrate/upload", "/api/discordroles",
+               # running a third-party program, like plugin installs: never grantable to a custom role (not in _PG_EXACT)
+               "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key", "/api/tunnel/remove", "/api/tunnel/address"}
 # owner-only pages (import a BeamMP server; Discord role rewards: they give roles in the owner's Discord and show
 # Discord user names): never grantable to another role
 OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
-             "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
+             "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
+             "/api/tunnel", "/api/tunnel/test"}
 
 
 def license_seen(user):
@@ -20102,6 +21456,12 @@ ACTION_LABELS["/api/discordroles"] = "Discord role rewards: {action}"
 ACTION_LABELS["/api/jobs"] = "Changed delivery jobs"
 ACTION_LABELS["/api/jobs/place"] = "Delivery places: {action} {name}"
 ACTION_LABELS["/api/jobs/reset"] = "Started delivery jobs again from zero"
+# (the key route's body is never part of the line: "key" isn't in SAFE_FIELDS)
+ACTION_LABELS["/api/tunnel/switch"] = "Join without port forwarding: {on}"
+ACTION_LABELS["/api/tunnel/download"] = "Downloaded the playit.gg program"
+ACTION_LABELS["/api/tunnel/key"] = "Saved the playit.gg secret key"
+ACTION_LABELS["/api/tunnel/remove"] = "Removed the playit.gg program"
+ACTION_LABELS["/api/tunnel/address"] = "Changed the tunnel addresses"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -20167,6 +21527,7 @@ class App:
         self.bot = DiscordBot(self)
         self.upnp_lock = threading.Lock()
         self.upnp_state = None
+        self.tunnel = TunnelRunner(self)   # "Join without port forwarding": nothing happens while it is off
         self.sessions = {}
         self.fails = {}
         self.locked = {}
@@ -20405,7 +21766,7 @@ class App:
                              ("duckdns", self.duck_tick), ("resources", self.resource_tick),
                              ("discord status", self.status_msg_tick), ("mod updates", self.mod_update_tick),
                              ("broken mods", self.modwarn_tick), ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
-                             ("upnp", self.upnp_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
+                             ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
@@ -20429,11 +21790,17 @@ class App:
             except Exception as e:
                 sys.stderr.write("updates: %s\n" % short_err(e))
 
+    # ---------- "Join without port forwarding" (the playit.gg program; see TunnelRunner)
+    def tunnel_tick(self):
+        self.tunnel.tick()
+
     # ---------- automatic port forwarding (UPnP)
     def upnp_ports(self):
-        """[(port, proto)] for every server's game port."""
+        """[(port, proto)] for every server's game port, except servers that players reach through the tunnel
+        (then upnp_apply closes the forward it opened earlier for that port)."""
         with LOCK:
-            ports = sorted({i.port() or 30814 for i in INSTANCES.values()})
+            insts = list(INSTANCES.values())
+        ports = sorted({i.port() or 30814 for i in insts if not via_tunnel(i)})
         return [(p, pr) for p in ports for pr in ("TCP", "UDP")]
 
     def upnp_players(self):
@@ -20586,8 +21953,11 @@ class App:
 
     # ---------- BeamMP-only guard
     def guard_ports(self):
+        """The game ports the guard watches: not those of servers players reach through the tunnel (everybody
+        arrives from this computer there, which the guard never blocks anyway)."""
         with LOCK:
-            return sorted({i.port() or 30814 for i in INSTANCES.values()})
+            insts = list(INSTANCES.values())
+        return sorted({i.port() or 30814 for i in insts if not via_tunnel(i)})
 
     def guard_loop(self):
         """Look at the connection table every second (cheap) while the guard is on."""
@@ -21116,7 +22486,8 @@ class App:
                                   "It was %s, now it's %s. Friends using %s don't need to change anything - DuckDNS "
                                   "is updated automatically." % (old_p, pip, duck_host()), "info", send=False)
                 threading.Thread(target=self.duck_tick, kwargs={"force": True}, daemon=True).start()
-            elif old_p and not relay_on():
+            elif old_p and not relay_on() and not ("main" in INSTANCES and via_tunnel(INSTANCES["main"])):
+                # (through the tunnel, friends keep the playit.gg address: nothing to tell)
                 self.notifier.add("network", "Your public IP address changed",
                                   "It was %s, now it's %s. Friends who join from outside your home need the new "
                                   "address: %s:%s. Most home internet gets a new IP now and then." %
@@ -21372,6 +22743,10 @@ class App:
         self.save_state()
         threading.Thread(target=set_wake_timer, args=(0,), daemon=True).start()
         self.bot.reconnect()                     # the old Discord connection died while sleeping
+        try:
+            self.tunnel_tick()                   # the playit.gg program paused too: look at once
+        except Exception as e:                   # noqa: BLE001
+            sys.stderr.write("tunnel: %s\n" % short_err(e))
         h, m = int(gap // 3600), int(gap % 3600 // 60)
         self.notifier.add("sleep", "Server computer woke up", "It was asleep for %s." % (
             ("%dh %dmin" % (h, m)) if h else "%d minutes" % max(1, m)), "success")
@@ -22778,6 +24153,24 @@ class Handler(BaseHTTPRequestHandler):
     def gate(self):
         """Network-level access rules. Returns True if the request may continue."""
         app = APP
+        # Windows, while the playit.gg program runs: a tunnel pointed at the dashboard's port would bring internet
+        # visitors in from this computer's own address, past "Remote access is off". Refuse what that program opened.
+        # Checked once per connection (keep-alive requests on it reuse the answer).
+        pid = tunnel_agent_pid()
+        if pid:
+            verdict = getattr(self, "_tunnel_verdict", None)
+            if verdict is None or verdict[0] != pid:
+                try:
+                    own = self.connection.getsockname()[0]
+                except (AttributeError, OSError, IndexError, TypeError):
+                    own = None
+                verdict = (pid, tunnel_peer_verdict(self.ip, self.client_address[1], pid, own_ip=own))
+                self._tunnel_verdict = verdict
+            if verdict[1] != "ok":
+                if verdict[1] == "agent":
+                    tunnel_refusal_noted(self.ip)
+                self.send(403, TUNNEL_REFUSED_TEXT, "text/plain")
+                return False
         if CONTAINER:
             # Docker: every visitor counts as internet. HTTPS always; password + two-step login are checked after
             # the login (dispatch), because the first login has to happen from outside to set two-step login up.
@@ -23462,7 +24855,7 @@ class Handler(BaseHTTPRequestHandler):
             "status": st, "name": re.sub(r"\^.", "", str(g.get("Name", ""))),
             "map": map_name(g.get("Map")), "port": g.get("Port"), "max_players": g.get("MaxPlayers"),
             "private": g.get("Private"), "online": online, "lan_ip": "" if CONTAINER else lan_ip(),
-            "relay": fmt_addr(*game_address()[:2]) if relay_on() else None,
+            "relay": fmt_addr(*game_address()[:2]) if via_relay() else None,
             "reviewed": bool(I().meta.get("reviewed")),
             "config_errors": sum(1 for i in issues if i["level"] == "error"),
             "config_warnings": sum(1 for i in issues if i["level"] == "warning"),
@@ -25441,42 +26834,161 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- network
     def get_network(self, q):
+        if q.get("deep") == "1":
+            nat_probe()
         data, _, _ = toml_parse(APP.read_config_text())
         self.send(200, network_check(data, APP.server.status(), q.get("deep") == "1"))
+
+    # ---------- "Join without port forwarding" (tunnel through playit.gg). Owner-only writes (OWNER_WRITE), admins
+    # read (ADMIN_GET), refused in Docker (CONTAINER_OFF). The key is never sent back, logged or kept in settings.
+    def get_tunnel(self, q):
+        APP.tunnel.helper_facts()               # Linux, while on: at most once a minute
+        self.send(200, APP.tunnel.info())
+
+    def post_tunnel_switch(self, q):
+        b = self.body_json()
+        if b.get("on") is True:
+            if b.get("accept") != "playit":
+                return self.fail(400, TUNNEL_T_ACCEPT)
+            if not tunnel_asset():
+                return self.fail(400, TUNNEL_T_NO_PLATFORM)
+            was = tunnel_active()
+            with APP.tunnel.lock:
+                APP.settings.update({"tunnel_ok": "playit", "tunnel_on": True})
+            tunnel_follow(was)
+            job = None
+            if APP.settings.get("tunnel_version") != TUNNEL_AGENT["version"]:
+                job = tunnel_start_download() or TUNNEL_JOB["job"]
+            return self.send(200, {"ok": True, "downloading": bool(job and not job.get("finished")),
+                                   "tunnel": APP.tunnel.info()})
+        if b.get("on") is False:
+            was = tunnel_active()
+            APP.tunnel.turn_off()
+            tunnel_follow(was)
+            return self.send(200, {"ok": True, "note": "Tunnel turned off.", "tunnel": APP.tunnel.info()})
+        return self.fail(400, "Bad request")
+
+    def post_tunnel_download(self, q):
+        if not APP.settings.get("tunnel_on"):
+            return self.fail(400, TUNNEL_T_OFF)
+        if not tunnel_asset():
+            return self.fail(400, TUNNEL_T_NO_PLATFORM)
+        if not tunnel_start_download():
+            return self.fail(429, TUNNEL_T_BUSY)
+        self.send(200, {"ok": True, "tunnel": APP.tunnel.info()})
+
+    def post_tunnel_key(self, q):
+        if not APP.settings.get("tunnel_on"):
+            return self.fail(400, TUNNEL_T_OFF)
+        v = self.body_json().get("key")
+        v = v.strip() if isinstance(v, str) else None
+        if v is None or (v and not TUNNEL_KEY_RE.fullmatch(v)):
+            return self.fail(400, TUNNEL_T_BAD_KEY)
+        if tunnel_os() == "windows":
+            APP.secrets.set("PLAYIT_SECRET", v)          # DPAPI, like the other saved keys
+        else:
+            # never APP.secrets.set here: the key goes to the root helper only and isn't kept by the dashboard
+            r = control("tunnel-key", timeout=30, value=v)
+            v_set = bool(v)
+            v = None
+            if not r.get("ok"):
+                return self.fail(400 if r.get("code") == "bad_key" else 503,
+                                 TUNNEL_T_BAD_KEY if r.get("code") == "bad_key" else TUNNEL_T_HELPER)
+            was = tunnel_active()
+            APP.settings.update({"tunnel_key_set": v_set})
+            APP.tunnel.key_changed()
+            tunnel_follow(was)
+            return self.send(200, {"ok": True, "note": "Key saved." if v_set else "Saved.", "tunnel": APP.tunnel.info()})
+        was = tunnel_active()
+        APP.settings.update({"tunnel_key_set": bool(v)})
+        APP.tunnel.key_changed()
+        tunnel_follow(was)
+        self.send(200, {"ok": True, "note": "Key saved." if v else "Saved.", "tunnel": APP.tunnel.info()})
+
+    def post_tunnel_address(self, q):
+        """{"addrs": {server id: "host:port" or ""}}: the address playit.gg shows for each server's tunnel. Only the
+        servers named change; "" removes one. Every address must point to the internet (no home-network exception)."""
+        if not APP.settings.get("tunnel_on"):
+            return self.fail(400, TUNNEL_T_OFF)
+        body = self.body_json().get("addrs")
+        if not isinstance(body, dict) or len(body) > 64:
+            return self.fail(400, "Bad request")
+        with LOCK:
+            known = set(INSTANCES)
+        cur = APP.settings.get("tunnel_addrs")
+        new = {k: v for k, v in (cur.items() if isinstance(cur, dict) else ()) if k in known and isinstance(v, str) and v}
+        for sid, v in body.items():
+            if sid not in known:
+                return self.fail(400, TUNNEL_T_UNKNOWN)
+            if v is None or (isinstance(v, str) and not v.strip()):
+                new.pop(sid, None)
+                continue
+            if not isinstance(v, str):
+                return self.fail(400, TUNNEL_T_ADDR)
+            try:
+                host, port = clean_tunnel_addr(v)
+            except ValueError as e:
+                return self.fail(400, str(e))
+            text = fmt_addr(host, port)
+            if not public_host(host):           # asked again right before every test connection
+                return self.fail(400, TUNNEL_T_NOT_PUBLIC % text)
+            new[sid] = text
+        if len(new) > TUNNEL_MAX_ADDRS:
+            return self.fail(400, TUNNEL_T_TOO_MANY)
+        with APP.tunnel.lock:
+            if not APP.settings.get("tunnel_on"):       # turned off meanwhile: nothing is written
+                return self.fail(400, TUNNEL_T_OFF)
+            APP.settings.update({"tunnel_addrs": new})
+        _PUBLIC_IP["t"] = 0                     # invites, the status page and the checks show the new address
+        _STATUS_CACHE["t"] = 0
+        threading.Thread(target=tunnel_addresses_changed, args=(APP,), daemon=True).start()
+        self.send(200, {"ok": True, "note": "Saved.", "tunnel": APP.tunnel.info()})
+
+    def get_tunnel_test(self, q):
+        """TCP test of every tunnel address, side by side within TUNNEL_TEST_BUDGET. At most once every
+        TUNNEL_TEST_EVERY seconds for the whole dashboard: in between, the last results come back again."""
+        if not APP.settings.get("tunnel_on"):
+            return self.fail(400, TUNNEL_T_OFF)
+        with TUNNEL_TEST_LOCK:
+            t = time.monotonic()
+            again = t - TUNNEL_TEST["t"] < TUNNEL_TEST_EVERY
+            if not again:
+                TUNNEL_TEST["t"] = t
+        if again:
+            return self.send(200, {"results": [dict(r) for r in TUNNEL_TEST["results"].values()], "cached": True})
+        rows = tunnel_test_run()
+        TUNNEL_TEST["results"] = {r["id"]: r for r in rows}
+        self.send(200, {"results": rows, "cached": False})
+
+    def post_tunnel_remove(self, q):
+        was = tunnel_active()
+        err = APP.tunnel.remove()
+        tunnel_follow(was)
+        if err:
+            return self.fail(503, err)
+        self.send(200, {"ok": True, "note": "Removed the playit.gg program and its key from this computer.",
+                        "tunnel": APP.tunnel.info()})
 
     def get_upnp(self, q):
         app = APP
         if on_mac():
             h = host_info()
-            return self.send(200, {"mac": True, "on": h.get("ports") == "auto", "relay": relay_on(), "state": {"ports": [], "error": h.get("upnp_error")},
+            return self.send(200, {"mac": True, "on": h.get("ports") == "auto", "relay": upnp_all_relayed(), "tunnel": upnp_all_relayed() and not relay_on(), "state": {"ports": [], "error": h.get("upnp_error")},
                                    "mac_upnp": h.get("upnp") or "off", "mac_upnp_at": int(h.get("upnp_at") or 0), "mac_ip": mac_lan_ip(),
                                    "mode": "always", "open_until": 0, "is_open": h.get("upnp") == "ok", "players": app.upnp_players(),
                                    "idle": UPNP_IDLE, "ports": [{"port": p, "proto": pr} for p, pr in app.upnp_ports()]})
         st = app.upnp_state
         if q.get("check") == "1" or st is None:
             st = app.upnp_apply(fresh=True) if app.settings.get("upnp_on") and not relay_on() else self._upnp_probe()
-        self.send(200, {"on": bool(app.settings.get("upnp_on")), "relay": relay_on(), "state": st,
+        self.send(200, {"on": bool(app.settings.get("upnp_on")), "relay": upnp_all_relayed(), "tunnel": upnp_all_relayed() and not relay_on(), "state": st,
+                        "nat": nat_now()[0],                 # never the router's address itself (spec 6)
                         "mode": app.settings.get("upnp_mode") or "always", "open_until": int(app.settings.get("upnp_open_until") or 0),
                         "is_open": bool(app.settings.get("upnp_mapped")), "players": app.upnp_players(), "idle": UPNP_IDLE,
                         "ports": [{"port": p, "proto": pr} for p, pr in app.upnp_ports()]})
 
     def _upnp_probe(self):
         """Look for a UPnP router without changing anything."""
-        st = {"t": now(), "ports": [], "error": None, "router": None, "external_ip": None, "local_ip": None, "probe": True}
-        try:
-            gw = APP.upnp_gateway(fresh=True)
-        except Exception as e:
-            gw, st["error"] = None, short_err(e)
-        if not gw:
-            st["error"] = st["error"] or "Your router didn't answer - UPnP is off or not supported."
-        else:
-            st.update(router=gw.name or gw.host, local_ip=gw.local_ip)
-            try:
-                st["external_ip"] = gw.external_ip()
-            except Exception:
-                pass
-        APP.upnp_state = st
-        return st
+        return upnp_probe_state()
 
     def post_upnp(self, q):
         app = APP
@@ -28014,7 +29526,20 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- health report, diagnostics, connection doctor
     def get_health(self, q):
-        self.send(200, health_report(deep=q.get("deep") == "1"))
+        if q.get("deep") == "1":
+            nat_probe()                         # Full check: ask the router once if nobody did yet (spec 6)
+        h = health_report(deep=q.get("deep") == "1")
+        if not self._may_get("/api/tunnel"):    # the tunnel's state is for admins and the owner (spec 0)
+            h["checks"] = [x for x in h["checks"] if x["id"] != "tunnel"]
+        self.send(200, h)
+
+    def _may_get(self, path):
+        """May this account read path (role and per-server access)? From self.sess, like _packs_can_add."""
+        s = self.sess or {}
+        u = s.get("user", "owner")
+        if u == "owner" or s.get("role") == "owner":
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES[required_role("GET", path)]
+        return team_allows(find_user(u) or {}, I().id, "GET", path)[0]
 
     def get_health_report(self, q):
         body = diagnostic_report().encode("utf-8")
@@ -28586,6 +30111,10 @@ class Handler(BaseHTTPRequestHandler):
     def get_settings(self, q):
         app = APP
         s = app.settings.public()
+        # every role reads this: nothing of the tunnel's beyond "is it giving players an address" (GET /api/tunnel)
+        for k in [k for k in s if k.startswith("tunnel_")]:
+            del s[k]
+        s["tunnel_active"] = tunnel_active()
         s.update({
             "has_discord": app.secrets.has("DISCORD_WEBHOOK"), "has_smtp_password": app.secrets.has("SMTP_PASSWORD"),
             "has_vt": app.secrets.has("VT_API_KEY"), "totp": app.secrets.has("TOTP_SECRET"),
@@ -30821,6 +32350,14 @@ def main():
     if not IS_WIN:
         os.umask(0o002)
     container_settings()
+    try:
+        # before anyone is answered: a playit.gg program left running by the last dashboard is found again first, so
+        # gate() already knows it (Windows) - then the first look, in the background
+        with APP.tunnel.lock:
+            APP.tunnel.booted = True
+            APP.tunnel.boot()
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write("tunnel: %s\n" % short_err(e))
     port = int(os.environ.get("DASHBOARD_PORT") or APP.settings.get("port") or 30815)
     ctx = None
     if APP.settings.get("https"):
@@ -30843,6 +32380,7 @@ def main():
     except Exception as e:
         sys.stderr.write("easyserver update: %s\n" % short_err(e))
     threading.Thread(target=APP.monitor, daemon=True).start()
+    threading.Thread(target=APP.tunnel_tick, daemon=True).start()
     threading.Thread(target=APP.guard_loop, daemon=True).start()
     threading.Thread(target=APP.bot.run, daemon=True).start()
     if not APP.updates:

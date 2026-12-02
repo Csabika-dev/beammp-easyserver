@@ -1,0 +1,29 @@
+# OPTIONAL, not used unless you name it: "Join without port forwarding" with playit.gg's own container, next to
+# EasyServer (docker-compose.yml). Read the README first (Docker -> Join without port forwarding).
+#
+# playit.gg is a separate company: the game traffic goes through them, they see your players' IP addresses and when
+# they connect, and BeamMP needs their paid plan (playit Premium; see their website for the price).
+#
+# 1. Put this file next to docker-compose.yml.
+# 2. Put the agent's secret key from playit.gg, alone on one line, in a file named playit-secret next to them
+#    (never commit or share it).
+# 3. docker compose -f docker-compose.yml -f docker-compose.playit.yml up -d
+# 4. On playit.gg make a TCP+UDP tunnel to local address 127.0.0.1, local port 30814 (the game port - never 30815,
+#    the dashboard).
+# To stop using it: docker compose -f docker-compose.yml -f docker-compose.playit.yml down, then go back to plain
+# docker compose up -d.
+#
+# One fixed version (the same one the dashboard uses), never a moving tag.
+services:
+  playit:
+    image: ghcr.io/playit-cloud/playit-agent:2.0.2
+    restart: unless-stopped
+    network_mode: "service:beammp"     # shares the game server's network, so 127.0.0.1:30814 is the game server
+    depends_on: [beammp]
+    environment:
+      SECRET_KEY_FILE: /run/secrets/playit
+    volumes:
+      - ./playit-secret:/run/secrets/playit:ro
+      - playit-certs:/var/lib/playit
+volumes:
+  playit-certs:

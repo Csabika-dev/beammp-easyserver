@@ -195,6 +195,7 @@ export default {
     onlineRows: [
       ["Guided setup", ["Paste your AuthKey and the installer checks it's valid. It sets the server to start with your PC and restarts it if it crashes."]],
       ["Opening the port", ["One click asks your router to open port 30814. If your router doesn't allow that, the Help page explains how to do it by hand."]],
+      ["Join without port forwarding", ["Can't open ports at all, for example because your provider shares one address between many homes (CGNAT)? Switch on a tunnel through playit.gg, a separate company: friends get an address of their own and install nothing. Off by default. The game traffic goes through playit.gg, who see your players' IP addresses, and BeamMP needs their paid plan (see their website for the price)."]],
       ["“Why can't my friend join?”", ["The Health page checks your AuthKey, the port, the firewall and whether your server shows up in the BeamMP list, and tells you which one is wrong."]],
       ["Old laptops welcome", ["The Weak computer preset allows fewer players and cars and clears abandoned cars quickly, so a spare laptop can run a small server."]],
     ],

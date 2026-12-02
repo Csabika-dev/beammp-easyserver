@@ -51,6 +51,7 @@ export const PLACES = [
   ["games", "Weekly recap", "recap weekly summary discord post"],
   ["players", "Maintenance mode", "maintenance closed"],
   ["network", "Health", "port forwarding router reachable friends can't join network upnp"],
+  ["network", "Join without port forwarding", "tunnel playit.gg playit cgnat no port forwarding shared ip double router"],
   ["network", "Performance", "cpu memory lag ping upload graph"],
   ["updates", "Updates", "update beammp version easyserver"],
   ["logs", "Logs", "server log errors activity"],

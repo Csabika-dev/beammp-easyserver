@@ -907,8 +907,445 @@ def rtc_wake(at):
     return {"ok": r.returncode == 0, "msg": "set" if r.returncode == 0 else (r.stderr.strip()[-200:] or "failed")}
 
 
+# ----------------------------------------------------------------------------- "Join without port forwarding" (tunnel)
+# The playit.gg agent forwards internet traffic to this computer, and playit.gg's website (or whoever controls
+# the owner's playit.gg account) decides where it connects on this side. So it runs as its own system user, in a
+# systemd sandbox that can't read the server or dashboard files, and an nftables output rule lets that user reach
+# only the internet, DNS and the game ports on this computer - never the dashboard or the home network.
+# The dashboard may only say "install the pinned version", "here is the key", "start for these game ports",
+# "stop", "status" and "remove". The program's address, version, file names and arguments come from the pin
+# table below, never from a request.
+#
+# TUNNEL_AGENT is duplicated in dashboard/dashboard.py (a test checks that both copies match).
+# Pinned per decision D2 on 2 Dec 2026: the newest playit-agent release that is not a prerelease and is at
+# least 14 days old. v2.1.0 and v2.0.3 (30 Nov 2026) were too new; v2.0.2 was published 10 Nov 2026.
+# Every sha256 below was read from two GitHub sources that agree: the release API's asset "digest" field
+# (api.github.com/repos/playit-cloud/playit-agent/releases) and the digest shown on the release page
+# (github.com/playit-cloud/playit-agent/releases/expanded_assets/v2.0.2). Nothing was downloaded or run.
+# Both come from GitHub, so they catch a broken or swapped download, not a bad release published by playit
+# itself: the 14-day wait and this pin (nothing new runs without an EasyServer release) are that protection.
+#
+# What the source at tag v2.0.2 says (github.com/playit-cloud/playit-agent, read 2 Dec 2026):
+# - Which file is the daemon: .github/workflows/build-release.yml copies target/release/playitd to the asset
+#   "playit-linux-<arch>" (there is no "playitd-linux-*"); "playit-cli-linux-*" is the CLI. On Windows the
+#   daemon is "playitd-windows-x86_64(-signed).exe"; "playit-windows-*.exe" is the CLI with its own window.
+# - Flags (packages/playitd/src/bin/playitd.rs): --secret <key> | --secret-path <file>, --socket-path,
+#   -l/--log-path, --cert-dir, --platform-docker, --version-overrides, and a hidden --windows-service.
+# - SECRET_KEY / SECRET_KEY_FILE are read only by the Docker image's entrypoint.sh, NOT by the daemon. So the
+#   unit passes --secret-path. The secret file may hold the raw key or TOML 'secret_key = "..."'
+#   (daemon.rs parse_secret_file); the key itself must be hex (validate_secret: hex::decode). We write the raw key.
+#   --secret <key> on the command line is avoided: every local account can read a process's command line.
+# - Without a key file the daemon waits for a key over its local socket and then WRITES it to --secret-path; the
+#   socket also accepts Stop, SetSecret and ResetSecret. Default socket: /run/playit/playitd.sock (Linux, chmod
+#   0666 with a check for root, its own user and the "playit" group) or \\.\pipe\playitd-system (Windows). So the
+#   socket goes into the agent's own RuntimeDirectory, made 0700. On Windows a non-default pipe name gets a
+#   private ACL (SYSTEM + the owner: windows/mod.rs PRIVATE_PIPE_SDDL), so the Windows runner (tunnel-agent)
+#   passes its own pipe name; a pipe can't live inside a folder.
+# - --cert-dir defaults to a "certs" folder next to the secret file, which is read-only here: passed explicitly.
+# - The daemon does not update itself and does not install itself as a service when started by hand. Service
+#   install/start is in the CLI (manager.rs); the old-secret import from user profiles runs only with
+#   --windows-service (windows/service_host.rs). The hash check before every start would catch a changed file.
+# - The daemon reads API_BASE through dotenv (daemon.rs api_base), which also reads a ".env" file in the working
+#   folder: the unit's working folder is the agent's own state folder, which only that user can write.
+TUNNEL_AGENT = {
+    "service": "playit",
+    "version": "2.0.2",
+    "repo": "playit-cloud/playit-agent",
+    "assets": {                       # platform key -> (asset file name, sha256)
+        "windows-x86_64": ("playitd-windows-x86_64-signed.exe", "6e62da9f56a3bcf72e0c62c29e94609c847cc9b110c460f68b20035525985238"),
+        "linux-x86_64": ("playit-linux-amd64", "9d27a8dbb4d2d8a7107fcabfa33028c789a30a64c97a36447fe4afb94e08dde9"),
+        "linux-aarch64": ("playit-linux-aarch64", "aed86fc2b82a772ca0e1d5cddec6c3123f96e12a099f7ae45aaa59a9a430a2cd"),
+    },
+    "args": {
+        # systemd specifiers: %d = the credentials folder (LoadCredential), %t = /run, %S = /var/lib
+        "linux": ["--secret-path", "%d/playit", "--socket-path", "%t/beammp-tunnel/playitd.sock",
+                  "--cert-dir", "%S/beammp-tunnel/certs"],
+        # filled in by the Windows runner: {secret} a key file in DATA_DIR\tunnel, {pipe} a private pipe name
+        # (\\.\pipe\beammp-easyserver-playitd-<random>), {certs} DATA_DIR\tunnel\state\certs
+        "windows": ["--secret-path", "{secret}", "--socket-path", "{pipe}", "--cert-dir", "{certs}"],
+    },
+    "max_bytes": 64 * 1024 ** 2,
+}
+TUNNEL_UNIT_NAME = "beammp-tunnel"
+TUNNEL_USER = "beammp-tunnel"
+TUNNEL_UNIT = "/etc/systemd/system/beammp-tunnel.service"
+TUNNEL_LIB = "/usr/local/lib/beammp-easyserver-tunnel"     # the installed program (root:root 0755)
+TUNNEL_ETC = "/etc/beammp-easyserver/tunnel"               # the key (root 0700 folder, 0600 file)
+TUNNEL_STATE = "/var/lib/beammp-tunnel"                     # the agent's StateDirectory
+TUNNEL_TABLE = "beammp_easyserver_tunnel"
+TUNNEL_KEY_RE = re.compile(r"(?:[0-9a-fA-F]{2}){8,256}")    # playit's keys are hex (daemon.rs validate_secret)
+ROOT_UID = 0                                                # the tests point this at their own account
+TUNNEL_NO_NFT = ("The tunnel needs nftables to keep the playit.gg program away from the rest of this computer "
+                 "(sudo apt install nftables).")
+
+
+def tunnel_platform():
+    """The pin table's key for this computer, or None. 32-bit systems can't run EasyServer at all."""
+    m = os.uname().machine
+    return {"x86_64": "linux-x86_64", "amd64": "linux-x86_64", "aarch64": "linux-aarch64", "arm64": "linux-aarch64"}.get(m)
+
+
+def tunnel_bin(version=None):
+    return TUNNEL_LIB + "/playit-" + (version or TUNNEL_AGENT["version"])
+
+
+def tunnel_unit_text():
+    """The unit, made only from the pin table and fixed paths."""
+    exe = tunnel_bin()
+    return """[Unit]
+Description=Tunnel for BeamMP EasyServer (playit.gg program)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+# the fence must be there before every start, systemd's own restarts included (nftables.service may have
+# flushed it): "+" runs this check as root, outside the sandbox
+ExecStartPre=+nft list table inet %(table)s
+ExecStart=%(exe)s %(args)s
+LoadCredential=playit:%(key)s
+User=%(user)s
+Group=%(user)s
+WorkingDirectory=%(state)s
+StateDirectory=beammp-tunnel
+StateDirectoryMode=0700
+RuntimeDirectory=beammp-tunnel
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+InaccessiblePaths=-/opt/beammp-server -/usr/local/lib/beammp-easyserver -/etc/beammp-easyserver -/var/lib/beammp-easyserver -/run/beammp-easyserver-ctl -/run/beammp-easyserver-ctl-out
+""" % {"exe": exe, "args": " ".join(TUNNEL_AGENT["args"]["linux"]), "key": TUNNEL_ETC + "/secret",
+       "user": TUNNEL_USER, "state": TUNNEL_STATE, "table": TUNNEL_TABLE}
+
+
+def tunnel_nft_text(ports, uid):
+    """What the agent's user may connect to: the internet, DNS, and the given game ports on this computer.
+    Nothing else on this computer (the dashboard!) and nothing on the home network. Loaded as one transaction
+    ("add" makes the table if it's missing, so "delete" never fails): a running agent is never left without it,
+    and if the new text is refused the old table stays.
+    'oifname "lo"' is everything sent to this computer's own addresses (its public or LAN address too), which
+    would otherwise reach the dashboard and other local programs past the loopback rules."""
+    pl = ", ".join(str(p) for p in ports)
+    return """add table inet %(t)s
+delete table inet %(t)s
+table inet %(t)s {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid != %(u)d accept
+    meta l4proto { tcp, udp } th dport 53 accept
+    ip daddr 127.0.0.0/8 meta l4proto { tcp, udp } th dport { %(p)s } accept
+    ip6 daddr ::1 meta l4proto { tcp, udp } th dport { %(p)s } accept
+    meta oifname "lo" counter drop
+    ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4 } counter drop
+    ip6 daddr { ::/128, ::1, ::ffff:0:0/96, fc00::/7, fe80::/10, ff00::/8 } counter drop
+  }
+}
+""" % {"t": TUNNEL_TABLE, "u": uid, "p": pl}
+
+
+def _sha256_fd(fd, limit):
+    import hashlib
+    h = hashlib.sha256()
+    os.lseek(fd, 0, 0)
+    total = 0
+    while True:
+        b = os.read(fd, 1024 * 1024)
+        if not b:
+            break
+        total += len(b)
+        if total > limit:
+            raise ValueError("too big")
+        h.update(b)
+    return h.hexdigest()
+
+
+def _tunnel_pin_sha():
+    plat = tunnel_platform()
+    asset = TUNNEL_AGENT["assets"].get(plat) if plat else None
+    return asset[1] if asset else None
+
+
+def _tunnel_installed_ok():
+    """'ok' | 'missing' | 'changed': is the installed program exactly the pinned one?"""
+    import hmac
+    want = _tunnel_pin_sha()
+    try:
+        fd = os.open(tunnel_bin(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return "missing"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != ROOT_UID or st.st_mode & 0o022 or not want:
+            return "changed"
+        got = _sha256_fd(fd, TUNNEL_AGENT["max_bytes"])
+        return "ok" if hmac.compare_digest(got, want) else "changed"
+    except (OSError, ValueError):
+        return "changed"
+    finally:
+        os.close(fd)
+
+
+def _tunnel_key_present():
+    try:
+        st = os.lstat(TUNNEL_ETC + "/secret")
+        return stat.S_ISREG(st.st_mode) and st.st_uid == ROOT_UID and st.st_size > 0
+    except OSError:
+        return False
+
+
+def _tunnel_write_unit():
+    """(Re)write the unit if it differs from the pin table's version. Returns True when it changed."""
+    text = tunnel_unit_text()
+    try:
+        with open(TUNNEL_UNIT, encoding="utf-8") as f:
+            if f.read() == text:
+                return False
+    except OSError:
+        pass
+    with open(TUNNEL_UNIT + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(TUNNEL_UNIT + ".tmp", 0o644)
+    os.replace(TUNNEL_UNIT + ".tmp", TUNNEL_UNIT)
+    run(["systemctl", "daemon-reload"])
+    return True
+
+
+def tunnel_install(version):
+    """Copy the program the dashboard downloaded and checked into root's own folder - after checking it again."""
+    import hmac
+    if not isinstance(version, str) or version != TUNNEL_AGENT["version"]:
+        return {"ok": False, "code": "bad_version", "msg": "not the pinned version"}
+    want = _tunnel_pin_sha()
+    if not want:
+        return {"ok": False, "code": "no_platform", "msg": "playit.gg has no program for this computer type"}
+    try:
+        dash_uid = pwd.getpwnam("beammp-dash").pw_uid
+    except KeyError:
+        return {"ok": False, "code": "error", "msg": "user beammp-dash missing"}
+    if not data_dir_ok(dash_uid):
+        return {"ok": False, "code": "error", "msg": "the dashboard's data folder isn't safe"}
+    limit = TUNNEL_AGENT["max_bytes"]
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    dfd = tfd = sfd = None
+    tmp = None
+    try:
+        # folder by folder, never following a link: the dashboard user could make "tunnel" a link
+        try:
+            dfd = os.open(DATA_DIR, flags_dir)
+            tfd = os.open("tunnel", flags_dir, dir_fd=dfd)
+            sfd = os.open("playit-%s.ok" % version, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=tfd)
+        except OSError:
+            return {"ok": False, "code": "not_file", "msg": "not a regular file"}
+        tst, sst = os.fstat(tfd), os.fstat(sfd)
+        if tst.st_uid != dash_uid:
+            return {"ok": False, "code": "not_file", "msg": "the tunnel folder has the wrong owner"}
+        if not stat.S_ISREG(sst.st_mode) or sst.st_uid != dash_uid or sst.st_nlink != 1:
+            return {"ok": False, "code": "not_file", "msg": "not a regular file"}
+        if sst.st_size > limit:
+            return {"ok": False, "code": "too_big", "msg": "the file is too big"}
+        os.makedirs(TUNNEL_LIB, mode=0o755, exist_ok=True)
+        lst = os.lstat(TUNNEL_LIB)
+        if not stat.S_ISDIR(lst.st_mode) or lst.st_uid != ROOT_UID:
+            return {"ok": False, "code": "error", "msg": "the program folder is not root's"}
+        os.chmod(TUNNEL_LIB, 0o755)
+        cfd, tmp = tempfile.mkstemp(dir=TUNNEL_LIB, prefix=".playit-")
+        try:
+            os.fchmod(cfd, 0o600)
+            total = 0
+            while True:
+                b = os.read(sfd, 1024 * 1024)
+                if not b:
+                    break
+                total += len(b)
+                if total > limit:
+                    raise ValueError("too big")
+                os.write(cfd, b)
+            got = _sha256_fd(cfd, limit)          # the copy, not the dashboard's file
+            if not hmac.compare_digest(got, want):
+                return {"ok": False, "code": "hash", "msg": "the file isn't the pinned one"}
+            os.fchmod(cfd, 0o755)
+        finally:
+            os.close(cfd)
+        os.replace(tmp, tunnel_bin(version))
+        tmp = None
+        for n in os.listdir(TUNNEL_LIB):           # older versions and left-over copies
+            if (n.startswith("playit-") or n.startswith(".playit-")) and n != "playit-" + version:
+                try:
+                    os.remove(os.path.join(TUNNEL_LIB, n))
+                except OSError:
+                    pass
+        try:
+            pwd.getpwnam(TUNNEL_USER)
+        except KeyError:
+            r = run(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent",
+                     "--shell", "/usr/sbin/nologin", TUNNEL_USER])
+            if r.returncode != 0:
+                return {"ok": False, "code": "error", "msg": "couldn't make the tunnel's own user"}
+        _tunnel_write_unit()                       # written, not enabled or started
+        return {"ok": True, "msg": "installed"}
+    except ValueError:
+        return {"ok": False, "code": "too_big", "msg": "the file is too big"}
+    except OSError as e:
+        return {"ok": False, "code": "error", "msg": "install failed: %s" % e.__class__.__name__}
+    finally:
+        for fd in (sfd, tfd, dfd):
+            if fd is not None:
+                os.close(fd)
+        if tmp and os.path.lexists(tmp):
+            os.remove(tmp)
+
+
+def tunnel_key(value):
+    """Save (or with "" delete) the agent's secret key. Root only; the answer never contains it."""
+    path = TUNNEL_ETC + "/secret"
+    if value == "":
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return {"ok": False, "msg": "could not delete"}
+        return {"ok": True}
+    if not isinstance(value, str) or not TUNNEL_KEY_RE.fullmatch(value):
+        return {"ok": False, "code": "bad_key", "msg": "invalid key"}
+    try:
+        os.makedirs(TUNNEL_ETC, mode=0o700, exist_ok=True)
+        st = os.lstat(TUNNEL_ETC)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != ROOT_UID:
+            return {"ok": False, "msg": "could not save"}
+        os.chmod(TUNNEL_ETC, 0o700)
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(value + "\n")
+        os.replace(path + ".tmp", path)
+    except OSError:
+        try:
+            os.remove(path + ".tmp")
+        except OSError:
+            pass
+        return {"ok": False, "msg": "could not save"}
+    return {"ok": True}
+
+
+def tunnel_ports_ok(ports):
+    """Whole numbers 1024-65535, at most 64, each the port of one of our servers, never the dashboard's port
+    and never one another program waits on."""
+    if not isinstance(ports, list) or not ports or len(ports) > 64:
+        return None
+    if any(isinstance(p, bool) or not isinstance(p, int) or not 1024 <= p <= 65535 for p in ports):
+        return None
+    ports = sorted(set(ports))
+    games, dash = game_ports(), dashboard_ports()
+    if any(p in dash or p not in games or used_by_others(p) for p in ports):
+        return None
+    return ports
+
+
+def tunnel_start(ports):
+    ports = tunnel_ports_ok(ports)
+    if not ports:
+        return {"ok": False, "code": "bad_ports", "msg": "bad ports"}
+    state = _tunnel_installed_ok()
+    if state != "ok":
+        return {"ok": False, "code": "changed" if state == "changed" else "not_installed",
+                "msg": "the program file was changed" if state == "changed" else "the program isn't installed"}
+    if not _tunnel_key_present():
+        return {"ok": False, "code": "no_key", "msg": "no key"}
+    try:
+        uid = pwd.getpwnam(TUNNEL_USER).pw_uid     # the rule matches the agent's user by number
+    except KeyError:
+        return {"ok": False, "code": "not_installed", "msg": "the tunnel's user is missing"}
+    if not isinstance(uid, int) or uid <= 0:
+        return {"ok": False, "code": "error", "msg": "the tunnel's user is wrong"}
+    try:
+        _tunnel_write_unit()                       # an EasyServer update may have changed the pin's arguments
+    except OSError:
+        return {"ok": False, "code": "error", "msg": "couldn't write the unit"}
+    # the fence first; without it the agent never starts
+    if not shutil.which("nft"):
+        systemctl("stop", TUNNEL_UNIT_NAME)        # (nothing could fence one still running from before either)
+        return {"ok": False, "code": "no_nft", "msg": TUNNEL_NO_NFT}
+    r = run(["nft", "-f", "-"], input=tunnel_nft_text(ports, uid))
+    if r.returncode != 0:
+        if run(["nft", "list", "table", "inet", TUNNEL_TABLE]).returncode != 0:
+            systemctl("stop", TUNNEL_UNIT_NAME)    # one still running from before has no fence now: stop it
+        return {"ok": False, "code": "no_nft", "msg": TUNNEL_NO_NFT}
+    run(["systemctl", "reset-failed", TUNNEL_UNIT_NAME])
+    res = systemctl("start", TUNNEL_UNIT_NAME)
+    if not res["ok"]:
+        return {"ok": False, "code": "error", "msg": res["msg"]}
+    return {"ok": True, "msg": "started"}
+
+
+def tunnel_stop():
+    res = systemctl("stop", TUNNEL_UNIT_NAME)
+    if shutil.which("nft"):
+        run(["nft", "delete", "table", "inet", TUNNEL_TABLE])
+    return {"ok": True, "msg": "stopped" if res["ok"] else "not running"}
+
+
+def tunnel_status():
+    """Only facts, never journal text or the key."""
+    nft = False
+    if shutil.which("nft"):
+        nft = run(["nft", "list", "table", "inet", TUNNEL_TABLE]).returncode == 0
+    return {"ok": True, "installed": TUNNEL_AGENT["version"] if os.path.isfile(tunnel_bin()) else "",
+            "key": _tunnel_key_present(), "nft": nft}
+
+
+def tunnel_remove():
+    run(["systemctl", "disable", "--now", TUNNEL_UNIT_NAME], timeout=90)
+    if shutil.which("nft"):
+        run(["nft", "delete", "table", "inet", TUNNEL_TABLE])
+    for p in (TUNNEL_UNIT, TUNNEL_UNIT + ".tmp"):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    for d in (TUNNEL_LIB, TUNNEL_ETC, TUNNEL_STATE):
+        shutil.rmtree(d, ignore_errors=True)
+    try:
+        pwd.getpwnam(TUNNEL_USER)
+        run(["userdel", TUNNEL_USER])
+    except KeyError:
+        pass
+    run(["systemctl", "daemon-reload"])
+    return {"ok": True, "msg": "removed"}
+
+
 def handle(req):
     a = req.get("action")
+    # tunnel: each reads only the field named here (version, value, ports)
+    if a == "tunnel-install":
+        return tunnel_install(req.get("version"))
+    if a == "tunnel-key":
+        return tunnel_key(req.get("value"))
+    if a == "tunnel-start":
+        return tunnel_start(req.get("ports"))
+    if a == "tunnel-stop":
+        return tunnel_stop()
+    if a == "tunnel-status":
+        return tunnel_status()
+    if a == "tunnel-remove":
+        return tunnel_remove()
     if a == "flood-protect":
         return flood_protect(req.get("state"), req.get("ports") or [])
     if a == "flood-status":

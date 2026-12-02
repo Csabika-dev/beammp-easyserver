@@ -95,6 +95,16 @@ function Stop-OwnServer($dir) {
     } | Stop-Process -Force
 }
 
+# "Join without port forwarding": the playit.gg program the dashboard started (EasyServer\data\tunnel\playit-<version>.exe).
+# Matched by its exact folder and name, never by process name alone, so another copy of playit on this PC is left alone.
+function Stop-Tunnel($dir) {
+    $tdir = [IO.Path]::GetFullPath((Join-Path $dir 'EasyServer\data\tunnel')).TrimEnd('\')
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'playit-%'" -ErrorAction SilentlyContinue | Where-Object {
+        $p = $_.ExecutablePath
+        $p -and ((Split-Path -Parent $p) -ieq $tdir) -and ((Split-Path -Leaf $p) -match '^playit-[0-9.]+\.exe$')
+    } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 function Download-Server($dir) {
     Step 'Downloading the latest BeamMP server'
     $tmp = Join-Path $env:TEMP 'BeamMP-Server.exe.download'
@@ -883,6 +893,9 @@ if ($Uninstall) {
     Step 'Removing BeamMP EasyServer'
     Stop-OwnServer $dir
     Stop-Dashboard
+    Stop-Tunnel $dir
+    # the playit.gg program and the key file it was started with go even when the server folder stays
+    Remove-EsTree (Join-Path $dir 'EasyServer\data\tunnel')
     Unregister-ScheduledTask -TaskName $DashTask -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $GuardTask -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Firewall; Ok 'Firewall rules removed'

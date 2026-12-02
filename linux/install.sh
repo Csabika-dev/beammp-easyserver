@@ -1051,7 +1051,7 @@ PYEOF
            echo "Public address: $(curl -fsS --max-time 5 https://api.ipify.org || echo unknown)";;
   uninstall) need_root "$@"
            systemctl disable --now "$SVC" 2>/dev/null || true
-           systemctl disable --now beammp-mods beammp-dashboard beammp-mods-apply.path beammp-control.path 2>/dev/null || true
+           systemctl disable --now beammp-mods beammp-dashboard beammp-mods-apply.path beammp-control.path beammp-tunnel 2>/dev/null || true
            for d in "$DIR"/servers/*/; do      # extra servers made in the dashboard
              [[ -d "$d" ]] || continue; id=$(basename "$d")
              systemctl disable --now "beammp-server@$id" "beammp-mods-apply@$id.path" 2>/dev/null || true
@@ -1060,6 +1060,11 @@ PYEOF
            python3 /usr/local/lib/beammp-easyserver/control.py --shape >/dev/null 2>&1 || true   # removes the upload limits
            nft delete table inet beammp_easyserver 2>/dev/null || true                           # flood protection rules
            nft delete table inet beammp_easyserver_guard 2>/dev/null || true                     # BeamMP-only guard rules
+           nft delete table inet beammp_easyserver_tunnel 2>/dev/null || true                    # what the tunnel program may reach
+           # "Join without port forwarding": the playit.gg program, its key, its own state and its system user
+           rm -rf /etc/systemd/system/beammp-tunnel.service /usr/local/lib/beammp-easyserver-tunnel \
+                  /etc/beammp-easyserver/tunnel /var/lib/beammp-tunnel
+           userdel beammp-tunnel 2>/dev/null || true
            rm -f "/etc/systemd/system/$SVC.service" /etc/systemd/system/beammp-mods.service \
                  /etc/systemd/system/beammp-dashboard.service /etc/systemd/system/beammp-control.service \
                  /etc/systemd/system/beammp-control.path \

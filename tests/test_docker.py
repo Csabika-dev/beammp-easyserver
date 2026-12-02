@@ -1853,7 +1853,10 @@ class Ui(unittest.TestCase):
         call site fails this test until someone checks it is hidden (or silent) in the Docker version and adds
         it here."""
         known = {
-            "health.jsx": {"/api/upnp"},                                    # PortForward, replaced by PanelPorts
+            "health.jsx": {"/api/upnp",                                     # PortForward, replaced by PanelPorts
+                           # Tunnel: in Docker it never asks (a "Not available here" card instead)
+                           "/api/tunnel", "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key",
+                           "/api/tunnel/address", "/api/tunnel/test", "/api/tunnel/remove"},
             "legacy.js": {"/api/upnp", "/api/power/sleep"},                 # invite (skipped in Docker), Sleep PC
             "pages.jsx": {"/api/servers/create", "/api/servers/delete", "/api/servers/limits", "/api/updates/easyinstall"},
             "pi.jsx": {"/api/pi", "/api/machines"},

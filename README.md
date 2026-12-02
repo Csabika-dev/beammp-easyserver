@@ -24,7 +24,7 @@ No config files and no command line needed. The installer downloads the newest o
 - **📱 Dashboard on your PC or phone** - start / stop / restart, switch the map in one click, see who's online.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click or automatic updates, warnings for mods that may be broken.
 - **🚙 Ready-made mod packs** - ten lists of cars and car add-ons and five lists of maps from the official BeamNG repository: tick the mods you want and your server downloads them from beamng.com, virus-checked. Save your own mix as a mod pack and switch back in one click.
-- **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click.
+- **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click. Router can't forward ports (CGNAT)? Switch on **Join without port forwarding**, a tunnel through playit.gg (off by default; needs their paid plan).
 - **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands.
 - **🎮 Games and extras for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; results cards for Discord and a stream overlay for OBS. Plus `/tp`, `/repair`, map votes, events, map rotation, playtime stats and records.
 - **🏆 Tournaments** - players sign up with `/champ join`, it runs for the number of rounds you set, and the winner gets a badge. Races, demolition derby and king of the hill can give points.
@@ -76,7 +76,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, **mod updates** (by hand, while nobody plays, or always), **"may be broken" warnings**, share codes and .zip modpacks |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
 | **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
-| **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker and **automatic port forwarding (UPnP)** |
+| **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker, **automatic port forwarding (UPnP)** and **Join without port forwarding** (a tunnel through playit.gg, off by default) |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
 | **Notifications** | Crashes, updates, blocked mods, failed logins, joins, health problems ... sent to Discord, email, phone, Telegram or any webhook if you like |
@@ -245,6 +245,20 @@ The game port must be the same number inside and outside the container (BeamMP t
 
 Using a folder (bind mount, `./data:/home/container`) instead of the named volume: give it to the container's user first with `sudo chown -R 1000:1000 ./data`, or the container says the folder isn't writable and stops.
 
+#### Docker: Join without port forwarding
+
+The dashboard can't run the tunnel inside Docker, but you can run [playit.gg](https://playit.gg)'s own container next to it. The game traffic then goes through playit.gg, a separate company, and BeamMP needs **playit Premium, a paid plan** (see their website for the price) - read [Join without port forwarding](#join-without-port-forwarding) first, including the privacy note and what we can't promise.
+
+1. Put [`docker/docker-compose.playit.yml`](docker/docker-compose.playit.yml) next to your `docker-compose.yml`. EasyServer's own compose file doesn't change, and nothing of playit.gg runs unless you name this second file.
+2. On playit.gg, add an agent for a server without a screen and copy its secret key. Put it, alone on one line, in a file named `playit-secret` in the same folder. Never commit or share it.
+3. Run `docker compose -f docker-compose.yml -f docker-compose.playit.yml up -d` (and use the same two `-f` every time from now on).
+4. On playit.gg, make a **TCP+UDP** tunnel to local address `127.0.0.1`, local port `30814` (the game port - never the dashboard's port 30815).
+5. Give friends the address playit.gg shows. The invite, the status page and the Network check in the dashboard keep showing the Docker host's address: the container's dashboard can't see the tunnel.
+
+The file uses one fixed version of playit.gg's image (`ghcr.io/playit-cloud/playit-agent:2.0.2`, the same version the dashboard uses), never a moving tag. It shares the network of the `beammp` service (`network_mode: "service:beammp"`), which is how it reaches `127.0.0.1:30814`. To stop: `docker compose -f docker-compose.yml -f docker-compose.playit.yml down`, then go back to plain `docker compose up -d`.
+
+Hosting panels (Pterodactyl): not available.
+
 #### Pterodactyl
 
 1. **Admin → Nests → Import Egg** and pick [`docker/pterodactyl/egg-beammp-easyserver.json`](docker/pterodactyl/egg-beammp-easyserver.json).
@@ -262,7 +276,7 @@ The BeamMP server itself is updated on the dashboard's **Updates** page. To stay
 
 #### Not in the Docker version
 
-Extra servers (run another container instead), UPnP, the firewall and flood protection, the BeamMP-only guard, sleep and wake, other computers and Raspberry Pi, DuckDNS, "Hide my IP", CPU/RAM limits and EasyServer updating itself. Your host or panel does ports and limits.
+Extra servers (run another container instead), UPnP, the firewall and flood protection, the BeamMP-only guard, sleep and wake, other computers and Raspberry Pi, DuckDNS, "Hide my IP", "Join without port forwarding" ([playit.gg's own container](#docker-join-without-port-forwarding) works next to it), CPU/RAM limits and EasyServer updating itself. Your host or panel does ports and limits.
 
 #### Logging in, and what to know about safety
 
@@ -319,7 +333,47 @@ If your router has UPnP switched off or doesn't support it, do it by hand:
 4. If the server is public (Config → Private off) it shows up in the BeamMP server list within a minute or two. Private servers: friends use **Direct connect** with your public address (Health page shows it).
 5. Your public address changes from time to time? Set up a free fixed name: **Settings → Fixed address (DuckDNS)**. Friends then connect to `yourname.duckdns.org`.
 
+Port forwarding impossible (the Health page says CGNAT or "two routers in a row")? See [Join without port forwarding](#join-without-port-forwarding) below.
+
 Worried about your home IP or DDoS? Use **Settings → Hide your IP** and read [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md).
+</details>
+
+<details>
+<summary id="join-without-port-forwarding"><b>Join without port forwarding (tunnel through playit.gg)</b></summary>
+
+Some connections can't forward ports at all: the internet provider shares one address between many homes (CGNAT), or another router sits in front of yours. The Health page tells you when that's the case. A tunnel then gives your server an internet address of its own. Friends join it like any other address and install nothing.
+
+**Off by default.** Nothing is downloaded, started or saved until you switch it on. Only the owner can switch it on; admins can see it, other roles can't.
+
+**Who runs it:** [playit.gg](https://playit.gg), a company that isn't part of EasyServer. Their program (open source, [github.com/playit-cloud/playit-agent](https://github.com/playit-cloud/playit-agent)) runs on your computer and keeps a connection open to their servers. BeamMP needs TCP **and** UDP, and playit.gg only offers that with **playit Premium, a paid plan** - see their website for the price. You pay playit.gg, not EasyServer; EasyServer gets no money from it.
+
+**Privacy:** EasyServer doesn't run any tunnel or relay, and your game traffic never goes through the EasyServer project. If you turn on Join without port forwarding, the game traffic goes through playit.gg, a separate company: they see your players' IP addresses and when they connect, and could read what is sent. Your playit.gg password is only ever typed on playit.gg. The agent's secret key is stored encrypted on your computer and is never exported or backed up. (Where exactly: see [Your keys are encrypted](#-your-keys-are-encrypted).)
+
+How to set it up (**Health → Join without port forwarding**):
+1. Read the text, tick the box and press **Turn on and download**. The dashboard downloads one fixed version of playit.gg's program from GitHub and checks that the file is exactly the one EasyServer was tested with - before every start, too.
+2. On [playit.gg](https://playit.gg): log in or make an account, get playit Premium, and add an agent for a server without a screen. It shows a **secret key**: paste it into the card and press **Save key**. Never type your playit.gg password into the dashboard.
+3. On playit.gg, add a tunnel to that agent for each server: type **TCP+UDP** (or BeamMP), 1 port, local address `127.0.0.1`, local port = that server's game port (30814 for the first one; the card shows each one). **Never make a tunnel to the dashboard's port (30815) or to anything else on this computer.**
+4. Paste the address playit.gg shows (like `name.gl.at.ply.gg:12345`) into the card, press **Save addresses**, then **Test now**.
+
+From then on the dashboard runs the program while a server with a tunnel address runs (and 5 minutes after it stops). The tunnel address is what **Copy invite**, the public status page, Discord and the Network check give your friends. Servers without a tunnel address keep using your home address and port forwarding as before. Make tunneled servers **private** (Config → Private server): the public BeamMP list keeps showing your home address (see below). Once friends join through the tunnel, you can remove the port forward for that server from your router.
+
+**Turn off** stops the program and keeps the key and the addresses; **Remove the playit.gg program** deletes the program and the key from this computer. Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them. An export or backup never contains the key: on another computer, switch it on and paste the key again.
+
+**What we can't promise:**
+1. playit.gg's prices, free plan and terms are theirs and can change. A tunnel that works today can stop if they change their plans or stop supporting older versions of their program. Then only an EasyServer update with a newer version of the program helps.
+2. UDP can't be tested from the dashboard. Only a real join proves it works.
+3. With the server **public**, the BeamMP server list keeps showing your **home** address: the BeamMP server reports its own internet address and can't be told another one. Players who click it in the list can't reach a server without port forwarding, and your home IP stays visible. The tunnel address goes into invites, the status page and Discord, but not into the list.
+4. Through the tunnel every player arrives from the same local address, so "players per address" and the BeamMP-only guard can't tell players apart. Bans by name still work.
+5. A little more lag: one detour, usually 10-40 ms.
+6. On Windows the program runs with your own account's rights, like any program you install. It could read your files and the keys the dashboard saved (the Discord bot token, AuthKeys, the email password and the rest).
+7. Whoever controls your playit.gg account (you, someone who stole that login, or playit.gg itself) decides where the program connects on your side. On Linux and the Mac it runs in a locked-down account that can't read your server or dashboard files and can only reach your game ports on this computer. On Windows only the dashboard itself is protected: a tunnel made on playit.gg could reach other programs on the PC and devices on your home network (like the router's settings page). Keep your playit.gg account safe.
+8. Not tested yet: whether BeamMP tells players apart correctly when they all arrive from one address. playit.gg's own BeamMP guide says normal play works; try it with two friends driving at the same time.
+
+On a Mac, the Mac itself still opens the game port on your router if you picked "Do it for me" in the installer. To keep your home address closed, run the Mac installer again and don't let it open the port.
+
+Docker: the dashboard can't run the tunnel, but you can run playit.gg's own container next to it - see [Docker: Join without port forwarding](#docker-join-without-port-forwarding). Not available on hosting panels (Pterodactyl).
+
+**Only a few friends?** A free mesh VPN (Tailscale, ZeroTier and the like) also works without port forwarding: each friend installs the VPN app and joins your network, then connects to your server's VPN address. It costs nothing, but it never works from the public server list. See [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md#only-a-few-friends-a-free-mesh-vpn-also-works).
 </details>
 
 <details>
@@ -773,6 +827,7 @@ Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, yo
 - **Linux:** AES-256 encrypted (`/var/lib/beammp-easyserver/secrets.enc`). The unlock key is a separate root-only file in `/etc/beammp-easyserver`.
 - When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up.
 - The server and the mod page run as a separate, unprivileged `beammp` user on Linux, which can't read the keys.
+- The **playit.gg secret key** (Join without port forwarding) is never exported, backed up or shown again. Windows: encrypted with DPAPI like the other keys; while the tunnel runs, playit.gg's program reads a copy in the dashboard's data folder, which is deleted when it stops. Linux and Mac: a root-only file in `/etc/beammp-easyserver/tunnel`, which only the locked-down tunnel account gets when it starts.
 - Except in the Docker version: see [Docker and Pterodactyl](#docker-and-pterodactyl).
 
 So you can share or back up your server folder and `ServerConfig.toml` without leaking your keys. Change them with `sudo beammp key` / `sudo beammp virustotal` (Linux) or by running the installer again (Windows).
