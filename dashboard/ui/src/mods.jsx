@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as L from "./legacy.js";
 import { cacheGet, cachedApi, Empty, Oops, PageWait, SkelCard } from "./ui.jsx";
-import { BatchProgress, ReadyPacks } from "./modpacks.jsx";
+import { BatchProgress, ReadyPacks, warnReason } from "./modpacks.jsx";
 
 const S = () => L.state();
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
-const SAFETY = { clean: ["good", "✓ safe"], warning: ["warn", "⚠ check"], unchecked: ["", "not checked yet"] };
+const SAFETY = { clean: ["good", "✓ safe"], warning: ["warn", "⚠ check"], unchecked: ["", "not checked yet"], blocked: ["bad", "⛔ blocked"] };
 // How long a new player waits for the mods: the download size over the upload speed (or the mod download limit).
 const waitFmt = s => s < 90 ? `${Math.max(1, s)} seconds` : `${Math.round(s / 60)} minutes`;
 // What joining really took: measured by the game plugin, from "joining" to driving.
@@ -40,7 +40,7 @@ function ModAdvice({ version, onChange }) {
   const [a, setA] = useState(null), [open, setOpen] = useState(false);
   useEffect(() => { L.api("/api/mods/advice").then(setA).catch(() => setA(null)); }, [version]);
   if (!a || !a.items.length) return null;
-  const off = async name => { try { const r = await L.api("/api/mods/action", { json: { action: "toggle", name } }); L.toast(r.note || "Turned off"); onChange(); } catch (e) { L.toast(e.message); } };
+  const off = async name => { try { const r = await L.api("/api/mods/action", { json: { action: "off", name } }); L.toast(r.note || "Turned off"); onChange(); } catch (e) { L.toast(e.message); } };
   const fmt = s => s < 90 ? `${Math.max(1, s)} seconds` : `${Math.round(s / 60)} minutes`;
   return <div className="card" style={{ marginBottom: 16 }}>
     <div className="row"><b>{`💡 ${a.items.length === 1 ? "1 mod" : a.items.length + " mods"} players download but don't use`}</b><span className="spacer" /><button className="btn sm" onClick={() => setOpen(!open)}>{open ? "Hide" : "Show"}</button></div>
@@ -52,7 +52,51 @@ function ModAdvice({ version, onChange }) {
       <button className="btn sm" onClick={() => off(x.name)}>Turn off</button></div>)}
   </div>;
 }
+// A file name as text: bidi control characters left out (a hand-copied name with U+202E would show the wrong way round)
+// and the name isolated, so right-to-left letters in it don't move the badges next to it.
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;
+const FileName = ({ n }) => <bdi data-notr>{String(n).replace(BIDI, "")}</bdi>;
 const Lines = ({ items, pre = "" }) => items.map((t, i) => <span key={i}>{i > 0 && <br />}{pre + t}</span>);
+
+// "May be broken" (1.22): mods EasyServer noticed problems with, the reason for each, Turn it off / Not broken.
+// Every text is plain React text (the log line too): never HTML.
+function BrokenMods({ mods, hidden, later, onChange }) {
+  const rows = mods.filter(x => x.warn && !x.builtin && !hidden.has("warn:" + x.name));
+  const isOn = x => x.enabled || x.parked;
+  const anyOn = rows.some(isOn);
+  const [open, setOpen] = useState(null);           // null: open while a mod that is on has a warning
+  const [busy, setBusy] = useState(() => new Set());  // "Turn it off" sent and not answered yet: no second request
+  const sent = useRef(new Set());                     // the same, at once (two clicks before the page redraws)
+  if (!rows.length) return null;
+  const shown = open === null ? anyOn : open;
+  rows.sort((a, b) => (isOn(b) ? 1 : 0) - (isOn(a) ? 1 : 0) || a.name.localeCompare(b.name));
+  const mark = (name, on) => { on ? sent.current.add(name) : sent.current.delete(name); setBusy(new Set(sent.current)); };
+  const off = async name => {
+    if (sent.current.has(name)) return;
+    mark(name, true);
+    try { const r = await L.api("/api/mods/action", { json: { action: "off", name } }); L.toast(r.note || "Turned off"); onChange(); }
+    catch (e) { L.toast(e.message, 7000); }
+    mark(name, false);
+  };
+  const fine = name => later("warn:" + name, `Marked ${name} as not broken.`, "/api/mods/broken", { action: "dismiss", name });
+  return <div className="card" style={{ marginBottom: 16 }}>
+    <div className="row"><b data-place="Broken mods">{rows.length === 1 ? "⚠ 1 mod may be broken" : `⚠ ${rows.length} mods may be broken`}</b><span className="spacer" />
+      <button type="button" className="btn sm" aria-expanded={shown} onClick={() => setOpen(!shown)}>{shown ? "Hide" : "Show"}</button></div>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"EasyServer noticed problems with these mods. Turning a mod off keeps the file: you can turn it back on any time."}</p>
+    {shown && rows.map(x => { const w = x.warn, codes = Array.isArray(w.codes) ? w.codes : [];
+      return <div key={x.name} className="row small mb-row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 240px", minWidth: 0, overflowWrap: "anywhere" }}><b><FileName n={x.name.replace(/\.zip$/i, "")} /></b>{!isOn(x) && <> <span className="badge">off</span></>}
+          {codes.map(c => warnReason(c, w)).filter(Boolean).map((t, i) => <div key={i}>{t}</div>)}
+          {!isOn(x) && <div className="muted">{"It's turned off, so players don't get it."}</div>}
+          {w.line && codes.includes("log") && <details style={{ marginTop: 4 }}><summary className="small">{"Show the log line"}</summary>
+            <code data-notr style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{w.line}</code></details>}</div>
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {w.rid ? <a className="btn sm" href={`https://www.beamng.com/resources/${Number(w.rid) | 0}/`} title="Open on beamng.com" {...NEW_TAB}>Page</a> : null}
+          {isOn(x) && <button type="button" className="btn sm" disabled={busy.has(x.name)} onClick={() => off(x.name)}>{"Turn it off"}</button>}
+          <button type="button" className="btn sm" onClick={() => fine(x.name)}>{"Not broken"}</button></div>
+      </div>; })}
+  </div>;
+}
 
 // A dialog drawn by React (same look as the old ones)
 export function Modal({ children, onClose, width }) {
@@ -190,10 +234,12 @@ function Plugins() {
 }
 
 /* ---------------- one row of the mod list */
-function ModRow({ x, u, act, useMap, update }) {
+function ModRow({ x, u, act, useMap, update, warnHidden }) {
   const [b, setB] = useState(false);
-  return (<tr><td><b className={x.enabled ? "" : "muted"}>{x.name}</b>
-    {x.builtin ? <span className="badge good">EasyServer tools</span> : <span className={"badge " + SAFETY[x.safety][0]}>{SAFETY[x.safety][1]}</span>}
+  const sf = SAFETY[x.safety] || SAFETY.unchecked, wc = x.warn && !warnHidden && Array.isArray(x.warn.codes) ? x.warn.codes : [];
+  return (<tr><td style={{ overflowWrap: "anywhere" }}><b className={x.enabled ? "" : "muted"}><FileName n={x.name} /></b>
+    {x.builtin ? <span className="badge good">EasyServer tools</span> : <span className={"badge " + sf[0]}>{sf[1]}</span>}
+    {!x.builtin && wc.length > 0 && <span className="badge warn" title={warnReason(wc[0], x.warn)}>{"may be broken"}</span>}
     {x.enabled ? null : x.parked ? <span className="badge">waiting - light mode</span> : <span className="badge">off</span>}
     {x.maps.map(mp => <span key={mp} className="badge">{`map: ${mp}`}</span>)}
     {(x.needs || []).length > 0 && <span className="badge warn" title="This mod adds parts to a vehicle that isn't in the game or in your other mods, so it does nothing on its own. Add the mod that has this vehicle.">{`needs the mod for: ${x.needs.join(", ")}`}</span>}
@@ -206,6 +252,82 @@ function ModRow({ x, u, act, useMap, update }) {
       {x.builtin ? <span className="small muted">Config → In-game tools</span>
         : <>{!x.parked && <button className="btn sm" onClick={() => act("toggle", x.name)}>{x.enabled ? "Turn off" : "Turn on"}</button>}<button className="btn sm danger" onClick={() => act("delete", x.name)}>Delete</button></>}
     </div></td></tr>);
+}
+
+/* ---------------- mod updates: newer versions on beamng.com, Update / Update all, and when they go in by themselves */
+// the reasons of a mod's "may be broken" warning, each its own sentence
+const warnLines = w => ((w && w.codes) || []).map(c => warnReason(c, w)).filter(Boolean);
+const MU_MODES = [
+  ["off", "Off - only tell me", () => "You get a notification when an update is out. Press Update when it suits you."],
+  ["empty", "When nobody is playing", () => "Updates go in by themselves while the server is empty. A running server restarts for them."],
+  ["always", "Always, as soon as an update is found", n => `The server restarts with the new mod even while people play: they have to rejoin and download it. They get a chat warning a minute before the restart, and a running race, tournament round, party game or event step can finish first (at most ${n} minutes).`],
+];
+function ModUpdates({ mu, mods, busyHere, onStarted, onChange }) {
+  const [checking, setChecking] = useState(false), [starting, setStarting] = useState(false), [ask, setAsk] = useState(false);
+  const [mode, setMode] = useState(mu.mode || "off"), [saving, setSaving] = useState(false), [msg, setMsg] = useState("");
+  const okBtn = useRef(null);
+  useEffect(() => { setMode(mu.mode || "off"); }, [mu.mode]);
+  useEffect(() => { if (ask && okBtn.current) okBtn.current.focus(); }, [ask]);
+  const U = mu.mods || {}, repoN = Object.keys(U).length, byName = Object.fromEntries(mods.map(m => [m.name, m]));
+  const list = Object.entries(U).filter(([, u]) => u.update).sort((a, b) => (a[1].title || a[0]).localeCompare(b[1].title || b[0]));
+  const locked = busyHere || starting;
+  const check = async () => {
+    setChecking(true); setMsg("Asking beamng.com…");
+    try { const r = await L.api("/api/mods/updates", { json: {} }); setMsg(r.note); onChange(); } catch (e) { setMsg(e.message); }
+    setChecking(false);
+  };
+  const start = async name => {
+    setAsk(false); setStarting(true);
+    try { const r = name ? await L.api("/api/mods/update", { json: { name } }) : await L.api("/api/mods/updateall", { json: {} }); setMsg(r.note); onStarted(); }
+    catch (e) { setMsg(e.message); }
+    setStarting(false);
+  };
+  const pick = async v => {
+    const was = mode; setMode(v); setSaving(true);
+    try { const r = await L.api("/api/mods/updates", { json: { mode: v } }); setMsg(r.note); onChange(); } catch (e) { setMode(was); setMsg(e.message); }
+    setSaving(false);
+  };
+  // an install that had the daily check off before 1.22 (the old "Check every day" switch): Off alone can't turn it on
+  // (with "Off" the daily check can be turned off too: then beamng.com is only asked on Check now)
+  const daily = async on => {
+    setSaving(true);
+    try { const r = await L.api("/api/mods/updates", { json: { on } }); setMsg(r.note || ""); onChange(); } catch (e) { setMsg(e.message); }
+    setSaving(false);
+  };
+  return (<div className="card" style={{ marginBottom: 16 }} onKeyDown={e => { if (e.key === "Escape" && ask) { e.stopPropagation(); setAsk(false); } }}>
+    <div className="row"><h2 style={{ margin: 0 }}>Mod updates</h2>{list.length > 0 && <span className="badge warn">{list.length === 1 ? "1 update" : `${list.length} updates`}</span>}
+      <span className="spacer" /><button type="button" className="btn sm" disabled={checking} onClick={check}>{checking ? "Checking…" : "Check now"}</button></div>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{mu.checked ? `Last check: ${L.ago(mu.checked)}.` : "Not checked yet."}{" "}
+      {mu.on !== false ? "Once a day the dashboard asks beamng.com for newer versions of your mods from the BeamNG repository." : "The daily check is off: updates are only looked for when you press Check now."}
+      {mu.can_mode !== false && (mu.on === false ? <>{" "}<button type="button" className="linkbtn small" disabled={saving} onClick={() => daily(true)}>{"Turn on the daily check"}</button></>
+        : mode === "off" && <>{" "}<button type="button" className="linkbtn small" disabled={saving} onClick={() => daily(false)}>{"Turn off the daily check"}</button></>)}</p>
+    {list.length > 0 ? <table style={{ marginTop: 10 }}><tbody>{list.map(([n, u]) => {
+      const m = byName[n] || {}, size = u.size != null ? u.size : m.size, w = warnLines(m.warn);
+      return (<tr key={n}><td><b data-notr>{u.title || n}</b>
+        <div className="small">{`${u.have || "?"} → ${u.latest || "new version"}`}{size ? <span className="muted">{` · now ${L.fmtSize(size)}`}</span> : null}{u.enabled === false && <span className="muted">{" · turned off"}</span>}</div>
+        {w.map((t, i) => <div key={i} className="small" style={{ color: "var(--warn-ink)" }}>{"⚠ "}{t}</div>)}</td>
+        <td className="num"><div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" className="btn sm primary" disabled={locked} onClick={() => start(n)}>Update</button><a className="btn sm" href={u.page} {...NEW_TAB}>Page</a></div></td></tr>);
+    })}</tbody></table>
+      : <p className="small" style={{ margin: "10px 0 0" }}>{repoN ? (repoN === 1 ? "Your mod from the BeamNG repository is up to date." : `All ${repoN} mods from the BeamNG repository are up to date.`)
+        : mu.checked ? "None of your mods come from the BeamNG repository." : "Press Check now to look for updates."}</p>}
+    {list.length > 1 && (ask ? <div className="row small" role="group" aria-label="Update all" style={{ marginTop: 8 }}>
+      <span style={{ flex: "1 1 220px" }}>{`Download and install ${list.length} mod updates? Each one is virus-checked first.`}</span>
+      <button ref={okBtn} type="button" className="btn sm primary" disabled={locked} onClick={() => start(null)}>Update all</button>
+      <button type="button" className="btn sm" onClick={() => setAsk(false)}>Cancel</button></div>
+      : <div className="row" style={{ marginTop: 8 }}><button type="button" className="btn sm primary" disabled={locked} onClick={() => setAsk(true)}>{`Update all (${list.length})`}</button></div>)}
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"Updates come from beamng.com one at a time, and each one is virus-checked. The new versions go in together, so the server restarts once."}</p>
+    {mu.hand > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{mu.hand === 1 ? "1 mod was uploaded by hand (not from the BeamNG repository), so it can't be checked for updates."
+      : `${mu.hand} mods were uploaded by hand (not from the BeamNG repository), so they can't be checked for updates.`}</p>}
+    <fieldset style={{ border: 0, padding: 0, margin: "12px 0 0" }} disabled={saving || mu.can_mode === false}>
+      <legend className="small"><b>{"Install updates by themselves"}</b></legend>
+      {MU_MODES.map(([v, title, info]) => <label key={v} className="toggle" style={{ borderBottom: 0 }}>
+        <input type="radio" name="mu-mode" checked={mode === v} onChange={() => pick(v)} />
+        <span><b>{title}</b><small>{info(mu.wait_max || 15)}</small></span></label>)}
+    </fieldset>
+    {mu.can_mode === false && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Only an account with access to every server can change this."}</p>}
+    {msg && <p className="small" aria-live="polite" style={{ margin: "8px 0 0" }}>{msg}</p>}
+  </div>);
 }
 
 /* ---------------- your mod packs (saved mod sets), share code and .zip */
@@ -292,7 +414,7 @@ export function Mods({ reload }) {
   const [tick, setTick] = useState(0), [err, setErr] = useState("");
   const [data, setData] = useState(() => cacheGet("/api/mods") && cacheGet("/api/mods/updates") ? { d: cacheGet("/api/mods"), mu: cacheGet("/api/mods/updates") } : null);
   const [sort, setSort] = useState(() => L.store.get("es-modsort", "name"));
-  const [scan, setScan] = useState(false), [updBusy, setUpdBusy] = useState(false);
+  const [scan, setScan] = useState(false);
   const [gone, setGone] = useState(() => new Set());   // deleted, waiting for the Undo time to pass
   const [batch, setBatch] = useState(null), [focusBatch, setFocusBatch] = useState(0), [packInfo, setPackInfo] = useState(null);
   const nameRef = useRef(null);
@@ -305,6 +427,8 @@ export function Mods({ reload }) {
       .then(([d, mu]) => { if (live) { setData({ d, mu }); setErr(""); } }, e => { if (live && e.message !== "Please log in") setErr(e.message); });
     return () => { live = false; };
   }, [reload, tick]);
+  // the count next to "Mods" in the menu
+  useEffect(() => { if (data && L.bridge.setModUpd) L.bridge.setModUpd(Object.values(data.mu.mods || {}).filter(u => u.update).length); }, [data]);
   if (!data) return <PageWait err={err} retry={async () => again()} />;
   const { d, mu } = data, U = mu.mods || {}, nUpd = Object.values(U).filter(u => u.update).length, ST = d.storage || {}, SETS = (d.sets || []).filter(x => !gone.has("set:" + x.name));
   const roomLeft = ST.free == null ? null : Math.max(0, ST.free - (ST.spare || 0));
@@ -325,21 +449,10 @@ export function Mods({ reload }) {
   const useMap = async map => {
     try { const r = await L.api("/api/config/save", { json: { fields: [{ section: "General", key: "Map", value: map }] } }); L.toast("Map set to " + map + ". " + r.note); } catch (e) { L.toast(e.message); }
   };
+  // one mod's Update in the list: a batch of one, with the same progress panel as the "Mod updates" card
   const update = async name => {
-    L.toast("Downloading and checking " + name + "…", 60000);
-    try { const r = await L.api("/api/mods/update", { json: { name } }); L.toast(r.note, 7000); again(); return true; }
-    catch (e) { L.toast(e.data && e.data.blocked ? "The update failed the virus check - the old version stays." : e.message, 9000); return false; }
-  };
-  const updateAll = async n => {
-    if (!confirm(`Download and install ${n} mod updates? Each one is virus-checked first.`)) return;
-    setUpdBusy(true); L.toast("Downloading and checking the updates…", 120000);
-    try { const r = await L.api("/api/mods/updateall", { json: {} }); L.toast(r.note, 9000); } catch (e) { L.toast(e.message, 9000); }
-    setUpdBusy(false); again();
-  };
-  const checkUpdates = async () => {
-    setUpdBusy(true); L.toast("Asking beamng.com…", 15000);
-    try { const r = await L.api("/api/mods/updates", { json: {} }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
-    setUpdBusy(false);
+    try { const r = await L.api("/api/mods/update", { json: { name } }); L.toast(r.note, 7000); started(); return true; }
+    catch (e) { L.toast(e.message, 9000); return false; }
   };
   const rescan = async all => {
     if (all && !confirm("Check every mod again? Big mod folders can take a few minutes.")) return;
@@ -365,6 +478,8 @@ export function Mods({ reload }) {
     <Uploads roomLeft={roomLeft} onDone={again} />
     {anyOn && <div className="row" style={{ marginTop: 8 }}><button type="button" className="linkbtn small mp-jump" onClick={savePack}>{"Save the mods that are on as a mod pack"}</button></div>}
     <p className="small muted" style={{ margin: "10px 0 16px" }}>{`🛡 Active checks: ${d.checks.join(" + ")}. ${d.auto_apply ? "The server restarts by itself ~15 s after a change." : "Restart the server after changes."}`}</p>
+    <ModUpdates mu={mu} mods={d.mods} busyHere={!!batch && !batch.finished} onStarted={started} onChange={again} />
+    <BrokenMods mods={d.mods} hidden={gone} later={later} onChange={again} />
     <ModAdvice version={d} onChange={again} />
     <BatchProgress tick={tick} focusReq={focusBatch} onChange={setBatch} onFinished={again} sets={SETS} canAdd={packInfo ? packInfo.can_add : true} autoApply={packInfo ? packInfo.auto_apply : !!d.auto_apply} />
     <div className="card" style={{ marginBottom: 16 }}>
@@ -386,7 +501,7 @@ export function Mods({ reload }) {
     <div className="row" style={{ marginBottom: 6 }}><span className="spacer" /><label className="small muted" htmlFor="modsort">Sort</label>
       <select id="modsort" style={{ width: "auto" }} value={sort} onChange={e => { setSort(e.target.value); L.store.set("es-modsort", e.target.value); }}><option value="name">By name</option><option value="size">Biggest first</option></select></div>
     {mods.length ? <div className="card tight"><table><thead><tr><th>Mod</th><th className="num">Size</th><th></th></tr></thead><tbody>
-      {mods.map(x => <ModRow key={x.name} x={x} u={U[x.name]} act={act} useMap={useMap} update={update} />)}
+      {mods.map(x => <ModRow key={x.name} x={x} u={U[x.name]} act={act} useMap={useMap} update={update} warnHidden={gone.has("warn:" + x.name)} />)}
     </tbody></table></div>
       : <div className="card"><Empty title="No mods yet" actions={<><button className="btn primary" onClick={() => L.modBrowser()}>Browse mods</button>
           <button className="btn" onClick={() => document.getElementById("mod_files")?.click()}>Upload a .zip</button></>}>
@@ -394,13 +509,7 @@ export function Mods({ reload }) {
     <Plugins key={"p" + reload + ":" + tick} />
     <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
       <button className="btn sm" disabled={scan} title="Checks only mods that are new or changed since their last check" onClick={() => rescan(false)}>Check new mods</button>
-      <button className="btn sm ghost" disabled={scan} title="Checks every mod again, e.g. after your antivirus got new virus definitions" onClick={() => rescan(true)}>Check all again</button>
-      <button className="btn sm" disabled={updBusy} onClick={checkUpdates}>Check for updates</button>
-      {nUpd > 1 && <button className="btn sm primary" disabled={updBusy} onClick={() => updateAll(nUpd)}>{`Update all (${nUpd})`}</button>}
-      <label className="toggle" style={{ margin: "0 0 0 8px" }}><input type="checkbox" defaultChecked={mu.on !== false} onChange={async e => { try { await L.api("/api/mods/updates", { json: { on: e.target.checked } }); L.toast("Saved"); again(); } catch (x) { L.toast(x.message); } }} />
-        <span><b>Check every day</b><small>{mu.checked ? `Mods from the BeamNG repository · last check ${L.ago(mu.checked)}` : "Mods from the BeamNG repository"}</small></span></label>
-      {mu.on !== false && <label className="toggle" style={{ margin: "0 0 0 8px" }}><input type="checkbox" defaultChecked={!!mu.auto} onChange={async e => { try { const r = await L.api("/api/mods/updates", { json: { auto: e.target.checked } }); L.toast(r.note, 7000); } catch (x) { L.toast(x.message); } }} />
-        <span><b>{"Install updates by themselves"}</b><small>{"Only while nobody is playing - a running server restarts for them"}</small></span></label>}</div>
+      <button className="btn sm ghost" disabled={scan} title="Checks every mod again, e.g. after your antivirus got new virus definitions" onClick={() => rescan(true)}>Check all again</button></div>
     {d.quarantine.length > 0 && <><h2 style={{ marginTop: 26 }}>⛔ Blocked mods (quarantine)</h2><div className="card tight"><table><tbody>{d.quarantine.map(q => <tr key={q.name}>
       <td><b>{q.name}</b><div className="small" style={{ color: "var(--crit-ink)", whiteSpace: "pre-wrap" }}>{q.why}</div></td>
       <td className="num"><button className="btn sm danger" onClick={() => act("qdelete", q.name)}>Delete</button></td></tr>)}</tbody></table></div></>}

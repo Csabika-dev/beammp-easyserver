@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.22.0 - Mod updates your way, broken-mod warnings, map packs
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Mod updates your way: The mod updater has its own card now. Choose whether updates only show up, install when nobody is playing, or always install as soon as they are found.
+Broken-mod warnings: The Mods page tells you when a mod looks broken, and why. One click turns it off.
+Map packs: Ready-made lists of maps from the official BeamNG repository, next to the car packs: race tracks, open roads, drift, off-road and stunt maps.
+Backups with everything: Exports and nightly backups now include credits, garages, challenges, events and all the other things added since 1.18.
+-->
+
+- **Mod updates card** (Mods → Mod updates): the mod updater used to be a row of small buttons at the bottom of the page. Now it has its own card near the top.
+  - It lists every mod from the BeamNG repository that has a newer version (your version → the new one, with the size), with **Update** per mod and **Update all**, a progress bar and Stop.
+  - The menu shows a count next to **Mods** when updates are waiting.
+  - One choice, **Install updates by themselves**: **Off** (only tell me), **When nobody is playing** (as before), or **Always, as soon as an update is found** (new).
+  - **Always** has a cost, and the card says so: the server restarts with the new mod, and players have to rejoin and download it. Players get a chat warning a minute before. A running race, tournament round, party game or event step can finish first (15 minutes at most).
+  - An update of a mod that is turned off goes in quietly, with no restart.
+  - Mods you uploaded by hand can't be checked, only mods from the repository.
+  - Your old setting keeps working: "install by themselves" is now "When nobody is playing".
+- **"This mod may be broken"** (Mods page): the dashboard warns when a mod looks broken and says why.
+  - The reasons: the file is damaged, beamng.com no longer offers the mod, beamng.com marks it Outdated or Unsupported, or the server log names it in errors.
+  - **Turn it off** keeps the file. **Not broken** hides the warning until something new comes up.
+  - The warning also shows as a badge in the mod list and on the ready-made pack cards, and Health turns yellow for a damaged or removed mod.
+  - These are hints, not proof, and nothing is turned off by itself. Problems inside a player's own game never reach the server, so a mod without a warning can still be broken.
+- **Map packs** (Mods → Ready-made mod packs): five lists of maps from the official BeamNG repository next to the ten car packs, with a **Cars / Maps** filter: Race tracks, Big open roads, Crash and stunt, Drift and mountain roads, and Off-road and trails (10 to 15 maps each).
+  - Maps are big (a full pack is 3.5 to 8.5 GB), so sizes are shown first.
+  - With light mode on, new maps wait on the server and players only download the map being played.
+  - As with the cars: a pack is only a list, your server downloads from beamng.com and checks each file for viruses, and we have not driven on the maps.
+- **Pack lists update between versions**: once a day the dashboard looks for newer pack lists on the EasyServer website. It is a public file and nothing about your server is in the request; the website's host (GitHub) sees your server's IP address and EasyServer version, as with any download. It is on by default; turn it off under Settings → **Get new mod pack lists**. Mods still only come from beamng.com.
+- **Backups and exports include everything now**: Export (Settings → Backup / move to another computer), the nightly backups and their Google Drive copies left out everything added since 1.18. They now include events and timed messages, credits and garages, titles and colours, championships, challenges, car classes and class lap times, sign-ups, public page settings, your mod packs and light-mode maps.
+  - Backups are bigger because of this.
+  - Keys, passwords, two-step login secrets and Discord links are still never included.
+  - Restoring or importing never changes who has access to the server. It lists accounts whose access differs so you can check them.
+  - Older export files still import as before.
+- **Download limit per server**: the limit of 120 downloads an hour from beamng.com now counts for each server on its own (300 an hour for all of them together), so one server can no longer use it up for the others.
+- **Website**: the Mod packs page lists the map packs too. The privacy page is now also in German, Spanish, Hungarian and Polish. The home page no longer scrolls sideways on a phone.
+
 ## 1.21.1 - Fixes from a testing round
 
 We ran everything from 1.19 to 1.21 through a testing round: old data opened by the new version, a simulated week with a dozen players, every page in a browser, damaged files, and the docs against the product. These are the fixes.

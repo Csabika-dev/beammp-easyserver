@@ -2,6 +2,7 @@
  "format": "easyserver-modpacks",
  "version": 1,
  "updated": "2026-12-01",
+ "rev": 1,
  "about": "Lists of mods on the official BeamNG repository (beamng.com/resources). No mod files are part of EasyServer: a server downloads the mods it wants from beamng.com. Mods belong to their authors.",
  "packs": [
   {
@@ -3385,6 +3386,501 @@
      "author": "SSRG",
      "note": "Drivable toilet, joke vehicle configuration",
      "mb": 1
+    }
+   ]
+  }
+ ],
+ "more_packs": [
+  {
+   "id": "tracks",
+   "kind": "maps",
+   "name": "Race tracks",
+   "desc": "Circuits, ovals and a hill climb for races, time trials and lap boards.",
+   "theme": "Tracks",
+   "mods": [
+    {
+     "id": 21834,
+     "title": "Motorsports Playground",
+     "author": "emery1212",
+     "note": "Large motorsports complex with many tracks and layouts",
+     "mb": 362
+    },
+    {
+     "id": 4986,
+     "title": "Pikes Peak - LIDAR Edition",
+     "author": "Ewanc",
+     "note": "Pikes Peak hill climb with clear start and finish",
+     "mb": 825
+    },
+    {
+     "id": 285,
+     "title": "Trial Mountain",
+     "author": "Ewanc",
+     "note": "Famous fictional circuit, built from scratch",
+     "mb": 47
+    },
+    {
+     "id": 3146,
+     "title": "Road Atlanta - LIDAR Edition",
+     "author": "Ewanc",
+     "note": "Real US road course from laser scans",
+     "mb": 45
+    },
+    {
+     "id": 1076,
+     "title": "Lime Rock Park",
+     "author": "Ewanc",
+     "note": "Real US road course, Lime Rock Park",
+     "mb": 35
+    },
+    {
+     "id": 10895,
+     "title": "Lakeside Park Raceway",
+     "author": "B25Mitch",
+     "note": "Australian circuit built from laser scan data",
+     "mb": 222
+    },
+    {
+     "id": 29017,
+     "title": "Lonestar Speedway, USA",
+     "author": "Track Broseff",
+     "note": "Oval racing complex in Texas",
+     "mb": 267
+    },
+    {
+     "id": 5552,
+     "title": "Toban Raceway (rFactor 2 conversion)",
+     "author": "HighDef",
+     "note": "Road course with three layouts",
+     "mb": 404
+    },
+    {
+     "id": 37579,
+     "title": "Autodromo Caldera",
+     "author": "Track Broseff",
+     "note": "1960s style circuit around a mountain lake",
+     "mb": 344
+    },
+    {
+     "id": 33497,
+     "title": "Panorama Ranch",
+     "author": "Track Broseff",
+     "note": "1960s style racing circuit",
+     "mb": 462
+    },
+    {
+     "id": 30868,
+     "title": "Midfield Raceway",
+     "author": "Dsden",
+     "note": "Circuit remade from a racing game series",
+     "mb": 102
+    },
+    {
+     "id": 26761,
+     "title": "Bridgehampton Race Circuit",
+     "author": "Anthos_Br",
+     "note": "Classic real road course, Bridgehampton",
+     "mb": 531
+    },
+    {
+     "id": 22017,
+     "title": "Hungaroring",
+     "author": "gamerkecske07",
+     "note": "Real Hungarian Grand Prix circuit",
+     "mb": 174
+    },
+    {
+     "id": 24715,
+     "title": "Bikernieki Complex",
+     "author": "Nekkit",
+     "note": "Technical racetrack in Riga, Latvia",
+     "mb": 351
+    }
+   ]
+  },
+  {
+   "id": "open-roads",
+   "kind": "maps",
+   "name": "Big open roads",
+   "desc": "Large maps with highways, countryside and towns for relaxed cruising and role-play servers.",
+   "theme": "Open roads",
+   "mods": [
+    {
+     "id": 3100,
+     "title": "American Road",
+     "author": "primo3001",
+     "note": "Huge US road map; needs 8 GB RAM",
+     "mb": 663
+    },
+    {
+     "id": 1586,
+     "title": "Roane County, Tennessee, USA",
+     "author": "bob.blunderton",
+     "note": "Huge Tennessee region with towns and US40 highway",
+     "mb": 1126
+    },
+    {
+     "id": 5846,
+     "title": "Polish Roads",
+     "author": "mcct",
+     "note": "Semi-realistic Poland with countryside roads and villages",
+     "mb": 2150
+    },
+    {
+     "id": 18662,
+     "title": "River Highway",
+     "author": "unyxium",
+     "note": "Huge 8 km map with 200 km of roads",
+     "mb": 355
+    },
+    {
+     "id": 33295,
+     "title": "Autobahn 57k",
+     "author": "Grille",
+     "note": "57 km looping German Autobahn through hills",
+     "mb": 86
+    },
+    {
+     "id": 31200,
+     "title": "Texas, USA",
+     "author": "themanhacc",
+     "note": "Texas farmland and forests for relaxed cruising",
+     "mb": 475
+    },
+    {
+     "id": 20323,
+     "title": "Somerset, UK",
+     "author": "el_ferrito",
+     "note": "English countryside lanes, rolling hills and farmland",
+     "mb": 315
+    },
+    {
+     "id": 37306,
+     "title": "Skeleton Coast",
+     "author": "Murokmakto",
+     "note": "Very large desert, several towns, very long highway",
+     "mb": 755
+    },
+    {
+     "id": 21122,
+     "title": "Rutas Argentinas",
+     "author": "marleystruli",
+     "note": "Argentinian pampas with long open roads",
+     "mb": 335
+    },
+    {
+     "id": 33614,
+     "title": "Barbent's Homerange",
+     "author": "Barbent Servo GT",
+     "note": "Large realistic region for all vehicle types",
+     "mb": 1536
+    },
+    {
+     "id": 50,
+     "title": "Desert Highway",
+     "author": "iheartmods",
+     "note": "Desert map with 75 miles of roads",
+     "mb": 404
+    },
+    {
+     "id": 32797,
+     "title": "WHSD (Saint Petersburg)",
+     "author": "Sherman_",
+     "note": "Toll highway through the city of St. Petersburg",
+     "mb": 526
+    }
+   ]
+  },
+  {
+   "id": "crash-stunt",
+   "kind": "maps",
+   "name": "Crash and stunt",
+   "desc": "Jump arenas, crash tracks, deadly drops and a derby park for servers that like to wreck cars.",
+   "theme": "Crash and stunt",
+   "mods": [
+    {
+     "id": 1362,
+     "title": "Car Jump Arena",
+     "author": "MysteryManGER",
+     "note": "Jump and crash arena",
+     "mb": 259
+    },
+    {
+     "id": 325,
+     "title": "Crash Hard Map (Final Version) (Maybe)",
+     "author": "CrashHard",
+     "note": "Jumps, races and crashes",
+     "mb": 332
+    },
+    {
+     "id": 206,
+     "title": "Leap Of Death",
+     "author": "FunkyHunk",
+     "note": "Deep pit for wrecking cars",
+     "mb": 98
+    },
+    {
+     "id": 24805,
+     "title": "Ultimate Obstacle Course",
+     "author": "Spencer Johnson",
+     "note": "Stunt obstacle course",
+     "mb": 204
+    },
+    {
+     "id": 26184,
+     "title": "Downhill Mayhem",
+     "author": "Spencer Johnson",
+     "note": "Long destructive downhill run",
+     "mb": 298
+    },
+    {
+     "id": 15994,
+     "title": "Slant Of Death: Remastered",
+     "author": "Spencer Johnson",
+     "note": "Giant destruction slope",
+     "mb": 400
+    },
+    {
+     "id": 29453,
+     "title": "Camodo's Slippery Slope of DESTRUCTION",
+     "author": "emery1212",
+     "note": "Icy downhill destruction map",
+     "mb": 413
+    },
+    {
+     "id": 28976,
+     "title": "CrashGrounds",
+     "author": "nobeam",
+     "note": "Abandoned island built for crashing",
+     "mb": 1434
+    },
+    {
+     "id": 16686,
+     "title": "HighDef's Derby Park Volume 1 (VR Friendly)",
+     "author": "HighDef",
+     "note": "Derby venue, light on weak PCs",
+     "mb": 67
+    },
+    {
+     "id": 23031,
+     "title": "Mega Ramp",
+     "author": "Spencer Johnson",
+     "note": "Giant GTA-style ramp stunt map",
+     "mb": 197
+    }
+   ]
+  },
+  {
+   "id": "drift-touge",
+   "kind": "maps",
+   "name": "Drift and mountain roads",
+   "desc": "Drift tracks, Japanese touge and twisty mountain passes for sideways fun and curvy driving.",
+   "theme": "Drift",
+   "mods": [
+    {
+     "id": 21164,
+     "title": "PJS Drift & Rally [PBR]",
+     "author": "BlackMetal",
+     "note": "Two real drift tracks plus one fantasy track",
+     "mb": 667
+    },
+    {
+     "id": 14974,
+     "title": "Happogahara",
+     "author": "UkDrifter (UK)",
+     "note": "Japanese touge, Happogahara",
+     "mb": 180
+    },
+    {
+     "id": 14731,
+     "title": "Hakone Nanamagari",
+     "author": "Brisky",
+     "note": "Tight Japanese drift map, Hakone style",
+     "mb": 178
+    },
+    {
+     "id": 22752,
+     "title": "Gunma Cycle Sports Center aka Gunsai Touge",
+     "author": "megaNRGman",
+     "note": "Gunsai touge ported from Assetto Corsa",
+     "mb": 198
+    },
+    {
+     "id": 3400,
+     "title": "Fujigoko",
+     "author": "bobby_boulgat",
+     "note": "Japan inspired mountain roads",
+     "mb": 126
+    },
+    {
+     "id": 15818,
+     "title": "Small Drift Island (Featuring Meihan)",
+     "author": "AX53",
+     "note": "Drift version of Small Island with Meihan",
+     "mb": 138
+    },
+    {
+     "id": 30608,
+     "title": "Driftoooo",
+     "author": "DeWorD",
+     "note": "Dedicated drift map",
+     "mb": 356
+    },
+    {
+     "id": 14388,
+     "title": "Drift Playground",
+     "author": "UkDrifter (UK)",
+     "note": "Drift playground track",
+     "mb": 126
+    },
+    {
+     "id": 24309,
+     "title": "Stelvio Pass",
+     "author": "matjazt",
+     "note": "Alpine Stelvio pass with hairpin bends",
+     "mb": 911
+    },
+    {
+     "id": 39918,
+     "title": "Three Passes - Swiss Alps",
+     "author": "antique-",
+     "note": "Real 122 km Swiss Alps pass loop, large",
+     "mb": 511
+    },
+    {
+     "id": 7792,
+     "title": "Mount Coot-tha",
+     "author": "B25Mitch",
+     "note": "Laser-scanned 10 km mountain road, older map",
+     "mb": 246
+    },
+    {
+     "id": 23068,
+     "title": "MBWR Alps",
+     "author": "Grille",
+     "note": "Alpine mountain roads from World Racing",
+     "mb": 243
+    },
+    {
+     "id": 207,
+     "title": "The Stairway Mountain",
+     "author": "bobby_boulgat",
+     "note": "10 km road climbing a mountain",
+     "mb": 159
+    }
+   ]
+  },
+  {
+   "id": "offroad-maps",
+   "kind": "maps",
+   "name": "Off-road and trails",
+   "desc": "Trails, rock crawling, mud, desert dunes, forest tracks and gravel or snow rally stages.",
+   "theme": "Off-road",
+   "mods": [
+    {
+     "id": 5438,
+     "title": "BeamNG Off Road Open Desert Trails 4096x4096",
+     "author": "runnertyler",
+     "note": "Open desert trails for trucks and crawlers",
+     "mb": 277
+    },
+    {
+     "id": 1748,
+     "title": "Off-Road Trials by Hendrixx",
+     "author": "HighDef",
+     "note": "One long offroad truck trials route",
+     "mb": 141
+    },
+    {
+     "id": 18058,
+     "title": "Utah Extra",
+     "author": "DrowsySam",
+     "note": "Utah overhaul with crawl courses",
+     "mb": 203
+    },
+    {
+     "id": 23780,
+     "title": "IYB Off-Road",
+     "author": "ItsYourBoi",
+     "note": "Large off-road playground",
+     "mb": 483
+    },
+    {
+     "id": 31372,
+     "title": "RLS Pepper Valley",
+     "author": "Raceless",
+     "note": "Johnson Valley style rock crawling",
+     "mb": 1331
+    },
+    {
+     "id": 28097,
+     "title": "Toxic Sand Dunes",
+     "author": "Acug",
+     "note": "Sand dunes for buggies and desert driving",
+     "mb": 989
+    },
+    {
+     "id": 44,
+     "title": "Rally Forest",
+     "author": "dpitkin",
+     "note": "Dense forest with dirt and paved rally roads",
+     "mb": 174
+    },
+    {
+     "id": 36849,
+     "title": "New England Forest Rally",
+     "author": "SPittlebug",
+     "note": "Large forest rally map with many stages",
+     "mb": 273
+    },
+    {
+     "id": 37865,
+     "title": "Cwmysgawen Rally Stage",
+     "author": "Caboose222",
+     "note": "Winding all-dirt rally stage in Wales",
+     "mb": 128
+    },
+    {
+     "id": 38731,
+     "title": "M3_Goblin_Valley (Rally)",
+     "author": "M3MotoMan",
+     "note": "Rally map in Goblin Valley",
+     "mb": 324
+    },
+    {
+     "id": 37585,
+     "title": "M3_St_Helens",
+     "author": "M3MotoMan",
+     "note": "Mount St. Helens extreme offroad climbing",
+     "mb": 306
+    },
+    {
+     "id": 34733,
+     "title": "Snowtrax",
+     "author": "Butch13 Gaming",
+     "note": "Snowy map with several tracks",
+     "mb": 474
+    },
+    {
+     "id": 38430,
+     "title": "Rydal",
+     "author": "Levis Mods",
+     "note": "Rural New South Wales offroading and exploring",
+     "mb": 1741
+    },
+    {
+     "id": 22551,
+     "title": "Crandon International",
+     "author": "nachtstiel",
+     "note": "Off-road racing course at Crandon",
+     "mb": 235
+    },
+    {
+     "id": 20416,
+     "title": "Dirty 4x4 Offroad",
+     "author": "OffTrailZ",
+     "note": "Muddy looped 4x4 trail",
+     "mb": 154
     }
    ]
   }

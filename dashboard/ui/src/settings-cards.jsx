@@ -432,7 +432,7 @@ export function Backups() {
   const fmtUp = k => k == null ? "-" : k >= 1000 ? (k / 1000).toFixed(1) + " Mbit/s" : Math.round(k) + " kbit/s";
   const restore = async b => {
     const when = L.fmtTime(b.t);
-    if (!confirm("Restore the backup from " + when + "? The server's config, allow-list, bans, moderation and messages go back to how they were then. How things are right now is saved as a backup first.")) return;
+    if (!confirm("Restore the backup from " + when + "? The server's config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.")) return;
     const mods = !!b.mods && confirm("This backup has the mods in it too. Put those mods back as well?\n\nOK = settings and mods, Cancel = only the settings.");
     setBusy(b.file); L.toast("Restoring…", 20000);
     try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
@@ -443,7 +443,7 @@ export function Backups() {
   return (<div key={v}>
     <div className="grid g2" style={{ marginTop: 16 }}>
       <div className="card"><div className="row"><h2 style={{ margin: 0 }}>Automatic backups</h2><span className="spacer" /><Pill on={bk.on}>{bk.on ? "Nightly " + bk.at : "Off"}</Pill></div>
-        <p className="small muted">{`Every night the settings of all servers (config, allow-list, bans, moderation, messages, rotation) are saved. The last ${bk.keep} are kept. ` + (owner ? "Click Restore to put one back - how things are right now is saved first, so you can undo it." : "The owner can restore one.")}</p>
+        <p className="small muted">{`Every night the settings and game records of all servers (config, allow-list, bans, moderation, messages, rotation, events, credits, lap times) are saved. The last ${bk.keep} are kept. ` + (owner ? "Click Restore to put one back - how things are right now is saved first, so you can undo it." : "The owner can restore one.")}</p>
         <Toggle id="bk_on" on={bk.on} title="Back up every night">On by default. Keys and passwords are never in a backup</Toggle>
         <Toggle id="bk_mods" on={bk.mods} title="Include the mods">Can use a lot of disk space</Toggle>
         <label className="f"><span>At</span><input type="time" id="bk_at" defaultValue={bk.at} style={{ maxWidth: 160, ...TIME }} /></label>

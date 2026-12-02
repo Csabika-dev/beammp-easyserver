@@ -17,7 +17,7 @@ export default {
     },
     modpacks: {
       title: "Mod packs - BeamMP EasyServer",
-      description: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository for your BeamMP server. Your own EasyServer downloads the mods you tick from beamng.com and virus-checks each one.",
+      description: "Ready-made lists of cars, car add-ons and maps from the official BeamNG repository for your BeamMP server. Your own EasyServer downloads the mods you tick from beamng.com and virus-checks each one.",
       ogTitle: "BeamMP EasyServer - Mod packs",
       ogDescription: "Ready-made mod packs for your BeamMP server: pick the mods you want and get one code for your dashboard.",
     },
@@ -105,7 +105,8 @@ export default {
       { title: "Mods without the worry",
         alt: "Mods page with virus check results and light mode saving 380 MB",
         text: "Drag mod zips onto the page. Each one is checked for hidden programs, disguised files and zip bombs with Microsoft Defender or ClamAV, and VirusTotal if you like, before players can download it.",
-        list: ["**Mod browser:** install from the BeamNG repository in one click, and update the same way",
+        list: ["**Mod browser:** install from the BeamNG repository in one click, and update the same way, by hand or by themselves",
+          "**Broken mods:** a warning with the reason when a mod is damaged, removed from beamng.com or named in server errors",
           "**Light mode:** players only download the map being played, so joining is faster",
           "**Modpacks:** move or share all your mods as one file"] },
       { title: "See who plays, and when",
@@ -356,7 +357,7 @@ export default {
   // and stay as they are there (English); only the words around them are translated here.
   modpacks: {
     h1: "Mod packs",
-    lead: "Ten ready-made lists of cars and car add-ons from the official BeamNG repository. Pick a pack, or tick mods from several packs and make your own code.",
+    lead: "Ready-made lists of cars, car add-ons and maps from the official BeamNG repository. Pick a pack, or tick mods from several packs and make your own code.",
     whatTitle: "What's a mod pack?",
     what: [
       "A mod pack is a list, not a download. Nothing is downloaded from this website.",
@@ -364,12 +365,22 @@ export default {
       "The mods belong to their authors. We don't host, change or sell them.",
       "We haven't driven any of these mods. They are picked by rating and how recently they were updated, so untick anything you don't want.",
       "Players download every mod that is turned on when they join. More mods mean a longer wait, so pick only what you will drive.",
+      "Maps are big, often 200 MB to 2 GB each. Turn on light mode on the dashboard's Mods page, so players only download the map being played.",
       "How to use a code: in your dashboard go to Mods → Your mod packs → Share code, and paste it under \"Got a code?\". Or open the pack right on the Mods page under Ready-made mod packs.",
     ],
     packsLabel: "The packs",
     mods: "{n} mods",
     modsAbout: "{n} mods · about {size}",
     modsAtLeast: "{n} mods · at least {size}",
+    // Map packs say their size first: maps are big.
+    maps: "{n} maps",
+    mapsAbout: "about {size} · {n} maps",
+    mapsAtLeast: "at least {size} · {n} maps",
+    kindMaps: "Maps",
+    filterLabel: "Show packs",
+    filterAll: "All",
+    filterCars: "Cars",
+    filterMaps: "Maps",
     mb: "{n} MB",
     gb: "{n} GB",
     pickedAbout: "about {size} to download",
@@ -398,7 +409,7 @@ export default {
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 1 December 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 2 December 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
@@ -435,7 +446,8 @@ export default {
           "**Backups**: the last 7 nightly backups per server, with settings, bans, allow-list and optionally stats and mods. Keys and passwords are never put in a backup.",
           "**Notes, notifications and reports** you or your players create, kept up to a fixed number of entries.",
         ] },
-        "**Connections it makes by itself.** To keep things up to date, EasyServer contacts GitHub and GitHub Pages (update checks, the plugin list and BeamMP server downloads), beamng.com (mod update checks, can be turned off), BeamMP's server list (to check that your server is listed) and an address lookup service (api.ipify.org, or ifconfig.me if that fails) to find your public address. These services see your computer's IP address and that the request comes from EasyServer. Nothing about your players is sent.",
+        "**Connections it makes by itself.** To keep things up to date, EasyServer contacts GitHub and GitHub Pages (update checks, the plugin list, the mod pack lists once a day, and BeamMP server downloads), beamng.com (mod update checks, can be turned off), BeamMP's server list (to check that your server is listed) and an address lookup service (api.ipify.org, or ifconfig.me if that fails) to find your public address. These services see your computer's IP address and that the request comes from EasyServer. Nothing about your players is sent.",
+        "**Mod pack lists.** Once a day the dashboard downloads the newest list of ready-made mod packs, a public file on this website. The request carries nothing but your IP address and the EasyServer version. Turn it off in Settings under \"Get new mod pack lists\"; then the lists only change when you update EasyServer.",
       ]],
       ["optin", "Features that send data elsewhere (only if you turn them on)", [
         "All of these are off until the server owner sets them up. Each sends data straight from your computer to that service, under that service's own terms:",

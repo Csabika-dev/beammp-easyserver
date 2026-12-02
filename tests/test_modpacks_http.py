@@ -393,8 +393,9 @@ class Packs(unittest.TestCase):
             b = self.wait(self.add([1003, 1004, 1005])[1]["batch"])
             self.assertEqual(self.states(b), [(1003, "installed"), (1004, "installed"), (1005, "stopped")])
             self.assertEqual((b["halted"], b["items"][2]["error"]),
-                             ("hour", "Not started: the limit of 2 downloads an hour was reached."))
-            msg = "That's 2 downloads from beamng.com in the last hour. The limit is 2, to be kind to the site. Try again later."
+                             ("hour", "Not started: this server's limit of 2 downloads an hour was reached."))
+            msg = ("That's 2 downloads from beamng.com for this server in the last hour. The limit is 2 an hour for each server, "
+                   "to be kind to the site. Try again later.")
             self.assertEqual(self.add([1006])[:2], (429, {"ok": False, "error": msg}))
             self.assertEqual(self.owner.call("/api/modbrowser/install", {"id": 4321})[:2], (429, {"ok": False, "error": msg}))
             self.assertEqual(f.calls, [1003, 1004])
@@ -414,7 +415,7 @@ class Packs(unittest.TestCase):
         self.assertEqual(st, 507)
         self.assertTrue(d["error"].startswith("Not enough space on this computer: only "), d)
         with mock.patch.object(D.shutil, "disk_usage", lambda p: Usage(10 ** 12, 0, spare + guess * 2)):
-            st, d, _ = self.add([1003, 1004, 1005])
+            st, d, _ = self.add([1003, 1004, 1006])     # 1.22: 1006 has no size, so the smallest is the 50 MB guess
         self.assertEqual(st, 200, d)
         self.assertIn("3 mods may need more. Adding stops by itself if space runs out.", d["note"])
         self.wait(d["batch"])
@@ -455,7 +456,7 @@ class Packs(unittest.TestCase):
         st, d, _ = self.add([1003, 1004])
         self.assertTrue(f.started.wait(5))
         st, r, _ = self.add([1005], pack="test-pack")
-        self.assertEqual((st, r["error"]), (409, "Mods are already being added on this dashboard (2 left). Wait for that to finish, or stop it."))
+        self.assertEqual((st, r["error"]), (409, "Mods are already being added on this server (2 left). Wait for that to finish, or stop it."))
         code = self.owner.call("/api/modpack/code", {"code": "ES1-eJyrVipTsjLUUcpMKVayijaMrQUAKrIE8Q"})   # ids [1]
         self.assertEqual(code[0], 409, code)
         self.assertTrue(self.owner.call("/api/mods/packs")[1]["batch"]["live"])
@@ -819,6 +820,427 @@ class Packs(unittest.TestCase):
         self.assertIn("pk_1001.zip", next(s for s in D.mod_sets(D.I()) if s["name"] == "Test Pack")["mods"])
         self.assertEqual(self.owner.call("/api/mods/sets", {"action": "apply", "name": "Nope"})[1]["error"],
                          "There's no mod pack called Nope")
+
+
+# ----------------------------------------------------------------------------- 1.22: map packs
+MAP_IDS = [3001, 3002, 3003, 3004]
+MAP_PACK = {"id": "test-maps", "kind": "maps", "name": "Test Maps", "desc": "Maps for the tests.", "theme": "Tracks",
+            "mods": [{"id": i, "title": "Map %d" % i, "author": "Maker", "mb": 1000 * (i - 3000)} for i in MAP_IDS]}
+MAP_DATA = {"format": "easyserver-modpacks", "version": 1, "updated": "2026-12-01", "rev": 1,
+            "packs": [PACK], "more_packs": [MAP_PACK]}
+
+
+def map_zip(rid, level):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("mod_info/M%d/info.json" % rid, json.dumps({"resource_id": rid, "resource_version_id": 7}))
+        z.writestr("levels/%s/info.json" % level, "{}")
+    return b.getvalue()
+
+
+def put_map(rid, folder, level):
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "pk_%d.zip" % rid), "wb") as f:
+        f.write(map_zip(rid, level))
+
+
+class MapInstall(FakeInstall):
+    """FakeInstall that puts a map zip (levels/<level>/info.json) where the mod lands. levels: rid -> level."""
+
+    def __init__(self, levels, plan=None):
+        super().__init__(plan)
+        self.levels = levels
+
+    def __call__(self, job, inst_id, rid):
+        super().__call__(job, inst_id, rid)
+        if job.get("ok") and rid in self.levels:
+            put_map(rid, D.I().DISABLED_DIR if job.get("park") else D.I().CLIENT_DIR, self.levels[rid])
+
+
+@unittest.skipUnless(HTTP, "live tests run on Linux")
+class MapPacks(unittest.TestCase):
+    """Map packs (more_packs, kind "maps"), light mode from the Add button, maps that wait for their map."""
+    clear, wait, where, add = Packs.clear, Packs.wait, Packs.where, Packs.add
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = harness.start()
+        cls.owner = harness.owner()
+        cls.dir = tempfile.mkdtemp(prefix="es-mappacks-http-")
+        path = os.path.join(cls.dir, "modpacks.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(MAP_DATA, f)
+        cls.p_file = mock.patch.object(D, "MODPACKS_FILE", path)
+        cls.p_file.start()
+        D._MODPACKS_CACHE.clear()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.p_file.stop()
+        D._MODPACKS_CACHE.clear()
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def setUp(self):
+        Packs.setUp(self)
+        self.cur = D.current_map()
+        self.assertTrue(self.cur)
+        # 3001-3003: other maps; 3004: the map being played
+        self.levels = {3001: "test_map_one", 3002: "test_map_two", 3003: "test_map_three", 3004: self.cur}
+        self.addCleanup(self.light, None)
+
+    def light(self, on):
+        D.set_server_meta("main", light_maps=on, parked_maps=None)
+
+    def fake(self, plan=None):
+        f = MapInstall(self.levels, plan)
+        p = mock.patch.object(D, "modb_install", f)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(f.release.set)
+        return f
+
+    def parked(self):
+        return list(D.I().meta.get("parked_maps") or [])
+
+    # ---------- list and detail
+    def test_list_has_kind_light_and_current_map(self):
+        st, d, _ = self.owner.call("/api/mods/packs")
+        self.assertEqual(st, 200, d)
+        self.assertEqual([(p["id"], p["kind"]) for p in d["packs"]], [("test-pack", "cars"), ("test-maps", "maps")])
+        self.assertEqual((d["light"], d["current_map"]), (False, self.cur))
+        self.light(True)
+        self.assertTrue(self.owner.call("/api/mods/packs")[1]["light"])
+
+    def test_detail_shows_parked_maps(self):
+        self.light(True)
+        put_map(3001, D.I().DISABLED_DIR, "test_map_one")
+        put_map(3002, D.I().DISABLED_DIR, "test_map_two")
+        D.parked_add(D.I(), ["pk_3001.zip"])
+        st, d, _ = self.owner.call("/api/mods/packs?pack=test-maps")
+        self.assertEqual(st, 200, d)
+        m = {x["id"]: x for x in d["mods"]}
+        self.assertEqual((m[3001]["state"], m[3001].get("parked")), ("on", True))     # parked counts as on
+        self.assertEqual((m[3002]["state"], "parked" in m[3002]), ("off", False))
+        self.assertEqual((m[3003]["state"], "parked" in m[3003]), ("", False))
+        self.assertEqual(D.repo_mod_states()[3001], {"name": "pk_3001.zip", "on": True, "parked": True})
+
+    # ---------- the batch with light mode on
+    def test_light_on_new_maps_wait_and_the_current_map_is_on(self):
+        self.light(True)
+        f = self.fake()
+        st, d, _ = self.add([3001, 3002, 3004], pack="test-maps")
+        self.assertEqual(st, 200, d)
+        self.assertFalse(d["note"].startswith("Light mode is on now"), d)         # it was on already
+        b = self.wait(d["batch"])
+        self.assertEqual(f.calls, [3001, 3002, 3004])
+        self.assertEqual([self.where(i) for i in (3001, 3002, 3004)], ["off", "off", "on"])
+        self.assertEqual(sorted(self.parked()), ["pk_3001.zip", "pk_3002.zip"])
+        self.assertEqual((b["turned_on"], b["parked"]), (1, 2))
+        self.assertEqual(self.owner.call("/api/mods/packs/batch")[1]["batch"]["parked"], 2)
+        self.assertEqual(self.refresh.call_count, 1)
+        self.assertIn("2 new maps wait for their map (light mode). Pick one on the Overview page.",
+                      D.APP.notifier.items[0]["message"])
+        self.assertIn(D.map_name("/levels/test_map_one/info.json"), D.enabled_mod_maps())   # still selectable
+
+    def test_light_on_only_parked_means_no_restart(self):
+        self.light(True)
+        self.fake()
+        st, d, _ = self.add([3001], pack="test-maps")
+        b = self.wait(d["batch"])
+        self.assertEqual((b["turned_on"], b["parked"], b["note"]), (0, 1, ""))
+        self.assertEqual(self.refresh.call_count, 0)
+        self.assertIn("1 new map waits for its map (light mode). Pick it on the Overview page.",
+                      D.APP.notifier.items[0]["message"])
+
+    def test_add_turns_light_mode_on_when_asked(self):
+        put_map(3003, D.I().CLIENT_DIR, "test_map_three")          # another map the owner had on: it waits too
+        self.fake()
+        st, d, _ = self.add([3001, 3004], pack="test-maps", light=True)
+        self.assertEqual(st, 200, d)
+        self.assertTrue(d["note"].startswith("Light mode is on now: players only download the map being played. "
+                                             "Downloading 2 mods"), d)
+        self.assertTrue(D.I().meta.get("light_maps"))
+        self.assertEqual(self.where(3003), "off")
+        b = self.wait(d["batch"])
+        self.assertEqual((self.where(3001), self.where(3004), b["parked"]), ("off", "on", 1))
+        self.assertEqual(sorted(self.parked()), ["pk_3001.zip", "pk_3003.zip"])
+
+    def test_without_light_maps_are_turned_on(self):
+        self.fake()
+        st, d, _ = self.add([3001, 3002], pack="test-maps")
+        b = self.wait(d["batch"])
+        self.assertEqual((self.where(3001), self.where(3002), b["turned_on"], b["parked"]), ("on", "on", 2, 0))
+        self.assertFalse(D.I().meta.get("light_maps"))
+        self.assertEqual(self.parked(), [])
+
+    def test_light_true_on_a_car_pack_changes_nothing(self):
+        self.fake()
+        st, d, _ = self.add([1003], light=True)
+        self.assertEqual(st, 200, d)
+        self.wait(d["batch"])
+        self.assertFalse(D.I().meta.get("light_maps"))
+        self.assertFalse(d["note"].startswith("Light mode"), d)
+        for v in ("yes", 1, None):                     # only true turns it on
+            st, d, _ = self.add([3003], pack="test-maps", light=v)
+            self.wait(d["batch"])
+            self.assertFalse(D.I().meta.get("light_maps"), v)
+            D.set_mod_enabled("pk_3003.zip", False)
+            os.remove(os.path.join(D.I().DISABLED_DIR, "pk_3003.zip"))
+
+    def test_a_refused_add_leaves_light_mode_off(self):
+        f = self.fake({1003: "block"})
+        st, d, _ = self.add([1003])
+        self.assertTrue(f.started.wait(5))
+        self.assertEqual(self.add([3001], pack="test-maps", light=True)[0], 409)
+        self.assertFalse(D.I().meta.get("light_maps"))
+        f.release.set()
+        self.wait(d["batch"])
+        with D.LOCK:
+            D.MODB_HOUR.extend([time.time()] * D.MODB_HOUR_MAX)
+        self.assertEqual(self.add([3001], pack="test-maps", light=True)[0], 429)
+        self.assertFalse(D.I().meta.get("light_maps"))
+        with D.LOCK:
+            D.MODB_HOUR.clear()
+        with mock.patch.object(D.shutil, "disk_usage", lambda p: Usage(10 ** 12, 0, D.UPLOAD_SPARE + 1)):
+            self.assertEqual(self.add([3001], pack="test-maps", light=True)[0], 507)
+        self.assertFalse(D.I().meta.get("light_maps"))
+
+    # ---------- maps that were here but off
+    def test_maps_you_had_wait_with_the_right_note(self):
+        self.light(True)
+        put_map(3001, D.I().DISABLED_DIR, "test_map_one")
+        put_map(3002, D.I().DISABLED_DIR, "test_map_two")
+        st, d, _ = self.add([3001, 3002], pack="test-maps")
+        self.assertEqual((st, d["batch"]), (200, None))
+        self.assertEqual(d["note"], "2 maps you already had wait for their map (light mode).")
+        self.assertEqual(sorted(self.parked()), ["pk_3001.zip", "pk_3002.zip"])
+        self.assertEqual(self.refresh.call_count, 0)
+        st, d, _ = self.add([3001, 3002], pack="test-maps")      # now they count as on
+        self.assertEqual(d["note"], "You already have all 2 ticked mods on the server.")
+        put_map(3004, D.I().DISABLED_DIR, self.cur)
+        put_map(3003, D.I().DISABLED_DIR, "test_map_three")
+        st, d, _ = self.add([3003, 3004], pack="test-maps")
+        self.assertTrue(d["note"].startswith("Turned on 1 mod you already had. 1 map you already had waits for its "
+                                             "map (light mode)."), d)
+        self.assertNotIn("You already have all", d["note"])
+
+    def test_code_route_parks_maps(self):
+        import base64
+        import zlib
+
+        def code(ids):
+            return "ES1-" + base64.urlsafe_b64encode(zlib.compress(json.dumps({"v": 1, "ids": ids}).encode())).decode().rstrip("=")
+        self.light(True)
+        put_map(3001, D.I().DISABLED_DIR, "test_map_one")
+        st, r, _ = self.owner.call("/api/modpack/code", {"code": code([3001])})
+        self.assertEqual((st, r["jobs"]), (200, []))
+        self.assertEqual(r["note"], "1 map you already had waits for its map (light mode).")
+        self.assertEqual(self.owner.call("/api/modpack/code", {"code": code([3001])})[1]["note"],
+                         "You already have all 1 mods from that code.")
+        self.fake()
+        st, r, _ = self.owner.call("/api/modpack/code", {"code": code([3002])})
+        b = self.wait(r["batch"])
+        self.assertEqual((self.where(3002), b["parked"], b["turned_on"]), ("off", 1, 0))
+        self.assertIn("pk_3002.zip", self.parked())
+
+    # ---------- disk check by the sizes of the list
+    def test_disk_uses_the_known_sizes(self):
+        self.fake()
+        mb = 1024 ** 2
+        # 3001 is 1000 MB, 3002 2000 MB: the biggest doesn't fit but the smallest does -> added, with a warning
+        with mock.patch.object(D.shutil, "disk_usage", lambda p: Usage(10 ** 12, 0, D.UPLOAD_SPARE + 1500 * mb)):
+            st, d, _ = self.add([3001, 3002], pack="test-maps")
+        self.assertEqual(st, 200, d)
+        self.assertIn("There's about 1.5 GB free and the ticked mods need about 2.9 GB. Adding stops by itself if "
+                      "space runs out.", d["note"])
+        self.wait(d["batch"])
+        self.clear()
+        with mock.patch.object(D.shutil, "disk_usage", lambda p: Usage(10 ** 12, 0, D.UPLOAD_SPARE + 900 * mb)):
+            st, d, _ = self.add([3001, 3002], pack="test-maps")
+        self.assertEqual(st, 507, d)
+        self.assertTrue(d["error"].startswith("Not enough space on this computer: only 900.0 MB is free."), d)
+
+    def test_a_full_disk_note_names_maps_that_wait(self):
+        self.light(True)
+        self.fake()
+        put_map(3001, D.I().DISABLED_DIR, "test_map_one")
+        with mock.patch.object(D.shutil, "disk_usage", lambda p: Usage(10 ** 12, 0, D.UPLOAD_SPARE + 1)):
+            st, d, _ = self.add([3001, 3002], pack="test-maps")
+        self.assertEqual(st, 507)
+        self.assertTrue(d["error"].endswith("or use a bigger drive. 1 map you already had waits for its map (light mode)."), d)
+
+    # ---------- the helpers
+    def test_turn_on_or_park(self):
+        inst = D.I()
+        put_map(3001, inst.DISABLED_DIR, "test_map_one")
+        put_map(3004, inst.DISABLED_DIR, self.cur)
+        put_mod(1001, inst.DISABLED_DIR)
+        changed = mock.Mock()
+        with mock.patch.object(D.APP, "config_changed", changed):
+            self.light(True)
+            self.assertEqual(D.modb_turn_on_or_park(["pk_3001.zip"], inst), (0, ["pk_3001.zip"]))
+            self.assertEqual((self.where(3001), self.parked(), changed.call_count), ("off", ["pk_3001.zip"], 0))
+            self.assertEqual(D.modb_turn_on_or_park(["pk_3004.zip", "pk_1001.zip", "nope.zip"], inst), (2, []))
+            self.assertEqual((self.where(3004), self.where(1001), changed.call_count), ("on", "on", 1))
+            self.light(None)
+            D.set_mod_enabled("pk_3001.zip", False)
+            self.assertEqual(D.modb_turn_on_or_park(["pk_3001.zip"], inst), (1, []))
+            D.set_mod_enabled("pk_1001.zip", False)
+            self.assertEqual(D.modb_turn_on(["pk_1001.zip"]), 1)                  # still a count
+
+    def test_light_mode_turned_off_meanwhile_turns_maps_on(self):
+        # review 1.22: light mode switched off between the batch end's read of it and the parking -> the map is
+        # turned on (not left in Client-disabled marked as parked while light mode is off)
+        inst = D.I()
+        self.light(True)
+        put_map(3001, inst.DISABLED_DIR, "test_map_one")
+        real = D.zip_maps
+
+        def zm(path):
+            D.light_off(inst)
+            return real(path)
+        with mock.patch.object(D, "zip_maps", zm), mock.patch.object(D.APP, "config_changed", mock.Mock()):
+            self.assertEqual(D.modb_turn_on_or_park(["pk_3001.zip"], inst), (1, []))
+        self.assertEqual((self.where(3001), self.parked()), ("on", []))
+        self.assertFalse(D.parked_add(inst, ["pk_3001.zip"]))        # light mode off: nothing marked
+        self.assertEqual(self.parked(), [])
+
+    def test_light_sync_keeps_names_parked_while_it_ran(self):
+        inst = D.I()
+        self.light(True)
+        put_map(3001, inst.CLIENT_DIR, "test_map_one")           # light_sync parks this one
+        put_map(3002, inst.DISABLED_DIR, "test_map_two")         # a batch parks this one meanwhile
+        real, done = D.zip_maps, []
+
+        def zm(path):
+            if not done:
+                done.append(1)
+                D.parked_add(inst, ["pk_3002.zip"])
+            return real(path)
+        with mock.patch.object(D, "zip_maps", zm):
+            moved = D.light_sync(inst)
+        self.assertEqual(moved, ["-pk_3001.zip"])
+        self.assertEqual(sorted(self.parked()), ["pk_3001.zip", "pk_3002.zip"])
+
+@unittest.skipUnless(HTTP, "live tests run on Linux")
+class WebLists(unittest.TestCase):
+    """Pack lists from the website (1.22): where the card's lists come from, and the "Get new mod pack lists"
+    switch. Nothing is fetched here: the web copy is a file the test writes."""
+    user = Packs.user
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = harness.start()
+        cls.owner = harness.owner()
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="es-packs-web-http-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.bundled = os.path.join(self.dir, "modpacks.json")
+        self.web = os.path.join(self.dir, "modpacks-web.json")
+        with open(self.bundled, "w", encoding="utf-8") as f:
+            json.dump(dict(DATA, updated="2026-11-01"), f)
+        newer = dict(MAP_DATA, updated=time.strftime("%Y-%m-%d", time.gmtime()), rev=3)
+        with open(self.web, "w", encoding="utf-8") as f:
+            json.dump(newer, f)
+        for p in (mock.patch.object(D, "MODPACKS_FILE", self.bundled), mock.patch.object(D, "MODPACKS_WEB_FILE", self.web)):
+            p.start()
+            self.addCleanup(p.stop)
+        D._MODPACKS_CACHE.clear()
+        self.addCleanup(D._MODPACKS_CACHE.clear)
+        was, state = D.APP.settings.get("packs_web"), D.APP.state.get("packs_web")
+        self.addCleanup(D.APP.settings.update, {"packs_web": was})
+        self.addCleanup(lambda: D.APP.state.__setitem__("packs_web", state) if state is not None
+                        else D.APP.state.pop("packs_web", None))
+        D.APP.settings.update({"packs_web": True})
+        D.APP.state["packs_web"] = {"t": 1700000000, "why": "new", "etag": '"e"', "lm": "x", "next": 1800000000}
+
+    def test_newer_web_lists_are_shown_with_where_they_came_from(self):
+        st, d, _ = self.owner.call("/api/mods/packs")
+        self.assertEqual(st, 200, d)
+        self.assertEqual((d["source"], d["web"]), ("web", {"on": True, "t": 1700000000, "why": "new"}))
+        self.assertEqual([(p["id"], p["kind"]) for p in d["packs"]], [("test-pack", "cars"), ("test-maps", "maps")])
+        self.assertEqual(self.owner.call("/api/mods/packs?pack=test-maps")[0], 200)    # Add finds the web packs too
+        self.assertNotIn("etag", json.dumps(d))
+
+    def test_older_or_broken_web_lists_change_nothing(self):
+        for text in (json.dumps(dict(MAP_DATA, updated="2026-10-01")), "{broken"):
+            with open(self.web, "w", encoding="utf-8") as f:
+                f.write(text)
+            D._MODPACKS_CACHE.clear()
+            d = self.owner.call("/api/mods/packs")[1]
+            self.assertEqual((d["source"], d["updated"], [p["id"] for p in d["packs"]]),
+                             ("bundled", "2026-11-01", ["test-pack", "other-pack"]), text[:20])
+
+    def test_switch_off_deletes_the_copy_and_on_plans_again(self):
+        st, r, _ = self.owner.call("/api/settings", {"packs_web": False})
+        self.assertEqual(st, 200, r)
+        self.assertFalse(os.path.exists(self.web))
+        self.assertEqual(D.APP.state["packs_web"], {"t": 1700000000, "why": "new"})
+        d = self.owner.call("/api/mods/packs")[1]
+        self.assertEqual((d["source"], d["web"]["on"]), ("bundled", False))
+        self.assertIs(self.owner.call("/api/settings")[1]["packs_web"], False)
+        D.APP.state["packs_web"]["next"] = 5
+        self.assertEqual(self.owner.call("/api/settings", {"packs_web": True})[0], 200)
+        self.assertNotIn("next", D.APP.state["packs_web"])
+        self.assertTrue(self.owner.call("/api/mods/packs")[1]["web"]["on"])
+
+    def test_saving_other_settings_keeps_the_copy(self):
+        self.assertEqual(self.owner.call("/api/settings", {"packs_web": True, "update_check": True})[0], 200)
+        self.assertTrue(os.path.exists(self.web))
+        self.assertIn("next", D.APP.state["packs_web"])
+
+    def test_an_imported_file_that_turns_the_switch_off_deletes_the_copy_too(self):
+        # (review) an export file's settings go through clean_settings, which knows "packs_web"
+        path = D.INSTANCES["main"].CONFIG
+        with open(path, "rb") as f:
+            raw = f.read()
+
+        def put_back():
+            with open(path, "wb") as f:
+                f.write(raw)
+        self.addCleanup(put_back)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("ServerConfig.toml", raw.decode("utf-8"))
+            z.writestr("easyserver-export.json", json.dumps({"settings": {"packs_web": False}}))
+        with mock.patch.object(D, "control", return_value=(True, "")):
+            st, j, _ = self.owner.call("/api/import", method="PUT", raw=buf.getvalue(),
+                                       headers={"Content-Type": "application/zip"})
+        self.assertEqual(st, 200, j)
+        self.assertFalse(D.APP.settings.get("packs_web"))
+        self.assertFalse(os.path.exists(self.web))
+        self.assertEqual(D.APP.state["packs_web"], {"t": 1700000000, "why": "new"})
+
+    def test_who_may_change_the_switch(self):
+        admin = self.user("pwadmin", "admin")
+        self.assertEqual(admin.call("/api/settings", {"packs_web": False})[0], 200)
+        self.assertFalse(os.path.exists(self.web))
+        viewer = self.user("pwviewer", "viewer")
+        self.assertEqual(viewer.call("/api/settings", {"packs_web": True})[0], 403)
+        self.assertFalse(D.APP.settings.get("packs_web"))
+        c = Client(self.base)
+        c.jar, c.op = self.owner.jar, self.owner.op
+        self.assertEqual(c.call("/api/settings", {"packs_web": True})[0], 403)          # no CSRF token
+        self.assertFalse(D.APP.settings.get("packs_web"))
+
+    def test_a_read_only_copy_folder_keeps_the_card_working(self):
+        # the write fails (read-only data folder): logged, the shipped lists stay in use, the card answers
+        os.remove(self.web)
+        resp = mock.MagicMock()
+        resp.__enter__.return_value = resp
+        resp.status = 200
+        resp.headers = {}
+        body = [json.dumps(dict(MAP_DATA, updated=time.strftime("%Y-%m-%d", time.gmtime()), rev=3)).encode(), b""]
+        resp.read1.side_effect = lambda n: body.pop(0)
+        err = io.StringIO()
+        with mock.patch.object(D, "_modpacks_web_open", lambda req, timeout: resp), \
+                mock.patch.object(D.os, "replace", side_effect=PermissionError(13, "read-only")), \
+                mock.patch.object(D.sys, "stderr", err):
+            self.assertEqual(D.modpacks_web_fetch({}), "nowrite")
+        self.assertIn("mod pack lists: the website's copy was not used (nowrite)", err.getvalue())
+        d = self.owner.call("/api/mods/packs")[1]
+        self.assertEqual((d["source"], d["error"], len(d["packs"])), ("bundled", "", 2))
 
 
 if __name__ == "__main__":

@@ -114,9 +114,11 @@ local function writeOnline()
       end
     end
   end
+  local game = esGameNow and esGameNow()      -- a race or game running (see esGameNow)
   local f = io.open(ONLINE .. ".tmp", "w")
   if not f then return end
-  f:write(string.format('{"t":%d,"players":[%s]%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or ""))
+  f:write(string.format('{"t":%d,"players":[%s]%s%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or "",
+    game and string.format(',"game":"%s"', game) or ""))
   f:close()
   os.remove(ONLINE)
   os.rename(ONLINE .. ".tmp", ONLINE)
@@ -4385,6 +4387,14 @@ G.PARTY = {
 }
 G.TAG_REACH, G.SEEK_REACH, G.HILL_RADIUS, G.HILL_POINTS, G.DERBY_STILL = 6, 12, 20, 60, 15
 G.party = nil
+-- What game is on right now, for online.json ("game"): the dashboard doesn't restart the server for a mod update
+-- in the middle of one. A global function, like esModJoin: writeOnline comes before G.
+function esGameNow()
+  if G.race then return "race" end
+  if G.cnr then return "cnr" end
+  if G.party then return "party" end
+  return nil
+end
 G.BADGES[#G.BADGES + 1] = { "tag_survivor", "Untouchable", "stay free in a game of infection" }
 G.BADGES[#G.BADGES + 1] = { "derby_win", "Last one standing", "win a demolition derby" }
 G.BADGES[#G.BADGES + 1] = { "koth_win", "King of the hill", "win king of the hill" }

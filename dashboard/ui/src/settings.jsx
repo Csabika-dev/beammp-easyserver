@@ -15,7 +15,7 @@ const NOTIFY = [["crash", "Crashes", "The server crashed or keeps crashing"], ["
   ["moderation", "Moderation", "Bans, kicks and mutes made in game by your admins"], ["report", "Player reports", "A player used /report in the game - with the chat just before it"],
   ["network", "Address changes", "This computer's home address or your public IP changed"], ["restart", "Scheduled restarts", "A scheduled restart or update ran"],
   ["rotation", "Map rotation", "The map was changed by the rotation"], ["resources", "Computer overloaded", "Out of memory, processor maxed out, or upload almost used up"],
-  ["backup", "Backup problems", "A nightly backup failed"], ["mod_update", "Mod updates", "A newer version of a repository mod is out"],
+  ["backup", "Backup problems", "A nightly backup failed"], ["mod_update", "Mod updates", "A mod update is out, went in by itself or didn't work, or a mod may be broken"],
   ["sleep", "Sleep and wake-up", "The server computer went to sleep or woke up"]];
 
 /* ---------------- how much of the page to show: Normal, Advanced or Everything (remembered in this browser) */
@@ -139,7 +139,7 @@ function ExportImport() {
   const srv = encodeURIComponent(S().SERVER);
   const pick = async e => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    if (!confirm("Import " + f.name + "? Your current server config will be replaced (mods in the file are added and virus-checked).")) return;
+    if (!confirm("Import " + f.name + "? Your current server config and game records (events, credits, lap times) will be replaced by the ones in the file (mods in the file are added and virus-checked).")) return;
     setRes({ busy: true });
     const { CSRF, SERVER } = S();
     const r = await fetch("/api/import", { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
@@ -167,7 +167,7 @@ export function Settings({ reload }) {
   const saveNotif = async quiet => {
     const body = { notify: {} };
     NOTIFY.forEach(([k]) => body.notify[k] = chk("n_" + k));
-    ["discord_enabled", "email_enabled", "update_check", "security_alerts", "security_reminders"].forEach(k => body[k] = chk(k));
+    ["discord_enabled", "email_enabled", "update_check", "security_alerts", "security_reminders", "packs_web"].forEach(k => body[k] = chk(k));
     if ($("auto_restart")) body.auto_restart = chk("auto_restart");
     ["smtp_host", "smtp_port", "smtp_user", "smtp_to", "smtp_security"].forEach(k => body[k] = val(k));
     body.smtp_from = val("smtp_user").includes("@") ? val("smtp_user") : val("smtp_to");
@@ -214,6 +214,7 @@ export function Settings({ reload }) {
         {NOTIFY.map(([k, t, h]) => <Toggle key={k} id={"n_" + k} on={k === "report" ? N.report !== false : N[k]} title={t}>{h}</Toggle>)}
         {s.platform === "windows" && <Toggle id="auto_restart" on={s.auto_restart} title="Restart after a crash">Start the server again automatically</Toggle>}
         <Toggle id="update_check" on={s.update_check} title="Check for updates">Every 6 hours</Toggle>
+        <Toggle id="packs_web" on={s.packs_web} title="Get new mod pack lists">Once a day from the EasyServer website (on GitHub). It only downloads a public list: GitHub sees your IP address and the EasyServer version, nothing else.</Toggle>
         <p className="small muted" style={{ marginTop: 12 }}>Notifications always appear on the Notifications page. Also send them to:</p>
       </div>
       <div className="grid" style={{ alignContent: "start" }}>

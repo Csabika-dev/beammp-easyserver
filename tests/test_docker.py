@@ -2690,8 +2690,8 @@ class FinalPassFiles(unittest.TestCase):
                      "add the line `EASY_RESET_LOGIN=1` to `.env`", "Every remembered device is logged out",
                      "downloads that version at its next start", "**BeamMP server version**",
                      "made with an invite link", "delete the account and invite them again",
-                     "`Resources/Server/EasyServerStats`", "credits, cars, titles, challenge progress",
-                     "Plan the events again"):
+                     "`EasyServerStats` files by hand", "credits, cars, titles, challenge progress",
+                     "is not changed by an import"):          # 1.22: the export carries the game data and events
             self.assertIn(need, sec)
         self.assertIn("BeamMP server version", {v["name"] for v in load_egg()["variables"]})
         self.assertIn("downloaded at the next start", {v["env_variable"]: v for v in load_egg()["variables"]}

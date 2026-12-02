@@ -1,95 +1,115 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.21",
+ "version": "1.22",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.21",
+   "title": "New in 1.22",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Ready-made mod packs",
-     "Ten lists of cars and car add-ons from the official BeamNG repository. Open a pack, tick what you want, and your server downloads it and checks it for viruses."
+     "Mod updates your way",
+     "The mod updater has its own card now. Choose whether updates only show up, install when nobody is playing, or always install as soon as they are found."
     ],
     [
-     "Your own mod packs",
-     "Put the mods you want on the server, type a name and click Save as a mod pack. One click brings that mix back later."
+     "Broken-mod warnings",
+     "The Mods page tells you when a mod looks broken, and why. One click turns it off."
     ],
     [
-     "Mod packs on the website",
-     "A new page lists every pack. Tick mods from any pack and get one code to paste into your dashboard."
+     "Map packs",
+     "Ready-made lists of maps from the official BeamNG repository, next to the car packs: race tracks, open roads, drift, off-road and stunt maps."
+    ],
+    [
+     "Backups with everything",
+     "Exports and nightly backups now include credits, garages, challenges, events and all the other things added since 1.18."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.21",
+   "title": "Neu in 1.22",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Fertige Modpacks",
-     "Zehn Listen mit Autos und Auto-Erweiterungen aus dem offiziellen BeamNG-Repository. Öffne ein Modpack, hake an, was du willst, und dein Server lädt es herunter und prüft es auf Viren."
+     "Mod-Updates nach deinem Wunsch",
+     "Der Mod-Updater hat jetzt eine eigene Karte. Wähle, ob Updates nur angezeigt werden, installiert werden, wenn niemand spielt, oder immer sofort installiert werden, sobald sie gefunden sind."
     ],
     [
-     "Deine eigenen Modpacks",
-     "Bring die gewünschten Mods auf den Server, tippe einen Namen ein und klicke auf Als Modpack speichern. Mit einem Klick ist diese Mischung später wieder da."
+     "Warnungen vor kaputten Mods",
+     "Die Mods-Seite sagt dir, wenn ein Mod kaputt aussieht, und warum. Mit einem Klick schaltest du das ab."
     ],
     [
-     "Modpacks auf der Website",
-     "Eine neue Seite listet jedes Modpack auf. Hake Mods aus beliebigen Modpacks an und bekomme einen Code, den du in dein Dashboard einfügst."
+     "Karten-Modpakete",
+     "Fertige Listen mit Karten aus dem offiziellen BeamNG-Repository, neben den Auto-Modpaketen: Rennstrecken, offene Straßen, Drift-, Offroad- und Stunt-Karten."
+    ],
+    [
+     "Sicherungen mit allem",
+     "Exporte und nächtliche Sicherungen enthalten jetzt auch Credits, Garagen, Herausforderungen, Events und alles andere, was seit 1.18 dazugekommen ist."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.21",
+   "title": "Novedades de 1.22",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Paquetes de mods preparados",
-     "Diez listas de coches y complementos para coches del repositorio oficial de BeamNG. Abre un paquete, marca lo que quieras y tu servidor lo descarga y lo analiza en busca de virus."
+     "Actualizaciones de mods a tu manera",
+     "El actualizador de mods tiene ahora su propia tarjeta. Elige si las actualizaciones solo se muestran, si se instalan cuando no hay nadie jugando o si se instalan siempre en cuanto aparecen."
     ],
     [
-     "Tus propios paquetes de mods",
-     "Pon en el servidor los mods que quieras, escribe un nombre y pulsa Guardar como paquete de mods. Con un clic recuperas esa combinación más tarde."
+     "Avisos de mods rotos",
+     "La página de Mods te avisa cuando un mod parece estar roto y por qué. Con un clic lo desactivas."
     ],
     [
-     "Paquetes de mods en la web",
-     "Una página nueva muestra todos los paquetes. Marca mods de cualquier paquete y obtén un solo código para pegar en tu panel."
+     "Paquetes de mapas",
+     "Listas de mapas preparadas del repositorio oficial de BeamNG, junto a los paquetes de coches: circuitos de carreras, carreteras abiertas, derrapes, todoterreno y mapas de acrobacias."
+    ],
+    [
+     "Copias de seguridad con todo",
+     "Las exportaciones y las copias nocturnas ahora incluyen créditos, garajes, retos, eventos y todo lo demás que se añadió desde la 1.18."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.21 újdonságai",
+   "title": "Az 1.22 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Kész modcsomagok",
-     "Tíz lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Nyiss meg egy modcsomagot, jelöld ki a kívántakat, és a szervered letölti őket a beamng.com-ról, és mindegyiket vírusellenőrzésnek veti alá."
+     "Modfrissítések a te módodon",
+     "A modfrissítőnek saját kártyája van. Te döntöd el, hogy a frissítések csak megjelenjenek, telepítődjenek, amikor senki sem játszik, vagy mindig települjenek, amint megtalálja őket."
     ],
     [
-     "Saját modcsomagjaid",
-     "Tedd fel a szerverre a kívánt modokat, írj be egy nevet, és kattints a Mentés modcsomagként gombra. Egy kattintással később visszahozhatod ugyanezt a kombinációt."
+     "Figyelmeztetés a hibás modokra",
+     "A Modok oldal jelzi, ha egy mod hibásnak tűnik, és azt is, miért. Egy kattintással kikapcsolhatod."
     ],
     [
-     "Modcsomagok a weboldalon",
-     "Egy új oldal felsorolja az összes modcsomagot. Jelölj ki modokat bármelyikből, és kapj egyetlen kódot, amit beilleszthetsz a vezérlőpultodba."
+     "Pályacsomagok",
+     "Kész pályalisták a hivatalos BeamNG repositoryból, az autócsomagok mellett: versenypályák, nyílt utak, drift, terep és kaszkadőr pályák."
+    ],
+    [
+     "Mentések mindennel",
+     "Az exportok és az éjszakai mentések már a krediteket, garázsokat, kihívásokat, eseményeket és minden mást tartalmaznak, ami 1.18 óta került be."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.21",
+   "title": "Nowości w 1.22",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Gotowe paczki modów",
-     "Dziesięć list aut i dodatków do aut z oficjalnego repozytorium BeamNG. Otwórz paczkę, zaznacz, co chcesz, a twój serwer pobierze to i sprawdzi antywirusem."
+     "Aktualizacje modów po twojemu",
+     "Aktualizator modów ma teraz własną kartę. Wybierz, czy aktualizacje mają się tylko pokazywać, instalować, gdy nikt nie gra, czy zawsze instalować się od razu po znalezieniu."
     ],
     [
-     "Twoje paczki modów",
-     "Wgraj na serwer mody, które chcesz, wpisz nazwę i kliknij Zapisz jako paczkę modów. Jedno kliknięcie przywróci ten zestaw później."
+     "Ostrzeżenia o zepsutych modach",
+     "Strona Mody mówi ci, gdy mod wygląda na zepsuty, i dlaczego. Jedno kliknięcie wyłącza ostrzeżenie."
     ],
     [
-     "Paczki modów na stronie",
-     "Nowa strona zawiera listę każdej paczki. Zaznacz mody z dowolnej paczki i weź jeden kod do wklejenia w panelu."
+     "Paczki map",
+     "Gotowe listy map z oficjalnego repozytorium BeamNG, obok paczek aut: tory wyścigowe, otwarte drogi, drift, off-road i mapy do kaskaderki."
+    ],
+    [
+     "Kopie zapasowe ze wszystkim",
+     "Eksporty i nocne kopie zapasowe obejmują teraz kredyty, garaże, wyzwania, wydarzenia i wszystko inne, co dodano od wersji 1.18."
     ]
    ]
   }
