@@ -11,7 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readNews } from "./news.mjs";
-import { readPacks } from "./packs.mjs";
+import { publishPacks, readPacks } from "./packs.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const docs = join(here, "..", "docs");
@@ -24,6 +24,15 @@ console.log("What's new:", news ? `${news.version} (${news.status}), ${news.item
 
 const PACKS = readPacks(join(here, "..", "dashboard", "modpacks.json"));
 console.log("Mod packs:", PACKS.packs.map(p => `${p.id} (${p.mods.length})`).join(", "));
+// The same lists for dashboards (1.22+ fetch it once a day): only the checked content, compact, LF.
+{
+  const file = join(docs, "modpacks-v1.json");
+  let previous = null;
+  try { previous = readFileSync(file, "utf8"); } catch { previous = null; }
+  const text = publishPacks(PACKS, previous);
+  writeFileSync(file, text);
+  console.log("modpacks-v1.json", Math.round(text.length / 1024) + " KB");
+}
 
 const common = {
   bundle: true,

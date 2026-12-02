@@ -44,12 +44,16 @@ function Pack({ p, picked, full, toggle }) {
   const show = useRef(null), code = useRef(null);
   const inPack = p.mods.reduce((n, x) => n + (picked.has(x.id) ? 1 : 0), 0);
   const [mb, all] = sizeOf(p.mods);
-  const count = mb > 0 ? fill(fill(all ? m.modsAbout : m.modsAtLeast, "n", p.mods.length), "size", size(m, mb)) : fill(m.mods, "n", p.mods.length);
+  // Maps are big, so a map pack says its size first ("about 4.1 GB · 14 maps").
+  const maps = p.kind === "maps";
+  const count = mb > 0 ? fill(fill(maps ? (all ? m.mapsAbout : m.mapsAtLeast) : (all ? m.modsAbout : m.modsAtLeast), "n", p.mods.length), "size", size(m, mb))
+    : fill(maps ? m.maps : m.mods, "n", p.mods.length);
   return (
-    <details className="mp-pack" id={"pack-" + p.id}>
+    <details className={"mp-pack" + (maps ? " mp-maps" : "")} id={"pack-" + p.id}>
       <summary>
         <span className="mp-name">{p.name}</span>
         <span className="mp-tag">{p.theme}</span>
+        {maps && <span className="mp-kind">{m.kindMaps}</span>}
         <span className="mp-count">{count}{inPack > 0 && <b className="js-only"> · {inPack} ✓</b>}</span>
       </summary>
       <div className="mp-body">
@@ -90,6 +94,11 @@ export function Modpacks() {
   const { t, packs: data } = useSite();
   const m = t.modpacks;
   const packs = data?.packs || [];
+  // All / Cars / Maps, only when there are both kinds. JS only: without JS every pack shows. Not saved.
+  const [kind, setKind] = useState("all");
+  const kindOf = p => p.kind === "maps" ? "maps" : "cars";
+  const both = packs.some(p => kindOf(p) === "maps") && packs.some(p => kindOf(p) === "cars");
+  const shown = both && kind !== "all" ? packs.filter(p => kindOf(p) === kind) : packs;
   // Ticks are by id, so the same mod is ticked in every pack it is in. Not saved anywhere.
   const [picked, setPicked] = useState(() => new Set());
   const [code, setCode] = useState("");
@@ -136,8 +145,16 @@ export function Modpacks() {
         </aside>
 
         <div className="mp-work">
+          {both && (
+            <div className="mp-filter js-only" role="group" aria-label={m.filterLabel}>
+              {[["all", m.filterAll], ["cars", m.filterCars], ["maps", m.filterMaps]].map(([k, label]) => (
+                <button key={k} type="button" className={"btn small" + (kind === k ? " go" : "")} aria-pressed={kind === k}
+                  onClick={() => setKind(k)}>{label}</button>
+              ))}
+            </div>
+          )}
           <section className="mp-packs" aria-label={m.packsLabel}>
-            {packs.map(p => <Pack key={p.id} p={p} picked={picked} full={full} toggle={toggle} />)}
+            {shown.map(p => <Pack key={p.id} p={p} picked={picked} full={full} toggle={toggle} />)}
             {(data?.updatedLabel || packs.length > 0) && (
               <p className="mp-small">{data?.updatedLabel ? fill(m.updated, "date", data.updatedLabel) + " " : ""}{m.credit}{" "}
                 {data?.updatedLabel ? fill(m.sizesFrom, "date", data.updatedLabel) : m.sizesNoDate}</p>

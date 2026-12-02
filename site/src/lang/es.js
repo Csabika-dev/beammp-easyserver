@@ -15,7 +15,7 @@ export default {
     },
     modpacks: {
       title: "Paquetes de mods - BeamMP EasyServer",
-      description: "Diez listas ya preparadas de coches y complementos para coches del repositorio oficial de BeamNG, para tu servidor BeamMP. Tu propio EasyServer descarga de beamng.com los mods que marques y analiza cada uno contra virus.",
+      description: "Listas ya preparadas de coches, complementos para coches y mapas del repositorio oficial de BeamNG, para tu servidor BeamMP. Tu propio EasyServer descarga de beamng.com los mods que marques y analiza cada uno contra virus.",
       ogTitle: "BeamMP EasyServer - Paquetes de mods",
       ogDescription: "Paquetes de mods ya preparados para tu servidor BeamMP: elige los mods que quieras y obtén un solo código para tu panel.",
     },
@@ -25,11 +25,17 @@ export default {
       ogTitle: "BeamMP EasyServer - Ayuda y comunidad",
       ogDescription: "Preguntas frecuentes con respuestas, y un foro de la comunidad para todo lo demás.",
     },
+    privacy: {
+      title: "Política de privacidad - BeamMP EasyServer",
+      description: "Qué hacen con los datos personales BeamMP EasyServer, su web y el asistente de inicio de sesión con Discord. Sin telemetría: los datos de tu servidor se quedan en tu propio ordenador.",
+      ogTitle: "BeamMP EasyServer - Política de privacidad",
+      ogDescription: "Sin telemetría. Los datos de tu servidor se quedan en tu propio ordenador.",
+    },
   },
 
   nav: {
     start: "Empezar", what: "Qué hace", downloads: "Descargas", faq: "Preguntas",
-    features: "Funciones", modpacks: "Paquetes de mods", help: "Ayuda", language: "Idioma",
+    features: "Funciones", modpacks: "Paquetes de mods", help: "Ayuda", language: "Idioma", privacy: "Privacidad",
   },
 
   common: {
@@ -97,7 +103,8 @@ export default {
       { title: "Mods sin preocupaciones",
         alt: "Página de mods con los resultados del antivirus y el modo ligero ahorrando 380 MB",
         text: "Arrastra los zip de los mods a la página. Cada uno se revisa en busca de programas ocultos, archivos disfrazados y bombas zip con Microsoft Defender o ClamAV, y VirusTotal si quieres, antes de que los jugadores puedan descargarlo.",
-        list: ["**Buscador de mods:** instala desde el repositorio de BeamNG en un clic, y actualiza igual",
+        list: ["**Buscador de mods:** instala desde el repositorio de BeamNG en un clic, y actualiza igual, a mano o por sí solos",
+          "**Mods averiados:** un aviso con el motivo cuando un mod está dañado, ha sido retirado de beamng.com o aparece en los errores del servidor",
           "**Modo ligero:** los jugadores solo descargan el mapa que se está jugando, así entran antes",
           "**Paquetes de mods:** mueve o comparte todos tus mods en un solo archivo"] },
       { title: "Mira quién juega, y cuándo",
@@ -346,6 +353,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.22": [
+      ["Actualizaciones de mods a tu manera", "El actualizador de mods tiene ahora su propia tarjeta. Elige si las actualizaciones solo se muestran, si se instalan cuando no hay nadie jugando o si se instalan siempre en cuanto aparecen."],
+      ["Avisos de mods rotos", "La página de Mods te avisa cuando un mod parece estar roto y por qué. Con un clic lo desactivas."],
+      ["Paquetes de mapas", "Listas de mapas preparadas del repositorio oficial de BeamNG, junto a los paquetes de coches: circuitos de carreras, carreteras abiertas, derrapes, todoterreno y mapas de acrobacias."],
+      ["Copias de seguridad con todo", "Las exportaciones y las copias nocturnas ahora incluyen créditos, garajes, retos, eventos y todo lo demás que se añadió desde la 1.18."],
+    ],
     "1.21": [
       ["Paquetes de mods preparados", "Diez listas de coches y complementos para coches del repositorio oficial de BeamNG. Abre un paquete, marca lo que quieras y tu servidor lo descarga y lo analiza en busca de virus."],
       ["Tus propios paquetes de mods", "Pon en el servidor los mods que quieras, escribe un nombre y pulsa Guardar como paquete de mods. Con un clic recuperas esa combinación más tarde."],
@@ -390,7 +403,7 @@ export default {
   // vienen de dashboard/modpacks.json y se quedan como allí (en inglés); aquí solo se traducen las palabras de alrededor.
   modpacks: {
     h1: "Paquetes de mods",
-    lead: "Diez listas ya preparadas de coches y complementos para coches del repositorio oficial de BeamNG. Elige un paquete, o marca mods de varios paquetes y crea tu propio código.",
+    lead: "Listas ya preparadas de coches, complementos para coches y mapas del repositorio oficial de BeamNG. Elige un paquete, o marca mods de varios paquetes y crea tu propio código.",
     whatTitle: "¿Qué es un paquete de mods?",
     what: [
       "Un paquete de mods es una lista, no una descarga. No se descarga nada de esta web.",
@@ -398,12 +411,22 @@ export default {
       "Los mods pertenecen a sus autores. Nosotros no los alojamos, ni los modificamos, ni los vendemos.",
       "No hemos conducido ninguno de estos mods. Están elegidos por su valoración y lo recientemente que se actualizaron, así que desmarca lo que no quieras.",
       "Los jugadores descargan todos los mods activados cuando entran. Más mods significan más espera, así que elige solo lo que vayas a conducir.",
+      "Los mapas son grandes, a menudo de 200 MB a 2 GB cada uno. Activa el modo ligero en la página Mods del panel, para que los jugadores solo descarguen el mapa que se está jugando.",
       "Cómo usar un código: en tu panel ve a Mods → Tus paquetes de mods → Compartir código…, y pégalo en «¿Tienes un código? Pégalo aquí». O abre el paquete directamente en la página Mods, en Paquetes de mods preparados.",
     ],
     packsLabel: "Los paquetes",
     mods: "{n} mods",
     modsAbout: "{n} mods · unos {size}",
     modsAtLeast: "{n} mods · al menos {size}",
+    // Los paquetes de mapas indican primero el tamaño: los mapas son grandes.
+    maps: "{n} mapas",
+    mapsAbout: "unos {size} · {n} mapas",
+    mapsAtLeast: "al menos {size} · {n} mapas",
+    kindMaps: "Mapas",
+    filterLabel: "Mostrar paquetes",
+    filterAll: "Todos",
+    filterCars: "Coches",
+    filterMaps: "Mapas",
     mb: "{n} MB",
     gb: "{n} GB",
     pickedAbout: "unos {size} para descargar",
@@ -428,6 +451,95 @@ export default {
     noJs: "Las casillas necesitan JavaScript. Los códigos de los paquetes de arriba funcionan sin él.",
     updated: "Listas del {date}.",
     credit: "Los mods pertenecen a sus autores.",
+  },
+  privacy: {
+    h1: "Política de privacidad",
+    lead: "Qué hacen con los datos personales BeamMP EasyServer, esta web y el asistente de inicio de sesión con Discord, en palabras sencillas. Resumen: EasyServer funciona en tu propio ordenador y no nos envía nada sobre ti ni sobre tus jugadores.",
+    updated: "Última actualización: 2 de diciembre de 2026. Las versiones anteriores están en el historial del proyecto en GitHub.",
+    contents: "En esta página",
+    sections: [
+      ["short", "Resumen", [
+        { ul: [
+          "**Sin telemetría.** El software de EasyServer, la app del móvil y el asistente de reactivación no tienen analítica, ni informes de fallos, ni seguimiento. Nunca recibimos los nombres, el chat, las direcciones IP ni las estadísticas de tus jugadores.",
+          "**Los datos de tu servidor se quedan en tu ordenador**: nombres de jugadores, chat, estadísticas, baneos y registros son archivos del PC o de la Raspberry Pi que ejecuta el servidor. Solo las funciones que actives tú mismo (Discord, Google Drive, notificaciones y las demás que se indican abajo) envían algo a otro sitio, y solo al servicio que hayas configurado.",
+          "**Esta web** cuenta las visitas con GoatCounter, que no usa cookies ni guarda direcciones IP. No instala cookies propias y no muestra anuncios.",
+          "**El inicio de sesión con Discord** para las cuentas de equipo pasa por un pequeño asistente que gestionamos nosotros. Devuelve tu ID y tu nombre de Discord a tu panel y no guarda nada.",
+        ] },
+      ]],
+      ["who", "Quién es responsable de qué", [
+        "**El proyecto EasyServer** (las personas que mantienen [EasyServer en GitHub]({GH})) es responsable de esta web y del asistente de inicio de sesión con Discord que se describe más abajo. Contacto: [beammp.easyserver.security@gmail.com](mailto:beammp.easyserver.security@gmail.com).",
+        "**El propietario de cada servidor** es responsable de los datos que su propio servidor guarda sobre sus jugadores. EasyServer es un software que instalas y ejecutas tú mismo, como cualquier otro programa. No alojamos tu servidor, no podemos verlo y no tenemos copia de nada de lo que guarda. Si juegas en el servidor de otra persona y tienes una pregunta sobre tus datos allí, consulta al propietario de ese servidor.",
+        "EasyServer es un proyecto de la comunidad. No está hecho por el equipo de BeamMP ni por BeamNG GmbH, ni tiene relación con ellos; BeamMP y BeamNG.drive tienen sus propias políticas de privacidad.",
+      ]],
+      ["website", "Esta web", [
+        "La web está alojada en **GitHub Pages**. Como cualquier servicio de alojamiento web, GitHub recibe tu dirección IP y los datos de tu navegador cuando abres una página, y puede conservarlos en sus registros del servidor por seguridad; consulta la declaración de privacidad de GitHub.",
+        "**Contador de visitas.** Contamos las visitas con [GoatCounter](https://www.goatcounter.com), un contador de código abierto que respeta la privacidad. Registra qué página se abrió, el sitio desde el que llegaste, el tipo de navegador y de sistema, el tamaño de pantalla y un país aproximado deducido de tu dirección IP. No instala cookies, no guarda tu dirección IP ni te sigue por otros sitios. Usamos estos totales solo para saber qué páginas resultan útiles (nuestro interés legítimo en mejorar la web). También cuenta los clics en los botones de descarga y de GitHub.",
+        "**Última versión.** Para mostrar el número de la versión más reciente, tu navegador se lo pide directamente a la API de GitHub, así que GitHub ve tu dirección IP. La respuesta se guarda una hora en el almacenamiento de sesión de tu navegador.",
+        "**Vídeo.** El vídeo de instalación de la página de inicio es una imagen nuestra hasta que haces clic en él. Solo entonces se carga desde YouTube (en su modo de privacidad mejorada, youtube-nocookie.com), así que Google recibe tu dirección IP y los datos de tu navegador y puede guardar datos en él; consulta la política de privacidad de Google.",
+        "**Paquetes de mods.** La página Paquetes de mods no carga nada de beamng.com; sus enlaces solo abren beamng.com cuando haces clic en ellos.",
+        "**Guardado en tu navegador.** El modo claro u oscuro que elijas, tu idioma y tu mejor puntuación en el minijuego de la página de error se guardan en el almacenamiento local de tu navegador. Nunca salen de tu dispositivo; si borras los datos del navegador, desaparecen.",
+        "Sin anuncios, sin rastreadores publicitarios ni de redes sociales, y sin venta de datos.",
+      ]],
+      ["software", "El software de EasyServer en tu ordenador", [
+        "EasyServer guarda sus datos en su propia carpeta del ordenador que lo ejecuta (por ejemplo `C:\\BeamMP-Server\\EasyServer\\data` en Windows o `/opt/beammp-server/.easyserver` en Linux). Esto incluye:",
+        { ul: [
+          "**Actividad de los jugadores**: nombres de los jugadores que entraron o salieron, expulsiones, baneos, silencios y su motivo, carreras, tiempos por vuelta, puntuaciones de derrape, insignias, votos de mapa e informes. El registro de eventos se recorta al llegar a 20 MB; los récords y las clasificaciones se conservan hasta que los reinicies.",
+          "**Créditos y coches** (solo si el propietario activa Créditos y garaje): los créditos y los coches desbloqueados de cada jugador se guardan por nombre de jugador en el propio servidor del propietario, y este puede borrar los datos de un jugador o reiniciar los de todos.",
+          "**Desafíos, títulos y tiempos por clase** (solo si el propietario los activa): el progreso y los totales de los desafíos de cada jugador, los títulos de chat y los colores de nombre que posee y lleva, y sus mejores tiempos por clase de coche se guardan por nombre de jugador en el propio servidor del propietario. El propietario puede eliminarlos o reiniciar los de todos.",
+          "**Historial del chat**: activado por defecto, para que puedas moderar. Se recorta a los 5 MB y se puede vaciar en el panel o desactivar en la configuración.",
+          "**Direcciones IP**: las direcciones de los jugadores solo se guardan en memoria mientras están conectados, para el límite de conexiones. La protección «solo BeamMP» bloquea las direcciones que escanean hasta un día y las recuerda durante 30 días más, y recuerda las direcciones de los jugadores conocidos durante 30 días. Los registros propios del panel anotan qué dirección inició sesión o lo usó: el registro de actividad se recorta a los 2 MB y, en Windows, el registro de accesos empieza de nuevo cada 30 días o a los 5 MB, y conserva un archivo anterior.",
+          "**Cuentas del panel**: nombres, hashes de las contraseñas (nunca las contraseñas), claves de verificación en dos pasos, IDs de Discord vinculados y dispositivos recordados (se olvidan tras 30 días sin usarse, y como máximo a los 90).",
+          "**Copias de seguridad**: las últimas 7 copias nocturnas por servidor, con los ajustes, los baneos, la lista de permitidos y, opcionalmente, las estadísticas y los mods. Las claves y las contraseñas nunca se incluyen en una copia.",
+          "**Notas, notificaciones e informes** que creas tú o tus jugadores, conservados hasta un número fijo de entradas.",
+        ] },
+        "**Conexiones que hace por sí mismo.** Para mantenerse al día, EasyServer se conecta a GitHub y GitHub Pages (comprobación de actualizaciones, la lista de plugins, las listas de paquetes de mods una vez al día y las descargas del servidor BeamMP), a beamng.com (comprobación de actualizaciones de mods, se puede desactivar), a la lista de servidores de BeamMP (para comprobar que tu servidor aparece en ella) y a un servicio de consulta de direcciones (api.ipify.org, o ifconfig.me si falla) para averiguar tu dirección pública. Estos servicios ven la dirección IP de tu ordenador y que la petición viene de EasyServer. No se envía nada sobre tus jugadores.",
+        "**Listas de paquetes de mods.** Una vez al día el panel descarga la lista más reciente de paquetes de mods preparados, un archivo público de esta web. La petición no lleva más que tu dirección IP y la versión de EasyServer. Puedes desactivarlo en Ajustes, en «Obtener listas nuevas de paquetes de mods»; entonces las listas solo cambian cuando actualizas EasyServer.",
+      ]],
+      ["optin", "Funciones que envían datos a otro sitio (solo si las activas)", [
+        "Todas están desactivadas hasta que el propietario del servidor las configura. Cada una envía datos directamente desde tu ordenador a ese servicio, bajo las condiciones del propio servicio:",
+        { ul: [
+          "**Discord** (webhooks, bot, puente de chat, avisos de entrada, anuncios de eventos, resúmenes semanales): envía los mensajes que elijas a tu servidor de Discord. Pueden incluir nombres de jugadores, chat, estadísticas, motivos de baneo y, si lo activas, la dirección del servidor.",
+          "**Solo miembros de Discord**: cuando un jugador vincula su nombre de BeamMP con `/link`, el panel guarda su ID de usuario, su nombre de usuario y sus roles de Discord junto a ese nombre, y comprueba cada 15 minutos si sigue en tu Discord. Los jugadores pueden quitar el vínculo con `/unlink`; tú puedes quitarlo en la página Configuración.",
+          "**Inscripción a eventos y avisos** (solo si el propietario activa la inscripción a eventos): un jugador que escribe `/event join` se mantiene en la lista de ese evento por su nombre de jugador hasta 12 horas después del evento; el nombre que el equipo del servidor quita de una lista se recuerda para ese evento, para que no se pueda volver a añadir. Un aviso en Discord usa el mismo vínculo de arriba (`/event link` en el juego y luego `/link` en Discord). Si el propietario también muestra los eventos en la lista de Eventos de Discord y avisa a quienes pulsaron «Me interesa» allí, sus IDs de usuario de Discord solo se guardan en la memoria del panel y nunca se escriben en el disco.",
+          "**Notificaciones** por correo (tu propio servidor de correo), Telegram, ntfy o un webhook personalizado: el texto de la notificación, que puede incluir nombres de jugadores.",
+          "**Copias en Google Drive**: las copias nocturnas van a una carpeta de tu propio Google Drive. EasyServer solo pide acceso a los archivos que crea él mismo (el permiso `drive.file`), lee el correo de tu cuenta de Google para mostrar qué cuenta está conectada, y usa este acceso únicamente para guardar, listar y restaurar sus copias. No lee tus demás archivos, no comparte datos de Google con nadie ni los usa para publicidad. El uso que hace EasyServer de la información recibida de las API de Google cumple la [Política de datos de usuario de los servicios API de Google](https://developers.google.com/terms/api-services-user-data-policy), incluidos los requisitos de uso limitado. Desconéctalo cuando quieras en el panel o en tu cuenta de Google.",
+          "**Análisis con VirusTotal** (con tu propia clave): envía una huella de cada archivo de mod y sube los archivos que VirusTotal no ha visto antes. VirusTotal comparte los archivos subidos con investigadores de seguridad.",
+          "**DuckDNS**: el nombre de dominio que elijas y tu dirección IP pública, para que el nombre siga apuntando a tu servidor.",
+          "**Apertura de puertos (UPnP)**: habla solo con tu propio router.",
+          "**Página de estado pública**: muestra al público lo que elijas: estado del servidor, mapa, mods, eventos y clasificaciones. Los nombres de los jugadores conectados, un mapa con la posición de los coches y tu dirección de entrada solo se muestran si los activas.",
+          "**Páginas públicas de jugador**: la página de un jugador con sus estadísticas, insignias y mejores tiempos solo se muestra después de que ese jugador escriba `/profile on` en el juego (`/profile off` la retira), y el propietario o un moderador puede ocultar cualquier página. Las páginas nunca muestran direcciones, nombres de Discord, baneos ni chat.",
+          "**Instalación en Raspberry Pi**: descarga la imagen del sistema desde raspberrypi.com. Los datos del Wi-Fi que introduces se escriben solo en la tarjeta SD de la Pi.",
+        ] },
+      ]],
+      ["login", "Iniciar sesión con Discord", [
+        "Las cuentas de equipo pueden iniciar sesión en un panel con Discord. Como Discord necesita una dirección fija y un secreto que no puede estar en código abierto, esto pasa por un pequeño asistente que el proyecto EasyServer ejecuta en **Cloudflare Workers** (easyserver-login.easyserver-hq.workers.dev).",
+        "Cuando inicias sesión, Discord le indica al asistente tu ID de usuario, tu nombre de usuario y tu nombre visible de Discord (solo el permiso `identify`: ni correo, ni servidores, ni mensajes). El asistente firma esta información, la devuelve directamente al panel desde el que llegaste y revoca el token de Discord. No tiene base de datos y no guarda ninguna lista de usuarios ni de inicios de sesión; está configurado con los registros de peticiones desactivados. Cloudflare gestiona la conexión y ve tu dirección IP; consulta la política de privacidad de Cloudflare.",
+        "Después, el panel guarda tu ID y tu nombre de Discord junto con tu cuenta de equipo, en el ordenador del propietario, hasta que se quite el vínculo.",
+      ]],
+      ["apps", "App del móvil y asistente de reactivación", [
+        "La **app de Android** abre tu propio panel. Solo necesita acceso a internet, no tiene código de analítica ni de publicidad, y guarda en tu móvil solo lo necesario para llegar a tu servidor y reactivarlo (la dirección del panel y la huella de su certificado, y los datos de reactivación).",
+        "El **asistente de reactivación** se ejecuta en un ordenador que elijas. Guarda su emparejamiento y el token de tu bot de Discord en un archivo que solo él puede leer, y escucha las peticiones de reactivación de tu tema de ntfy y de tu bot de Discord. Su registro anota quién pidió iniciar el servidor.",
+      ]],
+      ["owners", "Si gestionas un servidor: tu parte", [
+        "Tu servidor guarda datos sobre las personas que juegan en él, así que las leyes de privacidad, como el RGPD de la UE, pueden aplicarse a ti, sobre todo en un servidor público. Un servidor solo para amigos y familia suele considerarse uso privado. En la práctica:",
+        { ul: [
+          "Cuenta a tus jugadores qué guardas, por ejemplo en el mensaje de bienvenida o en tu Discord: nombres, chat, estadísticas y acciones de moderación, y si algo se envía a Discord.",
+          "Guarda solo lo que necesites. Desactiva el historial del chat si no moderas, y mantén desactivados los nombres de jugadores en la página pública salvo que tus jugadores estén de acuerdo.",
+          "Si un jugador te pide que borres sus datos, elimina sus registros, baneos, notas e informes, y vacía el historial del chat.",
+          "No publiques las direcciones IP de los jugadores. El panel las oculta hasta que haces clic.",
+        ] },
+      ]],
+      ["kids", "Menores", [
+        "EasyServer es una herramienta para personas que alojan servidores de juego y no está dirigida a menores. No recopilamos datos de menores de forma consciente. BeamNG.drive y Discord tienen sus propias edades mínimas.",
+      ]],
+      ["rights", "Tus derechos y cómo contactarnos", [
+        "Según el RGPD y leyes similares puedes preguntar qué datos tiene alguien sobre ti, pedir que se corrijan o se borren, y oponerte a su uso. En el caso de esta web y del asistente de inicio de sesión, normalmente no tenemos nada que te identifique: los totales de GoatCounter son anónimos y el asistente no guarda nada. Para los datos de un servidor de juego, contacta con el propietario de ese servidor.",
+        "Para preguntas o solicitudes sobre privacidad, escribe a [beammp.easyserver.security@gmail.com](mailto:beammp.easyserver.security@gmail.com). Por favor, no publiques datos personales en issues ni discusiones públicas de GitHub. También puedes presentar una reclamación ante la autoridad de protección de datos de tu país.",
+      ]],
+      ["changes", "Cambios", [
+        "Si EasyServer empieza a tratar datos de una forma nueva, esta página se actualiza en la misma versión y cambia la fecha de arriba. Todos los cambios pueden verse en el historial del proyecto en GitHub.",
+      ]],
+    ],
   },
   notFound: {
     title: "Página no encontrada - BeamMP EasyServer",

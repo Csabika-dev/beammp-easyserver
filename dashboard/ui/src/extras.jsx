@@ -611,8 +611,10 @@ export function QuickSearch() {
     const want = h.p[1].toLowerCase(), tr = (h.label || "").toLowerCase();
     let tries = 0;
     const find = () => {
-      const els = [...document.querySelectorAll("main h1, main h2, main h3, main .toggle b, main summary")];
-      const el = els.find(e => { const t = e.textContent.trim().toLowerCase(); return t === want || t === tr || t.startsWith(want) || (tr && t.startsWith(tr)); });
+      // a card whose title isn't a heading names its place with data-place (the English name)
+      const el = [...document.querySelectorAll("main [data-place]")].find(e => e.dataset.place === h.p[1])
+        || [...document.querySelectorAll("main h1, main h2, main h3, main .toggle b, main summary")]
+          .find(e => { const t = e.textContent.trim().toLowerCase(); return t === want || t === tr || t.startsWith(want) || (tr && t.startsWith(tr)); });
       if (el) { const box = el.closest(".card") || el; box.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); box.classList.add("found"); setTimeout(() => box.classList.remove("found"), 1800); }
       else if (++tries < 15) setTimeout(find, 120);
     };

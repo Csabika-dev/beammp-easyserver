@@ -27,25 +27,61 @@ function tickedLine(n, mb, all) {
   if (all) return n === 1 ? `1 mod ticked, about ${s} to download.` : `${n} mods ticked, about ${s} to download.`;
   return n === 1 ? `1 mod ticked, at least ${s} to download.` : `${n} mods ticked, at least ${s} to download.`;
 }
+// Map packs (1.22): maps are big, so the size comes first.
+const MAP_BIG_MB = 5120;
+const isMaps = p => !!p && p.kind === "maps";          // a pack without kind (an older server) is cars
+function mapPackLine(n, mb, all) {
+  if (!okMb(mb)) return n === 1 ? "1 map" : `${n} maps`;
+  const s = mbText(mb);
+  if (all) return n === 1 ? `about ${s} · 1 map` : `about ${s} · ${n} maps`;
+  return n === 1 ? `at least ${s} · 1 map` : `at least ${s} · ${n} maps`;
+}
+function mapTickedLine(n, mb, all) {
+  if (n === 0) return "Nothing ticked.";
+  if (!okMb(mb)) return n === 1 ? "1 map ticked. Its size isn't known." : `${n} maps ticked. Their size isn't known.`;
+  const s = mbText(mb);
+  if (all) return n === 1 ? `1 map ticked, about ${s} to download.` : `${n} maps ticked, about ${s} to download.`;
+  return n === 1 ? `1 map ticked, at least ${s} to download.` : `${n} maps ticked, at least ${s} to download.`;
+}
 function listDate(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
   if (!m || +m[2] < 1 || +m[2] > 12) return "";
   try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
   catch (e) { return m[0]; }
 }
+// Where the lists come from (the shipped file, or the website's newer copy).
+function listsLine(date, d) {
+  if (d.source === "web") return `Lists from ${date}, updated from the EasyServer website.`;
+  if (!d.web) return `Lists from ${date}.`;
+  return d.web.on ? `Lists from ${date}. New lists come from the EasyServer website once a day.` : `Lists from ${date}. Getting new lists from the website is off (Settings).`;
+}
 // GET /api/mods/packs/batch may answer {"batch": {...} | null} or the batch itself.
+// "May be broken" (1.22): one plain sentence per reason code. w is a mod's warning from GET /api/mods
+// ({codes, log_n, log_last}), or nothing on a pack card.
+export function warnReason(c, w) {
+  if (c === "zip") return "The file is damaged (it isn't a readable .zip). Players can't download it.";
+  if (c === "gone") return "beamng.com doesn't offer this mod any more (it was removed, hidden or made paid).";
+  if (c === "outdated") return "On beamng.com it's marked \"Outdated\": it may not work with the current game.";
+  if (c === "unsupported") return "On beamng.com it's marked \"Unsupported\": it may not work with the current game.";
+  if (c !== "log") return "";
+  const n = (w && w.log_n) || 0, t = w && w.log_last;
+  if (!n || !t) return "The server log named it in errors or warnings.";
+  return n === 1 ? `The server log named it in an error or warning (${L.ago(t)}).` : `The server log named it in ${n} errors or warnings (the last one ${L.ago(t)}).`;
+}
+const warnCodes = m => Array.isArray(m.warn) ? m.warn : [];
 const batchOf = r => !r || typeof r !== "object" ? null : r.batch !== undefined ? (r.batch && typeof r.batch === "object" ? r.batch : null) : Array.isArray(r.items) ? r : null;
 const isRunning = b => !!b && typeof b === "object" && !b.finished;
 
 /* ---------------- one car (or add-on) of an open pack */
-function Car({ m, ticked, onTick, locked }) {
+function Car({ m, ticked, onTick, locked, map }) {
   const on = m.state === "on", off = m.state === "off";
   return (<li className="mp-car">
     <label className="mp-pick"><input type="checkbox" checked={on || ticked} disabled={on || locked} onChange={e => onTick(m.id, e.target.checked)} />
-      <span className="mp-title" data-notr>{m.title}</span>{okMb(m.mb) && <span className="mp-size small muted">{mbText(m.mb)}</span>}</label>
+      <span className="mp-title" data-notr>{m.title}</span>{okMb(m.mb) && <span className={map ? "mp-size big badge" : "mp-size small muted"}>{mbText(m.mb)}</span>}</label>
     <span className="mp-side">
-      {on ? <span className="badge good">On the server</span>
+      {on ? <span className="badge good">{m.parked ? "On the server, waits for its map" : "On the server"}</span>
         : <>{off && <span className="badge">On the server, turned off</span>}<a className="small" href={pageOf(m.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></>}
+      {warnCodes(m).length > 0 && <span className="badge warn" title={warnReason(warnCodes(m)[0])}>{"May be broken here"}</span>}
     </span>
     {(m.author || m.note) && <span className="mp-by small muted">{m.author ? `by ${m.author}` : ""}{m.author && m.note ? " · " : ""}{m.note ? <span data-notr>{m.note}</span> : null}</span>}
   </li>);
@@ -56,6 +92,7 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   const [d, setD] = useState(null), [err, setErr] = useState("");
   const [open, setOpen] = useState(null), [pk, setPk] = useState(null), [pkErr, setPkErr] = useState("");
   const [pkTry, setPkTry] = useState(0), [ticked, setTicked] = useState(() => new Set()), [addErr, setAddErr] = useState(""), [note, setNote] = useState(""), [posting, setPosting] = useState(false);
+  const [kind, setKind] = useState("all"), [lightTick, setLightTick] = useState(true);
   const load = async () => {
     try { const r = await L.api("/api/mods/packs"); setD(r); setErr(""); onInfo && onInfo({ can_add: !!r.can_add, auto_apply: r.auto_apply !== false }); }
     catch (e) { if (e.message !== "Please log in") setErr(e.message); }
@@ -77,13 +114,14 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
 
   const toggle = id => {
     setOpen(o => o === id ? null : id);
-    setTicked(new Set()); setAddErr(""); setNote(""); setPkErr("");
+    setTicked(new Set()); setAddErr(""); setNote(""); setPkErr(""); setLightTick(true);
     if (open !== id) setPk(null);
   };
+  const pickKind = k => { setKind(k); setOpen(null); setTicked(new Set()); setAddErr(""); setNote(""); setPkErr(""); };
   const onTick = (id, on) => setTicked(t => { const n = new Set(t); on ? n.add(id) : n.delete(id); return n; });
   const head = <>
     <h2 style={{ margin: 0 }}>Ready-made mod packs</h2>
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Lists of cars and car add-ons from the official BeamNG repository, picked by rating and how recently they were updated."}{" "}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Lists of cars, car add-ons and maps from the official BeamNG repository, picked by rating and how recently they were updated."}{" "}
       {"Open a pack, tick the mods you want, and your server downloads them from beamng.com and virus-checks each one."}{" "}
       {"We haven't driven any of these mods, so untick anything you don't want."}</p>
   </>;
@@ -97,10 +135,16 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   const pmods = pk && pk.id === open ? pk.mods || [] : null;
   const n = ticked.size;
   const [tickMb, tickAll] = sizeOf((pmods || []).filter(m => ticked.has(m.id)));
+  // Tick all leaves out mods marked "may be broken" that are on the server but turned off (most likely on purpose)
+  const warnedOff = new Set((pmods || []).filter(m => m.state === "off" && warnCodes(m).length).map(m => m.id));
+  const all = d.packs || [], openPack = all.find(p => p.id === open), mapOpen = isMaps(openPack);
+  const both = all.some(isMaps) && all.some(p => !isMaps(p));
+  const shown = !both || kind === "all" ? all : all.filter(p => isMaps(p) === (kind === "maps"));
+  const lightOn = !!d.light, askLight = mapOpen && !lightOn && lightTick;
   const add = async () => {
     setPosting(true); setAddErr(""); setNote("");
     try {
-      const r = await L.api("/api/mods/packs/add", { json: { pack: open, ids: [...ticked] } });
+      const r = await L.api("/api/mods/packs/add", { json: askLight ? { pack: open, ids: [...ticked], light: true } : { pack: open, ids: [...ticked] } });
       setTicked(new Set());
       if (r.batch) { setNote(r.note || ""); onStarted && onStarted(); }
       else { if (r.note) L.toast(r.note, 8000); onStarted && onStarted(false); }
@@ -110,13 +154,18 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   const date = listDate(d.updated);
   return (<div className="card" style={{ marginBottom: 16 }}>{head}
     {locked && <p className="small" style={{ margin: "8px 0 0" }}>{"Your account can look at the packs but can't add mods."}</p>}
-    {elsewhere && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Another server on this dashboard is adding mods right now. Wait for it to finish."}</p>}
-    <div className="mp-packs">{(d.packs || []).map(p => {
-      const isOpen = open === p.id, box = "mp-pack-" + p.id;
+    {elsewhere && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Another server on this dashboard is adding mods right now. Only one server can add mods at a time: wait for it to finish."}</p>}
+    {both && <div className="seg mp-filter" role="group" aria-label="Show packs">
+      <button type="button" className={kind === "all" ? "on" : ""} aria-pressed={kind === "all"} onClick={() => pickKind("all")}>All</button>
+      <button type="button" className={kind === "cars" ? "on" : ""} aria-pressed={kind === "cars"} onClick={() => pickKind("cars")}>Cars</button>
+      <button type="button" className={kind === "maps" ? "on" : ""} aria-pressed={kind === "maps"} onClick={() => pickKind("maps")}>Maps</button>
+    </div>}
+    <div className="mp-packs">{shown.map(p => {
+      const isOpen = open === p.id, box = "mp-pack-" + p.id, map = isMaps(p);
       return (<div key={p.id} className="mp-pack">
         <button type="button" className="mp-row" aria-expanded={isOpen} aria-controls={box} onClick={() => toggle(p.id)}>
           <span className="mp-name">{p.theme ? <span className="badge">{p.theme}</span> : null}<b>{p.name}</b>{p.desc ? <span className="muted">{" · "}<span>{p.desc}</span></span> : null}</span>
-          <span className="mp-count small muted">{p.mb_all === undefined ? mods(p.count || 0) : packLine(p.count || 0, p.mb, !!p.mb_all)}{p.have > 0 ? <>{" · "}{`${p.have} on your server`}</> : null}</span>
+          <span className={map ? "mp-count small" : "mp-count small muted"}>{map ? mapPackLine(p.count || 0, p.mb, !!p.mb_all) : p.mb_all === undefined ? mods(p.count || 0) : packLine(p.count || 0, p.mb, !!p.mb_all)}{p.have > 0 ? <>{" · "}{`${p.have} on your server`}</> : null}{p.warn > 0 ? <>{" · "}<span style={{ color: "var(--warn-ink)" }}>{`${p.warn} may be broken here`}</span></> : null}</span>
           <span className="mp-arrow" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
         </button>
         {isOpen && <div id={box} className="mp-open">
@@ -124,23 +173,33 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
             : !pmods ? <p className="small muted">{"Loading the packs…"}</p>
               : <>
                 <div className="row mp-tools">
-                  <button type="button" className="btn sm" disabled={locked} onClick={() => setTicked(new Set(pmods.filter(m => m.state !== "on").map(m => m.id)))}>Tick all</button>
+                  <button type="button" className="btn sm" disabled={locked} onClick={() => setTicked(new Set(pmods.filter(m => m.state !== "on" && !warnedOff.has(m.id)).map(m => m.id)))}>Tick all</button>
                   <button type="button" className="btn sm" disabled={locked} onClick={() => setTicked(new Set())}>Tick none</button>
                   <span className="spacer" /><span className="small muted">{`${n} ticked`}</span>
                 </div>
-                <ul className="mp-cars" aria-label={p.name}>{pmods.map(m => <Car key={m.id} m={m} ticked={ticked.has(m.id)} onTick={onTick} locked={locked} />)}</ul>
-                <p className="small" style={{ margin: "10px 0 0" }}><b aria-live="polite">{tickedLine(n, tickMb, tickAll)}</b>{" "}
-                  <span className="muted">{"Players download every mod that is turned on when they join. Each car adds to that: pick the ones you'll really drive."}</span></p>
-                <p className="small muted" style={{ margin: "4px 0 0" }}>{d.auto_apply !== false ? "The new mods are turned on together when the last one is in, and the server restarts once." : "The new mods are turned on together when the last one is in. Restart the server then."}</p>
+                {warnedOff.size > 0 && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Mods marked \"may be broken\" aren't ticked by Tick all."}</p>}
+                <ul className="mp-cars" aria-label={p.name}>{pmods.map(m => <Car key={m.id} m={m} ticked={ticked.has(m.id)} onTick={onTick} locked={locked} map={map} />)}</ul>
+                {map ? <>
+                  <p className="small" style={{ margin: "10px 0 0" }}><b aria-live="polite">{mapTickedLine(n, tickMb, tickAll)}</b></p>
+                  {okMb(tickMb) && tickMb > MAP_BIG_MB && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"That's a lot to download and store. Check the free space below."}</p>}
+                  {okMb(tickMb) && pk.free != null && tickMb * 1048576 > pk.free && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"More than the free space on this computer. Adding stops when space runs out."}</p>}
+                </> : <p className="small" style={{ margin: "10px 0 0" }}><b aria-live="polite">{tickedLine(n, tickMb, tickAll)}</b>{" "}
+                  <span className="muted">{"Players download every mod that is turned on when they join. Each car adds to that: pick the ones you'll really drive."}</span></p>}
+                {!(map && (lightOn || lightTick)) && <p className="small muted" style={{ margin: "4px 0 0" }}>{d.auto_apply !== false ? "The new mods are turned on together when the last one is in, and the server restarts once." : "The new mods are turned on together when the last one is in. Restart the server then."}</p>}
                 {pk.free != null && <p className="small muted" style={{ margin: "4px 0 0" }}>{`About ${L.fmtSize(Math.max(0, pk.free))} free on this computer.`}</p>}
-                <button type="button" className="btn primary mp-add" disabled={n === 0 || locked || here || elsewhere || posting} onClick={add}>{here || posting ? "Adding…" : n === 1 ? "Add 1 mod" : `Add ${n} mods`}</button>
+                {map && (lightOn ? <p className="small mp-light">{"Light mode is on: new maps wait on the server, and players only download the map being played. Pick a map on the Overview page."}</p>
+                  : <div className="mp-light">
+                    <label className="mp-pick small"><input type="checkbox" checked={lightTick} disabled={locked} onChange={e => setLightTick(e.target.checked)} /><b>{"Turn on light mode too (recommended)"}</b></label>
+                    <p className="small muted" style={{ margin: "2px 0 0 24px" }}>{"Players then only download the map being played. Your other map mods wait too until their map is picked. Without it, every player downloads every map that is on when they join."}</p>
+                  </div>)}
+                <button type="button" className="btn primary mp-add" disabled={n === 0 || locked || here || elsewhere || posting} onClick={add}>{here || posting ? "Adding…" : map ? (n === 1 ? "Add 1 map" : `Add ${n} maps`) : n === 1 ? "Add 1 mod" : `Add ${n} mods`}</button>
                 {addErr && <p className="small" role="alert" style={{ margin: "6px 0 0", color: "var(--crit-ink)" }}>{addErr}</p>}
                 {note && !addErr && <p className="small muted" style={{ margin: "6px 0 0" }}>{note}</p>}
               </>}
         </div>}
       </div>);
     })}</div>
-    <p className="small muted" style={{ margin: "10px 0 0" }}>{date ? <>{`Lists from ${date}. The mods belong to their authors.`}{" "}{`Sizes are from ${date} and can change.`}</>
+    <p className="small muted" style={{ margin: "10px 0 0" }}>{date ? <>{listsLine(date, d)}{" "}{"The mods belong to their authors."}{" "}{`Sizes are from ${date} and can change.`}</>
       : "Sizes are from the day the lists were made and can change."}</p>
   </div>);
 }
@@ -221,18 +280,26 @@ export function BatchProgress({ tick, focusReq, onChange, onFinished, sets, canA
   return (<div className="card mp-batch" style={{ marginBottom: 16 }} tabIndex={-1} ref={root}>
     {!b.finished ? <>
       <div className="row">
-        <b aria-live="polite">{b.kind === "pack" ? `Adding mods from ${name}: ${done} of ${total}` : `Adding mods from a code: ${done} of ${total}`}</b>
+        <b aria-live="polite">{b.kind === "update" ? `Updating mods: ${done} of ${total}` : b.kind === "pack" ? `Adding mods from ${name}: ${done} of ${total}` : `Adding mods from a code: ${done} of ${total}`}</b>
         <span className="spacer" />
         {canAdd && <button type="button" className="btn sm" disabled={stopping || !!b.cancel} onClick={stop}>{stopping || b.cancel ? "Stopping after this mod…" : "Stop"}</button>}
       </div>
       <div className="bar"><i style={{ width: (total ? Math.round(done / total * 100) : 0) + "%" }} /></div>
       {now && now.title && <div className="small" style={{ marginTop: 6 }}><span>{"Now: "}</span><span data-notr>{now.title}</span>{now.pct != null ? ` (${now.pct}%)` : ""}</div>}
-      <p className="small muted" style={{ margin: "4px 0 0" }}>{"New mods stay off until the last one is in."}</p>
+      {b.kind === "update" ? <p className="small muted" style={{ margin: "4px 0 0" }} aria-live="polite">{b.wait || "The new versions go in together when the last one is ready."}</p>
+        : <p className="small muted" style={{ margin: "4px 0 0" }}>{"New mods stay off until the last one is in."}</p>}
+    </> : b.kind === "update" ? <>
+      <div className="row"><b>{`Done: ${added} updated, ${skipped} skipped, ${failed} didn't work${stopped ? `, ${stopped} not installed` : ""}.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
+      {added > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
+      {added > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download the new versions when they join next."}</p>}
+      {odd.length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Show details</summary>
+        <ul className="mp-odd small">{odd.map(i => <li key={i.job || i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{i.error ? " · " + i.error : ""}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}
     </> : <>
       <div className="row"><b>{stopped ? `Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work, ${stopped} stopped.`
         : `Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
-      {(added > 0 || b.turned_on > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
-      {(added > 0 || b.turned_on > 0) && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download every mod that is on when they join, so they wait longer now."}</p>}
+      {b.turned_on > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
+      {b.turned_on > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download every mod that is on when they join, so they wait longer now."}</p>}
+      {b.parked > 0 && <p className="small" style={{ margin: "4px 0 0" }}>{b.parked === 1 ? "1 new map waits for its map (light mode). Pick it on the Overview page." : `${b.parked} new maps wait for their map (light mode). Pick one on the Overview page.`}</p>}
       {odd.length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Show details</summary>
         <ul className="mp-odd small">{odd.map(i => <li key={i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{" · "}{i.error && (i.error.startsWith(WORDS[i.state] || "\u0000") || i.error === "Stopped.") ? i.error : <>{WORDS[i.state] || i.state}{i.error ? " · " + i.error : ""}</>}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}
       {b.kind === "pack" && added > 0 && canAdd && <SaveAs key={b.id} name={name} sets={sets} onSaved={() => onFinished && onFinished()} />}

@@ -288,7 +288,7 @@ function ServerPick() {
   );
 }
 
-function Shell({ tab, reload, unread, onLang, logout }) {
+function Shell({ tab, reload, unread, modUpd, onLang, logout }) {
   const [, redraw] = useState(0);
   const ses = S().SESSION, role = L.myRole();
   useEffect(() => { const t = setTimeout(() => prefetch(PREFETCH), 900); return () => clearTimeout(t); }, []);
@@ -299,6 +299,7 @@ function Shell({ tab, reload, unread, onLang, logout }) {
   const navBtn = ([k, label]) => (
     <button key={k} className={"nav" + (k === tab ? " active" : "")} aria-current={k === tab ? "page" : undefined} onClick={() => L.bridge.show(k)}>
       <Icon n={k} /><span>{label}</span>{k === "notifications" && <span className={"count" + (unread ? "" : " hidden")}>{unread}</span>}
+      {k === "mods" && <span className={"count" + (modUpd ? "" : " hidden")} title={modUpd === 1 ? "1 mod update" : `${modUpd} mod updates`}>{modUpd}</span>}
     </button>
   );
   // The menu in groups: the server itself, keeping an eye on it, and (down in the corner) the
@@ -384,6 +385,7 @@ function Overview({ reload }) {
   const load = useCallback(async () => {
     const x = await cachedApi("/api/overview");
     last.current = x; setD(x); setMap(x.map || ""); L.bridge.setUnread(x.unread);
+    if (L.bridge.setModUpd) L.bridge.setModUpd(x.mod_updates);
   }, []);
   useEffect(() => { setErr(""); load().catch(e => { if (e.message !== "Please log in") setErr(e.message); }); }, [load, reload]);
   useEffect(() => {
@@ -455,7 +457,7 @@ const PAGES = { overview: Overview, servers: Servers, updates: Updates, logs: Lo
 /* ------------------------------------------------------------------ the app */
 export function App() {
   const [screen, setScreen] = useState({ kind: "loading" });
-  const [tab, setTabState] = useState("overview"), [reload, setReload] = useState(0), [unread, setUnread] = useState(0);
+  const [tab, setTabState] = useState("overview"), [reload, setReload] = useState(0), [unread, setUnread] = useState(0), [modUpd, setModUpd] = useState(0);
   const [epoch, setEpoch] = useState(0);              // a new language draws everything again from scratch
   const tabRef = useRef("overview");
 
@@ -512,7 +514,9 @@ export function App() {
       boot, show,
       refreshShell: () => setEpoch(e => e + 0.001),      // redraw the frame (new server names, roles …)
       setUnread: n => setUnread(n || 0),
+      setModUpd: n => setModUpd(n || 0),
       switchServer: id => {
+        setModUpd(0);                    // the count is per server: the next Overview or Mods page sets it
         L.setServer(id);
         const u = new URL(location.href); u.searchParams.delete("srv"); history.replaceState(null, "", u.pathname + "#" + tabRef.current);
         const t = tabRef.current === "servers" || !L.myTabs().some(x => x[0] === tabRef.current) ? "overview" : tabRef.current;
@@ -539,6 +543,6 @@ export function App() {
     case "dccode": return <DiscordCode key={k} onLang={onLang} retry={screen.retry} onCode={c => finishDiscord(screen.note, c)} />;
     case "team": return <TeamInvite key={k} onLang={onLang} tok={screen.tok} boot={boot} />;
     case "twostep": return <TwoStepFirst key={k} onLang={onLang} boot={boot} logout={logout} />;
-    default: return <Shell key={k} tab={tab} reload={reload} unread={unread} onLang={onLang} logout={logout} epoch={epoch} />;
+    default: return <Shell key={k} tab={tab} reload={reload} unread={unread} modUpd={modUpd} onLang={onLang} logout={logout} epoch={epoch} />;
   }
 }

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { MAX_IDS, packCode, zlibStored } from "../site/src/packcode.js";
-import { readPacks } from "../site/packs.mjs";
+import { publishPacks, readPacks } from "../site/packs.mjs";
 
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log("FAIL", m); } else console.log("ok", m); };
@@ -59,7 +59,7 @@ await refuses([true], "true refused");
 
 // 4. Every shipped pack makes a code that decodes to its ids (sorted, as the website sends them).
 const data = JSON.parse(readFileSync(new URL("../dashboard/modpacks.json", import.meta.url), "utf8"));
-for (const p of data.packs) {
+for (const p of [...data.packs, ...(data.more_packs || [])]) {
   const ids = [...new Set(p.mods.map(m => m.id))].sort((a, b) => a - b);
   const c = await packCode(ids), st = await packCode(ids, { stored: true });
   ok(same(decode(c), { v: 1, ids }) && same(decode(st), { v: 1, ids }) && st.length <= 20000, "pack " + p.id + ": " + ids.length + " mods, code decodes");
@@ -116,6 +116,69 @@ if (JSON.parse("1.0", (k, v, c) => c?.source) === "1.0") {
   refusedFile(JSON.stringify(good).replace('"id":13061,', '"id":13061,"mb":12.0,'), "a size written as 12.0 stops the build");
   ok(!(tryPacks(JSON.stringify(good).replace('"updated"', '"mb":20.5,"updated"')) instanceof Error), "a fraction in another key is still fine");
 } else console.log("skip: this Node has no JSON.parse source text (Node 21+), the 13061.0 checks need it");
+
+// 6. 1.22: map packs in "more_packs" (spec map-packs 1.5) and the published modpacks-v1.json (3.2).
+const map = (id, mb) => ({ id, title: "Map " + id, author: "Someone", ...(mb === undefined ? {} : { mb }) });
+const withMaps = { ...structuredClone(good), rev: 2, about: "Lists of mods.",
+  more_packs: [{ id: "tracks", kind: "maps", name: "Race tracks", desc: "Circuits.", theme: "Tracks", mods: [map(21834, 362), map(285, 47)] }] };
+const mvariant = f => { const d = structuredClone(withMaps); f(d); return JSON.stringify(d); };
+{
+  const r = tryPacks(JSON.stringify(withMaps));
+  ok(!(r instanceof Error) && r.packs.length === 2 && r.carPacks === 1 && r.rev === 2 && r.about === "Lists of mods."
+    && r.packs[0].kind === "cars" && r.packs[1].kind === "maps" && same(decode(r.packs[1].code), { v: 1, ids: [285, 21834] }),
+    "more_packs is read: every pack has a kind and a code, rev and about come along");
+  ok(!(tryPacks(mvariant(d => { d.more_packs[0] = { ...d.more_packs[0], kind: "cars", id: "more-cars", mods: [{ id: 5, title: "Car" }] }; })) instanceof Error),
+    "a car pack in more_packs (no sizes needed) is fine");
+  ok(!(tryPacks(mvariant(d => { d.more_packs[0].mods = Array.from({ length: 20 }, (_, i) => map(i + 1, 4000)); })) instanceof Error), "20 maps of 4000 MB are fine");
+  ok(!(tryPacks(mvariant(d => { d.packs[0].kind = "cars"; })) instanceof Error), 'kind "cars" inside packs is fine');
+}
+refusedFile(mvariant(d => { delete d.more_packs[0].mods[0].mb; }), "a map without mb stops the build");
+refusedFile(mvariant(d => { d.more_packs[0].mods[0].mb = 4001; }), "a map of 4001 MB stops the build");
+refusedFile(mvariant(d => { d.more_packs[0].mods = Array.from({ length: 21 }, (_, i) => map(i + 1, 10)); }), "21 maps stop the build");
+refusedFile(mvariant(d => { d.more_packs[0].kind = "skins"; }), "an unknown kind stops the build (the dashboard would skip it)");
+refusedFile(mvariant(d => { delete d.more_packs[0].kind; }), "a pack in more_packs without kind stops the build");
+refusedFile(mvariant(d => { d.packs[0].kind = "maps"; }), 'kind "maps" inside packs stops the build');
+refusedFile(mvariant(d => { d.packs[0].kind = null; }), 'kind null inside packs stops the build (the dashboard drops that pack)');
+refusedFile(mvariant(d => { d.more_packs[0].id = "oem-plus"; }), "the same pack id in both lists stops the build");
+refusedFile(mvariant(d => { d.more_packs = Array.from({ length: 13 }, (_, i) => ({ ...d.more_packs[0], id: "m" + (i + 10) })); }), "13 more_packs stop the build");
+refusedFile(mvariant(d => { d.more_packs = { a: 1 }; }), "more_packs that is not a list stops the build");
+for (const [v, why] of [[0, "0"], [1e6 + 1, "1000001"], ["3", "a string"], [-1, "-1"], [true, "true"]])
+  refusedFile(mvariant(d => { d.rev = v; }), `rev ${why} stops the build`);
+if (JSON.parse("1.0", (k, v, c) => c?.source) === "1.0") refusedFile(mvariant(d => { d.rev = 2; }).replace('"rev":2', '"rev":2.0'), "rev written as 2.0 stops the build");
+refusedFile(mvariant(d => { d.about = "see <b>this</b>"; }), "an about text with < > stops the build");
+{
+  const checked = tryPacks(JSON.stringify(withMaps));
+  const text = publishPacks(checked, null);
+  const pub = JSON.parse(text);
+  ok(text.endsWith("}\n") && !text.includes("\r") && !text.includes('"code"') && !text.includes("updatedLabel") && !text.includes("carPacks"),
+    "the published file is compact JSON with LF and no code or build-only keys");
+  ok(same(Object.keys(pub), ["format", "version", "updated", "rev", "about", "packs", "more_packs"]), "top-level keys in a fixed order");
+  ok(same(pub.packs, good.packs.map(p => ({ id: p.id, name: p.name, desc: p.desc, theme: p.theme, mods: p.mods.map(m => ({ id: m.id, title: m.title, author: m.author, ...(m.note ? { note: m.note } : {}) })) })))
+    && same(pub.more_packs, withMaps.more_packs), "it holds exactly the checked lists: car packs in packs (no kind), map packs in more_packs");
+  const again = tryPacks(text);
+  ok(!(again instanceof Error) && publishPacks(again, text) === text, "the published file passes the build check itself and publishes the same again");
+  ok(publishPacks(checked, text) === text, "same lists, same (updated, rev): fine");
+  const changed = tryPacks(mvariant(d => { d.more_packs[0].mods.pop(); }));
+  let e = null; try { publishPacks(changed, text); } catch (x) { e = x; }
+  ok(e && /did not go up/.test(e.message), "lists changed but (updated, rev) not raised: the build stops");
+  ok(publishPacks({ ...changed, rev: 3 }, text).includes('"rev":3'), "the same change with a higher rev passes");
+  ok(!!publishPacks({ ...changed, updated: "2026-12-02", rev: 0 }, text, new Date("2026-12-01T12:00:00Z")), "the same change with a later date passes");
+  e = null; try { publishPacks({ ...changed, rev: 1 }, text); } catch (x) { e = x; }
+  ok(!!e, "a lower rev with changed lists stops the build");
+  ok(!!publishPacks(changed, "not json"), "an unreadable previous file is not a guard");
+  e = null; try { publishPacks({ ...checked, updated: "" }, null); } catch (x) { e = x; }
+  ok(e && /updated/.test(e.message), "no updated: the build stops");
+  e = null; try { publishPacks({ ...checked, updated: "2026-12-04" }, null, new Date("2026-12-01T12:00:00Z")); } catch (x) { e = x; }
+  ok(!!e && !!publishPacks({ ...checked, updated: "2026-12-03" }, null, new Date("2026-12-01T12:00:00Z")), "a date more than 2 days ahead stops the build (dashboards would refuse it)");
+  const huge = { ...checked, packs: checked.packs.map(p => ({ ...p, desc: p.desc })) };
+  huge.packs[0] = { ...huge.packs[0], mods: Array.from({ length: 2000 }, (_, i) => ({ id: i + 1, title: "x".repeat(120), author: "" })) };
+  e = null; try { publishPacks(huge, null); } catch (x) { e = x; }
+  ok(e && /200 KB/.test(e.message), "over 200 KB stops the build");
+  const shippedText = publishPacks(shipped, null);
+  ok(Buffer.byteLength(shippedText) <= 200 * 1024 && JSON.parse(shippedText).more_packs.length >= 3 && JSON.parse(shippedText).more_packs.every(p => p.kind === "maps"),
+    "the shipped lists publish: " + Math.round(Buffer.byteLength(shippedText) / 1024) + " KB, map packs in more_packs");
+  ok(shipped.packs.filter(p => p.kind === "maps").every(p => p.mods.every(x => Number.isInteger(x.mb) && x.mb <= 3500)), "every shipped map has a size of at most 3500 MB");
+}
 rmSync(dir, { recursive: true, force: true });
 
 console.log(fails ? fails + " FAILED" : "all passed");

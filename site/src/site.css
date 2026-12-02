@@ -51,6 +51,11 @@ html:not([lang=en]) .hero h1{font-size:clamp(36px,4.6vw,62px)}
 .hero p{max-width:30em;color:var(--mute);margin:0 0 26px}
 .hero .shot{margin-right:calc(-1 * max(24px,(100vw - 1100px)/2 + 24px));min-width:0}
 @media (max-width:860px){.hero{grid-template-columns:1fr;gap:32px}.hero .shot{margin-right:0}}
+/* The dashboard drives in from 60px to the right (drive-in below). Its start position is past the screen edge
+   (on a phone, and on wide screens where the shot already reaches the edge), which made the whole page scroll
+   sideways (also in a background tab, where it can stay there). The page clips it: it drives in from the edge.
+   clip (not hidden) makes no scroll box, so the sticky bars keep working and nothing is cut vertically. */
+#app{overflow-x:clip}
 
 /* The one load sequence: the road marking paints itself, the words and the dashboard arrive. */
 @media (prefers-reduced-motion:no-preference){
@@ -374,6 +379,10 @@ section:hover .sweep,section:focus-within .sweep{background-size:100% 5px}
 .mp-tag{font-size:12px;font-weight:700;padding:1px 8px;border-radius:4px;background:var(--line);color:#1b1f24}
 .mp-count{margin-left:auto;color:var(--mute);font-size:15px;white-space:nowrap}
 .mp-count b{color:var(--ink)}
+/* Map packs: a "Maps" tag, and sizes in full ink (maps are big, the size matters most). */
+.mp-kind{font-size:12px;font-weight:700;padding:0 7px;border-radius:4px;border:1px solid var(--mute);color:var(--ink)}
+.mp-maps .mp-count,.mp-maps .mp-size{color:var(--ink)}
+.mp-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
 .mp-body{padding:0 0 22px}
 .mp-desc{color:var(--mute);margin:0 0 12px;max-width:46em}
 .mp-code{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 14px}

@@ -15,7 +15,7 @@ export default {
     },
     modpacks: {
       title: "Modcsomagok - BeamMP EasyServer",
-      description: "Tíz kész lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból a BeamMP szerveredhez. A saját EasyServered letölti a kijelölt modokat a beamng.com-ról, és mindegyiket vírusellenőrzi.",
+      description: "Kész listák autókkal, autókiegészítőkkel és pályákkal a hivatalos BeamNG repositoryból a BeamMP szerveredhez. A saját EasyServered letölti a kijelölt modokat a beamng.com-ról, és mindegyiket vírusellenőrzi.",
       ogTitle: "BeamMP EasyServer - Modcsomagok",
       ogDescription: "Kész modcsomagok a BeamMP szerveredhez: válaszd ki a kívánt modokat, és kapj egyetlen kódot a vezérlőpultodhoz.",
     },
@@ -25,11 +25,17 @@ export default {
       ogTitle: "BeamMP EasyServer - Súgó és közösség",
       ogDescription: "Gyakori kérdések kész válaszokkal, és egy közösségi fórum minden másra.",
     },
+    privacy: {
+      title: "Adatvédelmi tájékoztató - BeamMP EasyServer",
+      description: "Mit kezel a BeamMP EasyServer, a weboldala és a Discord-bejelentkezési segéd személyes adatként. Nincs telemetria: a szervered adatai a saját számítógépeden maradnak.",
+      ogTitle: "BeamMP EasyServer - Adatvédelmi tájékoztató",
+      ogDescription: "Nincs telemetria. A szervered adatai a saját számítógépeden maradnak.",
+    },
   },
 
   nav: {
     start: "Kezdés", what: "Mit tud", downloads: "Letöltések", faq: "GYIK",
-    features: "Funkciók", modpacks: "Modcsomagok", help: "Súgó", language: "Nyelv",
+    features: "Funkciók", modpacks: "Modcsomagok", help: "Súgó", language: "Nyelv", privacy: "Adatvédelem",
   },
 
   common: {
@@ -97,7 +103,8 @@ export default {
       { title: "Modok aggódás nélkül",
         alt: "A Modok oldal a vírusellenőrzés eredményeivel és a 380 MB-ot spóroló könnyű móddal",
         text: "Húzd a mod zip fájlokat az oldalra. Mindegyiket átnézi rejtett programok, álcázott fájlok és zipbombák után a Microsoft Defender vagy a ClamAV, ha szeretnéd, a VirusTotal is, mielőtt a játékosok letölthetnék.",
-        list: ["**Modböngésző:** egy kattintással telepíts a BeamNG tárolóból, és ugyanígy frissíts",
+        list: ["**Modböngésző:** egy kattintással telepíts a BeamNG tárolóból, és ugyanígy frissíts, kézzel vagy magától",
+          "**Hibás modok:** figyelmeztetés az okkal, ha egy mod sérült, eltávolították a beamng.com-ról, vagy szerepel a szerverhibákban",
           "**Könnyű mód:** a játékosok csak az épp játszott pályát töltik le, így gyorsabb a csatlakozás",
           "**Modcsomagok:** az összes modod egyetlen fájlként viheted át vagy oszthatod meg"] },
       { title: "Lásd, ki játszik, és mikor",
@@ -348,7 +355,7 @@ export default {
   // és ott angolul maradnak; itt csak a körülöttük lévő szavak vannak lefordítva.
   modpacks: {
     h1: "Modcsomagok",
-    lead: "Tíz kész lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Válassz egy modcsomagot, vagy jelölj ki modokat több modcsomagból, és készíts saját kódot.",
+    lead: "Kész listák autókkal, autókiegészítőkkel és pályákkal a hivatalos BeamNG repositoryból. Válassz egy modcsomagot, vagy jelölj ki modokat több modcsomagból, és készíts saját kódot.",
     whatTitle: "Mi az a modcsomag?",
     what: [
       "A modcsomag egy lista, nem letöltés. Ezen a weboldalon semmi nem töltődik le.",
@@ -356,12 +363,22 @@ export default {
       "A modok a szerzőiké. Mi nem tároljuk, nem módosítjuk és nem is árusítjuk őket.",
       "Egyik modot sem vezettük ki. Értékelés és a legutóbbi frissítés ideje alapján válogattuk őket, úgyhogy vedd ki a jelölést azokról, amelyeket nem szeretnél.",
       "A játékosok minden bekapcsolt modot letöltenek, amikor csatlakoznak. Több mod hosszabb várakozást jelent, ezért csak azt válaszd, amivel vezetni fogsz.",
+      "A pályák nagyok, gyakran 200 MB és 2 GB közöttiek. Kapcsold be a Könnyített módot a vezérlőpult Modok oldalán, hogy a játékosok csak az épp játszott pályát töltsék le.",
       "A kód használata: a vezérlőpultban nyisd meg a Modok → Saját modcsomagjaid → Kód megosztása… menüt, és illeszd be a „Kaptál kódot? Illeszd be ide” mezőbe. Vagy nyisd meg a modcsomagot közvetlenül a Modok oldalon, a Kész modcsomagok alatt.",
     ],
     packsLabel: "A modcsomagok",
     mods: "{n} mod",
     modsAbout: "{n} mod · kb. {size}",
     modsAtLeast: "{n} mod · legalább {size}",
+    // Map packs say their size first: maps are big.
+    maps: "{n} pálya",
+    mapsAbout: "kb. {size} · {n} pálya",
+    mapsAtLeast: "legalább {size} · {n} pálya",
+    kindMaps: "Pályák",
+    filterLabel: "Modcsomagok mutatása",
+    filterAll: "Mind",
+    filterCars: "Autók",
+    filterMaps: "Pályák",
     mb: "{n} MB",
     gb: "{n} GB",
     pickedAbout: "kb. {size} letöltés",
@@ -390,6 +407,12 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.22": [
+      ["Modfrissítések a te módodon", "A modfrissítőnek saját kártyája van. Te döntöd el, hogy a frissítések csak megjelenjenek, telepítődjenek, amikor senki sem játszik, vagy mindig települjenek, amint megtalálja őket."],
+      ["Figyelmeztetés a hibás modokra", "A Modok oldal jelzi, ha egy mod hibásnak tűnik, és azt is, miért. Egy kattintással kikapcsolhatod."],
+      ["Pályacsomagok", "Kész pályalisták a hivatalos BeamNG repositoryból, az autócsomagok mellett: versenypályák, nyílt utak, drift, terep és kaszkadőr pályák."],
+      ["Mentések mindennel", "Az exportok és az éjszakai mentések már a krediteket, garázsokat, kihívásokat, eseményeket és minden mást tartalmaznak, ami 1.18 óta került be."],
+    ],
     "1.21": [
       ["Kész modcsomagok", "Tíz lista autókkal és autókiegészítőkkel a hivatalos BeamNG repositoryból. Nyiss meg egy modcsomagot, jelöld ki a kívántakat, és a szervered letölti őket a beamng.com-ról, és mindegyiket vírusellenőrzésnek veti alá."],
       ["Saját modcsomagjaid", "Tedd fel a szerverre a kívánt modokat, írj be egy nevet, és kattints a Mentés modcsomagként gombra. Egy kattintással később visszahozhatod ugyanezt a kombinációt."],
@@ -428,6 +451,95 @@ export default {
       ["Járműszabályok", "Tilts le kellékeket, utánfutókat vagy bármilyen autót, és állítsd le a spawnspamet. A mindenkit lagoltató nehéz mod autókat magától kiszúrja."],
       ["Szerverpluginek", "Telepíts közösségi játékmódokat, például CareerMP-t, freeRoamMP-t és BeamJoyt, egyenesen a szerzőjük oldaláról."],
       ["Csapatban üzemeltetve", "Hívd meg a barátaidat egy linkkel, ami egyszer működik és egy óra múlva lejár, és döntsd el, ki mit csinálhat az egyes szervereken. Discorddal is beléphetnek."],
+    ],
+  },
+  privacy: {
+    h1: "Adatvédelmi tájékoztató",
+    lead: "Mit kezel a BeamMP EasyServer, ez a weboldal és a Discord-bejelentkezési segéd személyes adatként, egyszerű szavakkal. A lényeg: az EasyServer a saját számítógépeden fut, és semmit nem küld rólad vagy a játékosaidról nekünk.",
+    updated: "Utolsó frissítés: 2026. december 2. A korábbi változatok a projekt GitHubon látható előzményeiben vannak.",
+    contents: "Ezen az oldalon",
+    sections: [
+      ["short", "A lényeg", [
+        { ul: [
+          "**Nincs telemetria.** Az EasyServer szoftverben, a telefonos appban és az ébresztő segédben nincs elemzés, nincs összeomlás-jelentés és nincs követés. A játékosaid nevét, chatjét, IP-címét és statisztikáit soha nem kapjuk meg.",
+          "**A szervered adatai a saját számítógépeden maradnak**: a játékosnevek, a chat, a statisztikák, a kitiltások és a naplók fájlok azon a PC-n vagy Raspberry Pi-n, amelyik a szervert futtatja. Csak az általad bekapcsolt funkciók (Discord, Google Drive, értesítések és a lent felsorolt többi) küldenek bármit máshová, és csak ahhoz a szolgáltatáshoz, amit beállítottál.",
+          "**Ez a weboldal** a látogatásokat a GoatCounterrel számolja, amely nem használ sütiket, és nem tárol IP-címeket. Saját sütit nem állít be, és nem mutat hirdetéseket.",
+          "**A Discord-bejelentkezés** a csapatfiókokhoz egy általunk üzemeltetett kis segéden megy át. Visszaadja a Discord-azonosítódat és a neved a vezérlőpultodnak, és semmit nem tárol.",
+        ] },
+      ]],
+      ["who", "Ki miért felel", [
+        "**Az EasyServer projekt** (azok, akik karbantartják az [EasyServert a GitHubon]({GH})) felel ezért a weboldalért és az alább leírt Discord-bejelentkezési segédért. Kapcsolat: [beammp.easyserver.security@gmail.com](mailto:beammp.easyserver.security@gmail.com).",
+        "**Az egyes szerverek tulajdonosa** felel azokért az adatokért, amelyeket a saját szervere a játékosairól tárol. Az EasyServer egy szoftver, amelyet te telepítesz és futtatsz, mint bármely más programot. Mi nem üzemeltetjük a szervered, nem látjuk, és semmiből nincs másolatunk, amit tárol. Ha valaki szerverén játszol, és kérdésed van az ottani adataidról, kérdezd a szerver tulajdonosát.",
+        "Az EasyServer közösségi projekt. Nem a BeamMP csapata vagy a BeamNG GmbH készítette, és nem is áll kapcsolatban velük; a BeamMP-nek és a BeamNG.drive-nak saját adatvédelmi szabályzata van.",
+      ]],
+      ["website", "Ez a weboldal", [
+        "A weboldalt a **GitHub Pages** szolgálja ki. Mint minden webtárhely, a GitHub is megkapja az IP-címedet és a böngésződ adatait, amikor megnyitsz egy oldalt, és biztonsági okból megőrizheti őket a szervernaplóiban; lásd a GitHub adatvédelmi nyilatkozatát.",
+        "**Látogatásszámláló.** A látogatásokat a [GoatCounterrel](https://www.goatcounter.com) számoljuk, amely egy adatbarát, nyílt forráskódú számláló. Azt rögzíti, hogy melyik oldalt nyitották meg, honnan jöttél, milyen a böngésződ és a rendszered, mekkora a képernyőd, és hogy az IP-címedből kikövetkeztetve nagyjából melyik országból jössz. Nem állít be sütiket, nem tárolja az IP-címedet, és nem követ téged más oldalakon. Ezeket az összesítéseket csak arra használjuk, hogy lássuk, mely oldalakat tartják hasznosnak az emberek (jogos érdekünk az oldal fejlesztése). A letöltés és a GitHub gombokra kattintásokat is számolja.",
+        "**Legújabb verzió.** A legújabb verziószám megjelenítéséhez a böngésződ közvetlenül a GitHub API-t kérdezi meg, így a GitHub látja az IP-címedet. A választ a böngésződ munkamenet-tárolója egy óráig megőrzi.",
+        "**Videó.** A kezdőlapon lévő telepítési videó addig a mi saját képünk, amíg rá nem kattintasz. Csak ekkor töltődik be a YouTube-ról (az adatvédelmi bővített módjában, youtube-nocookie.com), így a Google megkapja az IP-címedet és a böngésződ adatait, és adatokat tárolhat a böngésződben; lásd a Google adatvédelmi szabályzatát.",
+        "**Modcsomagok.** A Modcsomagok oldal semmit nem tölt be a beamng.com-ról; a linkjei csak akkor nyitják meg a beamng.com-ot, ha rájuk kattintasz.",
+        "**A böngésződben mentve.** A választott világos vagy sötét mód, a nyelved és a hibaoldalon lévő minijáték legjobb pontszáma a böngésződ helyi tárolójában van elmentve. Soha nem hagyják el az eszközödet; a böngészőadatok törlése eltávolítja őket.",
+        "Nincsenek hirdetések, nincsenek reklám- vagy közösségimédia-követők, és nem adunk el adatot.",
+      ]],
+      ["software", "Az EasyServer szoftver a számítógépeden", [
+        "Az EasyServer az adatait a saját mappájában tartja azon a számítógépen, amelyik futtatja (például `C:\\BeamMP-Server\\EasyServer\\data` Windowson vagy `/opt/beammp-server/.easyserver` Linuxon). Ide tartozik:",
+        { ul: [
+          "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, jelvények, pályaszavazatok és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
+          "**Kreditek és autók** (csak ha a tulajdonos bekapcsolja a Pénz és garázs funkciót): minden játékos kreditjeit és feloldott autóit játékosnév szerint a tulajdonos saját szerverén tároljuk, és a tulajdonos törölheti egy játékos adatait, vagy nullázhat mindenkit.",
+          "**Kihívások, címek és kategóriánkénti köridők** (csak ha a tulajdonos bekapcsolja őket): minden játékos kihívásainak állása és összesítései, a birtokolt és viselt chatcímei és névszínei, valamint autókategóriánkénti legjobb köridői játékosnév szerint a tulajdonos saját szerverén vannak tárolva. A tulajdonos eltávolíthatja őket, vagy nullázhat mindenkit.",
+          "**Chatelőzmények**: alapból be vannak kapcsolva, hogy moderálhass. 5 MB-nál megvágódnak, és a vezérlőpultban törölhetők vagy a konfigurációban kikapcsolhatók.",
+          "**IP-címek**: a játékosok címei csak a memóriában vannak meg, amíg online vannak, a csatlakozási korlát miatt. A csak BeamMP-védelem a letapogató címeket legfeljebb egy napra blokkolja, utána még 30 napig megjegyzi őket, az ismert játékosok címeit pedig 30 napig jegyzi meg. A vezérlőpult saját naplói rögzítik, hogy melyik cím lépett be vagy használta: a tevékenységnapló 2 MB-nál megvágódik, a hozzáférési napló pedig Windowson 30 naponta vagy 5 MB-nál újraindul, és egy régebbi fájlt megtart.",
+          "**Vezérlőpult-fiókok**: nevek, jelszókivonatok (soha nem a jelszavak), kétfaktoros kulcsok, összekötött Discord-azonosítók és megjegyzett eszközök (használat nélkül 30 nap után, legfeljebb 90 nap után elfelejtődnek).",
+          "**Biztonsági mentések**: szerverenként az utolsó 7 éjszakai mentés a beállításokkal, kitiltásokkal, engedélylistával, és ha kéred, a statisztikákkal és modokkal. A kulcsok és jelszavak soha nem kerülnek mentésbe.",
+          "**Jegyzetek, értesítések és jelentések**, amelyeket te vagy a játékosaid hoztok létre, meghatározott számú bejegyzésig megőrizve.",
+        ] },
+        "**Kapcsolatok, amelyeket magától létesít.** Hogy naprakész maradjon, az EasyServer kapcsolatba lép a GitHubbal és a GitHub Pagesszel (frissítésellenőrzés, a pluginlista, a modcsomag-listák naponta egyszer, és a BeamMP szerver letöltései), a beamng.com-mal (modfrissítés-ellenőrzés, kikapcsolható), a BeamMP szerverlistájával (hogy ellenőrizze, szerepel-e a szervered) és egy címkereső szolgáltatással (api.ipify.org, vagy ifconfig.me, ha az nem megy) a nyilvános címed megtalálásához. Ezek a szolgáltatások látják a számítógéped IP-címét és azt, hogy a kérés az EasyServertől jön. A játékosaidról semmit nem küld.",
+        "**Modcsomag-listák.** A vezérlőpult naponta egyszer letölti a kész modcsomagok legújabb listáját, amely egy nyilvános fájl ezen a weboldalon. A kérés az IP-címeden és az EasyServer verzióján kívül semmit nem visz. Kapcsold ki a Beállításokban az „Új modcsomag-listák lekérése” alatt; ekkor a listák csak akkor változnak, ha frissíted az EasyServert.",
+      ]],
+      ["optin", "Funkciók, amelyek máshová küldenek adatot (csak ha bekapcsolod őket)", [
+        "Mindegyik ki van kapcsolva, amíg a szerver tulajdonosa be nem állítja. Mindegyik közvetlenül a számítógépedről küld adatot az adott szolgáltatásnak, annak saját feltételei szerint:",
+        { ul: [
+          "**Discord** (webhookok, bot, chathíd, belépési értesítések, eseményhirdetések, heti összefoglalók): a kiválasztott üzeneteket küldi a Discord szerveredre. Ezek tartalmazhatnak játékosneveket, chatet, statisztikákat, kitiltási okokat és, ha bekapcsolod, a szerver címét.",
+          "**Csak Discord-tagok**: amikor egy játékos a `/link` paranccsal összeköti a BeamMP nevét, a vezérlőpult a név mellett megőrzi a Discord felhasználói azonosítóját, felhasználónevét és rangjait, és 15 percenként ellenőrzi, hogy még a Discordodon van-e. A játékosok a `/unlink` paranccsal törölhetik az összekötést; te a Konfiguráció oldalon törölheted.",
+          "**Eseményjelentkezés és értesítések** (csak ha a tulajdonos bekapcsolja az események jelentkezését): az a játékos, aki beírja, hogy `/event join`, játékosnév szerint rajta marad az esemény listáján az esemény utáni 12 óráig; azt a nevet, amelyet a szerver csapata levesz egy listáról, megjegyzi az adott eseményhez, hogy ne lehessen újra felvenni. A Discordos értesítés ugyanazt az összekötést használja, mint fent (`/event link` a játékban, aztán `/link` a Discordon). Ha a tulajdonos az eseményeket a Discord Események listájában is megmutatja, és értesíti azokat, akik ott az Érdekel gombra kattintottak, azok Discord felhasználói azonosítói csak a vezérlőpult memóriájában vannak, és soha nem kerülnek lemezre.",
+          "**Értesítések** e-mailben (a saját levelezőszervereden), Telegramon, ntfyn vagy egyéni webhookon: az értesítés szövege, amely tartalmazhat játékosneveket.",
+          "**Google Drive-másolatok**: az éjszakai mentések a saját Google Drive-od egyik mappájába kerülnek. Az EasyServer csak a saját maga létrehozta fájlokhoz kér hozzáférést (a `drive.file` jogosultság), beolvassa a Google-fiókod e-mail-címét, hogy megmutassa, melyik fiók van összekötve, és ezt a hozzáférést csak a mentései mentésére, listázására és visszaállítására használja. Nem olvassa a többi fájlodat, nem oszt meg Google-adatot senkivel, és nem használja hirdetésekre. Az EasyServer a Google API-któl kapott információk használatában követi a [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy) szabályzatot, beleértve a Limited Use követelményeket. Bármikor lecsatlakozhatsz a vezérlőpultban vagy a Google-fiókodban.",
+          "**VirusTotal modellenőrzés** (a saját kulcsoddal): elküldi minden modfájl ujjlenyomatát, és feltölti azokat a fájlokat, amelyeket a VirusTotal még nem látott. A VirusTotal megosztja a feltöltött fájlokat biztonsági kutatókkal.",
+          "**DuckDNS**: a választott domainneved és a nyilvános IP-címed, hogy a név továbbra is a szerveredre mutasson.",
+          "**Porttovábbítás (UPnP)**: csak a saját routeroddal beszél.",
+          "**Nyilvános állapotoldal**: azt mutatja a nyilvánosságnak, amit te választasz: a szerver állapotát, a pályát, a modokat, az eseményeket és a ranglistákat. Az online játékosok nevei, a térkép az autók helyével és a csatlakozási címed csak akkor jelennek meg, ha bekapcsolod őket.",
+          "**Nyilvános játékosoldalak**: egy játékos oldala a statisztikáival, jelvényeivel és legjobb idejeivel csak azután jelenik meg, hogy az a játékos beírja a játékban, hogy `/profile on` (a `/profile off` leveszi), és a tulajdonos vagy egy moderátor bármelyik oldalt elrejtheti. Az oldalak soha nem mutatnak címeket, Discord-neveket, kitiltásokat vagy chatet.",
+          "**Raspberry Pi telepítés**: letölti a rendszerképet a raspberrypi.com-ról. A megadott Wi-Fi-adatok csak a Pi SD-kártyájára íródnak.",
+        ] },
+      ]],
+      ["login", "Bejelentkezés Discorddal", [
+        "A csapatfiókok Discorddal jelentkezhetnek be a vezérlőpultba. Mivel a Discordnak rögzített címre és olyan titokra van szüksége, amely nem lehet nyílt forráskódban, ez egy kis segéden megy át, amelyet az EasyServer projekt a **Cloudflare Workersen** üzemeltet (easyserver-login.easyserver-hq.workers.dev).",
+        "Amikor bejelentkezel, a Discord megmondja a segédnek a Discord felhasználói azonosítódat, felhasználónevedet és megjelenített neved (csak az `identify` jogosultság: nincs e-mail, nincsenek szerverek, nincsenek üzenetek). A segéd aláírja ezt az információt, közvetlenül visszaküldi a vezérlőpultnak, ahonnan jöttél, és visszavonja a Discord-tokent. Nincs adatbázisa, nem vezet listát a felhasználókról vagy a bejelentkezésekről; kikapcsolt kéréseloglással van beállítva. A kapcsolatot a Cloudflare kezeli, és látja az IP-címedet; lásd a Cloudflare adatvédelmi szabályzatát.",
+        "A vezérlőpult ezután a Discord-azonosítódat és a neved a csapatfiókoddal együtt tárolja a tulajdonos számítógépén, amíg az összekötést el nem távolítják.",
+      ]],
+      ["apps", "Telefonos app és ébresztő segéd", [
+        "Az **Android app** a saját vezérlőpultodat nyitja meg. Csak internet-hozzáférés kell neki, nincs benne elemző vagy reklámkód, és a telefonodon csak azt menti, ami a szervered eléréséhez és felébresztéséhez kell (a vezérlőpult címét és tanúsítványának ujjlenyomatát, valamint az ébresztési adatokat).",
+        "Az **ébresztő segéd** egy általad választott számítógépen fut. A párosítását és a Discord-botod tokenjét egy olyan fájlban menti, amelyet csak ő olvashat, és az ntfy témádról és a Discord-botodról figyeli az ébresztési kéréseket. A naplója rögzíti, hogy ki kérte a szerver indítását.",
+      ]],
+      ["owners", "Ha szervert üzemeltetsz: a te részed", [
+        "A szervered adatokat tárol az azon játszó emberekről, ezért az adatvédelmi törvények, például az EU GDPR-ja, vonatkozhatnak rád, különösen nyilvános szerver esetén. A csak barátoknak és családnak szóló szervert gyakran magáncélú használatnak tekintik. A gyakorlatban:",
+        { ul: [
+          "Mondd el a játékosaidnak, mit tárolsz, például az üdvözlőüzenetben vagy a Discordodon: neveket, chatet, statisztikákat és moderációs lépéseket, és hogy bármi megy-e a Discordra.",
+          "Csak azt tárold, amire szükséged van. Kapcsold ki a chatelőzményeket, ha nem moderálsz, és tartsd kikapcsolva a nyilvános oldal játékosneveit, hacsak a játékosaid nem örülnek neki.",
+          "Ha egy játékos kéri az adatai törlését, töröld a rekordjait, kitiltásait, jegyzeteit és jelentéseit, és töröld a chatelőzményeket.",
+          "Ne tedd közzé nyilvánosan a játékosok IP-címét. A vezérlőpult elrejti őket, amíg rá nem kattintasz.",
+        ] },
+      ]],
+      ["kids", "Gyerekek", [
+        "Az EasyServer a játékszervereket üzemeltetőknek szóló eszköz, és nem gyerekeknek készült. Tudatosan nem gyűjtünk adatot gyerekektől. A BeamNG.drive-nak és a Discordnak saját alsó korhatára van.",
+      ]],
+      ["rights", "A jogaid és hogyan érsz el minket", [
+        "A GDPR és hasonló törvények szerint megkérdezheted, milyen adata van rólad valakinek, kérheted a helyesbítését vagy törlését, és tiltakozhatsz a felhasználása ellen. Ennél a weboldalnál és a bejelentkezési segédnél általában semmit nem tárolunk, ami azonosítana: a GoatCounter összesítései névtelenek, a segéd pedig semmit nem tárol. Egy játékszerveren lévő adatokkal kapcsolatban fordulj az adott szerver tulajdonosához.",
+        "Adatvédelmi kérdésekkel vagy kérésekkel írj a [beammp.easyserver.security@gmail.com](mailto:beammp.easyserver.security@gmail.com) címre. Kérjük, ne tegyél közzé személyes adatokat nyilvános GitHub-hibajegyekben vagy -beszélgetésekben. Panaszt tehetsz az országod adatvédelmi hatóságánál is.",
+      ]],
+      ["changes", "Változások", [
+        "Ha az EasyServer új módon kezd adatot kezelni, ez az oldal ugyanabban a kiadásban frissül, és a tetején lévő dátum megváltozik. Minden változás látható a projekt GitHubon lévő előzményeiben.",
+      ]],
     ],
   },
   notFound: {

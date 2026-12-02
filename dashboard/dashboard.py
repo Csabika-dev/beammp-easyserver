@@ -18,6 +18,7 @@ import collections
 import hashlib
 import hmac
 from html import escape as html_escape
+import http.client
 import ipaddress
 import json
 import os
@@ -44,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.21.1"
+EASY_VERSION = "1.22.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -228,6 +229,8 @@ DEFAULT_SETTINGS = {
     "ntfy_server": "https://ntfy.sh",
     "mod_update_check": True,      # look for newer versions of repository mods once a day
     "mod_auto_update": False,      # ...and install them by themselves while nobody is playing
+    "mod_auto_always": False,      # ...even while people play (with mod_auto_update; see mod_update_mode)
+    "packs_web": True,             # get newer ready-made mod pack lists from the EasyServer website once a day
     "sleep_on": False,             # the computer goes to sleep when nobody has played for sleep_idle minutes
     "sleep_idle": 30,
     "sleep_from": "",              # ...only between these times (HH:MM, empty = any time)
@@ -1308,6 +1311,7 @@ def light_sync(inst, cur=None):
         return []
     cur = cur or current_map()
     parked = list(inst.meta.get("parked_maps") or [])
+    before = list(parked)
     moved = []
     try:
         names = sorted(os.listdir(inst.CLIENT_DIR))
@@ -1331,9 +1335,33 @@ def light_sync(inst, cur=None):
                 continue
         if n not in keep:
             keep.append(n)
-    if keep != inst.meta.get("parked_maps"):
-        set_server_meta(inst.id, parked_maps=keep)
+    # a mod batch may have parked maps (parked_add) since the list was read above: keep those too
+    with LOCK:
+        latest = inst.meta.get("parked_maps")
+        keep += [n for n in (latest if isinstance(latest, list) else []) if n not in before and n not in keep]
+        changed = keep != latest
+        if changed:
+            inst.meta["parked_maps"] = keep
+    if changed:
+        save_servers()
     return moved
+
+
+def parked_add(inst, names):
+    """Mark map mods (already in Client-disabled) as parked by light mode. One locked read and write, so it
+    doesn't lose names to another writer (light_sync keeps what this added while it ran). False (nothing marked)
+    when light mode was turned off in the meantime: then the caller turns them on instead."""
+    with LOCK:
+        if not inst.meta.get("light_maps"):
+            return False
+        cur = inst.meta.get("parked_maps")
+        lst = [n for n in cur if isinstance(n, str)] if isinstance(cur, list) else []
+        new = [n for n in dict.fromkeys(names) if n not in lst]
+        if new:
+            inst.meta["parked_maps"] = lst + new
+    if new:
+        save_servers()
+    return True
 
 
 def light_off(inst):
@@ -1487,6 +1515,24 @@ def safe_zip_name(name):
     return name
 
 
+def mod_file_name(name):
+    """The file name of one of this server's mods (Client or Client-disabled) from a request. Like safe_zip_name,
+    but a mod copied in by hand whose name has other characters ("Škoda Fabia.zip", "car & co.zip") is found by
+    its exact name, so it can still be turned off, deleted or marked "Not broken" (safe_zip_name would change
+    the name to one that isn't there). Only a name that is exactly a file in one of the two folders passes that
+    way: no path, no other folder."""
+    if isinstance(name, str) and 0 < len(name) <= 255 and name.lower().endswith(".zip") and name == os.path.basename(name) \
+            and not any(c in name for c in ("/", "\\", "\x00")):
+        for folder in (I().CLIENT_DIR, I().DISABLED_DIR):
+            try:
+                p = os.path.join(folder, name)
+                if name in os.listdir(folder) and os.path.isfile(p) and not os.path.islink(p):
+                    return name
+            except OSError:
+                pass
+    return safe_zip_name(name)
+
+
 def zip_maps(path):
     try:
         with zipfile.ZipFile(path) as z:
@@ -1511,9 +1557,10 @@ def list_mods():
             p = os.path.join(folder, n)
             if n.lower().endswith(".zip") and os.path.isfile(p) and not os.path.islink(p):
                 r = modscan.cached_result(p)
+                zm = zip_maps(p)
                 out.append({"name": n, "size": os.path.getsize(p), "enabled": enabled,
                             "parked": not enabled and n in parked_maps(I()), "builtin": n == TOOLS_MOD,
-                            "maps": zip_maps(p) or [], "safety": r["verdict"] if r else "unchecked",
+                            "maps": zm or [], "damaged": zm is None, "safety": r["verdict"] if r else "unchecked",
                             "reasons": r["reasons"] if r else [], "needs": needs.get(n, []) if enabled else []})
     return out
 
@@ -6371,9 +6418,17 @@ def health_report(deep=False):
         problems.append("damaged zip files: " + ", ".join(broken[:3]))
     if not map_ok:
         problems.append("the map \"%s\" isn't built in and no enabled mod contains it" % mapname)
+    warned = [] if problems else mod_warn_notifying(mod_warnings(inst, mods), mods)
     if problems:
         c("mods", "Mod configuration", "fail", "; ".join(problems).capitalize() + ".",
           "Open Mods: remove or replace the listed files, or pick another map under Config.")
+    elif warned:
+        big = (" %d mods, %s to download before joining - slow connections may time out." % (len(on), fmt_bytes(total))
+               if total > 2 * 1024 ** 3 else "")
+        c("mods", "Mod configuration", "warn", "%d mod%s may be broken: %s." % (
+            len(warned), "" if len(warned) == 1 else "s",
+            ", ".join("%s (%s)" % (n, modwarn_reasons(w, codes)) for n, w, codes in warned[:3])) + big,
+          "Open Mods: each one says why. Turn it off, or mark it as not broken.")
     elif total > 2 * 1024 ** 3:
         c("mods", "Mod configuration", "warn", "%d mods, %s to download before joining - slow connections may time out." % (len(on), fmt_bytes(total)),
           "Turn off mods you don't need (Mods page), or tell players to be patient on the first join.")
@@ -7246,15 +7301,49 @@ STATS_EXPORT = ("allowlist.txt", "extras.txt", "moderation.txt", "bans.txt", "me
 # a move also takes the stats, lap times, championships, drift and race results the plugin keeps
 GAMES_RE = re.compile(r"[\w.-]{1,64}\.(?:tsv|txt|log|json)")
 GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signup.txt"}   # signup.txt: rebuilt by the dashboard
+# 1.22: never carried either: kicks and messages waiting to run now (they'd run again after a restore), and the files
+# the dashboard rebuilds from this computer's own data (Discord links, the chosen chat language)
+GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_MAX = 64 * 1024 ** 2
+# 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
+# garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
+# (smallest first, so the big logs are what a full one leaves out), and this server's dashboard data (events,
+# timed messages, mod sets, public profiles, team access...) in EXPORT_DATA. easyserver-export.json stays as it
+# was: 1.21 refuses one over 1 MB. 1.21 lists both as "skipped" (or ignores them) and imports the rest as before.
+EXPORT_GAMES_TOTAL = 256 * 1024 ** 2
+EXPORT_DATA = "easyserver-data.json"
+EXPORT_DATA_MAX = 16 * 1024 ** 2
+GAMES_IMPORT_TOTAL = 1024 ** 3        # games/ files an import puts in, all together (a 1.21 move had no total cap)
+_IMPORT_GAMES_LOCK = threading.Lock()
+# server meta that is the owner's settings or data (not runtime state, not the overlay link's secret key, not
+# Discord's event ids of this computer's bot)
+EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events", "event_signup", "event_discord", "timed_msgs", "mod_sets",
+                    "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
+                    "maintenance", "desc_modsize")
 
 
 def games_name_ok(name):
     return bool(GAMES_RE.fullmatch(name)) and name not in GAMES_SKIP and name not in STATS_EXPORT
 
 
-def build_export(path, include_mods, include_games=False):
-    """A settings (and optionally mods) zip of the current server - used by Export and nightly backups."""
+def export_server_data():
+    """This server's dashboard data for EXPORT_DATA: the server meta of EXPORT_META_KEYS and who of the team may
+    use this server (names and roles only: never a password, two-step login secret or Discord link)."""
+    inst = I()
+    out = {"format": "beammp-easyserver-data", "version": 1,
+           "server_meta": json.loads(json.dumps({k: inst.meta[k] for k in EXPORT_META_KEYS if k in inst.meta}))}
+    try:
+        roles = {r["id"]: r for r in load_roles()}
+        users = [{"name": u["name"], "role": r} for u in load_users() for r in [user_role_for(u, inst.id)] if r]
+        out["team"] = {"users": users[:50], "roles": [roles[r] for r in sorted({u["role"] for u in users}) if r in roles]}
+    except Exception as e:      # noqa: BLE001 - the team is a bonus: a backup is still made without it
+        sys.stderr.write("export team: %s\n" % short_err(e))
+    return out
+
+
+def build_export(path, include_mods, include_games=True):
+    """A settings (and optionally mods) zip of the current server - used by Export, nightly backups and moves.
+    1.22: with the game data (games/) and EXPORT_DATA by default."""
     app = APP
     text = app.read_config_text()
     text = toml_set(text, "General", "AuthKey", "") if "AuthKey" in text else text
@@ -7267,7 +7356,7 @@ def build_export(path, include_mods, include_games=False):
                                   "discord_enabled", "email_enabled")},
             "server_meta": {k: v for k, v in I().meta.items() if k in ("restart", "rotation")},
             "mods": [{"name": m["name"], "enabled": m["enabled"], "size": m["size"]} for m in mods],
-            "includes_mods": include_mods, "includes_games": include_games}
+            "includes_mods": include_mods, "includes_games": include_games, "includes_data": True}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("ServerConfig.toml", text)
         z.writestr("easyserver-export.json", json.dumps(meta, indent=1))
@@ -7280,21 +7369,40 @@ def build_export(path, include_mods, include_games=False):
                     z.writestr(name, f.read(256 * 1024))
             except OSError:
                 pass
+        data_out = export_server_data()
         if include_games:
             try:
                 names = sorted(os.listdir(I().STATS_DIR))
             except OSError:
                 names = []
+            sizes = {}
             for name in names:
-                if not games_name_ok(name):
+                try:
+                    st = os.lstat(os.path.join(I().STATS_DIR, name))
+                except OSError:
                     continue
+                if games_name_ok(name) and stat.S_ISREG(st.st_mode):
+                    sizes[name] = st.st_size
+            total, left = 0, []
+            for name in sorted(sizes, key=lambda n: (sizes[n], n)):     # smallest first
                 try:
                     with open_shared(os.path.join(I().STATS_DIR, name), "rb") as f:
                         data = f.read(GAMES_MAX + 1)
                 except OSError:
                     continue
-                if len(data) <= GAMES_MAX:
-                    z.writestr("games/" + name, data)
+                if len(data) > GAMES_MAX or total + len(data) > EXPORT_GAMES_TOTAL:
+                    left.append(name)
+                    continue
+                total += len(data)
+                z.writestr("games/" + name, data)
+            if left:
+                data_out["games_left_out"] = left[:100]
+        dtext = json.dumps(data_out, indent=1)
+        if len(dtext.encode("utf-8")) > EXPORT_DATA_MAX:     # thousands of player notes: the rest still fits
+            data_out["server_meta"].pop("player_notes", None)
+            data_out["left_out"] = ["player_notes"]
+            dtext = json.dumps(data_out, indent=1)
+        z.writestr(EXPORT_DATA, dtext)
         if include_mods:
             for m in mods:
                 src = os.path.join(I().CLIENT_DIR if m["enabled"] else I().DISABLED_DIR, m["name"])
@@ -7305,6 +7413,255 @@ def build_export(path, include_mods, include_games=False):
                         shutil.copyfileobj(f, dst)
                 except OSError:
                     continue
+
+
+class _MetaOnly:
+    """Stands in for a server so the cfg readers (recap_cfg, profiles_cfg...) can clean one imported value."""
+    def __init__(self, k, v):
+        self.meta = {k: v}
+
+
+def _import_meta_value(k, v, skipped):
+    """One server meta value from an export, cleaned as its own page would save it. None = leave it out."""
+    m = _MetaOnly(k, v)
+    if k == "light_maps":
+        return True if v is True else None
+    if k == "parked_maps":
+        # only map mods that are turned off here now (the import's mods-disabled/ is already in)
+        try:
+            off = set(os.listdir(I().DISABLED_DIR))
+        except OSError:
+            off = set()
+        # ...and that hold a map: turning light mode off turns every parked mod on, so a file must not mark a mod
+        # the owner turned off (a car, a broken mod) as parked
+        out = [n for n in (v if isinstance(v, list) else [])[:2000] if isinstance(n, str) and safe_zip_name(n) == n
+               and n in off and zip_maps(os.path.join(I().DISABLED_DIR, n))]
+        return sorted(set(out)) or None
+    if k == "events":
+        if not isinstance(v, list):
+            return None
+        avail, allmods, tracks = set(BUILTIN_MAPS) | set(enabled_mod_maps()), {x["name"] for x in list_mods()}, read_tracks()
+        out = []
+        for e in v[:20]:
+            try:
+                ev, err = clean_event(e, avail, allmods, tracks)
+            except (TypeError, ValueError, AttributeError):      # e.g. "days": 5 - the page never sends that
+                ev, err = None, "damaged"
+            if err:
+                skipped.append(("event: %s" % err)[:120])
+            elif ev["id"] not in {x["id"] for x in out}:
+                out.append(ev)
+        return out
+    if k == "timed_msgs":
+        out = []
+        for x in v[:20] if isinstance(v, list) else []:
+            if not isinstance(x, dict):
+                continue
+            text = "\n".join(clean_msg(y) for y in str(x.get("text") or "").splitlines() if clean_msg(y))[:600]
+            at = str(x.get("at") or "").strip()
+            dl = x.get("days") if isinstance(x.get("days"), list) else []
+            days = sorted({int(d) for d in dl if re.fullmatch(r"[0-6]", str(d))})      # not "²": int() refuses it
+            if text and days and re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", at):
+                out.append({"at": "%02d:%s" % (int(at.split(":")[0]), at.split(":")[1]), "days": days, "text": text,
+                            "discord": bool(x.get("discord")), "on": bool(x.get("on", True))})
+        return out or None
+    if k == "mod_sets":
+        out, seen = [], set()
+        for x in mod_sets(m):
+            try:
+                ok = clean_set_name(x["name"]) == x["name"]
+            except ValueError:
+                ok = False
+            # a name the page refuses could never be deleted again (the delete route cleans the name first)
+            if not ok or x["name"].lower() in seen:
+                skipped.append(("mod pack: %s" % x["name"])[:120])
+                continue
+            seen.add(x["name"].lower())
+            out.append({"name": x["name"], "mods": list(dict.fromkeys(x["mods"]))[:MODSET_MODS_MAX]})
+            if len(out) >= MODSET_MAX:
+                break
+        return out or None
+    if k == "player_notes":
+        out = {}
+        for name, notes in (v.items() if isinstance(v, dict) else []):
+            keep = [{"id": str(n.get("id") or "")[:16], "t": n["t"], "by": str(n.get("by") or "owner")[:60],
+                     "text": clean_msg(n.get("text") or "").strip()[:500]}
+                    for n in (notes if isinstance(notes, list) else [])[:NOTES_MAX]
+                    if isinstance(n, dict) and isinstance(n.get("t"), int) and not isinstance(n.get("t"), bool)
+                    and clean_msg(n.get("text") or "").strip()]
+            if isinstance(name, str) and name.strip() and keep and len(out) < 2000:
+                out[name.strip()[:64].lower()] = keep
+        return out or None
+    if k == "join_alerts":
+        if not isinstance(v, dict):
+            return None
+        try:
+            players = clean_allow_names(v.get("players") or [])
+        except ValueError:
+            players = []
+        mention = str(v.get("mention") or "").strip()[:300]
+        if mention and not re.fullmatch(r"(?:\s*(?:<@[!&]?\d{5,25}>|@everyone|@here)\s*)+", mention):
+            mention = ""
+        return {"enabled": bool(v.get("enabled")), "players": players, "mention": mention, "address": bool(v.get("address"))}
+    if k == "maintenance":
+        if not isinstance(v, dict):
+            return None
+        c = maintenance_cfg(m)
+        try:
+            allow = clean_allow_names(c["allow"] if isinstance(c["allow"], list) else [])
+        except ValueError:
+            allow = []
+        since = c["since"] if isinstance(c["since"], int) and not isinstance(c["since"], bool) else 0
+        msg = clean_msg(c["message"])[:200] if isinstance(c["message"], str) else ""
+        return {"on": c["on"] is True, "message": msg or "The server is in maintenance - back soon!",
+                "allow": allow, "since": since, "kick": c["kick"] is not False}
+    if k in ("restart", "rotation"):
+        if not isinstance(v, dict):
+            return None
+        dflt = RESTART_DEFAULTS if k == "restart" else ROTATION_DEFAULTS
+        out = {}
+        # each value one its page could save (every 0 or at "x" would stop the schedule and the page), or the default
+        ok = {"every": lambda x: x in CLEAR_EVERY, "at": lambda x: bool(re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", x)),
+              "warn": lambda x: x in ((0, 1, 2, 5, 10, 15, 30) if k == "restart" else (0, 1, 2, 5, 10)),
+              "when": lambda x: x in ("countdown", "empty"),
+              "maps": lambda x: len(x) <= 50 and all(0 < len(y) <= 80 for y in x)}
+        for key, d in dflt.items():
+            x = v.get(key, d)
+            same = type(x) is type(d) and (not isinstance(d, list) or all(isinstance(y, str) for y in x)) \
+                and ok.get(key, lambda _: True)(x)
+            out[key] = json.loads(json.dumps(x if same else d))
+        out["at"] = "%02d:%s" % (int(out["at"].split(":")[0]), out["at"].split(":")[1])
+        return out
+    if k == "chat_lang":
+        return v if isinstance(v, str) and re.fullmatch(r"[a-z]{2}(?:-[a-z]{2})?", v) else None
+    if k == "desc_modsize":
+        return True if v is True else None
+    if not isinstance(v, dict):
+        return None
+    return {"event_signup": signup_cfg, "event_discord": discord_events_cfg, "profiles": profiles_cfg, "recap": recap_cfg,
+            "results_post": results_post_cfg, "discord_gate": dgate_cfg}[k](m)
+
+
+def import_server_data(z, names, report):
+    """Put this server's dashboard data from an export or backup back (EXPORT_DATA): the server meta of
+    EXPORT_META_KEYS (a key the file doesn't have goes back to its default: the file is how things were then) and
+    missing custom roles (never anyone's access: import_team). An export from before 1.22 has no EXPORT_DATA: then only the restart and
+    rotation settings it always carried (easyserver-export.json "server_meta") come back."""
+    inst = I()
+    if EXPORT_DATA in names:
+        zi = z.getinfo(EXPORT_DATA)
+        if zi.file_size > EXPORT_DATA_MAX:
+            report["skipped"].append(EXPORT_DATA + " (too large)")
+            return
+        try:
+            raw = json.loads(z.read(zi).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError, zipfile.BadZipFile, zlib.error, EOFError, OSError):
+            raw = None                  # damaged entry: listed as skipped, the rest of the import still goes in
+        if not isinstance(raw, dict) or not isinstance(raw.get("server_meta"), dict):
+            report["skipped"].append(EXPORT_DATA)
+            return
+        sm, keys, team = raw["server_meta"], EXPORT_META_KEYS, raw.get("team")
+        if "player_notes" in (raw.get("left_out") if isinstance(raw.get("left_out"), list) else []):
+            keys = tuple(k for k in keys if k != "player_notes")      # too many to carry: the ones here stay
+    elif "easyserver-export.json" in names and z.getinfo("easyserver-export.json").file_size <= 1024 * 1024:
+        try:
+            old = json.loads(z.read("easyserver-export.json") or b"{}")
+        except (ValueError, UnicodeDecodeError, RecursionError, zipfile.BadZipFile, zlib.error, EOFError, OSError):
+            old = None
+        sm = old.get("server_meta") if isinstance(old, dict) else None
+        if not isinstance(sm, dict):
+            return
+        keys, team = tuple(k for k in ("restart", "rotation") if k in sm), None
+    else:
+        return
+    upd = {}
+    for k in keys:
+        upd[k] = _import_meta_value(k, sm[k], report["skipped"]) if k in sm else None
+        if upd[k] is None and team is None and EXPORT_DATA not in names:
+            del upd[k]                  # an old file with a bad value: the setting here stays
+        if k == "parked_maps" and "light_maps" in upd:
+            # light mode and its parked maps first: the events are checked against the maps they make playable
+            if not upd["light_maps"]:
+                if inst.meta.get("light_maps"):
+                    light_off(inst)     # as the switch does: maps parked here are turned on again
+                upd["parked_maps"] = None
+            elif inst.meta.get("light_maps"):
+                # maps parked here since the file was made stay parked (else they would just be off)
+                upd["parked_maps"] = sorted(set(upd.get("parked_maps") or []) | set(_import_meta_value(
+                    "parked_maps", parked_maps(inst), []) or [])) or None
+            set_server_meta(inst.id, light_maps=upd["light_maps"], parked_maps=upd["parked_maps"])
+    set_server_meta(inst.id, **upd)
+    report["data"] = sorted(k for k, v in upd.items() if v is not None)
+    act = inst.meta.get("event_active")
+    if "events" in upd and isinstance(act, dict) and act.get("end") != 0 \
+            and act.get("id") not in {e.get("id") for e in events_cfg(inst)}:
+        set_server_meta(inst.id, event_active=dict(act, end=0))     # its event isn't in the backup: it ends
+    for what, fn in (("signup.txt", lambda: write_signup_txt(inst)), ("chatlang.tsv", lambda: ensure_chat_lang(inst)),
+                     ("discord.txt", lambda: write_dgate(inst)),
+                     ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst)))):
+        try:
+            fn()
+        except Exception as e:      # noqa: BLE001
+            sys.stderr.write("import %s %s: %s\n" % (what, inst.id, short_err(e)))
+    if APP and getattr(APP, "bot", None) is not None and hasattr(APP.bot, "ev_wake"):
+        APP.bot.ev_wake.set()        # Discord's Events list follows the events that came back
+    if isinstance(team, dict):
+        import_team(team, report)
+
+
+def import_server_stop():
+    """Stop the current server for an import when it runs. True = it was running and is stopped now."""
+    try:
+        if I().server.status()["state"] != "running":
+            return False
+        return bool(I().server.action("stop").get("ok"))
+    except Exception as e:      # noqa: BLE001 - then the files still go in; the plugin may write over some
+        sys.stderr.write("import stop %s: %s\n" % (I().id, short_err(e)))
+        return False
+
+
+def import_team(team, report):
+    """The team part of an export: custom roles this dashboard doesn't have are added (a role with no account gives
+    nobody anything). Who may use this server is never changed by a file (1.22 final pass): a restore must not give
+    a removed or demoted account its old access back, and an import file is not trusted with access. Accounts whose
+    access in the file differs from here are listed, so the owner can set them under Settings -> Team."""
+    inst, missing, differ = I(), [], []
+    with _TEAM_LOCK:
+        roles = load_roles()
+        have = {r["id"] for r in roles}
+        added = 0
+        for r in team.get("roles") if isinstance(team.get("roles"), list) else []:
+            if not isinstance(r, dict) or not CUSTOM_ROLE_RE.fullmatch(str(r.get("id", ""))) or r["id"] in have \
+                    or len(roles) >= 20:
+                continue
+            name = clean_msg(r.get("name"))[:40].strip() or r["id"]
+            if name.lower() in ("owner", "admin", "moderator", "viewer"):
+                continue
+            roles.append({"id": r["id"], "name": name,
+                          "perms": [p for p in (r.get("perms") if isinstance(r.get("perms"), list) else []) if p in PERM_IDS]})
+            have.add(r["id"])
+            added += 1
+        if added:
+            save_roles(roles)
+        users = load_users()
+        for x in (team.get("users") if isinstance(team.get("users"), list) else [])[:50]:
+            if not isinstance(x, dict) or not USER_RE.fullmatch(str(x.get("name", ""))):
+                continue
+            role = x.get("role")
+            if not role_ok(role) or (role not in ROLES and role not in have):
+                continue
+            u = next((y for y in users if y["name"].lower() == x["name"].lower()), None)
+            if not u:
+                missing.append(x["name"])
+            elif user_role_for(u, inst.id) != role:
+                differ.append(u["name"])
+    report["team"] = {"roles_added": added, "access_back": 0}
+    if missing:
+        report["skipped"].append(("team accounts that aren't on this dashboard: %s (invite them again under Settings -> Team)"
+                                  % ", ".join(missing[:10]))[:300])
+    if differ:
+        report["skipped"].append(("team access isn't changed by an import - check these accounts under Settings -> Team: %s"
+                                  % ", ".join(differ[:10]))[:300])
 
 
 def list_backups(iid=None):
@@ -7480,7 +7837,12 @@ def repo_latest(rid):
     if not vids:
         return None
     ver = re.search(r"<h1[^>]*>.*?<span class=\"muted\">\s*([^<]{1,40}?)\s*</span>", html, re.S)
-    return {"version_id": max(vids), "version": clean_msg(ver.group(1)) if ver else "", "url": url.split("?")[0]}
+    # beamng.com puts "Outdated" / "Unsupported" in front of the title (the first word of the <h1> text)
+    h1 = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
+    words = _txt(h1.group(1)).split() if h1 else []
+    first = words[0] if words else ""
+    return {"version_id": max(vids), "version": clean_msg(ver.group(1)) if ver else "", "url": url.split("?")[0],
+            "label": first.lower() if first in ("Outdated", "Unsupported") else ""}
 
 
 MODUPD_LOCK = threading.Lock()      # one mod update check at a time (the daily one or "Check for updates")
@@ -7517,14 +7879,26 @@ def mod_updates_for(inst, force=False, run=None):
                 time.sleep(MODB_BATCH_GAP)     # be polite to beamng.com
             run["asked"] = True
             try:
-                lat = dict(repo_latest(info["resource_id"]) or {}, t=now())
+                got = repo_latest(info["resource_id"])
                 run["n403"] = 0
+                run["read"] = run.get("read", 0) + 1
+                if got is None:         # no download link: removed, hidden or paid (counted by repo_gone_apply)
+                    lat = dict({k: v for k, v in (lat or {}).items() if k != "err"}, t=now(), nodl=True)
+                    run["none"] = run.get("none", 0) + 1
+                    run.setdefault("gone", []).append(info["resource_id"])
+                else:
+                    lat = dict(got, t=now())
             except RepoBotCheck:
                 run["halt"] = True
             except urllib.error.HTTPError as e:
                 run["n403"] = run.get("n403", 0) + 1 if e.code == 403 else 0
                 if e.code in (429, 502, 503, 504) or run["n403"] >= 2:
                     run["halt"] = True
+                elif e.code in (404, 410):
+                    lat = dict(lat or {}, t=now(), err=short_err(e), nodl=True)
+                    run["read"] = run.get("read", 0) + 1
+                    run["none"] = run.get("none", 0) + 1
+                    run.setdefault("gone", []).append(info["resource_id"])
                 else:
                     lat = dict(lat or {}, t=now(), err=short_err(e))
             except Exception as e:
@@ -7532,7 +7906,7 @@ def mod_updates_for(inst, force=False, run=None):
             if not run.get("halt"):
                 cache[rk] = lat
         lat = lat or {}
-        newer_v = lat.get("version_id", 0) > info["version_id"]
+        newer_v = lat.get("version_id", 0) > info["version_id"] and not lat.get("nodl") and not lat.get("gone_n")
         out[m["name"]] = {"title": info["title"], "have": info["version"], "have_id": info["version_id"],
                           "latest": lat.get("version") or "", "latest_id": lat.get("version_id"),
                           "update": bool(newer_v), "page": lat.get("url") or REPO_PAGE % info["resource_id"],
@@ -7542,60 +7916,28 @@ def mod_updates_for(inst, force=False, run=None):
     return out
 
 
-def apply_mod_update(name, u):
-    """Download the newest version of one repository mod of the current server, virus-check it and replace the
-    old file. Returns (200, {"version"}) or (an HTTP status, {"error"} / {"blocked", "reasons"})."""
-    url = REPO_DL % (u["resource_id"], u["latest_id"])
-    tdir = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".up-")
-    tmp = os.path.join(tdir, name)
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "BeamMP-EasyServer/%s (mod update)" % EASY_VERSION})
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-                total = 0
-                while True:
-                    chunk = r.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > 4 * 1024 ** 3:
-                        raise ValueError("too big")
-                    f.write(chunk)
-        except Exception as e:
-            return 502, {"error": "Couldn't download it (%s). Get it yourself from %s and upload it here." % (short_err(e), u["page"])}
-        if not zipfile.is_zipfile(tmp):
-            return 502, {"error": "beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % u["page"]}
-        got = mod_repo_info(tmp)
-        if not got or got["resource_id"] != u["resource_id"]:
-            return 502, {"error": "The downloaded file isn't the same mod - not installed."}
-        result = modscan.scan(tmp)
-        if result["verdict"] == "blocked":
-            APP.alerts.raise_("mod:%s:%s" % (I().id, name), "A mod update failed the virus check: %s" % name,
-                              "\n".join(result["reasons"]) + "\nThe old version is still installed.")
-            return 422, {"ok": False, "blocked": True, "reasons": result["reasons"], "error": "The update failed the virus check - the old version stays."}
-        dest = os.path.join(I().CLIENT_DIR if u["enabled"] else I().DISABLED_DIR, name)
-        if not IS_WIN:
-            os.chmod(tmp, 0o664)
-        os.replace(tmp, dest) if os.path.dirname(tmp) == os.path.dirname(dest) else shutil.move(tmp, dest)
-        modscan.remember(dest, result.get("sha256"))
-        u.update({"update": False, "have": got["version"], "have_id": got["version_id"]})
-        return 200, {"version": got["version"]}
-    finally:
-        shutil.rmtree(tdir, ignore_errors=True)
-
-
-def update_mods(names, ups):
-    """Update several mods of the current server one by one. Returns ([names updated], [(name, error)])."""
-    done, failed = [], []
-    for i, n in enumerate(names):
-        if i:
-            time.sleep(1)                      # be polite to beamng.com
-        st, r = apply_mod_update(n, ups[n])
-        if st == 200:
-            done.append(n)
-        else:
-            failed.append((n, r.get("error") or "failed"))
-    return done, failed
+def repo_gone_apply(run):
+    """End of one update check (all servers): count the mod pages read in it that had no download link (gone_n,
+    gone_t in the "r:<id>" entry). When most pages read had none, beamng.com most likely changed its page layout:
+    then nothing is counted."""
+    rids = run.get("gone") or []
+    if not rids or APP is None:
+        return
+    if run.get("read", 0) >= 4 and run.get("none", 0) * 2 > run["read"]:
+        sys.stderr.write("mod updates: most mod pages had no download link - not marking any mod as removed\n")
+        return
+    cache = APP.state.setdefault("mod_repo", {})
+    for rid in sorted(set(rids)):
+        e = cache.get("r:%d" % rid)
+        if isinstance(e, dict) and e.get("nodl"):
+            n, gt, rt = e.get("gone_n"), e.get("gone_t"), e.get("t")
+            n = n if isinstance(n, int) and n > 0 else 0          # a damaged state.json value counts as none
+            gt = gt if isinstance(gt, (int, float)) and n else None
+            n = n if gt is not None else 0
+            rt = rt if isinstance(rt, (int, float)) else now()
+            if gt is not None and rt - gt < 12 * 3600:
+                continue        # a second read within 12 h of the first (two "Check for updates" presses) is not counted
+            cache["r:%d" % rid] = dict(e, gone_n=n + 1, gone_t=gt if gt is not None else rt)
 
 
 # ----------------------------------------------------------------------------- mod browser (BeamNG repository)
@@ -7733,6 +8075,13 @@ def repo_id_from(text):
 MODPACKS_FILE = os.path.join(HERE, "modpacks.json")
 MODPACKS_MAX, MODPACK_MODS_MAX, MODPACKS_BYTES = 12, 60, 1024 * 1024
 MODPACK_MB_MAX = 20000
+# 1.22: map packs and later kinds live in "more_packs" (a 1.21 dashboard never reads that key, so it can't turn a
+# whole map pack on). FROZEN for modpacks-v1.json, which dashboards also fetch from the website and check in strict
+# mode (one left-out entry rejects the whole file): the limits of the v1 file (12 + 12 packs, 60 mods per car pack,
+# 20 per map pack, the text lengths of pack_text, the mb ranges, the id pattern, the kinds that are not skipped)
+# never get looser. A later version that needs more publishes a modpacks-v2.json next to v1 (site/packs.mjs).
+MOREPACKS_MAX, MAPPACK_MODS_MAX, MAPPACK_MB_MAX = 12, 20, 4000
+MODPACK_KINDS = ("cars", "maps")
 MODPACKS_ERROR = "The list of ready-made packs is missing or damaged. Update or reinstall EasyServer."
 _MODPACKS_CACHE = {}
 _PACK_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
@@ -7748,19 +8097,24 @@ def pack_text(v, n):
     return v[:n].rstrip()
 
 
-def _modpack_mods(raw):
-    """The usable mods of one pack -> (mods, dropped)."""
+def _modpack_mods(raw, kind="cars"):
+    """The usable mods of one pack -> (mods, dropped). A map pack holds at most 20 maps, and a map over 4000 MB
+    is left out (modb_install refuses files over 4 GB, so it could never be added)."""
+    maps = kind == "maps"
+    most, mb_max = (MAPPACK_MODS_MAX, MAPPACK_MB_MAX) if maps else (MODPACK_MODS_MAX, MODPACK_MB_MAX)
     mods, seen, dropped = [], set(), 0
     for x in raw:
         rid = x.get("id") if isinstance(x, dict) else None
         title = pack_text(x.get("title"), 120) if isinstance(x, dict) else ""
-        if type(rid) is not int or not 0 < rid < 10 ** 7 or rid in seen or not title or len(mods) >= MODPACK_MODS_MAX:
+        mb = x.get("mb") if isinstance(x, dict) else None
+        if type(rid) is not int or not 0 < rid < 10 ** 7 or rid in seen or not title or len(mods) >= most \
+                or (maps and type(mb) is int and mb > mb_max):
             dropped += 1
             continue
         seen.add(rid)
         m = {"id": rid, "title": title, "author": pack_text(x.get("author"), 60), "note": pack_text(x.get("note"), 140)}
-        mb = x.get("mb")      # download size in MB on the day the list was made; optional, a bad one is left out
-        if type(mb) is int and 1 <= mb <= MODPACK_MB_MAX:
+        # mb: download size in MB on the day the list was made; optional, a bad one is left out
+        if type(mb) is int and 1 <= mb <= mb_max:
             m["mb"] = mb
         mods.append(m)
     return mods, dropped
@@ -7771,32 +8125,46 @@ def modpack_size(mods):
     return sum(m.get("mb", 0) for m in mods), all("mb" in m for m in mods)
 
 
-def _modpacks_parse(d):
+def _modpacks_parse(d, strict=False):
+    """"packs" holds car packs only (what a 1.21 dashboard reads); "more_packs" holds packs with a "kind" (1.22:
+    "cars" or "maps"). A pack in "more_packs" whose kind this version doesn't know is skipped quietly ("ignored",
+    not damage): a later EasyServer may add kinds. Every returned pack has "kind". strict (a file fetched from the
+    website): None as soon as anything was left out, or "updated" is missing, bad or more than 2 days ahead."""
     if not isinstance(d, dict) or d.get("format") != "easyserver-modpacks" or type(d.get("version")) is not int \
             or d.get("version") != 1 or not isinstance(d.get("packs"), list):
         return None
-    packs, ids, dropped = [], set(), 0
-    for p in d["packs"]:
-        if not isinstance(p, dict) or not isinstance(p.get("mods"), list):
-            dropped += 1
-            continue
-        pid, name = p.get("id"), pack_text(p.get("name"), 40)
-        try:
-            ok_name = clean_set_name(name) == name      # "Save as a mod pack" can use the name unchanged
-        except ValueError:
-            ok_name = False
-        if not isinstance(pid, str) or not _PACK_ID_RE.fullmatch(pid) or pid in ids or not ok_name \
-                or len(packs) >= MODPACKS_MAX:
-            dropped += 1
-            continue
-        mods, n = _modpack_mods(p["mods"])
-        dropped += n
-        if not mods:
-            dropped += 1
-            continue
-        ids.add(pid)
-        packs.append({"id": pid, "name": name, "desc": pack_text(p.get("desc"), 160),
-                      "theme": pack_text(p.get("theme"), 32), "mods": mods})
+    packs, ids, dropped, ignored = [], set(), 0, 0
+    more = d.get("more_packs", [])
+    if not isinstance(more, list):
+        more, dropped = [], 1
+    for is_more, plist in ((False, d["packs"]), (True, more)):
+        count = 0
+        for p in plist:
+            kind = p.get("kind", None if is_more else "cars") if isinstance(p, dict) else None
+            if is_more and isinstance(p, dict) and (not isinstance(kind, str) or kind not in MODPACK_KINDS):
+                ignored += 1
+                continue
+            if not isinstance(p, dict) or not isinstance(p.get("mods"), list) or (kind != "cars" and not is_more):
+                dropped += 1
+                continue
+            pid, name = p.get("id"), pack_text(p.get("name"), 40)
+            try:
+                ok_name = clean_set_name(name) == name      # "Save as a mod pack" can use the name unchanged
+            except ValueError:
+                ok_name = False
+            if not isinstance(pid, str) or not _PACK_ID_RE.fullmatch(pid) or pid in ids or not ok_name \
+                    or count >= (MOREPACKS_MAX if is_more else MODPACKS_MAX):
+                dropped += 1
+                continue
+            mods, n = _modpack_mods(p["mods"], kind)
+            dropped += n
+            if not mods:
+                dropped += 1
+                continue
+            ids.add(pid)
+            count += 1
+            packs.append({"id": pid, "name": name, "desc": pack_text(p.get("desc"), 160),
+                          "theme": pack_text(p.get("theme"), 32), "kind": kind, "mods": mods})
     if not packs:
         return None
     upd = d.get("updated")
@@ -7804,17 +8172,29 @@ def _modpacks_parse(d):
     m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", upd) if isinstance(upd, str) else None
     y, mo, dy = (int(x) for x in m.groups()) if m else (0, 0, 0)
     upd = upd if m and 2000 <= y and 1 <= mo <= 12 and 1 <= dy <= calendar.monthrange(y, mo)[1] else ""
-    return {"packs": packs, "updated": upd, "dropped": dropped, "error": ""}
+    rev = d.get("rev")      # revision of the lists: (updated, rev) orders two files; missing = 0
+    rev = rev if type(rev) is int and 1 <= rev <= 10 ** 6 else 0
+    if strict and (dropped or not upd or upd > time.strftime("%Y-%m-%d", time.gmtime(time.time() + 2 * 86400))):
+        return None
+    return {"packs": packs, "updated": upd, "rev": rev, "dropped": dropped, "ignored": ignored, "error": ""}
 
 
-def load_modpacks(path=None):
+def load_modpacks(path=None, strict=False):
     """The ready-made mod packs -> {"packs": [...], "updated": "YYYY-MM-DD" or "", "dropped": n, "error": ""}.
     A missing, too big or broken file gives packs=[] and the error sentence; the rest of the dashboard works
-    normally. Read once per (path, mtime, size): the file only changes with an EasyServer update."""
-    path = path or MODPACKS_FILE
+    normally. Read once per (path, strict, mtime, size). Without a path: the lists shipped with EasyServer, or
+    the copy from the website when it is newer and the switch is on; then the result also has "source"."""
+    if not path:
+        b = load_modpacks(MODPACKS_FILE)
+        w = load_modpacks(MODPACKS_WEB_FILE, strict=True) \
+            if packs_web_on() and os.path.isfile(MODPACKS_WEB_FILE) else None
+        # (a broken shipped file falls back to a good web copy: better than no lists)
+        if w and w["packs"] and (not b["packs"] or (w["updated"], w["rev"]) > (b["updated"], b["rev"])):
+            return dict(w, source="web")
+        return dict(b, source="bundled")
     try:
         st = os.stat(path)
-        key = (path, st.st_mtime_ns, st.st_size)
+        key = (path, bool(strict), st.st_mtime_ns, st.st_size)
     except OSError:
         key = None
     res = _MODPACKS_CACHE.get(key) if key else None
@@ -7824,41 +8204,232 @@ def load_modpacks(path=None):
                 with open(path, "rb") as f:
                     raw = f.read(MODPACKS_BYTES + 1)
                 if len(raw) <= MODPACKS_BYTES:
-                    res = _modpacks_parse(json.loads(raw.decode("utf-8-sig")))
+                    res = _modpacks_parse(json.loads(raw.decode("utf-8-sig")), strict=strict)
             except (OSError, ValueError, RecursionError):
                 res = None
         if res is None:
-            res = {"packs": [], "updated": "", "dropped": 0, "error": MODPACKS_ERROR}
+            res = {"packs": [], "updated": "", "rev": 0, "dropped": 0, "ignored": 0, "error": MODPACKS_ERROR}
         elif res["dropped"]:
             print("modpacks.json: left out %d entries that did not pass the checks" % res["dropped"], file=sys.stderr)
         if key:
-            _MODPACKS_CACHE.clear()
+            # one entry per file and mode: the shipped file and the website's copy are read in turn
+            for k in [k for k in _MODPACKS_CACHE if k[:2] == key[:2]]:
+                _MODPACKS_CACHE.pop(k, None)
             _MODPACKS_CACHE[key] = res
     # a copy, so a caller that adds fields (state, page...) never changes the cached lists
     return dict(res, packs=[dict(p, mods=[dict(m) for m in p["mods"]]) for p in res["packs"]])
 
 
+# Newer pack lists from the project's website (1.22), at most once a day: a public file, checked by the strict
+# loader, used only when it is newer than the shipped lists. The request carries nothing but the User-Agent with
+# the EasyServer version (and If-None-Match / If-Modified-Since of the file itself). Redirects are never followed,
+# so no request reaches another host. Settings -> "Get new mod pack lists" (packs_web) turns it off.
+MODPACKS_WEB_URL = SITE_URL + "modpacks-v1.json"
+MODPACKS_WEB_FILE = os.path.join(DATA_DIR, "modpacks-web.json")
+MODPACKS_WEB_BYTES = 256 * 1024
+MODPACKS_WEB_EVERY = 24 * 3600
+MODPACKS_WEB_DEADLINE = 30          # seconds for the whole answer (10 s per socket operation)
+_MODPACKS_WEB = {"run": threading.Lock(), "write": threading.Lock(), "thread": None}
+
+
+class _PacksNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None             # urllib then raises HTTPError with the 3xx code
+
+
+# (build_opener keeps the default HTTPSHandler: certificates are checked as with urlopen)
+_MODPACKS_WEB_OPENER = urllib.request.build_opener(_PacksNoRedirect)
+
+
+def _modpacks_web_open(req, timeout):
+    return _MODPACKS_WEB_OPENER.open(req, timeout=timeout)
+
+
+def packs_web_on():
+    """The "Get new mod pack lists" switch (off when there is no App, as in plain function tests)."""
+    return bool(APP is not None and APP.settings.get("packs_web"))
+
+
+def _packs_web_str(v, n):
+    # printable ASCII only: the etag/lm go back into a request header (a hand-edited state.json with other
+    # characters would otherwise make every request fail as "offline")
+    return re.sub(r"[^\x20-\x7e]", "", v)[:n] if isinstance(v, str) else ""
+
+
+def modpacks_web_fetch(ws=None):
+    """One request for the website's pack lists -> reason: "new" (saved), "same" (304), "older" (not newer than
+    what this dashboard has), "bad", "moved" (a redirect, not followed), "offline", "nowrite", "http_<code>".
+    ws: the state dict (etag, lm); the validators of a saved answer are put there."""
+    ws = ws if isinstance(ws, dict) else {}
+    head = {"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION}
+    if os.path.isfile(MODPACKS_WEB_FILE):        # (without a copy a 304 would leave none, for good)
+        with LOCK:
+            etag, lm = _packs_web_str(ws.get("etag"), 200), _packs_web_str(ws.get("lm"), 100)
+        if etag:
+            head["If-None-Match"] = etag
+        if lm:
+            head["If-Modified-Since"] = lm
+    why = None
+    try:
+        req = urllib.request.Request(MODPACKS_WEB_URL, headers=head)
+        deadline = time.monotonic() + MODPACKS_WEB_DEADLINE
+        with _modpacks_web_open(req, 10) as r:
+            code = getattr(r, "status", None) or r.getcode()
+            if code != 200:
+                why = "http_%d" % code
+            else:
+                hdr = r.headers
+                got = {"etag": _packs_web_str(hdr.get("ETag"), 200), "lm": _packs_web_str(hdr.get("Last-Modified"), 100)}
+                read = getattr(r, "read1", None) or r.read
+                raw = b""
+                while len(raw) <= MODPACKS_WEB_BYTES:
+                    if time.monotonic() > deadline:
+                        why = "offline"
+                        break
+                    chunk = read(min(64 * 1024, MODPACKS_WEB_BYTES + 1 - len(raw)))
+                    if not chunk:
+                        break
+                    raw += chunk
+                if why is None and time.monotonic() > deadline:
+                    why = "offline"
+    except urllib.error.HTTPError as e:
+        why = "same" if e.code == 304 else "moved" if 300 <= e.code < 400 else "http_%d" % e.code
+    except (OSError, ValueError, http.client.HTTPException):
+        why = "offline"         # (URLError and timeouts are OSErrors)
+    if why is None:
+        why = _modpacks_web_take(raw, got, ws)
+    if why not in ("new", "same", "older"):
+        print("mod pack lists: the website's copy was not used (%s)" % why, file=sys.stderr)
+    return why
+
+
+def _modpacks_web_take(raw, got, ws):
+    """A 200 answer: check it, and save it when it is newer than both the shipped lists and the saved copy."""
+    if len(raw) > MODPACKS_WEB_BYTES:
+        return "bad"
+    try:
+        d = _modpacks_parse(json.loads(raw.decode("utf-8-sig")), strict=True)
+    except (ValueError, RecursionError):
+        d = None
+    if not d:
+        return "bad"
+    have = [(x["updated"], x["rev"]) for x in (load_modpacks(MODPACKS_FILE), load_modpacks(MODPACKS_WEB_FILE, strict=True))
+            if x["packs"]]
+    if have and (d["updated"], d["rev"]) <= max(have):
+        return "older"
+    tmp = MODPACKS_WEB_FILE + ".tmp"
+    with _MODPACKS_WEB["write"]:
+        if not packs_web_on():      # turned off while the request ran: "off" deleted the copy, keep it that way
+            return "off"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(raw)        # the raw bytes: the loader checks them again on every read
+            os.replace(tmp, MODPACKS_WEB_FILE)
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return "nowrite"
+        with LOCK:
+            ws.update(got)
+    return "new"
+
+
+def packs_web_switched(on):
+    """The switch changed. Off: the saved copy goes, and the next request isn't planned. On: the tick plans the
+    first request (10-120 minutes later)."""
+    app = APP
+    if not on:
+        with _MODPACKS_WEB["write"]:
+            for p in (MODPACKS_WEB_FILE, MODPACKS_WEB_FILE + ".tmp"):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+    if app is None:
+        return
+    with LOCK:
+        ws = app.state.get("packs_web")
+        if isinstance(ws, dict):
+            for k in ("next",) if on else ("etag", "lm", "next"):
+                ws.pop(k, None)
+    app.save_state()
+
+
+def _modpacks_web_job(app, ws):
+    try:
+        try:
+            why = modpacks_web_fetch(ws)
+        except Exception as e:      # never let a thread die with a traceback
+            sys.stderr.write("mod pack lists: %s\n" % short_err(e))
+            why = "error"
+        with LOCK:
+            ws["why"] = why
+            if why in ("new", "same", "older"):
+                ws["ok"] = now()
+        app.save_state()
+    finally:
+        _MODPACKS_WEB["run"].release()
+
+
 def repo_mod_states():
     """{repository id: {"name": file name, "on": bool}} for the mods of this server that came from the BeamNG
     repository (their mod_info/*/info.json says so). "on" = turned on, or parked by light mode (it comes back
-    with its map)."""
+    with its map; then the entry also has "parked": True)."""
     out = {}
     for m in list_mods():
         p = os.path.join(I().CLIENT_DIR if m["enabled"] else I().DISABLED_DIR, m["name"])
         info = modscan_info_cached(p)
         on = bool(m["enabled"] or m.get("parked"))
         if info and not (out.get(info["resource_id"]) or {}).get("on"):     # a copy that is on wins over one that is off
-            out[info["resource_id"]] = {"name": m["name"], "on": on}
+            out[info["resource_id"]] = dict({"name": m["name"], "on": on}, **({"parked": True} if m.get("parked") else {}))
     return out
 
 
 def modb_turn_on(names):
     """Turn on these mods of the current server (one config change for all). Returns how many were turned on."""
-    moved = len([n for n in names if set_mod_enabled(n, True)])
-    if moved:
+    return modb_turn_on_or_park(names, I())[0]
+
+
+def modb_turn_on_or_park(names, inst):
+    """Turn these mods of the current server on; with light mode on, a map mod whose map isn't being played is
+    parked instead (it comes back when its map is picked, like the other map mods). -> (turned on, parked names).
+    One config change for all, and none when only maps were parked (parking moves no file)."""
+    light = bool(inst.meta.get("light_maps"))
+    cur = current_map() if light else ""
+    n_on, parked = 0, []
+    for n in names:
+        try:
+            maps = (zip_maps(os.path.join(inst.DISABLED_DIR, n)) or []) if light else []
+            if maps and cur not in maps and os.path.isfile(os.path.join(inst.DISABLED_DIR, n)):
+                parked.append(n)
+            elif set_mod_enabled(n, True):
+                n_on += 1
+        except OSError:
+            pass
+    if parked and not parked_add(inst, parked):     # light mode went off while this ran: turn them on after all
+        for n in parked:
+            try:
+                n_on += 1 if set_mod_enabled(n, True) else 0
+            except OSError:
+                pass
+        parked = []
+    if n_on:
         refresh_mod_desc()
         APP.config_changed()
-    return moved
+    return n_on, parked
+
+
+def modb_had_note(n_on, parked):
+    """The note for mods that were here but off: turned on now, or (maps, light mode on) waiting for their map."""
+    out = []
+    if n_on:
+        out.append("Turned on %d mod%s you already had." % (n_on, "" if n_on == 1 else "s"))
+    if parked:
+        out.append("1 map you already had waits for its map (light mode)." if len(parked) == 1
+                   else "%d maps you already had wait for their map (light mode)." % len(parked))
+    return " ".join(out)
 
 
 def installed_repo_ids():
@@ -7881,35 +8452,77 @@ def modscan_info_cached(p):
     return _INFO_CACHE[key]
 
 
-# Every download from the repository (single installs, codes, packs) counts against one hourly cap, so no
-# route can make this dashboard hammer beamng.com. Mod updates of installed mods are not counted.
-MODB_HOUR_MAX = 120
-MODB_HOUR = collections.deque()         # start times of repository downloads in the last hour, guarded by LOCK
+# Every download from the repository (single installs, codes, packs) counts against an hourly cap, so no route can
+# make this dashboard hammer beamng.com. Mod updates run as batches too (1.22) and are counted. 1.22: the cap is per
+# server (an account with "Mods" on one server can't use it up for the others), with a ceiling for all servers
+# together so the total towards beamng.com stays bounded however many servers there are.
+MODB_HOUR_MAX = 120          # downloads an hour, each server
+MODB_HOUR_ALL_MAX = 300      # downloads an hour, all servers of this dashboard together
+MODB_HOUR = collections.deque()         # (start time, server id) of repository downloads in the last hour, guarded
+                                        # by LOCK; a bare start time (saved by 1.21) counts for every server
 
 
-def modb_hour_count():
+def _modb_hour_t(x):
+    return x if isinstance(x, (int, float)) else x[0]
+
+
+def modb_hour_count(inst_id=None):
+    """Downloads in the last hour: of all servers (inst_id None) or of one server."""
     with LOCK:
         cut = time.time() - 3600
-        while MODB_HOUR and MODB_HOUR[0] < cut:
+        while MODB_HOUR and _modb_hour_t(MODB_HOUR[0]) < cut:
             MODB_HOUR.popleft()
-        return len(MODB_HOUR)
+        if inst_id is None:
+            return len(MODB_HOUR)
+        return len([x for x in MODB_HOUR if isinstance(x, (int, float)) or x[1] == inst_id])
+
+
+def modb_hour_add(inst_id):
+    with LOCK:
+        modb_hour_count()
+        MODB_HOUR.append((time.time(), str(inst_id)))
 
 
 def modb_hour_load(times):
-    """The start times saved in state.json (save_state writes them): the last hour's are counted again."""
+    """The start times saved in state.json (save_state writes them): the last hour's are counted again. Entries are
+    [time, server id]; a bare time (1.21) counts for every server."""
     t = time.time()
-    good = sorted(x for x in (times if isinstance(times, list) else [])
-                  if isinstance(x, (int, float)) and not isinstance(x, bool) and t - 3600 < x <= t + 60)
+    good = []
+    for x in (times if isinstance(times, list) else []):
+        if isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[1], str) and 0 < len(x[1]) <= 64:
+            x, iid = x[0], x[1]
+        else:
+            iid = None
+        if isinstance(x, (int, float)) and not isinstance(x, bool) and t - 3600 < x <= t + 60:
+            good.append(x if iid is None else (x, iid))
+    good.sort(key=_modb_hour_t)
     with LOCK:
         MODB_HOUR.clear()
-        MODB_HOUR.extend(good[-2 * MODB_HOUR_MAX:])
+        MODB_HOUR.extend(good[-2 * MODB_HOUR_ALL_MAX:])
 
 
-def modb_hour_error():
-    n = modb_hour_count()
-    if n >= MODB_HOUR_MAX:
-        return ("That's %d downloads from beamng.com in the last hour. The limit is %d, to be kind to the site. "
-                "Try again later." % (n, MODB_HOUR_MAX))
+def modb_hour_hit(inst_id=None):
+    """Which hourly limit stops a download for this server (inst_id None: the current one): "hour" (its own),
+    "hourall" (all servers together) or ""."""
+    iid = I().id if inst_id is None else inst_id
+    if modb_hour_count(iid) >= MODB_HOUR_MAX:
+        return "hour"
+    if modb_hour_count() >= MODB_HOUR_ALL_MAX:
+        return "hourall"
+    return ""
+
+
+def modb_hour_error(inst_id=None):
+    """The message when this server (inst_id None: the current one) may not download now, or None."""
+    iid = I().id if inst_id is None else inst_id
+    hit = modb_hour_hit(iid)
+    if hit == "hour":
+        return ("That's %d downloads from beamng.com for this server in the last hour. The limit is %d an hour for each "
+                "server, to be kind to the site. Try again later." % (modb_hour_count(iid), MODB_HOUR_MAX))
+    if hit == "hourall":
+        return ("That's %d downloads from beamng.com for all servers of this dashboard together in the last hour. The "
+                "limit for all servers together is %d an hour, to be kind to the site. Try again later."
+                % (modb_hour_count(), MODB_HOUR_ALL_MAX))
     return None
 
 
@@ -7920,9 +8533,7 @@ def modb_install(job, inst_id, rid):
     ("slow" = beamng.com asked us to slow down, "space" = the disk is full), "http403", "stopped"."""
     use_server(inst_id)
     tdir = None
-    with LOCK:
-        modb_hour_count()
-        MODB_HOUR.append(time.time())
+    modb_hour_add(inst_id)
     APP.save_state()                    # so a restart doesn't give a fresh hour
     try:
         job.update(state="Looking up the newest version…", alive=now())
@@ -8037,7 +8648,8 @@ MODPACK_GUESS = 50 * 1024 ** 2      # a guess at one mod's size: the list pages 
 MODB_NOT_STARTED = {"cancel": "Not started: you stopped it.",
                     "slow": "Not started: beamng.com asked us to slow down. Add the rest later.",
                     "space": "Not started: there's not enough space left.",
-                    "hour": "Not started: the limit of %d downloads an hour was reached.",
+                    "hour": "Not started: this server's limit of %d downloads an hour was reached.",
+                    "hourall": "Not started: the limit of %d downloads an hour for all servers together was reached.",
                     "gone": "Not started: this server was deleted.",
                     "fails": "Not started: the last %d mods in a row didn't work. Add the rest later."}
 MODB_FAILS_MAX = 3           # this many failures in a row (timeouts, no zip...) stop a batch: the site or the link is down
@@ -8099,7 +8711,13 @@ def modb_batch_left(b):
 
 
 def modb_busy_msg(b):
-    return ("Mods are already being added on this dashboard (%d left). Wait for that to finish, or stop it."
+    if b and b.get("server") != I().id:     # only one batch at a time on the whole dashboard
+        return ("Mods are being added on another server of this dashboard (%d left). Only one server can add mods at "
+                "a time: wait for that to finish." % modb_batch_left(b))
+    if b and b.get("kind") == "update":
+        return ("Mods are already being updated on this server (%d left). Wait for that to finish, or stop it."
+                % modb_batch_left(b))
+    return ("Mods are already being added on this server (%d left). Wait for that to finish, or stop it."
             % (modb_batch_left(b) if b else 0))
 
 
@@ -8133,13 +8751,16 @@ def modb_batch_view(b):
         items.append(x)
     out = {k: b[k] for k in ("id", "kind", "pack", "name", "t", "cancel", "halted", "finished", "ended",
                              "turned_on", "already", "note")}
-    out.update(items=items, left=modb_batch_left(b), live=modb_batch_live(b))
+    out.update(items=items, left=modb_batch_left(b), live=modb_batch_live(b), parked=b.get("parked", 0))
+    if b["kind"] == "update":
+        out.update(wait=b.get("wait") or "", mode=b.get("mode") or "manual")
     return out
 
 
-def modb_batch_start(inst_id, kind, ids, pack=None, enable=None, already=0):
-    """Queue ids (kind "pack" or "code") as one batch and start its thread. None when a batch is running already
-    (the check and the insert are one locked step, so of two owners pressing Add at once one gets the 409)."""
+def modb_batch_start(inst_id, kind, ids, pack=None, enable=None, already=0, extra=None):
+    """Queue ids (kind "pack", "code" or "update") as one batch and start its thread. None when a batch is running
+    already (the check and the insert are one locked step, so of two owners pressing Add at once one gets the 409).
+    extra (updates): {"batch": fields for the batch, "jobs": [fields for each job, in the order of ids]}."""
     titles = {m["id"]: m["title"] for m in (pack or {}).get("mods", [])}
     with LOCK:
         modb_cleanup()
@@ -8151,14 +8772,16 @@ def modb_batch_start(inst_id, kind, ids, pack=None, enable=None, already=0):
         bid, t = secrets.token_hex(6), now()
         batch = {"id": bid, "server": inst_id, "kind": kind, "pack": (pack or {}).get("id", ""),
                  "name": (pack or {}).get("name", ""), "t": t, "seen": t, "items": [], "enable": list(enable or []),
-                 "cancel": False, "halted": "", "finished": False, "ended": 0, "turned_on": 0, "already": already,
+                 "cancel": False, "halted": "", "finished": False, "ended": 0, "turned_on": 0, "parked": 0, "already": already,
                  "note": ""}
-        for rid in ids:
+        batch.update((extra or {}).get("batch") or {})
+        for k, rid in enumerate(ids):
             jid = secrets.token_hex(6)
             title = titles.get(rid) or "Mod %d" % rid
             MODB_JOBS[jid] = {"job": jid, "id": rid, "server": inst_id, "t": t, "state": "Waiting…", "done": 0,
                               "total": 0, "finished": False, "name": "", "title": title, "batch": bid, "queued": True,
                               "park": True}
+            MODB_JOBS[jid].update(((extra or {}).get("jobs") or [{}] * len(ids))[k])
             batch["items"].append({"id": rid, "title": title, "job": jid, "state": "waiting", "error": ""})
         MODB_BATCHES[bid] = batch
     threading.Thread(target=modb_batch_run, args=(batch,), daemon=True).start()
@@ -8189,14 +8812,15 @@ def modb_batch_run(batch):
                 if inst_id not in INSTANCES:        # use_server would fall back to the main server
                     batch["halted"] = "gone"
                     break
-                if modb_hour_count() >= MODB_HOUR_MAX:
-                    batch["halted"] = "hour"
+                hit = modb_hour_hit(inst_id)
+                if hit:
+                    batch["halted"] = hit
                     break
                 job["queued"] = False
                 it["state"] = "running"
             use_server(inst_id)
             batch["seen"] = now()
-            modb_install(job, inst_id, it["id"])
+            (modb_update_job if batch["kind"] == "update" else modb_install)(job, inst_id, it["id"])
             batch["seen"] = now()
             if it["title"] == "Mod %d" % it["id"] and job.get("title"):
                 it["title"] = str(job["title"])[:120]
@@ -8224,7 +8848,8 @@ def modb_batch_run(batch):
     finally:
         try:
             why = MODB_NOT_STARTED.get("cancel" if batch["cancel"] else batch["halted"], "Stopped.")
-            why = why % (MODB_FAILS_MAX if batch["halted"] == "fails" else MODB_HOUR_MAX) if "%d" in why else why
+            why = why % {"fails": MODB_FAILS_MAX, "hourall": MODB_HOUR_ALL_MAX}.get(batch["halted"], MODB_HOUR_MAX) \
+                if "%d" in why else why
             for it, job in zip(items, jobs):
                 if it["state"] == "waiting":
                     it.update(state="stopped", error=why)
@@ -8234,23 +8859,22 @@ def modb_batch_run(batch):
                     job.update(finished=True, queued=False, ok=False, state="Not started", error=it["error"])
             with LOCK:
                 here = inst_id in INSTANCES
-            on = 0
-            if here and batch["enable"] and batch["halted"] != "gone":   # (gone: the server is being deleted)
+            on, parked = 0, []
+            if batch["kind"] == "update":       # the new versions go in together (and the old files out)
+                on = modb_update_finish(batch, jobs, here and batch["halted"] != "gone")
+            elif here and batch["enable"] and batch["halted"] != "gone":   # (gone: the server is being deleted)
                 use_server(inst_id)
-                for n in batch["enable"]:
-                    try:
-                        on += 1 if set_mod_enabled(n, True) else 0
-                    except OSError:
-                        pass
+                # with light mode on, a map that isn't being played waits for its map instead (no restart for it)
+                on, parked = modb_turn_on_or_park(batch["enable"], INSTANCES.get(inst_id) or I())
                 if on:
-                    refresh_mod_desc()
-                    APP.config_changed()
                     batch["note"] = APP.applied_note()
-            batch["turned_on"] = on
+            batch["turned_on"], batch["parked"] = on, len(parked)
         except Exception as e:
             sys.stderr.write("mod batch: %s\n" % short_err(e))
         finally:
             batch.update(finished=True, ended=now(), seen=now())
+        if batch["kind"] == "update":
+            return                              # modb_update_finish wrote its own notification
         try:
             n = {s: len([it for it in items if it["state"] == s]) for s in ("installed", "skipped", "failed", "stopped")}
             msg = "%s: %d added, %d already there, %d skipped, %d didn't work." % (
@@ -8260,11 +8884,356 @@ def modb_batch_run(batch):
                 msg = msg[:-1] + ", %d stopped." % n["stopped"]
             if batch["turned_on"]:
                 msg += " " + batch["note"]
+            if batch["parked"]:
+                msg += " " + ("1 new map waits for its map (light mode). Pick it on the Overview page." if batch["parked"] == 1
+                              else "%d new maps wait for their map (light mode). Pick one on the Overview page." % batch["parked"])
             bad = n["failed"] or n["stopped"] or batch["halted"] or batch["cancel"]
             APP.notifier.add("mod_update", "Mod pack added" if batch["kind"] == "pack" else "Mods from a code added",
                              msg, "warning" if bad else "success", send=False)
         except Exception as e:
             sys.stderr.write("mod batch: %s\n" % short_err(e))
+
+
+# ----------------------------------------------------------------------------- mod updates as batches (1.22)
+# Design (the "Mod updates" card, PLAN-1.22.0 C5):
+# - One choice with three values instead of two switches: "off" (only tell me), "empty" (install while nobody is
+#   playing - the old "Install updates by themselves") and "always" (new). Stored in the old setting
+#   mod_auto_update plus a new mod_auto_always, so old settings.json files keep their exact behaviour (auto off ->
+#   "off", auto on -> "empty") and an older dashboard reading a new file sees "always" as "empty". The daily check
+#   (mod_update_check) stays as it is; picking "empty" or "always" turns it on ("off" leaves it, final pass).
+# - Every update (Update, Update all, and the automatic ones) is a batch of the 1.21 runner, kind "update": one mod
+#   at a time, MODB_BATCH_GAP apart, the hourly cap, the halt signals (429/5xx, two 403s, the bot check, a full
+#   disk, failures in a row), the same progress panel and Stop. Each new version is downloaded into a folder of its
+#   own and virus-checked there; at the end of the batch all of them replace the old files together, so the server
+#   restarts once (modb_update_finish).
+# - "always": before the files go in, a running race, cops and robbers or party game (tournament rounds and event
+#   steps are those games; the plugin says so in online.json "game") or an event step that is due or still on is
+#   waited for, at most MODUPD_WAIT_MAX seconds, then players get a chat warning MODUPD_WARN seconds before the
+#   restart. "empty": when someone started playing during the downloads, nothing goes in (tried again later).
+# - Several servers: one batch at a time on the dashboard; the automatic run starts the first server that has
+#   updates and the others get their turn at the next tick. Container mode: the server is restarted through the
+#   same action as everywhere (the supervisor), and Linux/containers that restart by themselves on a mod change get
+#   the files only after the warning.
+MODUPD_WAIT_MAX = 900       # "always": wait at most 15 minutes for a race, game or event step to end
+MODUPD_WARN = 60            # ...then warn the players this many seconds before the restart
+MODUPD_MODES = ("off", "empty", "always")
+
+
+def mod_update_mode(settings):
+    """"off" | "empty" | "always" from the settings (old installs have only mod_auto_update)."""
+    if not settings.get("mod_auto_update"):
+        return "off"
+    return "always" if settings.get("mod_auto_always") else "empty"
+
+
+def mod_update_mode_values(mode):
+    """The settings for one of MODUPD_MODES (the daily check is turned on with it)."""
+    return {"mod_update_check": True, "mod_auto_update": mode != "off", "mod_auto_always": mode == "always"}
+
+
+def mod_update_game_busy(inst):
+    """What the players of this server are in the middle of: "a race", "a party game"... or "" (nothing, or not
+    known: an older plugin doesn't say). Never raises."""
+    try:
+        t = now()
+        o = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
+        if isinstance(o, dict) and isinstance(o.get("t"), int) and t - o["t"] < 120:
+            g = {"race": "a race", "cnr": "a game of cops and robbers", "party": "a party game"}.get(o.get("game"))
+            if g:
+                return g
+        act = inst.meta.get("event_active")
+        if isinstance(act, dict) and isinstance(act.get("steps"), list) and t < (act.get("end") or 0):
+            times = event_step_times(act["steps"], act.get("moved"))
+            for s, at in zip(act["steps"], times):
+                if at is None or s.get("do") == "say":
+                    continue
+                due = int(act.get("start") or 0) + at * 60
+                if due - 2 * MODUPD_WARN <= t < due + event_step_room(s) * 60:
+                    return "an event step"
+    except Exception as e:
+        sys.stderr.write("mod updates: %s\n" % short_err(e))
+    return ""
+
+
+def modb_update_start(inst_id, names, ups, mode="manual"):
+    """Start a batch that updates these mods (names with a known update in ups) of one server. The batch, or None
+    when another batch is running."""
+    todo = [n for n in names if (ups.get(n) or {}).get("update") and (ups.get(n) or {}).get("latest_id")]
+    if not todo:
+        return None
+    stage = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".up-")
+    pack = {"id": "", "name": "", "mods": [{"id": ups[n]["resource_id"], "title": str(ups[n].get("title") or n)[:120]}
+                                           for n in todo]}
+    jobs = [{"name": n, "file": n, "latest_id": ups[n]["latest_id"], "enabled": bool(ups[n].get("enabled")),
+             "page": ups[n].get("page") or REPO_PAGE % ups[n]["resource_id"], "stage": stage} for n in todo]
+    b = modb_batch_start(inst_id, "update", [ups[n]["resource_id"] for n in todo], pack=pack,
+                         extra={"batch": {"mode": mode, "stage": stage, "wait": ""}, "jobs": jobs})
+    if b is None:
+        shutil.rmtree(stage, ignore_errors=True)
+    return b
+
+
+def modb_update_job(job, inst_id, rid):
+    """One mod of an update batch: download the newest version into the batch's own folder and virus-check it.
+    The same flags as modb_install for the batch runner ("gone", "halt", "http403", "stopped"); job["staged"] is
+    the checked file, put in by modb_update_finish."""
+    use_server(inst_id)
+    modb_hour_add(inst_id)
+    APP.save_state()
+    tdir = None
+    try:
+        job.update(state="Downloading…", alive=now())
+        name, page = job["file"], job["page"]
+        tdir = tempfile.mkdtemp(dir=job["stage"], prefix=".m-")
+        req = urllib.request.Request(REPO_DL % (rid, job["latest_id"]),
+                                     headers={"User-Agent": "BeamMP-EasyServer/%s (mod update)" % EASY_VERSION})
+        tmp = os.path.join(tdir, name)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            total = int(r.headers.get("Content-Length") or 0)
+            job.update(total=total)
+            room = upload_room_error(total) if total else None
+            if room:
+                job["halt"] = "space"
+                raise RuntimeError(room)
+            got = 0
+            with open(tmp, "wb") as f:
+                while True:
+                    if job.get("stop"):
+                        job["stopped"] = True
+                        raise RuntimeError("Stopped.")
+                    chunk = r.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    got += len(chunk)
+                    if got > 4 * 1024 ** 3:
+                        raise RuntimeError("too big (over 4 GB)")
+                    f.write(chunk)
+                    job.update(done=got, alive=now())
+        if not zipfile.is_zipfile(tmp):
+            try:
+                with open(tmp, "rb") as f:
+                    if b"CrowdSec" in f.read(3000):
+                        job["halt"] = "slow"
+            except OSError:
+                pass
+            raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % page)
+        mi = mod_repo_info(tmp)
+        if not mi or mi["resource_id"] != rid:
+            raise RuntimeError("The downloaded file isn't the same mod - not installed.")
+        job.update(state="Virus check…")
+        result = modscan.scan(tmp)
+        if result["verdict"] == "blocked":
+            APP.alerts.raise_("mod:%s:%s" % (inst_id, name), "A mod update failed the virus check: %s" % name,
+                              "\n".join(result["reasons"]) + "\nThe old version is still installed.")
+            raise RuntimeError("The update failed the virus check - the old version stays.")
+        if job.get("stop"):
+            job["stopped"] = True
+            raise RuntimeError("Stopped.")
+        job.update(ok=True, finished=True, state="Ready", staged=tmp, sha256=result.get("sha256"),
+                   version=mi["version"], version_id=mi["version_id"])
+        tdir = None                         # kept until the batch ends
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            job["gone"] = True
+        elif e.code in (429, 502, 503, 504):
+            job["halt"] = "slow"
+        elif e.code == 403:
+            job["http403"] = True
+        job.update(ok=False, finished=True, state="Failed",
+                   error="This mod is no longer on beamng.com." if job.get("gone") else short_err(e))
+    except RepoBotCheck as e:
+        job["halt"] = "slow"
+        job.update(ok=False, finished=True, state="Failed", error=str(e))
+    except Exception as e:
+        job.update(ok=False, finished=True, state="Failed", error=str(e) if isinstance(e, RuntimeError) else short_err(e))
+    finally:
+        if tdir:
+            shutil.rmtree(tdir, ignore_errors=True)
+
+
+def _modupd_chat_title(t):
+    """A mod title for the game chat: the mod's author wrote it, so no colour codes (^4), no links and nothing but
+    letters, numbers, spaces and . - _ ( ) (a title can't pose as a server message there)."""
+    t = re.sub(r"\^.", "", str(t or ""))
+    t = re.sub(r"(?i)\S*(?:https?:|www\.|[a-z]\.[a-z]{2,}(?![a-z]))\S*", " ", t)
+    t = re.sub(r"[^\w .()-]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip() or "a mod"
+
+
+def _modupd_names(titles):
+    # (the chat line is cut at 300 characters: long titles are shortened so "Rejoin right after" stays in)
+    titles = [_modupd_chat_title(t) for t in titles]
+    short = [t if len(t) <= 40 else t[:37].rstrip() + "..." for t in titles[:3]]
+    return ", ".join(short) + (" and %d more" % (len(titles) - 3) if len(titles) > 3 else "")
+
+
+def _modupd_sleep(batch, secs):
+    """Sleep in short steps while a batch waits; False when it was stopped (Stop, or its server deleted)."""
+    end = now() + secs
+    while now() < end:
+        if batch["cancel"] or batch["halted"] == "gone":
+            return False
+        batch["seen"] = now()
+        time.sleep(min(5, max(0, end - now())))
+    return not (batch["cancel"] or batch["halted"] == "gone")
+
+
+def mod_update_wait(inst, batch, titles):
+    """Before the new versions go in. "empty": go ahead only while nobody is playing. "always": wait for a running
+    race, game or event step to end (at most MODUPD_WAIT_MAX), then warn the players MODUPD_WARN seconds before the
+    restart. (go ahead, why not / what was done) - why is an item error, what a notification sentence."""
+    mode = batch.get("mode")
+    if mode == "manual":
+        return True, ""
+    if batch["cancel"]:
+        return False, "Stopped."            # Stop on an automatic run: nothing goes in, players or not
+    running = inst.server.status()["state"] == "running"
+    if mode == "empty":
+        if running and online_names():
+            return False, "Not started: someone is playing now. It's tried again later."
+        return True, ""
+    if not running or not online_names():
+        return True, ""
+    t0, waited, warned = now(), 0, False
+    while True:
+        while True:
+            busy = mod_update_game_busy(inst)
+            if not busy or now() - t0 >= MODUPD_WAIT_MAX:
+                break
+            batch["wait"] = "Waiting for %s to end (at most %d minutes)." % (busy, MODUPD_WAIT_MAX // 60)
+            if not _modupd_sleep(batch, 10):
+                if warned:
+                    chat_say("The restart for the mod update is called off.")
+                return False, "Stopped."
+            waited = now() - t0
+        if not online_names():
+            break
+        chat_say("Mod update: the server restarts in %s to install %s. Rejoin right after - your game downloads "
+                 "the new version." % (fmt_secs(MODUPD_WARN), _modupd_names(titles)))
+        warned = True
+        batch["wait"] = "Players were warned: the server restarts in %s." % fmt_secs(MODUPD_WARN)
+        seen, last = set(online_names()), min(15, MODUPD_WARN)
+        ok = _modupd_sleep(batch, MODUPD_WARN - last)
+        if ok and set(online_names()) - seen:
+            # someone joined during the warning: they get one short line too
+            chat_say("Mod update: the server restarts in %s. Rejoin right after - your game downloads the new "
+                     "version." % fmt_secs(last))
+        if not ok or not _modupd_sleep(batch, last):
+            chat_say("The restart for the mod update is called off.")
+            return False, "Stopped."
+        # a race or game started during the warning (online.json is written every 30 s): wait for it too, within
+        # the same MODUPD_WAIT_MAX, then warn again
+        if not online_names() or now() - t0 >= MODUPD_WAIT_MAX or not mod_update_game_busy(inst):
+            break
+    if not warned:
+        return True, ""
+    what = " Players were warned in the chat a minute before the restart."
+    if waited >= 60:
+        what += " It waited %s for a game to end." % fmt_secs(waited)
+    return True, what
+
+
+def modb_update_finish(batch, jobs, here):
+    """The end of an update batch: put the checked new versions in place of the old files together, apply them
+    (restart / "restart needed") and write one notification. Returns how many were updated. Never leaves the
+    batch's download folder behind."""
+    inst_id, mode = batch["server"], batch.get("mode") or "manual"
+    stage = batch.get("stage")
+    done, failed = [], []
+    try:
+        ready = [(it, j) for it, j in zip(batch["items"], jobs) if it["state"] == "installed" and j.get("staged")]
+        for it, j in zip(batch["items"], jobs):
+            if it["state"] in ("failed", "skipped") and j.get("file"):
+                failed.append((j["file"], it["error"] or "failed"))
+        with LOCK:
+            inst = INSTANCES.get(inst_id)
+        if not here or not ready or inst is None:
+            return 0
+        use_server(inst_id)
+        # only mods that are on reach the players: an update of a turned-off or parked mod (light mode) goes in
+        # quietly, with no wait, warning or restart
+        live = [it["title"] for it, j in ready if os.path.isfile(os.path.join(inst.CLIENT_DIR, j["file"]))]
+        quiet = mode != "manual" and not live
+        go, what = (True, "") if quiet else mod_update_wait(inst, batch, live or [it["title"] for it, _ in ready])
+        batch["wait"] = ""
+        if not go:
+            for it, _ in ready:
+                it.update(state="stopped", error=what)
+            return 0
+        ups = (getattr(APP, "mod_updates", {}) or {}).get(inst_id) or {}
+        for it, j in ready:
+            name = j["file"]
+            # where the old file is now (it may have been turned on or off meanwhile); deleted: not put back
+            dest = next((os.path.join(d, name) for d in (inst.CLIENT_DIR, inst.DISABLED_DIR)
+                         if os.path.isfile(os.path.join(d, name))), None)
+            if not dest:
+                it.update(state="skipped", error="Not updated: the mod was deleted meanwhile.")
+                continue
+            try:
+                if not IS_WIN:
+                    os.chmod(j["staged"], 0o664)
+                shutil.move(j["staged"], dest + ".es-new")
+                os.replace(dest + ".es-new", dest)
+            except OSError as e:
+                it.update(state="failed", error=short_err(e))
+                failed.append((name, short_err(e)))
+                continue
+            modscan.remember(dest, j.get("sha256"))
+            if name in ups:
+                ups[name].update({"update": False, "have": j.get("version") or "", "have_id": j.get("version_id")})
+            done.append((name, it["title"]))
+        if not done:
+            return 0
+        refresh_mod_desc()
+        restart = False
+        if mode == "manual":
+            APP.config_changed()
+            batch["note"] = APP.applied_note()
+        elif quiet or not any(os.path.isfile(os.path.join(inst.CLIENT_DIR, n)) for n, _ in done):
+            quiet = True
+            batch["note"] = "These mods are turned off or wait for their map, so the server wasn't restarted."
+        else:
+            restart = inst.server.status()["state"] == "running" and (mode == "always" or not online_names())
+            if restart:
+                inst.server.action("restart")
+            else:
+                APP.config_changed()
+            batch["note"] = "The server was restarted." if restart else APP.applied_note()
+        names = ", ".join(t for _, t in done[:15])
+        if mode == "manual":
+            APP.notifier.add("mod_update", "Mod update%s installed" % ("s" if len(done) > 1 else ""),
+                             "%s: %s. %s" % (inst.name, names, batch["note"]), "success", send=False)
+        elif quiet:
+            APP.notifier.add("mod_update", "Mod%s updated by itself" % ("s" if len(done) > 1 else ""),
+                             "On %s: %s. %s" % (inst.name, names, batch["note"]), "info")
+        elif what:
+            APP.notifier.add("mod_update", "Mod%s updated by itself" % ("s" if len(done) > 1 else ""),
+                             "On %s: %s.%s" % (inst.name, names, what), "info")
+        else:
+            APP.notifier.add("mod_update", "Mod%s updated by itself" % ("s" if len(done) > 1 else ""),
+                             "While nobody was playing on %s: %s.%s" % (inst.name, names,
+                                                                       " The server was restarted." if restart else ""), "info")
+        return len(done)
+    except Exception as e:
+        sys.stderr.write("mod updates: %s\n" % short_err(e))
+        return len(done)
+    finally:
+        batch["wait"] = ""
+        if batch["cancel"] and mode != "manual":
+            # Stop on an automatic run: not started again at every 10-minute tick (the next daily check brings it
+            # back); Update by hand still works
+            ups = (getattr(APP, "mod_updates", {}) or {}).get(inst_id) or {}
+            for it, j in zip(batch["items"], jobs):
+                if it["state"] == "stopped" and j.get("file") in ups:
+                    ups[j["file"]]["hold"] = True
+        if failed and mode != "manual":
+            APP.notifier.add("mod_update", "A mod update didn't work", "\n".join("%s: %s" % (n, e) for n, e in failed[:10]), "warning")
+            ups = (getattr(APP, "mod_updates", {}) or {}).get(inst_id) or {}
+            for n, _ in failed:
+                if n in ups:
+                    ups[n]["update"] = False       # not tried again every 10 minutes; the next daily check brings it back
+        if stage:
+            shutil.rmtree(stage, ignore_errors=True)
 
 
 # ----------------------------------------------------------------------------- phone push (ntfy)
@@ -10683,6 +11652,386 @@ def plugin_errors(inst=None):
     return out
 
 
+# ----------------------------------------------------------------------------- "this mod may be broken"
+# Local signals only (nothing is downloaded or sent for this): the file is not a readable zip, beamng.com no
+# longer offers it or labels it Outdated/Unsupported (from the pages the daily update check reads anyway), or
+# the server's own log names it in [ERROR]/[WARN] lines. Stored per server in meta "mod_broken"; never turns a
+# mod off by itself.
+MODWARN_READ_MAX = 2 * 1024 ** 2      # bytes of new log read per scan (more new bytes: only the newest 2 MB)
+MODWARN_LOG_DAYS = 14                 # hits older than this are forgotten
+MODWARN_LOG_MIN = 2                   # hits in different minutes before a warning shows
+MODWARN_HITS_MAX = 20                 # hits kept per mod
+MODWARN_FILES_MAX = 300               # mods kept in the store per server
+MODWARN_LINE_MAX = 300                # characters of the example line kept
+MODWARN_CODES = ("zip", "gone", "outdated", "unsupported", "log")      # also the order the reasons are shown in
+MODWARN_LOCK = threading.Lock()       # one scan + store update at a time (monitor and page loads)
+MODWARN_POS = {}                      # server id -> {"pos", "head", "hn", "at"}: where the log was read up to
+_MODWARN_TAGS_RE = re.compile(r"^(?:\[([^\]\r\n]{0,40})\] ?){1,4}")
+_MODWARN_TAG_RE = re.compile(r"\[([^\]\r\n]{0,40})\] ?")
+_MODWARN_MINUTE_RE = re.compile(r"^\[(\d\d/\d\d/\d\d \d\d:\d\d)")
+_MODWARN_DROP_RE = re.compile("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_MODWARN_BEFORE = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_.-")
+_MODWARN_AFTER = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_-/\\")
+# BeamMP lines that carry a file name a player's game asked for (the player chooses that text): such a line only
+# counts when the name is exactly an installed mod, and its words ("corrupt"...) never come from the player's part
+# (greedy: up to the LAST ending, so a name that itself holds " could not be accessed!" is all player text)
+_MODWARN_CLIENT_FILE_RE = re.compile(r"\bFile (.{0,300}) (?:could not be accessed!|is not a file!)")
+
+
+def _modwarn_exact(x, names):
+    """The installed mod a player-chosen file name is, only when it is exactly that mod ("/car.zip",
+    "Client/car.zip", "car.zip"); else None."""
+    x = re.sub(r"^/*(?:resources/+)?(?:client/+)?", "", x.strip().lower().replace("\\", "/"))
+    return names.get(len(x), {}).get(x)
+
+
+def _modwarn_load(inst):
+    """A new, cleaned copy of this server's "mod_broken" store. Anything damaged or of the wrong type is left out."""
+    v = inst.meta.get("mod_broken")
+    v = v if isinstance(v, dict) else {}
+    rules = {r[0] for r in MODLOG_RULES}
+    files = {}
+    raw = v.get("files")
+    for n, e in (raw.items() if isinstance(raw, dict) else ()):
+        if not isinstance(n, str) or not isinstance(e, dict) or not isinstance(e.get("key"), str):
+            continue
+        hits = e.get("hits")
+        hits = [{"m": h["m"][:20], "t": int(h["t"]), "r": h["r"]} for h in (hits if isinstance(hits, list) else [])
+                if isinstance(h, dict) and isinstance(h.get("m"), str) and isinstance(h.get("t"), int)
+                and isinstance(h.get("r"), str) and h["r"] in rules][-MODWARN_HITS_MAX:]
+        codes = [[c for c in MODWARN_CODES if isinstance(e.get(k), list) and c in e[k]] for k in ("dismissed", "told")]
+        line = e.get("line")
+        files[n] = {"key": e["key"][:40], "first": e["first"] if isinstance(e.get("first"), int) else 0, "hits": hits,
+                    "line": line[:MODWARN_LINE_MAX] if isinstance(line, str) and hits else "",
+                    "dismissed": codes[0], "told": codes[1]}
+    out = {"files": files}
+    if isinstance(v.get("pos"), int) and v["pos"] >= 0 and isinstance(v.get("head"), str) \
+            and isinstance(v.get("hn"), int) and 0 <= v["hn"] <= 256:
+        out.update(pos=v["pos"], head=v["head"][:40], hn=v["hn"])
+    return out
+
+
+def _modwarn_names(mods):
+    """{length: {lower-case name: name}} of the mods a log line can name (the tools mod left out)."""
+    out = {}
+    for m in mods:
+        n = m.get("name")
+        if isinstance(n, str) and n.lower().endswith(".zip") and n != TOOLS_MOD and not m.get("builtin"):
+            out.setdefault(len(n.lower()), {})[n.lower()] = n     # lower() can change the length (e.g. "İ")
+    return out
+
+
+def _modwarn_which(lower, names):
+    """The installed mod a (lower-case) log line names, or None. Longest name wins; "car.zip" never matches
+    "racecar.zip" (the character before the name must not be a letter, digit, _ . or -)."""
+    best, j = None, lower.find(".zip")
+    lens = sorted(names, reverse=True)
+    while j >= 0:
+        end = j + 4
+        for ln in lens:
+            if best and ln <= len(best.lower()) or ln > end:
+                continue
+            got = names[ln].get(lower[end - ln:end])
+            # ...and nothing name-like or path-like right after it ("car.zip/x", "car.zipx": not this mod)
+            if got and (end - ln == 0 or lower[end - ln - 1] not in _MODWARN_BEFORE) \
+                    and (end == len(lower) or lower[end] not in _MODWARN_AFTER):
+                best = got
+                break
+        j = lower.find(".zip", j + 1)
+    return best
+
+
+def _modwarn_rule(line):
+    """The MODLOG_RULES rule a log line falls under, or None. Only the first tag after the time stamp counts as the
+    level, so a plugin's or a player's text ("[LUA] [ERROR] ...", "[CHAT] ... [ERROR]") never passes."""
+    m = _MODWARN_TAGS_RE.match(line)
+    if not m:
+        return None
+    tags = _MODWARN_TAG_RE.findall(m.group(0))
+    if tags and re.search(r"\d", tags[0]) and re.search(r"[:/]", tags[0]):
+        tags = tags[1:]
+    if not tags:
+        return None
+    level = tags[0].strip().upper()
+    for rid, levels, rx, _need in MODLOG_RULES:
+        if level in levels and (rx is None or rx.search(line)):
+            return rid
+    return None
+
+
+def modwarn_scan_log(inst, mods, store, force=False):
+    """Read the part of this server's Server.log that is new since the last scan and record, per mod, the lines
+    that name it (store["files"], changed in place - it is the caller's own copy). Returns True when a hit was
+    added. A scan started by a page load is skipped when this server's log was read in the last 30 s (force: the
+    monitor, always). The read position is kept in MODWARN_POS (memory); the caller saves it only together with
+    a real change."""
+    t0 = time.monotonic()
+    mem = MODWARN_POS.get(inst.id)
+    if mem is not None and not force and t0 - mem.get("at", -1e9) < 30:
+        return False
+    if mem is None:
+        mem = {"pos": store.get("pos"), "head": store.get("head", ""), "hn": store.get("hn", 0)}
+    mem = dict(mem, at=t0)
+    MODWARN_POS[inst.id] = mem
+    try:
+        f = open_shared(inst.SERVER_LOG, "rb")
+    except OSError:
+        return False
+    names = _modwarn_names(mods)
+    changed = False
+    with f:
+        size = os.fstat(f.fileno()).st_size
+        pos = mem.get("pos")
+        if pos is not None:
+            hn = mem.get("hn") or 0
+            if size < pos or size < hn or hashlib.sha1(f.read(hn)).hexdigest() != mem.get("head"):
+                pos = 0                 # the log was replaced (server restarted with a new log, or cut)
+        f.seek(0)
+        hn = min(256, size)             # a log that started shorter than 256 bytes and grew: its start is longer now
+        mem.update(hn=hn, head=hashlib.sha1(f.read(hn)).hexdigest())
+        if pos is None:
+            pos = max(0, size - 512 * 1024)     # first scan: only the newest part, like plugin_errors
+        if size - pos > MODWARN_READ_MAX:
+            pos = size - MODWARN_READ_MAX
+        skip = False
+        if pos > 0:
+            f.seek(pos - 1)
+            skip = f.read(1) != b"\n"           # started in the middle of a line: that line is not read
+        f.seek(pos)
+        data = f.read(size - pos)
+    cut = data.rfind(b"\n")
+    if cut < 0:
+        mem["pos"] = pos
+        return False
+    off, t, stop = 0, now(), t0 + 2.0
+    need = {r[0]: r[3] for r in MODLOG_RULES}
+    for i, raw in enumerate(data[:cut].split(b"\n")):
+        if i % 256 == 0 and i and time.monotonic() > stop:
+            break                               # time is up: the rest is read next time
+        off += len(raw) + 1
+        if skip:
+            skip = False
+            continue
+        if b".zip" not in raw.lower():
+            continue
+        line = raw.decode("utf-8", "replace").rstrip("\r")[:LOG_LINE_MAX]
+        lower = line.lower()
+        if ".zip" not in lower:
+            continue
+        cm = _MODWARN_CLIENT_FILE_RE.search(line)
+        if cm:
+            rid = _modwarn_rule(line[:cm.start(1)] + line[cm.end(1):])
+            name = _modwarn_exact(cm.group(1), names) if rid else None
+        else:
+            rid = _modwarn_rule(line)
+            name = _modwarn_which(lower, names) if rid else None
+        if not name:
+            continue
+        mk = _MODWARN_MINUTE_RE.match(line)
+        key = mk.group(1) if mk else "h:" + hashlib.sha1(line.encode("utf-8", "replace")).hexdigest()[:10]
+        e = store["files"].get(name)
+        if e is None:
+            e = store["files"][name] = {"key": "", "first": 0, "hits": [], "line": "", "dismissed": [], "told": []}
+        old = [h for h in e["hits"] if h["m"] == key]
+        if old:
+            if need[rid] < need[old[0]["r"]]:
+                old[0]["r"] = rid               # the same minute, now with a stronger rule
+                changed = True
+            continue
+        e["hits"] = (e["hits"] + [{"m": key, "t": t, "r": rid}])[-MODWARN_HITS_MAX:]
+        e["line"] = _MODWARN_DROP_RE.sub(" ", line).strip()[:MODWARN_LINE_MAX]
+        changed = True
+    mem["pos"] = pos + off
+    return changed
+
+
+def mod_warnings(inst=None, mods=None, scan=True, dismiss=None):
+    """{file name: {"codes", "log_n", "log_last", "line", "since", "label", "rid"}} of this server's mods that may
+    be broken - active warnings the owner has not dismissed only. mods: list_mods() of the same server when the
+    caller has it. scan: True reads the new part of Server.log (not more than every 30 s), "always" reads it
+    in any case (the monitor), False not at all. dismiss: a file name whose active warning is stored as
+    dismissed ("Not broken"); it is then left out. Never raises; never makes a network request."""
+    out = {}
+    try:
+        inst = inst or I()
+        if mods is None:
+            mods = list_mods()
+        with MODWARN_LOCK:
+            out = _mod_warnings(inst, mods, scan, dismiss)
+    except Exception as e:
+        sys.stderr.write("broken mods: %s\n" % short_err(e))
+    return out
+
+
+def mod_warn_dismiss(inst, name, mods=None):
+    """"Not broken" for one mod. True when it had an active warning (now dismissed), False when there was none."""
+    w = mod_warnings(inst, mods, False)
+    if name not in w:
+        return False
+    return name not in mod_warnings(inst, mods, False, dismiss=name)
+
+
+MODWARN_NOTIFY = ("zip", "gone", "log")     # the beamng.com labels alone don't notify or turn Health yellow
+
+
+def modwarn_reasons(w, codes):
+    """The short reasons of these codes of one mod_warnings() entry, for the notification and Health."""
+    words = {"zip": "the file is damaged", "gone": "removed from beamng.com",
+             "outdated": "marked Outdated on beamng.com", "unsupported": "marked Unsupported on beamng.com"}
+    return "; ".join("named in %d errors or warnings in the server log" % w.get("log_n", 0) if c == "log"
+                     else words[c] for c in codes if c in words or c == "log")
+
+
+def mod_warn_notifying(warn, mods):
+    """[(name, warning, notifying codes)] of the mods that are on (or parked by light mode) and have a warning
+    with a code that notifies (not only a beamng.com label)."""
+    out = []
+    for m in mods:
+        w = warn.get(m.get("name"))
+        codes = [c for c in (w or {}).get("codes", []) if c in MODWARN_NOTIFY]
+        if codes and (m.get("enabled") or m.get("parked")):
+            out.append((m["name"], w, codes))
+    return out
+
+
+def mod_warn_tell(inst, picks):
+    """picks: {name: [codes]} about to be notified. Stores them as told and returns the ones that were neither
+    told nor dismissed before: {name: [codes]}. Never raises."""
+    out = {}
+    try:
+        with MODWARN_LOCK:
+            store = _modwarn_load(inst)
+            for n, codes in picks.items():
+                e = store["files"].get(n)
+                if not e or not e["key"]:
+                    continue
+                new = [c for c in codes if c not in e["told"] and c not in e["dismissed"]]
+                if new:
+                    e["told"] = [c for c in MODWARN_CODES if c in e["told"] or c in new]
+                    out[n] = new
+            if out:
+                mem = MODWARN_POS.get(inst.id) or {}
+                keep = {"files": json.loads(json.dumps(store["files"]))}
+                if isinstance(mem.get("pos"), int):
+                    keep.update(pos=mem["pos"], head=mem.get("head", ""), hn=mem.get("hn", 0))
+                elif "pos" in store:
+                    keep.update(pos=store["pos"], head=store["head"], hn=store["hn"])
+                set_server_meta(inst.id, mod_broken=keep)
+    except Exception as e:
+        sys.stderr.write("broken mods: %s\n" % short_err(e))
+        return {}
+    return out
+
+
+def _mod_warnings(inst, mods, scan, dismiss):
+    store = _modwarn_load(inst)
+    files = store["files"]
+    t = now()
+    changed, out = False, {}
+    keys = {}
+    for m in mods:
+        n = m.get("name")
+        if not isinstance(n, str) or n == TOOLS_MOD or m.get("builtin"):
+            continue
+        p = os.path.join(inst.CLIENT_DIR if m.get("enabled") else inst.DISABLED_DIR, n)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        keys[n] = (p, "%d|%d" % (st.st_size, int(st.st_mtime)), int(st.st_mtime))
+    for n in list(files):
+        if n not in keys:
+            del files[n]                        # no longer installed (or the tools mod)
+            changed = True
+        elif files[n]["key"] != keys[n][1]:
+            files[n] = {"key": keys[n][1], "first": 0, "hits": [], "line": "", "dismissed": [], "told": []}
+            changed = True                      # a new version of the file: everything starts over
+    if scan:
+        try:
+            changed = modwarn_scan_log(inst, mods, store, force=(scan == "always")) or changed
+        except OSError:
+            pass
+        for n, e in files.items():
+            if not e["key"] and n in keys:
+                e["key"] = keys[n][1]
+    need = {r[0]: r[3] for r in MODLOG_RULES}
+    cache = (getattr(APP, "state", None) or {}).get("mod_repo")
+    cache = cache if isinstance(cache, dict) else {}
+    by_name = {x.get("name"): x for x in mods}
+    for n, (p, key, mtime) in keys.items():
+        e = files.get(n)
+        codes, lat, info = [], None, None
+        m = by_name.get(n) or {}
+        if m.get("damaged") and t - mtime >= 600:
+            codes.append("zip")                 # not before it is 10 minutes old: a big file may still be copied in
+        info = modscan_info_cached(p) if not m.get("damaged") else None
+        if info:
+            lat = cache.get("r:%d" % info["resource_id"])
+            lat = lat if isinstance(lat, dict) and isinstance(lat.get("t"), (int, float)) \
+                and t - lat["t"] <= 7 * 86400 else None         # an old answer (check off or halted) fades out
+        if lat:
+            gt = lat.get("gone_t")
+            gn = lat.get("gone_n")
+            if lat.get("nodl") and isinstance(gn, int) and gn >= 2 and isinstance(gt, (int, float)) and t - gt >= 12 * 3600:
+                codes.append("gone")
+            elif not lat.get("nodl") and lat.get("label") in ("outdated", "unsupported"):
+                codes.append(lat["label"])
+        log_n, log_last = 0, None
+        if e:
+            for h in e["hits"]:
+                if h["t"] > t:                  # the clock went back: a hit "from the future" would never age out
+                    h["t"] = t
+                    changed = True
+            young = [h for h in e["hits"] if t - min(h["t"], t) < MODWARN_LOG_DAYS * 86400]
+            if len(young) != len(e["hits"]):
+                e["hits"] = young
+                if not young:
+                    e["line"] = ""              # it can name a player: not kept once the hits are gone
+                changed = True
+            log_n = len(young)
+            log_last = max((min(h["t"], t) for h in young), default=None)
+            if young and (log_n >= MODWARN_LOG_MIN or
+                          any(len([h for h in young if h["r"] == r]) >= need[r] for r in need)):
+                codes.append("log")
+        if not codes:
+            continue
+        if e is None:
+            e = files[n] = {"key": key, "first": 0, "hits": [], "line": "", "dismissed": [], "told": []}
+            changed = True
+        if not e["first"]:
+            e["first"] = t
+            changed = True
+        if dismiss == n and any(c not in e["dismissed"] for c in codes):
+            e["dismissed"] = list(codes)
+            changed = True
+        if all(c in e["dismissed"] for c in codes):
+            continue
+        out[n] = {"codes": codes, "log_n": log_n, "log_last": log_last, "line": e["line"] if "log" in codes else "",
+                  "since": e["first"], "label": lat.get("label", "") if lat and not lat.get("nodl") else "",
+                  "rid": info["resource_id"] if info else None}
+    for n in [n for n, e in files.items() if not e["hits"] and not e["dismissed"] and not e["told"] and n not in out]:
+        del files[n]                            # nothing left to remember
+        changed = True
+    if len(files) > MODWARN_FILES_MAX:
+        for n in sorted(files, key=lambda n: files[n]["first"] or min((h["t"] for h in files[n]["hits"]), default=0))[
+                :len(files) - MODWARN_FILES_MAX]:
+            del files[n]
+            out.pop(n, None)
+        changed = True
+    if changed:
+        mem = MODWARN_POS.get(inst.id) or {}
+        new = {"files": json.loads(json.dumps(files))}
+        if isinstance(mem.get("pos"), int):
+            new.update(pos=mem["pos"], head=mem.get("head", ""), hn=mem.get("hn", 0))
+        elif "pos" in store:
+            new.update(pos=store["pos"], head=store["head"], hn=store["hn"])
+        try:
+            set_server_meta(inst.id, mod_broken=new)
+        except OSError as e:                    # servers.json can't be written: the answer is still right
+            sys.stderr.write("broken mods: %s\n" % short_err(e))
+    return out
+
+
 def plugins_overview(inst=None):
     inst = inst or I()
     recs = plugin_records(inst)
@@ -10827,6 +12176,16 @@ LOG_RULES = [
      "Harmless: this system can't share one connection for IPv4 and IPv6.", "Nothing to do."),
     ("update", r"(?i)new (server )?version.{0,80}available|update available|outdated server", "info", "A BeamMP-Server update is out",
      "There's a newer BeamMP-Server.", "Install it on the Updates page."),
+]
+_LOG_RULE_RX = {r[0]: re.compile(r[1]) for r in LOG_RULES}
+
+# "This mod may be broken": which Server.log lines that name a client mod count (see mod_warnings).
+# (id, which line levels it accepts, extra pattern the line must match or None, hits that are enough)
+# Add rules here when a real BeamMP line about a client mod is known. Keep them generic.
+MODLOG_RULES = [
+    ("damaged", ("ERROR", "WARN", "WARNING", "FATAL"), _LOG_RULE_RX["mod_bad"], 1),
+    ("error",   ("ERROR", "FATAL"),                   None,                    MODWARN_LOG_MIN),
+    ("warning", ("WARN", "WARNING"),                  None,                    MODWARN_LOG_MIN),
 ]
 _LOG_TS = re.compile(r"^\[([^\]]{5,40})\]")
 
@@ -12485,7 +13844,7 @@ def fmt_hours(sec):
 
 def set_mod_enabled(name, on):
     """Move a mod between Client (players download it) and Client-disabled. True if it moved."""
-    name = safe_zip_name(name)
+    name = mod_file_name(name)
     if not name:
         return False
     a, b = os.path.join(I().CLIENT_DIR, name), os.path.join(I().DISABLED_DIR, name)
@@ -12494,7 +13853,10 @@ def set_mod_enabled(name, on):
         return False
     r = modscan.cached_result(src)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    shutil.move(src, dst)
+    try:
+        shutil.move(src, dst)
+    except FileNotFoundError:
+        return False        # another request moved it at the same moment (a double click on "Turn it off")
     if r:
         modscan.remember(dst, r.get("sha256"))
     return True
@@ -12503,6 +13865,7 @@ def set_mod_enabled(name, on):
 # ----------------------------------------------------------------------------- mod storage + mod sets
 UPLOAD_SPARE = 512 * 1024 ** 2     # room left over after an upload (logs, backups, the game server itself)
 MODSET_MAX = 30
+MODSET_MODS_MAX = 1000      # mods in one pack an import may bring (a hostile file could list millions)
 
 
 def mods_storage(inst, mods):
@@ -15268,7 +16631,7 @@ ACTIVITY_FILE = os.path.join(DATA_DIR, "activity.jsonl")
 _ACT_LOCK = threading.Lock()
 ACTION_LABELS = {
     "/api/server/action": "Server: {action}", "/api/config/save": "Changed the server settings",
-    "/api/mods/upload": "Uploaded a mod", "/api/mods/action": "Mod {action}: {name}", "/api/mods/update": "Updated mod {name}",
+    "/api/mods/upload": "Uploaded a mod", "/api/mods/action": "Mod {action}: {name}", "/api/mods/update": "Started an update of mod {name}",
     "/api/mods/rescan": "Re-checked mods", "/api/bans/add": "Banned {name}", "/api/bans/remove": "Unbanned {name}",
     "/api/players/act": "Player {action}: {name}", "/api/allowlist": "Changed the allow-list", "/api/settings": "Changed settings",
     "/api/password": "Changed the password", "/api/devices": "Forgot remembered devices", "/api/remote": "Changed internet access / HTTPS", "/api/authkey": "Changed the AuthKey",
@@ -15294,6 +16657,8 @@ ACTION_LABELS = {
     "/api/migrate": "Server import: {action}", "/api/migrate/upload": "Uploaded a server to import",
     "/api/pi": "Raspberry Pi: {action}", "/api/notifications/test": "Sent a test notification",
 }
+ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
+ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -15435,6 +16800,39 @@ class App:
             except OSError:
                 pass
 
+    def packs_web_tick(self):
+        """Newer mod pack lists from the website: one request a day at most (worked or not), in a thread so the
+        monitor never waits on the network. The first one comes 10-120 minutes after a start or the switch."""
+        if not self.settings.get("packs_web"):
+            return
+        t = now()
+        with LOCK:
+            ws = self.state.get("packs_web")
+            if not isinstance(ws, dict):
+                ws = self.state["packs_web"] = {}
+            nxt = ws.get("next")
+            # (the first look after a start: a saved plan that is due - the dashboard was off for a while - waits
+            # 10-120 minutes too, so a restart never asks at once and restarted dashboards don't all ask together)
+            first = not getattr(self, "packs_web_seen", False)
+            self.packs_web_seen = True
+            # (no plan yet, or one more than 2 days ahead: the clock went back)
+            if type(nxt) not in (int, float) or nxt > t + 2 * 86400 or (first and nxt < t + 600):
+                ws["next"] = t + 600 + secrets.randbelow(6601)
+                due, planned = False, True
+            else:
+                due, planned = t >= nxt, False
+            if due:
+                due = _MODPACKS_WEB["run"].acquire(blocking=False)
+            if due:
+                ws["next"] = t + MODPACKS_WEB_EVERY + secrets.randbelow(3601)
+                ws["t"] = t
+        if due or planned:
+            self.save_state()
+        if due:
+            th = threading.Thread(target=_modpacks_web_job, args=(self, ws), daemon=True)
+            _MODPACKS_WEB["thread"] = th
+            th.start()
+
     # ---------- config helpers
     def read_config_text(self):
         try:
@@ -15563,12 +16961,15 @@ class App:
             for name, fn in (("address check", self.addr_tick), ("backup", self.backup_tick),
                              ("duckdns", self.duck_tick), ("resources", self.resource_tick),
                              ("discord status", self.status_msg_tick), ("mod updates", self.mod_update_tick),
-                             ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
+                             ("broken mods", self.modwarn_tick), ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
                              ("upnp", self.upnp_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
+                             ("mod pack lists", self.packs_web_tick),
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
                 # mod update begun now would be cut off half-way. Both catch up afterwards.
                 if name in ("backup", "mod updates") and self.easy_auto()["pending"]:
+                    continue
+                if name == "mod pack lists" and self.easy_auto()["pending"]:     # (it catches up later too)
                     continue
                 self.monitor_job = name
                 try:
@@ -16292,39 +17693,60 @@ class App:
             return
         self.state["modupd_next"] = t + 24 * 3600
         self.run_mod_check(False)
+        if mod_update_mode(self.settings) == "always":
+            self.mod_auto_update()          # "as soon as an update is found", not at the next 10-minute tick
 
-    def mod_auto_update(self):
-        """Install known mod updates on every server nobody is playing on, then restart it if it's running
-        (players already on it would have the old version)."""
+    def modwarn_tick(self):
+        """Every 10 minutes: read the servers' new log lines for "this mod may be broken" and tell the owner once
+        per mod and reason (dashboard bell only: nothing is sent anywhere)."""
+        t = now()
+        if self.sleeping or t < getattr(self, "modwarn_next", 0):
+            return
+        self.modwarn_next = t + 600
         with LOCK:
             insts = list(INSTANCES.values())
         for inst in insts:
-            ups = (getattr(self, "mod_updates", {}) or {}).get(inst.id) or {}
-            todo = [n for n, u in sorted(ups.items()) if u.get("update")]
-            if not todo:
-                continue
             use_server(inst.id)
-            if online_names():
+            mods = list_mods()
+            warn = mod_warnings(inst, mods, "always")
+            picks = {n: codes for n, _w, codes in mod_warn_notifying(warn, mods)}
+            new = mod_warn_tell(inst, picks) if picks else {}
+            if not new:
                 continue
-            try:
-                done, failed = update_mods(todo, ups)
-            except Exception as e:
-                sys.stderr.write("mod auto update %s: %s\n" % (inst.id, short_err(e)))
-                continue
-            if done:
-                refresh_mod_desc()
-                restart = inst.server.status()["state"] == "running" and not online_names()
-                if restart:
-                    inst.server.action("restart")
-                else:
-                    self.config_changed()
-                self.notifier.add("mod_update", "Mod%s updated by itself" % ("s" if len(done) > 1 else ""),
-                                  "While nobody was playing on %s: %s.%s" % (inst.name, ", ".join(done[:15]),
-                                                                            " The server was restarted." if restart else ""), "info")
-            if failed:
-                self.notifier.add("mod_update", "A mod update didn't work", "\n".join("%s: %s" % (n, e) for n, e in failed[:10]), "warning")
-                for n, _ in failed:
-                    ups[n]["update"] = False       # don't try again every 10 minutes; the next daily check brings it back
+            lines = ["%s: %s" % (n, modwarn_reasons(warn.get(n) or {}, codes)) for n, codes in sorted(new.items())]
+            self.notifier.add("mod_update", "A mod may be broken" if len(lines) == 1 else "%d mods may be broken" % len(lines),
+                              "\n".join(lines[:10] + ["Open the Mods page to turn it off, or mark it as not broken."]),
+                              "warning", send=False)
+        use_server("main")
+
+    def mod_auto_update(self):
+        """Install known mod updates by themselves ("empty": on a server nobody is playing on; "always": also while
+        people play, see mod_update_wait) as one update batch: the first server with updates now, the next one at
+        a later tick (one batch at a time on the dashboard). The batch restarts a running server at its end."""
+        mode = mod_update_mode(self.settings)
+        if mode == "off" or modb_batch_running() or modb_hour_count() >= MODB_HOUR_ALL_MAX:
+            return None
+        with LOCK:
+            insts = list(INSTANCES.values())
+        try:
+            for inst in insts:
+                ups = (getattr(self, "mod_updates", {}) or {}).get(inst.id) or {}
+                todo = [n for n, u in sorted(ups.items()) if u.get("update") and not u.get("hold")]
+                if not todo:
+                    continue
+                use_server(inst.id)
+                if mode == "empty" and online_names() or modb_hour_error():     # (this server's own cap)
+                    continue
+                try:
+                    b = modb_update_start(inst.id, todo, ups, mode)
+                except Exception as e:
+                    sys.stderr.write("mod auto update %s: %s\n" % (inst.id, short_err(e)))
+                    continue
+                if b is not None:
+                    return b
+            return None
+        finally:
+            use_server("main")
 
     def run_mod_check(self, force):
         """Check every server's repository mods for updates. None when a check is running already."""
@@ -16355,6 +17777,7 @@ class App:
                 self.notifier.add("mod_update", "Mod update%s available" % ("s" if len(new) > 1 else ""),
                                   "\n".join("%s: %s -> %s" % (u["title"] or n, u["have"] or "?", u["latest"] or "new version")
                                             for n, u in new[:15]) + "\nUpdate them on the Mods page with one click.", "info")
+        repo_gone_apply(run)
         self.mod_updates = found
         self.modupd_halted = bool(run.get("halt"))
         if run.get("halt"):
@@ -18522,6 +19945,7 @@ class Handler(BaseHTTPRequestHandler):
             "update_available": bool(up.get("latest") and up.get("installed") and newer(up["latest"], up["installed"])),
             "update_checked": bool(up.get("latest")),
             "unread": sum(1 for n in app.notifier.items if not n["read"]),
+            "mod_updates": sum(1 for u in ((getattr(app, "mod_updates", {}) or {}).get(I().id) or {}).values() if u.get("update")),
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
             "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()},
@@ -18982,7 +20406,11 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- mods
     def get_mods(self, q):
         mods = list_mods()
+        warn = mod_warnings(I(), mods)
+        for m in mods:
+            m["warn"] = warn.get(m["name"])
         self.send(200, {"mods": mods, "quarantine": list_quarantine(),
+                        "warn_n": len([m for m in mods if m["warn"] and (m["enabled"] or m.get("parked"))]),
                         "checks": active_checks(), "auto_apply": not IS_WIN,
                         "download": sum(m["size"] for m in mods if m["enabled"]),
                         "maps_size": sum(m["size"] for m in mods if m["enabled"] and m["maps"]),
@@ -19091,13 +20519,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_mods_action(self, q):
         b = self.body_json()
-        act, name = b.get("action"), safe_zip_name(b.get("name"))
+        act = b.get("action")
+        # quarantine names stay strict; a mod of this server is also found by its exact (hand-copied) name
+        name = safe_zip_name(b.get("name")) if act == "qdelete" else mod_file_name(b.get("name"))
         if not name:
             return self.fail(400, "bad name")
         on, off = os.path.join(I().CLIENT_DIR, name), os.path.join(I().DISABLED_DIR, name)
-        if name == TOOLS_MOD and act in ("toggle", "delete"):
+        if name == TOOLS_MOD and act in ("toggle", "delete", "off"):
             return self.fail(400, "This is EasyServer's own tools mod - turn /tp and /repair off under Config -> In-game tools to remove it")
-        if name in parked_maps(I()):
+        was_parked = name in parked_maps(I())
+        if was_parked:
             set_server_meta(I().id, parked_maps=[n for n in parked_maps(I()) if n != name])
         if act == "delete":
             for p in (on, off):
@@ -19114,6 +20545,15 @@ class Handler(BaseHTTPRequestHandler):
             shutil.move(src, dst)
             if r:
                 modscan.remember(dst, r.get("sha256"))
+        elif act == "off":
+            # "Turn it off" ("may be broken" card): only ever off, so a double click or a stale list can't turn it on
+            if not set_mod_enabled(name, False):
+                if os.path.exists(on) and os.path.exists(off):
+                    return self.fail(409, "There's also a turned-off copy with the same name. Delete one of them first.")
+                if not os.path.exists(off):
+                    return self.fail(404, "not found")
+                if not was_parked:
+                    return self.send(200, {"ok": True, "note": "It's already turned off."})
         elif act == "qdelete":
             for p in (os.path.join(I().QUAR_DIR, name), os.path.join(I().QUAR_DIR, name + ".why.txt")):
                 if os.path.exists(p):
@@ -19123,6 +20563,24 @@ class Handler(BaseHTTPRequestHandler):
         refresh_mod_desc()
         APP.config_changed()
         self.send(200, {"ok": True, "note": APP.applied_note()})
+
+    def post_mods_broken(self, q):
+        """"Not broken": hide this mod's "may be broken" warning until something new comes up (or the file changes)."""
+        b = self.body_json()
+        # the activity log reads self._json after the handler: only a checked file name goes in there
+        self._json = {"action": "dismiss", "name": ""}
+        if b.get("action") != "dismiss":
+            return self.fail(400, "bad action")
+        name = mod_file_name(b.get("name"))
+        if not name:
+            return self.fail(400, "bad name")
+        mods = list_mods()
+        if not any(m["name"] == name for m in mods):
+            return self.fail(404, "That mod isn't on this server any more. Reload the page.")
+        self._json["name"] = name               # a mod of this server: the activity line names it
+        if not mod_warn_dismiss(I(), name, mods):
+            return self.send(200, {"ok": True, "note": "There's no warning for this mod right now."})
+        self.send(200, {"ok": True, "note": "OK. You won't be warned about %s again unless something new comes up." % name})
 
     def post_mods_rescan(self, q):
         """Check the mods that haven't been checked yet (new, changed, or checked by an older version of the
@@ -20913,9 +22371,9 @@ class Handler(BaseHTTPRequestHandler):
         off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
         todo = [i for i in ids if i not in states]
         if not todo:
-            moved = modb_turn_on(off)
-            note = ("Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
-                    if moved else "You already have all %d mods from that code." % len(ids))
+            moved, parked = modb_turn_on_or_park(off, I())     # (light mode on: a map that isn't played waits)
+            note = (" ".join(x for x in (modb_had_note(moved, parked), APP.applied_note() if moved else "") if x)
+                    if moved or parked else "You already have all %d mods from that code." % len(ids))
             return self.send(200, {"ok": True, "jobs": [], "note": note})
         busy = modb_batch_running()
         if busy:
@@ -21274,7 +22732,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(502, str(e))
         self.fail(400, "unknown action")
 
+    def _export_players_ok(self):
+        """Exports and backups hold the chat log and private player notes: a custom role needs "Players" too
+        (owner and admin always have it)."""
+        u = self.sess.get("user", "owner")
+        if u == "owner" or self.sess.get("role") == "owner":
+            return True
+        return team_allows(find_user(u) or {}, I().id, "GET", "/api/chat")[0]
+
     def get_backups_download(self, q):
+        if not self._export_players_ok():
+            return self.fail(403, "Exports and backups hold the chat and player notes, so your role needs \"Players\" too - ask the owner.")
         name = str(q.get("file") or "")
         if not any(x["file"] == name for x in list_backups(I().id)):
             return self.fail(404, "No such backup")
@@ -21500,16 +22968,48 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- mod updates
     def get_mods_updates(self, q):
         ups = (getattr(APP, "mod_updates", {}) or {}).get(I().id)
+        mods = list_mods()
+        sizes = {m["name"]: m["size"] for m in mods}
+        out = {n: dict(u, size=sizes.get(n)) for n, u in (ups or {}).items()}
+        # mods with no repository id in them (uploaded by hand, or from another site) can't be checked; only known
+        # once a check ran (it reads each file once)
+        # (read from each file, not from the last check: a mod added since then from a pack is no hand upload)
+        hand = len([m for m in mods if not m.get("builtin") and m["name"] not in out and not modscan_info_cached(
+            os.path.join(I().CLIENT_DIR if m["enabled"] else I().DISABLED_DIR, m["name"]))]) if ups is not None else None
         self.send(200, {"checked": APP.state.get("modupd_t"), "on": bool(APP.settings.get("mod_update_check")),
-                        "auto": bool(APP.settings.get("mod_auto_update")), "mods": ups if ups is not None else {}})
+                        "auto": bool(APP.settings.get("mod_auto_update")), "mods": out,
+                        "mode": mod_update_mode(APP.settings), "hand": hand,
+                        "can_mode": self._modupd_can_mode(), "wait_max": MODUPD_WAIT_MAX // 60})
+
+    def _modupd_can_mode(self):
+        """The choice is for every server on this dashboard: not for an account limited to some servers."""
+        u = self.sess.get("user", "owner")
+        return u == "owner" or not isinstance((find_user(u) or {}).get("servers"), dict)
 
     def post_mods_updates(self, q):
         b = self.body_json()
+        if ("mode" in b or "on" in b or "auto" in b) and not self._modupd_can_mode():
+            # all three are settings of the whole dashboard (the old "on" and "auto" bodies too)
+            return self.fail(403, "Your account only has access to some servers, so it can't change the dashboard settings.")
+        if "mode" in b:
+            if b["mode"] not in MODUPD_MODES:
+                return self.fail(400, "Pick one of the three choices")
+            vals = mod_update_mode_values(b["mode"])
+            if b["mode"] == "off":
+                vals.pop("mod_update_check")    # "Off" keeps the daily check as it is (the owner may have turned it off)
+            APP.settings.update(vals)
+            return self.send(200, {"ok": True, "mode": b["mode"], "note": {
+                "off": "Saved - you get a notification when an update is out.",
+                "empty": "Saved - updates are installed by themselves while nobody is playing, and a running server is restarted for them.",
+                "always": "Saved - updates are installed as soon as they are found. Players get a chat warning a minute before the restart."}[b["mode"]]})
         if "on" in b:
+            if not b["on"] and mod_update_mode(APP.settings) != "off":
+                return self.fail(409, "Set Install updates by themselves to Off first.")
             APP.settings.update({"mod_update_check": bool(b["on"])})
-            return self.send(200, {"ok": True})
-        if "auto" in b:
-            APP.settings.update({"mod_auto_update": bool(b["auto"])})
+            return self.send(200, {"ok": True, "note": "Saved - mods are checked once a day." if b["on"] else
+                                   "Saved - beamng.com is only asked when you press Check now."})
+        if "auto" in b:                     # the switch before 1.22: on = "empty", off = "off"
+            APP.settings.update({"mod_auto_update": bool(b["auto"]), "mod_auto_always": False})
             return self.send(200, {"ok": True, "note": "Saved - updates are installed by themselves while nobody is playing, and a running "
                                                        "server is restarted for them." if b["auto"] else "Saved."})
         if now() - getattr(APP, "modupd_manual", 0) < 30:
@@ -21534,28 +23034,31 @@ class Handler(BaseHTTPRequestHandler):
         u = ups.get(name or "")
         if not u or not u.get("update"):
             return self.fail(400, "No update known for this mod - press Check for updates first")
-        st, r = apply_mod_update(name, u)
-        if st != 200:
-            return self.send(st, r) if r.get("blocked") else self.fail(st, r["error"])
-        refresh_mod_desc()
-        APP.config_changed()
-        self.send(200, {"ok": True, "note": "Updated %s to %s. %s" % (name, r["version"] or "the newest version", APP.applied_note())})
+        self._modupd_batch([name], ups)
 
     def post_mods_updateall(self, q):
-        """Every repository mod that has an update, one after the other."""
+        """Every repository mod that has an update, one after the other (one batch)."""
         ups = (getattr(APP, "mod_updates", {}) or {}).get(I().id) or {}
         todo = [n for n, u in sorted(ups.items()) if u.get("update")]
         if not todo:
             return self.fail(400, "No updates known - press Check for updates first")
-        done, failed = update_mods(todo, ups)
-        if done:
-            refresh_mod_desc()
-            APP.config_changed()
-        note = ("Updated %d mod%s. %s" % (len(done), "" if len(done) == 1 else "s", APP.applied_note())) if done else ""
-        if failed:
-            note += (" " if note else "") + " ".join("%s: %s" % (n, e) for n, e in failed[:5])
-        self.send(200 if done else 502, {"ok": bool(done), "note": note, "error": note, "done": done,
-                                         "failed": [{"name": n, "error": e} for n, e in failed]})
+        self._modupd_batch(todo, ups)
+
+    def _modupd_batch(self, todo, ups):
+        busy = modb_batch_running()
+        if busy:
+            return self.fail(409, modb_busy_msg(busy))
+        hour = modb_hour_error()
+        if hour:
+            return self.fail(429, hour)
+        b = modb_update_start(I().id, todo, ups)
+        if not b:
+            return self.fail(409, modb_busy_msg(modb_batch_running()))
+        n = len(b["items"])
+        self.send(200, {"ok": True, "batch": b["id"], "note": (
+            "Downloading %d update%s from the BeamNG repository, one after another. Each gets the virus check. The new "
+            "versions go in together when the last one is ready. You can leave this page: it carries on."
+            % (n, "" if n == 1 else "s"))})
 
     # ---------- mod browser
     def get_modbrowser(self, q):
@@ -21684,11 +23187,17 @@ class Handler(BaseHTTPRequestHandler):
         """The ready-made packs (no network request), or one pack with the state of each of its mods."""
         data = load_modpacks()
         states = repo_mod_states() if data["packs"] else {}
+        warn = mod_warnings(I()) if states else {}
+
+        def codes(rid):
+            return list((warn.get(states[rid]["name"]) or {}).get("codes") or []) if rid in states else []
 
         def head(p):
             mb, mb_all = modpack_size(p["mods"])
-            return {"id": p["id"], "name": p["name"], "desc": p["desc"], "theme": p["theme"], "count": len(p["mods"]),
-                    "have": len([m for m in p["mods"] if m["id"] in states]), "mb": mb, "mb_all": mb_all}
+            return {"id": p["id"], "name": p["name"], "desc": p["desc"], "theme": p["theme"],
+                    "kind": p.get("kind", "cars"), "count": len(p["mods"]),
+                    "have": len([m for m in p["mods"] if m["id"] in states]), "mb": mb, "mb_all": mb_all,
+                    "warn": len([m for m in p["mods"] if codes(m["id"])])}
         if q.get("pack") is not None:
             p = self._pack(q.get("pack"))
             if not p:
@@ -21696,8 +23205,10 @@ class Handler(BaseHTTPRequestHandler):
             out = head(p)
             out["mods"] = [dict({"id": m["id"], "title": m["title"], "author": m["author"], "note": m.get("note", ""),
                                  "page": REPO_PAGE % m["id"],
-                                 "state": ("on" if states[m["id"]]["on"] else "off") if m["id"] in states else ""},
-                                **({"mb": m["mb"]} if "mb" in m else {}))
+                                 "state": ("on" if states[m["id"]]["on"] else "off") if m["id"] in states else "",
+                                 "warn": codes(m["id"])},
+                                **({"mb": m["mb"]} if "mb" in m else {}),
+                                **({"parked": True} if (states.get(m["id"]) or {}).get("parked") else {}))
                            for m in p["mods"]]
             free = modb_free()
             out["free"] = max(0, free - UPLOAD_SPARE) if free is not None else None
@@ -21707,9 +23218,14 @@ class Handler(BaseHTTPRequestHandler):
             mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
             batch = modb_batch_view(mine[-1]) if mine else None
             busy = any(modb_batch_live(b) and b["server"] != me for b in MODB_BATCHES.values())
+            ws = APP.state.get("packs_web") if isinstance(APP.state.get("packs_web"), dict) else {}
+            web = {"on": packs_web_on(), "t": ws.get("t") if type(ws.get("t")) in (int, float) else None,
+                   "why": _packs_web_str(ws.get("why"), 20)}
         self.send(200, {"packs": [head(p) for p in data["packs"]], "updated": data["updated"], "error": data["error"],
                         "can_add": self._packs_can_add(), "max": MODPACK_MODS_MAX, "batch": batch,
-                        "busy_elsewhere": busy, "auto_apply": not IS_WIN})
+                        "busy_elsewhere": busy, "auto_apply": not IS_WIN,
+                        "light": bool(I().meta.get("light_maps")), "current_map": current_map(),
+                        "source": data.get("source", "bundled"), "web": web})
 
     def get_mods_packs_batch(self, q):
         """The newest batch (pack or code) of this server, running or finished in the last hour."""
@@ -21742,36 +23258,54 @@ class Handler(BaseHTTPRequestHandler):
         on = [i for i in ids if i in states and states[i]["on"]]
         off = [states[i]["name"] for i in ids if i in states and not states[i]["on"]]
         todo = [i for i in ids if i not in states]
+        note = ""
+        if todo:
+            busy = modb_batch_running()
+            if busy:
+                return self.fail(409, modb_busy_msg(busy))
+            hour = modb_hour_error()
+            if hour:
+                return self.fail(429, hour)
+            note = ("Downloading %d mod%s from the BeamNG repository, one after another. Each gets the virus check. They "
+                    "are turned on together when the last one is in. You can leave this page: it carries on."
+                    % (len(todo), "" if len(todo) == 1 else "s"))
+            free = modb_free()
+            if free is not None:
+                # the sizes from the list where there are any (bytes), else the guess
+                mbs = {m["id"]: m.get("mb") for m in pack["mods"]}
+                sizes = [mbs[i] * 1024 ** 2 if mbs.get(i) else MODPACK_GUESS for i in todo]
+                if free < UPLOAD_SPARE + min(sizes):      # not even the smallest fits (so a stale size blocks nothing more)
+                    moved, parked = modb_turn_on_or_park(off, I())      # these need no space
+                    had = modb_had_note(moved, parked)
+                    return self.fail(507, "Not enough space on this computer: only %s is free. Delete mods you don't play, "
+                                          "or use a bigger drive." % fmt_bytes(max(0, free - UPLOAD_SPARE))
+                                     + (" " + had if had else ""))
+                if free < UPLOAD_SPARE + sum(sizes):
+                    if all(mbs.get(i) for i in todo):
+                        note += (" There's about %s free and the ticked mods need about %s. Adding stops by itself if "
+                                 "space runs out." % (fmt_bytes(max(0, free - UPLOAD_SPARE)), fmt_bytes(sum(sizes))))
+                    else:
+                        note += (" There's about %s free; %d mods may need more. Adding stops by itself if space runs out."
+                                 % (fmt_bytes(max(0, free - UPLOAD_SPARE)), len(todo)))
+        # a map pack can turn light mode on too ("light": true), only now that the request is going to succeed
+        light = ""
+        if pack.get("kind") == "maps" and b.get("light") is True and not I().meta.get("light_maps"):
+            set_server_meta(I().id, light_maps=True)
+            if light_sync(I()):
+                refresh_mod_desc()
+                APP.config_changed()
+            light = "Light mode is on now: players only download the map being played."
         if not todo:
-            moved = modb_turn_on(off)
-            if moved:
-                note = "Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") + " " + APP.applied_note()
+            moved, parked = modb_turn_on_or_park(off, I())     # (light mode on: a map that isn't played waits)
+            if moved or parked:
+                note = " ".join(x for x in (modb_had_note(moved, parked), APP.applied_note() if moved else "") if x)
             else:
                 note = "You already have all %d ticked mods on the server." % len(ids)
-            return self.send(200, {"ok": True, "batch": None, "note": note})
-        busy = modb_batch_running()
-        if busy:
-            return self.fail(409, modb_busy_msg(busy))
-        hour = modb_hour_error()
-        if hour:
-            return self.fail(429, hour)
-        note = ("Downloading %d mod%s from the BeamNG repository, one after another. Each gets the virus check. They "
-                "are turned on together when the last one is in. You can leave this page: it carries on."
-                % (len(todo), "" if len(todo) == 1 else "s"))
-        free = modb_free()
-        if free is not None:
-            if free < UPLOAD_SPARE + MODPACK_GUESS:
-                moved = modb_turn_on(off)      # these need no space
-                return self.fail(507, "Not enough space on this computer: only %s is free. Delete mods you don't play, "
-                                      "or use a bigger drive." % fmt_bytes(max(0, free - UPLOAD_SPARE))
-                                 + (" Turned on %d mod%s you already had." % (moved, "" if moved == 1 else "s") if moved else ""))
-            if free < len(todo) * MODPACK_GUESS + UPLOAD_SPARE:
-                note += (" There's about %s free; %d mods may need more. Adding stops by itself if space runs out."
-                         % (fmt_bytes(max(0, free - UPLOAD_SPARE)), len(todo)))
+            return self.send(200, {"ok": True, "batch": None, "note": " ".join(x for x in (light, note) if x)})
         batch = modb_batch_start(I().id, "pack", todo, pack=pack, enable=off, already=len(on) + len(off))
         if not batch:
             return self.fail(409, modb_busy_msg(modb_batch_running()))
-        self.send(200, {"ok": True, "batch": batch["id"], "note": note})
+        self.send(200, {"ok": True, "batch": batch["id"], "note": " ".join(x for x in (light, note) if x)})
 
     def post_mods_packs_cancel(self, q):
         """Stop the running batch of this server after the mod that is downloading (that one is stopped too)."""
@@ -22851,8 +24385,11 @@ class Handler(BaseHTTPRequestHandler):
                 os.environ.pop("VT_API_KEY", None)
         if upd.get("guard_on") and on_mac():
             return self.fail(400, "The BeamMP-only guard doesn't work on a Mac yet: players reach the server through the Mac, so they all look like one address.")
+        web_was = bool(app.settings.get("packs_web"))
         if upd:
             app.settings.update(upd)
+        if "packs_web" in upd and upd["packs_web"] != web_was:
+            packs_web_switched(upd["packs_web"])
         if "flood_protect" in upd:
             threading.Thread(target=app.flood_tick, daemon=True).start()
         if "guard_on" in upd:
@@ -22970,6 +24507,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- import / export
     def get_export(self, q):
+        if not self._export_players_ok():
+            return self.fail(403, "Exports and backups hold the chat and player notes, so your role needs \"Players\" too - ask the owner.")
         include_mods = q.get("mods") == "1"
         fd, tmp = tempfile.mkstemp(suffix=".zip", dir=DATA_DIR)
         os.close(fd)
@@ -23062,7 +24601,10 @@ class Handler(BaseHTTPRequestHandler):
                         for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security", "smtp_lan"):
                             allowed.pop(k, None)
                         report["skipped"].append("email server settings (keeps your current mail server)")
+                    web_was = bool(app.settings.get("packs_web"))
                     app.settings.update(allowed)
+                    if "packs_web" in allowed and allowed["packs_web"] != web_was:
+                        packs_web_switched(allowed["packs_web"])     # (as in Settings: off deletes the copy)
                     report["settings"] = True
             if "allowlist.txt" in names and z.getinfo("allowlist.txt").file_size < 256 * 1024:
                 lines = z.read("allowlist.txt").decode("utf-8", "replace").splitlines()
@@ -23084,31 +24626,55 @@ class Handler(BaseHTTPRequestHandler):
                 shared_write(I().BANS_FILE, z.read("bans.txt").decode("utf-8", "replace"))
                 write_bans(read_bans())
                 report.setdefault("restored", []).append("bans.txt")
-            if q.get("games") == "1":
-                for n in names:
-                    gm = re.fullmatch(r"games/([^/]+)", n)
-                    if not gm:
-                        continue
-                    zi = z.getinfo(n)
-                    if not games_name_ok(gm.group(1)) or zi.file_size > GAMES_MAX:
-                        report["skipped"].append(n[:120])
-                        continue
-                    dest = os.path.join(I().STATS_DIR, gm.group(1))
-                    try:
-                        os.unlink(dest + ".tmp")
-                    except OSError:
-                        pass
-                    with z.open(zi) as src, open_shared(dest + ".tmp", "wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                    os.replace(dest + ".tmp", dest)
-                    report.setdefault("games", []).append(gm.group(1))
+            # 1.22: Export and backups carry the game data, so it comes back with the settings unless asked otherwise
+            games_on = q.get("games", q.get("settings", "1")) == "1"
+            gnames = [n for n in names if re.fullmatch(r"games/([^/]+)", n)] if games_on and not only_mods else []
+            # the plugin keeps credits, garages and lap times in memory and writes them back: it is stopped while
+            # they go in, so it starts again with them instead of writing its own over them
+            # (one import at a time: a second one would find the server stopped and not start it again, or start
+            # it while the first still writes)
+            with _IMPORT_GAMES_LOCK:
+                stopped = bool(gnames) and import_server_stop()
+                gtotal = 0
+                try:
+                    for n in gnames:
+                        gm = re.fullmatch(r"games/([^/]+)", n)
+                        zi = z.getinfo(n)
+                        if not games_name_ok(gm.group(1)) or zi.file_size > GAMES_MAX:
+                            report["skipped"].append(n[:120])
+                            continue
+                        # a damaged or hostile file with thousands of big entries must not fill the disk
+                        gtotal += zi.file_size
+                        if gtotal > GAMES_IMPORT_TOTAL or shutil.disk_usage(I().STATS_DIR).free < zi.file_size + 1024 ** 3:
+                            report["skipped"].append(n[:120] + " (too large)")
+                            continue
+                        dest = os.path.join(I().STATS_DIR, gm.group(1))
+                        try:
+                            os.unlink(dest + ".tmp")
+                        except OSError:
+                            pass
+                        try:
+                            with z.open(zi) as src, open_shared(dest + ".tmp", "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+                            os.replace(dest + ".tmp", dest)
+                        except (OSError, zipfile.BadZipFile, zlib.error, EOFError):    # damaged entry, file in use...
+                            try:
+                                os.unlink(dest + ".tmp")
+                            except OSError:
+                                pass
+                            report["skipped"].append(n[:120])
+                            continue
+                        report.setdefault("games", []).append(gm.group(1))
+                finally:
+                    if stopped:
+                        report["restarted"] = bool(I().server.action("start").get("ok"))
             if q.get("mods", "1") == "1":
                 total = 0
                 for n in names:
                     m = re.fullmatch(r"(mods|mods-disabled)/([^/]+)", n)
                     if not m:
-                        if n not in ("ServerConfig.toml", "easyserver-export.json", "modpack.json", "README.txt") + STATS_EXPORT \
-                                and not n.endswith("/") and not (n.startswith("games/") and q.get("games") == "1"):
+                        if n not in ("ServerConfig.toml", "easyserver-export.json", "modpack.json", "README.txt", EXPORT_DATA) \
+                                + STATS_EXPORT and not n.endswith("/") and not (n.startswith("games/") and games_on):
                             report["skipped"].append(n[:120])
                         continue
                     name = safe_zip_name(m.group(2))
@@ -23144,6 +24710,8 @@ class Handler(BaseHTTPRequestHandler):
                         report["mods_added"].append(name)
                     finally:
                         shutil.rmtree(tdir, ignore_errors=True)
+            if not only_mods and q.get("settings", "1") == "1":
+                import_server_data(z, names, report)
         if only_mods:
             report["modpack"] = True
             if report["mods_added"]:
@@ -23166,6 +24734,9 @@ class Handler(BaseHTTPRequestHandler):
                              "Remember to forward the new port on your router." % (old_port, new_port))
         undo = getattr(self, "_restore_undo", None)
         note = app.applied_note()
+        if "restarted" in report:
+            note = ("The server was stopped while its game data went back in, and started again. " if report["restarted"] else
+                    "The server was stopped while its game data went back in. Start it again on the Overview page. ") + note
         if undo:
             note = "Backup restored. How things were just before is saved as a backup too, if you want it back. " + note
         self.send(200, {"ok": True, "report": report, "note": note, "undo": undo})
@@ -24760,7 +26331,7 @@ def clean_settings(b):
         cur.update({k: bool(v) for k, v in b["notify"].items() if k in DEFAULT_SETTINGS["notify"]})
         upd["notify"] = cur
     for k in ("discord_enabled", "email_enabled", "auto_restart", "update_check", "security_alerts", "security_reminders",
-              "relay_enabled", "flood_protect", "guard_on"):
+              "relay_enabled", "flood_protect", "guard_on", "packs_web"):
         if k in b:
             upd[k] = bool(b[k])
     if "relay_host" in b:

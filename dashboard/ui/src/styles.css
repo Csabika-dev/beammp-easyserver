@@ -439,6 +439,10 @@ html[data-look=glass] .secbar .btn{background:#fff;color:#8b1a1a;border-color:#f
 .mp-share{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center}
 .mp-share .btn{justify-self:start}
 .mp-odd{margin:6px 0 0;padding-left:18px;overflow-wrap:anywhere}
+.mp-filter{margin-top:10px;flex-wrap:wrap}
+.mp-size.big{font-size:12.5px;font-weight:400;color:var(--text);margin-left:0}
+.mp-size.big::before{content:none}
+.mp-light{margin:10px 0 0}
 @media (max-width:520px){
   .mp-side{order:4;margin-left:24px}
   .mp-add{width:100%}
