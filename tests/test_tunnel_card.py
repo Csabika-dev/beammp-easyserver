@@ -35,7 +35,7 @@ UI_TEXTS = [
     "BeamMP needs TCP and UDP. playit.gg only offers that with playit Premium, a paid plan - see their website for the "
     "price. EasyServer gets no money from it.",
     "You make the playit.gg account yourself, on their website. The dashboard never sees your playit.gg password.",
-    "Players get a little more lag: usually 10-40 ms.",
+    "Players get a little more lag, because the game traffic takes a detour through playit.gg's servers.",
     "On Windows the program runs with your account's rights, like any program you install. It could read your files "
     "and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices "
     "on your home network. Keep your playit.gg account safe.",
@@ -76,8 +76,8 @@ UI_TEXTS = [
     "forwarding, and shows your home IP to everyone. Make it private and share the tunnel address instead.",
     "Open Config → Private server",
     "Turn off", "Remove the playit.gg program", "Download again",
-    "Turn off the tunnel? Friends then need your home address and port forwarding again. Your playit.gg account and "
-    "tunnels stay - delete them on playit.gg if you don't need them.",
+    "Turn off the tunnel? Friends then need your home address and port forwarding again (if Automatic port forwarding "
+    "is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.",
     "Remove the playit.gg program and its key from this computer? To use the tunnel again you'll need a new secret key "
     "from playit.gg.",
     " on your router, so your home address can still be reached. To stop that, run the Mac installer again and don't "
@@ -93,6 +93,37 @@ UI_TEXTS = [
     "Tunnel turned on - downloading the playit.gg program", "Tunnel turned off", "Addresses saved", "Removed",
     "Off", "On", "Problem", "Setting up", "Not available",
 ]
+
+# 1.23.0: "Port forwarding or tunnel?", the two ways side by side (tunnel-choice.md C1-C16, exactly as written)
+COMPARE_TEXTS = [
+    "Two ways to let friends in",
+    "Open a port on your router",
+    "Free. EasyServer can open it for you if your router allows it (UPnP); otherwise you set it up once in the router.",
+    "Won't work if your internet provider shares one address between many homes, or if you can't change your router's "
+    "settings.",
+    "Players connect to your home address and can see it. A public server shows it in the BeamMP list too.",
+    "Nothing extra runs on this computer. EasyServer opens only the game port, never the dashboard.",
+    "Tunnel through playit.gg",
+    "Works without your router, even when your provider shares one address between many homes.",
+    "Needs playit Premium, a paid plan from playit.gg. If it ends or playit.gg is down, friends can't join this way.",
+    "Invites, the status page and Discord give the tunnel address instead of your home address. A public server's list "
+    "entry still shows your home address.",
+    "playit.gg sees every player's IP address and all game traffic.",
+    "Their program runs on this computer with your account's rights. EasyServer checks the file before every start and "
+    "keeps it away from the dashboard.",
+    "Their program runs on this computer in a locked-down account. EasyServer checks the file before every start and "
+    "keeps it away from the dashboard.",
+    'All players arrive from one address, so "Max players from one internet connection" and the BeamMP-only guard '
+    "can't tell them apart. Bans and the join check work by name and keep working.",
+    "A little more lag, because the game traffic takes a detour through playit.gg's servers.",
+    "Port forwarding or tunnel?",
+    "Which should I pick?",
+    " If you can change your router's settings, start with port forwarding: it's free and direct. Use the tunnel when "
+    "port forwarding can't work for you. You can switch back at any time.",
+    "Can't open a port? A tunnel is the other way in.",
+    "Compare",
+]
+UI_TEXTS += COMPARE_TEXTS
 
 PRIVACY = ("EasyServer doesn't run any tunnel or relay, and your game traffic never goes through the EasyServer project. "
            "If you turn on Join without port forwarding, the game traffic goes through playit.gg, a separate company: "
@@ -262,6 +293,91 @@ class Docs(unittest.TestCase):
         self.assertEqual(set(doc["services"]), {"playit"})
         self.assertEqual(doc["services"]["playit"]["network_mode"], "service:beammp")
         self.assertEqual(set(yaml.safe_load(read("docker", "docker-compose.yml"))["services"]), {"beammp"})
+
+
+class PortOrTunnel(unittest.TestCase):
+    """1.23.0: the owner chooses between port forwarding and the tunnel, with the differences side by side."""
+
+    def test_texts_in_the_source_and_the_build(self):
+        src, built = read("dashboard", "ui", "src", "health.jsx"), read("dashboard", "webui.html")
+        for t in COMPARE_TEXTS:
+            self.assertIn(t, src, t)
+            self.assertTrue(t in built or t.replace('"', '\\"') in built, "the build is older than the source: " + t)
+
+    def test_no_unmeasured_lag_number(self):
+        self.assertNotIn("10-40", read("dashboard", "ui", "src", "health.jsx"))
+        guide, _ = readme_tunnel_parts()
+        self.assertIn("\n5. A little more lag: one detour through playit.gg's servers. It isn't measured, and it depends "
+                      "on where you and your players are.", guide)
+        self.assertNotIn("10-40", guide)
+
+    def test_where_the_comparison_sits(self):
+        c = tunnel_card_source()
+        self.assertEqual(c.count("Two ways to let friends in"), 1, "built once, used in both states")
+        self.assertIn('className="grid g2"', c)
+        off = c[c.index("if (!d.on) return ("):]
+        off = off[:off.index("</div>);")]
+        self.assertLess(off.index("{compare}"), off.index("Before you turn it on"))
+        self.assertLess(off.index("{compare}"), off.index('<input type="checkbox"'))
+        self.assertLess(off.index('<input type="checkbox"'), off.index("Turn on and download"))
+        on = c[c.index("const [scls, stext] = tunnelStatus(d.state);"):]
+        self.assertIn('<summary className="small"><b>Port forwarding or tunnel?</b></summary>{compare}</details>', on)
+        self.assertLess(on.index("Port forwarding or tunnel?"), on.index("What to know about playit.gg"))
+        # not on the Docker card or the "not available" card
+        self.assertNotIn("{compare}", c[:c.index("if (!d.on) return (")])
+
+    def test_port_forwarding_line_is_gated(self):
+        src = read("dashboard", "ui", "src", "health.jsx")
+        pf = src[src.index("function PortForward("):src.index("/* ---------------- network check")]
+        self.assertRegex(pf, r"\{tunnelRole\(\) && !d\.relay && !natLine && <div[^\n]*"
+                             r"Can't open a port\? A tunnel is the other way in\.")
+        mac = pf[pf.index("if (d.mac) {"):pf.index("const s = d.state || {}")]
+        self.assertNotIn("Can't open a port?", mac)
+        self.assertEqual(pf.count("onClick={toTunnel}"), 2, "the Compare button and Use a tunnel instead, never both shown")
+
+    def test_no_price_in_the_new_texts(self):
+        for t in COMPARE_TEXTS:
+            self.assertIsNone(PRICE.search(t), t)
+        site = read("site", "src", "lang", "en.js")
+        row = site[site.index('["port-or-tunnel"'):]
+        row = row[:row.index("]],")]
+        self.assertIsNone(PRICE.search(row))
+        self.assertNotRegex(row.lower(), r"\bfree tunnel|tunnel is free|for free\b")
+        r = read("README.md")
+        para = r[r.index("**Port forwarding or tunnel?**"):]
+        para = para[:para.index("\n")]
+        self.assertIsNone(PRICE.search(para))
+
+    def test_readme_and_site(self):
+        r = read("README.md")
+        join = r[r.index('<summary id="let-friends-join-over-the-internet">'):]
+        join = join[:join.index("</details>")]
+        self.assertIn("**Port forwarding or tunnel?** There are two ways to let friends in", join)
+        self.assertLess(join.index("**Port forwarding or tunnel?**"), join.index("Port forwarding impossible (the Health page"))
+        site = read("site", "src", "lang", "en.js")
+        self.assertIn('["port-or-tunnel", "join", "Port forwarding or a tunnel: which should I use?", [', site)
+        self.assertLess(site.index('["friends-cant-join"'), site.index('["port-or-tunnel"'))
+        self.assertIn("switch on a tunnel (**Health → Join without port forwarding**), or use your own relay "
+                      "(**Settings → Hide your IP**).", site)
+
+
+class PortOrTunnelRoutes(Base):
+    """Nothing new below the owner: the same routes, the same answers, the same refusals."""
+    TUNNEL_KEYS = {"available", "company", "dashport", "error", "installed", "job", "key", "mac_ports_open", "nat", "ok",
+                   "on", "platform", "repo", "servers", "service", "state", "version", "why"}
+    UPNP_KEYS = {"idle", "is_open", "mode", "nat", "on", "open_until", "players", "ports", "relay", "state", "tunnel"}
+
+    def test_lower_roles_still_refused_and_answers_unchanged(self):
+        for role in ("viewer", "moderator"):
+            c = self.user("pot" + role[:3], role)
+            self.assertEqual(c.call("/api/tunnel")[0], 403, role)
+        st, j, _ = self.owner.call("/api/tunnel")
+        self.assertEqual(st, 200, j)
+        self.assertEqual(set(j), self.TUNNEL_KEYS)
+        D.APP.upnp_state = {"t": D.now(), "ports": [], "error": None, "router": "R", "external_ip": None, "local_ip": None}
+        st, u, _ = self.owner.call("/api/upnp")
+        self.assertEqual(st, 200, u)
+        self.assertEqual(set(u), self.UPNP_KEYS)
 
 
 if __name__ == "__main__":

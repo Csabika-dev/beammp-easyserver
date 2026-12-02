@@ -1934,8 +1934,8 @@ DLINK_CODE = re.compile(r"[A-HJ-NP-Z2-9]{6}")
 DLINK_RECHECK = 15 * 60
 
 
-def dlinks():
-    d = read_json(DLINKS_FILE, {})
+def dlinks(d=None):
+    d = read_json(DLINKS_FILE, {}) if d is None else d
     return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("uid")} if isinstance(d, dict) else {}
 
 
@@ -18826,10 +18826,11 @@ def rw_norm_reward(x):
     return r
 
 
-def rw_cfg():
+def rw_cfg(d=None):
     """The owner's settings (discord_rewards.json): {"on", "per_min", "gid", "rewards"}. Defaults for a missing or
-    damaged file; every reward that isn't well formed (or repeats an id) is left out. Never written here."""
-    d = read_json(RW_FILE, {})
+    damaged file; every reward that isn't well formed (or repeats an id) is left out. Never written here.
+    d: the file's content already read (the worker, from rw_read)."""
+    d = read_json(RW_FILE, {}) if d is None else d
     d = d if isinstance(d, dict) else {}
     rewards, seen = [], set()
     for x in d.get("rewards") if isinstance(d.get("rewards"), list) else []:
@@ -18840,6 +18841,19 @@ def rw_cfg():
     gid = str(d.get("gid") or "")
     return {"on": d.get("on") is True, "per_min": _rw_int(d.get("per_min"), 1, 30) or RW_PER_MIN,
             "gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "rewards": rewards}
+
+
+_RW_BAD = object()
+
+
+def rw_read(path):
+    """The worker only: the file's content (a missing file is {}: it keeps its meaning, defaults or empty), or
+    _RW_BAD for a file that is there but can't be read or parsed right now - that must not be taken for empty.
+    One read: the content parsed is the content checked."""
+    d = read_json(path, _RW_BAD)
+    if d is _RW_BAD:
+        return _RW_BAD if os.path.exists(path) else {}
+    return d if isinstance(d, dict) else {}
 
 
 def rw_save_cfg(cfg):
@@ -18879,11 +18893,12 @@ def _rw_row(x, kind):
     return row
 
 
-def rw_ledger(keep=False):
+def rw_ledger(keep=False, d=None):
     """{"gid", "given", "had", "hand"}: well-formed rows only, each (uid, role) pair once over the three lists (the
     first wins, given before had before hand), at most RW_GIVEN_MAX rows. keep=True (the writer only): a damaged
-    file is moved aside as discord_rewards_given.damaged.json instead of being overwritten by the next write."""
-    d = read_json(RW_GIVEN_FILE, {}, keep=keep)
+    file is moved aside as discord_rewards_given.damaged.json instead of being overwritten by the next write.
+    d: the file's content already read (the worker, from rw_read)."""
+    d = read_json(RW_GIVEN_FILE, {}, keep=keep) if d is None else d
     d = d if isinstance(d, dict) else {}
     gid = str(d.get("gid") or "")
     out = {"gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "given": [], "had": [], "hand": []}
@@ -20582,7 +20597,14 @@ class DiscordBot:
                     self.rw_state, self.rw_err, self.rw_wait_until = "error", short_err(e), now() + 300
             if self.rw_pending:
                 return
-        cfg, led = rw_cfg(), rw_ledger()
+        # a settings file or ledger that is there but can't be read is not "off" or "nothing given": no plan this
+        # pass (each file is read once, and that same read is both checked and used)
+        raw = {p: rw_read(p) for p in (RW_FILE, RW_GIVEN_FILE)}
+        bad = [p for p in (RW_FILE, RW_GIVEN_FILE) if raw[p] is _RW_BAD]
+        if bad:
+            self.rw_state, self.rw_err, self.rw_wait_until = "error", "%s can't be read" % os.path.basename(bad[0]), now() + 300
+            return
+        cfg, led = rw_cfg(raw[RW_FILE]), rw_ledger(d=raw[RW_GIVEN_FILE])
         if not cfg["on"] and not led["given"]:
             self.rw_waiting, self.rw_stuck, self.rw_full, self.rw_stats = 0, 0, False, {}
             if self.rw_state in ("other_guild", "error"):     # nothing left to do: no stale note on the card
@@ -20636,7 +20658,11 @@ class DiscordBot:
                 self.rw_perm(t)
                 return
         roles, top = self.rw_roles, self.rw_top
-        links = dlinks()
+        raw = rw_read(DLINKS_FILE)
+        if raw is _RW_BAD:    # not "every link removed": no plan this pass
+            self.rw_state, self.rw_err, self.rw_wait_until = "error", "%s can't be read" % os.path.basename(DLINKS_FILE), now() + 300
+            return
+        links = dlinks(raw)
         if cfg["on"]:
             key = json.dumps(cfg["rewards"], sort_keys=True)
             if woken or not self.rw_want_at or t - self.rw_want_at >= RW_WANT_EVERY or key != self._rw_want_key:

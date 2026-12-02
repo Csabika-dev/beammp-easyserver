@@ -68,7 +68,7 @@ function Tunnel() {
     setBusy(""); load();
   };
   const turnOn = () => post("/api/tunnel/switch", { on: true, accept: "playit" }, "on", r => L.toast(r.downloading ? "Tunnel turned on - downloading the playit.gg program" : "Saved"));
-  const turnOff = () => { if (confirm("Turn off the tunnel? Friends then need your home address and port forwarding again. Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.")) post("/api/tunnel/switch", { on: false }, "off", () => L.toast("Tunnel turned off")); };
+  const turnOff = () => { if (confirm("Turn off the tunnel? Friends then need your home address and port forwarding again (if Automatic port forwarding is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.")) post("/api/tunnel/switch", { on: false }, "off", () => L.toast("Tunnel turned off")); };
   const remove = () => { if (confirm("Remove the playit.gg program and its key from this computer? To use the tunnel again you'll need a new secret key from playit.gg.")) post("/api/tunnel/remove", {}, "remove", () => { setAgree(false); L.toast("Removed"); }); };
   const download = () => post("/api/tunnel/download", {}, "download");
   const saveKey = () => { const v = key.trim(); if (!v) return; post("/api/tunnel/key", { key: v }, "key", r => { setKey(""); setEditKey(false); L.toast(r.note || "Key saved."); }); setKey(""); };
@@ -85,17 +85,41 @@ function Tunnel() {
       <li><b>All game traffic goes through playit.gg. They can see who connects and when, and could read what is sent.</b></li>
       <li>BeamMP needs TCP and UDP. playit.gg only offers that with playit Premium, a paid plan - see their website for the price. EasyServer gets no money from it.</li>
       <li>You make the playit.gg account yourself, on their website. The dashboard never sees your playit.gg password.</li>
-      <li>Players get a little more lag: usually 10-40 ms.</li>
+      <li>Players get a little more lag, because the game traffic takes a detour through playit.gg's servers.</li>
       <li>{win ? "On Windows the program runs with your account's rights, like any program you install. It could read your files and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices on your home network. Keep your playit.gg account safe."
         : "It runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports, and on your home network only devices that have a public address of their own (and name lookups)."}</li>
       <li>If playit.gg changes its plans or is down, friends can't join through the tunnel until it's back - or until you turn this off and use port forwarding.</li>
     </ul></>;
+  // port forwarding and the tunnel side by side, so the owner can choose (shown open while off, folded away while on)
+  const compare = <>
+    <h3 className="ph" style={{ margin: "12px 0 4px" }}>Two ways to let friends in</h3>
+    <div className="grid g2" style={{ margin: "6px 0" }}>
+      <div className="card tight" style={{ padding: "10px 14px" }}><b>Open a port on your router</b>
+        <ul className="small" style={{ margin: "4px 0" }}>
+          <li>Free. EasyServer can open it for you if your router allows it (UPnP); otherwise you set it up once in the router.</li>
+          <li>Won't work if your internet provider shares one address between many homes, or if you can't change your router's settings.</li>
+          <li>Players connect to your home address and can see it. A public server shows it in the BeamMP list too.</li>
+          <li>Nothing extra runs on this computer. EasyServer opens only the game port, never the dashboard.</li>
+        </ul></div>
+      <div className="card tight" style={{ padding: "10px 14px" }}><b>Tunnel through playit.gg</b>
+        <ul className="small" style={{ margin: "4px 0" }}>
+          <li>Works without your router, even when your provider shares one address between many homes.</li>
+          <li>Needs playit Premium, a paid plan from playit.gg. If it ends or playit.gg is down, friends can't join this way.</li>
+          <li>Invites, the status page and Discord give the tunnel address instead of your home address. A public server's list entry still shows your home address.</li>
+          <li>playit.gg sees every player's IP address and all game traffic.</li>
+          <li>{win ? "Their program runs on this computer with your account's rights. EasyServer checks the file before every start and keeps it away from the dashboard."
+            : "Their program runs on this computer in a locked-down account. EasyServer checks the file before every start and keeps it away from the dashboard."}</li>
+          <li>All players arrive from one address, so "Max players from one internet connection" and the BeamMP-only guard can't tell them apart. Bans and the join check work by name and keep working.</li>
+          <li>A little more lag, because the game traffic takes a detour through playit.gg's servers.</li>
+        </ul></div>
+    </div>
+    <p className="small"><b>Which should I pick?</b> If you can change your router's settings, start with port forwarding: it's free and direct. Use the tunnel when port forwarding can't work for you. You can switch back at any time.</p></>;
   const version = <p className="small muted" style={{ margin: "6px 0 0" }}>{`Version ${d.version} from github.com/playit-cloud/playit-agent. Before it runs - every time - the dashboard checks that the file is exactly the one EasyServer was tested with.`}</p>;
   const head = <div className="row" style={{ flexWrap: "wrap", gap: 6 }}><h2 style={{ margin: 0 }}>Join without port forwarding <span className={"badge " + bcls}>{blabel}</span></h2><span className="spacer" />
     {owner && d.on && <button className="btn sm" disabled={busy === "off"} onClick={turnOff}>Turn off</button>}</div>;
   if (!d.available) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}
     <p className="small muted" style={{ margin: "8px 0 0" }}>Not available on this computer: playit.gg has no program for it.</p></div>);
-  if (!d.on) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
+  if (!d.on) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}{compare}
     <h3 className="ph" style={{ margin: "12px 0 4px" }}>Before you turn it on</h3>{facts}
     {owner ? <>
       <label className="toggle" style={{ marginTop: 8 }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} /><span><b>I understand that the playit.gg program will run on this computer and that the game traffic goes through playit.gg.</b></span></label>
@@ -108,6 +132,7 @@ function Tunnel() {
   const canDownload = owner && !jobRuns && (d.state === "changed" || d.state === "not_installed" || d.installed !== d.version);
   return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
     {!owner && <p className="small muted" style={{ margin: "6px 0 0" }}>Only the owner can change this.</p>}
+    <details style={{ margin: "8px 0" }}><summary className="small"><b>Port forwarding or tunnel?</b></summary>{compare}</details>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>What to know about playit.gg</b></summary>{facts}{version}</details>
     <Check state={scls}><b>{stext}</b>
       {jobRuns && <div className="small muted">{`Downloading the playit.gg program… ${job.percent || 0}%`}</div>}
@@ -258,6 +283,8 @@ function PortForward({ onChange }) {
         : <B k="on" cls="btn primary" body={{ on: true }} label={`Open port ${ports} automatically`} wait="Asking your router…" />}</div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>{d.relay ? relayTxt
       : `Friends outside your home can only join when your router forwards port ${ports} (TCP + UDP) to this computer. Most routers let the dashboard do that itself (UPnP) - one click, no router settings page. It's checked every 20 minutes and put back after a router restart.`}</p>
+    {tunnelRole() && !d.relay && !natLine && <div className="row small" style={{ marginTop: 6, flexWrap: "wrap", gap: 6 }}><span>Can't open a port? A tunnel is the other way in.</span>
+      <button className="btn sm" onClick={toTunnel}>Compare</button></div>}
     {d.on && !d.relay && <>
       <div className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 6 }}><span className="small"><b>When:</b></span>
         <B k="always" cls={"btn sm" + (needed ? "" : " on")} body={{ mode: "always" }} label="Always open" />

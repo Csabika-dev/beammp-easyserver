@@ -679,6 +679,113 @@ class Errors(Base):
                       self.bot.rw_status()["note"])
 
 
+# ============================================================================= a file there but unreadable
+class UnreadableFiles(Base):
+    """Final pass of 1.23.0: a settings, links or ledger file that is there but can't be read for a moment must not
+    be taken for empty ("turned off", "link removed", nothing given). The pass plans nothing and tries again."""
+
+    def setUp(self):
+        super().setUp()
+        self.badges(("Alice", "champ_win"), ("Bob", "champ_win"))
+        self.cfg(BADGE)
+        self.go(woken=True)
+        self.assertEqual(self.given(), [("Alice", R1), ("Bob", R1)])
+
+    def ledger_bytes(self):
+        with open(D.RW_GIVEN_FILE, "rb") as f:
+            return f.read()
+
+    def locked(self, path):
+        """open_shared fails for this file (a lock, a sharing violation) and works for every other one."""
+        real = D.open_shared
+
+        def opener(p, *a, **k):
+            if os.path.normcase(os.path.abspath(p)) == os.path.normcase(os.path.abspath(path)):
+                raise PermissionError(13, "Access is denied")
+            return real(p, *a, **k)
+        return mock.patch.object(D, "open_shared", opener)
+
+    def assert_error(self, name):
+        self.assertEqual(self.bot.rw_state, "error")
+        self.assertEqual(self.bot.rw_status()["note"], "Role rewards couldn't be updated: %s can't be read. "
+                                                       "Trying again in a few minutes." % name)
+
+    def test_unreadable_settings_take_nothing(self):
+        before = self.ledger_bytes()
+        with self.locked(D.RW_FILE):
+            self.assertEqual(self.go(dt=D.RW_WANT_EVERY, woken=True), [])
+        self.assertEqual(self.ledger_bytes(), before)
+        self.assert_error("discord_rewards.json")
+        with open(D.RW_FILE, "w", encoding="utf-8") as f:            # a half-saved hand edit
+            f.write('{"on": tr')
+        self.assertEqual(self.go(dt=300, woken=True), [])
+        self.assertEqual(self.ledger_bytes(), before)
+        self.assertEqual(self.roles_of("Alice"), {R1})
+        self.assert_error("discord_rewards.json")
+
+    def test_unreadable_links_take_nothing(self):
+        before = self.ledger_bytes()
+        with open(D.DLINKS_FILE, "w", encoding="utf-8") as f:
+            f.write("{")
+        self.assertEqual(self.go(dt=D.RW_WANT_EVERY, woken=True), [])
+        with self.locked(D.DLINKS_FILE):
+            self.assertEqual(self.go(dt=300, woken=True), [])
+        self.assertEqual(self.ledger_bytes(), before)
+        self.assertEqual((self.roles_of("Alice"), self.roles_of("Bob")), ({R1}, {R1}))
+        self.assert_error("discord_links.json")
+
+    def test_unreadable_ledger_moves_nothing_to_had(self):
+        before = self.ledger_bytes()
+        with self.locked(D.RW_GIVEN_FILE):
+            self.assertEqual(self.go(dt=D.RW_WANT_EVERY, woken=True), [])
+            self.assertEqual(self.api.calls, [])
+        self.assertEqual(self.ledger_bytes(), before)
+        led = D.rw_ledger()
+        self.assertEqual(len(led["given"]), 2)
+        self.assertEqual(led["had"], [])
+        self.assert_error("discord_rewards_given.json")
+
+    def test_settings_locked_for_one_read_take_nothing(self):
+        """Whichever read of the settings fails for a moment (and the next one works), nothing is taken back."""
+        before = self.ledger_bytes()
+        real, path = D.open_shared, os.path.normcase(os.path.abspath(D.RW_FILE))
+        for n in (1, 2, 3):
+            with self.subTest(n=n):
+                seen = [0]
+
+                def opener(p, *a, **k):
+                    if os.path.normcase(os.path.abspath(p)) == path:
+                        seen[0] += 1
+                        if seen[0] == n:
+                            raise PermissionError(13, "Access is denied")
+                    return real(p, *a, **k)
+                with mock.patch.object(D, "open_shared", opener):
+                    self.assertEqual(self.go(dt=D.RW_WANT_EVERY + 300, woken=True), [])
+                self.assertEqual(self.ledger_bytes(), before)
+                self.assertEqual((self.roles_of("Alice"), self.roles_of("Bob")), ({R1}, {R1}))
+
+    def test_missing_settings_still_mean_off(self):
+        os.remove(D.RW_FILE)
+        self.assertEqual(self.go(dt=60, woken=True),
+                         [("DELETE", "/guilds/%s/members/%s/roles/%s" % (GID, UID[n], R1)) for n in ("Alice", "Bob")])
+        self.assertIn("(role rewards turned off)", self.acts()[-1]["action"])
+        self.assertNotEqual(self.bot.rw_state, "error")
+
+    def test_readable_again_works_normally(self):
+        with open(D.DLINKS_FILE, "w", encoding="utf-8") as f:
+            f.write("{")
+        self.go(dt=D.RW_WANT_EVERY, woken=True)
+        self.assert_error("discord_links.json")
+        self.assertEqual(self.go(dt=60, woken=True), [])            # the normal wait after an error
+        self.assertEqual(self.api.calls, [])
+        D.write_json(D.DLINKS_FILE, self.links)
+        self.unlink("Bob")                                            # a real unlink: taken back at once
+        self.assertEqual(self.go(dt=300, woken=True), [("DELETE", "/guilds/%s/members/%s/roles/%s" % (GID, UID["Bob"], R1))])
+        self.assertEqual(self.bot.rw_state, "ok")
+        self.assertEqual(self.given(), [("Alice", R1)])
+        self.assertEqual(D.rw_ledger()["had"], [])
+
+
 # ============================================================================= roles that become unsafe or go
 class UnsafeRoles(Base):
     def setUp(self):
