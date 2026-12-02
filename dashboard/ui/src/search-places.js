@@ -67,6 +67,7 @@ export const PLACES = [
   ["settings", "Phone app", "app android qr"],
   ["settings", "Sleep & wake-up", "sleep wake power"],
   ["settings", "Discord bot", "discord bot slash commands /status /start"],
+  ["settings", "Discord role rewards", "discord role reward badge champion season top"],
   ["settings", "Telegram, Slack & other apps", "telegram slack webhook integrations"],
   ["settings", "Mod virus check", "virustotal virus api key"],
   ["settings", "Password", "change password login"],

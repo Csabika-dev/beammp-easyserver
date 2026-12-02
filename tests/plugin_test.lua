@@ -4824,5 +4824,93 @@ if keep.vote ~= "" then write("mapvote.txt", keep.vote) end
 E.cfgAt = -1e9 G.cfgNow() L.read = -1000
 end
 
+-- ------------------------------------------------------------------ 1.23: Discord role rewards (/discord, discord.txt link=)
+test("1.23 role rewards: /discord gives the link code while link=on", function()
+  local G, t0, c = esTestG, os.time, 50000
+  os.time = function() return c end
+  local ok, err = pcall(function()
+    write("discord.txt", "on=off\ninvite=\nlink=on\n")
+    G.dr.stamp = {}
+    chats = {}
+    eq(esOnChat(1, "Alice", "/discord"), 1)
+    local said = to(1)
+    eq(#said, 1, "lines said")
+    local code = said[1]:match("^In our Discord, type /link (%w+) within 25 minutes%.$")
+    assert(code and #code == 6, said[1])
+    assert(read("events.log"):find('"ev":"linkcode","name":"Alice","code":"' .. code .. '"', 1, true), "code not sent to the dashboard")
+    -- a second /discord within 2 seconds says nothing
+    chats = {}
+    c = c + 1
+    eq(esOnChat(1, "Alice", "/DISCORD"), 1)
+    eq(#to(1), 0, "said again within 2 s")
+    -- later: the same code (one per name, as for "Discord members only" and /event link)
+    c = c + 5
+    chats = {}
+    esOnChat(1, "Alice", "/discord")
+    eq(to(1)[1]:match("/link (%w+)"), code, "a new code inside 25 minutes")
+    c = c + 11
+    write("discord.txt", "on=on\ninvite=\nlink=on\nname=carl\n")
+    eq(esOnAuth("Alice", "", false, {}):match("/link (%w+)"), code, "the gate's code differs")
+    G.su.c.link, G.su.c.linked = true, {}
+    chats = {}
+    G.su.link(1)
+    G.su.c.link = false
+    eq(to(1)[1], "In our Discord, type /link " .. code .. " within 25 minutes.", "/event link")
+    -- a guest gets no code
+    MP.IsPlayerGuest = function(pid) return pid == 2 end
+    chats = {}
+    local before = select(2, read("events.log"):gsub('"ev":"linkcode"', ""))
+    esOnChat(2, "Bob", "/discord")
+    MP.IsPlayerGuest = nil
+    eq(to(2)[1], "Log in with a BeamMP account to link your Discord.")
+    eq(select(2, read("events.log"):gsub('"ev":"linkcode"', "")), before, "a code for a guest")
+    -- leaving clears the 2-second stamp
+    esMsgLeft(1)
+    eq(G.dr.stamp[1], nil)
+    -- /help lists /discord
+    chats = {}
+    esOnChat(3, "Boss", "/help")
+    assert(table.concat(to(3), "\n"):find("/discord  -  Link your Discord for role rewards", 1, true), table.concat(to(3), "\n"))
+  end)
+  os.time = t0
+  MP.IsPlayerGuest = nil
+  os.remove(DIR .. "discord.txt")
+  assert(ok, err)
+end)
+
+test("1.23 role rewards: with link=off /discord is passed on untouched", function()
+  local G, t0, c = esTestG, os.time, 60000
+  os.time = function() return c end
+  local keep, got = G.prev.drChat, {}
+  G.prev.drChat = function(id, name, message, cmd, arg)
+    if cmd == "discord" then got[#got + 1] = { id, cmd, arg } end     -- every other command passes here too
+    return keep(id, name, message, cmd, arg)
+  end
+  local ok, err = pcall(function()
+    for _, text in ipairs({ "on=off\ninvite=\nlink=off\n", "on=on\ninvite=\n", false }) do
+      if text then write("discord.txt", text) else os.remove(DIR .. "discord.txt") end
+      c = c + 11
+      G.dr.stamp, chats = {}, {}
+      local before = select(2, read("events.log"):gsub('"ev":"linkcode"', ""))
+      esOnChat(1, "Alice", "/discord me")
+      eq(#got, 1, "the previous chat handler didn't get /discord")
+      eq(got[1][2], "discord") eq(got[1][3], "me")
+      got = {}
+      for _, x in ipairs(to(1)) do
+        assert(not x:find("/link", 1, true) and not x:find("Discord", 1, true), "said: " .. x)
+      end
+      eq(select(2, read("events.log"):gsub('"ev":"linkcode"', "")), before, "a code while link is off")
+      eq(G.dr.stamp[1], nil, "stamped while off")
+      chats = {}
+      esOnChat(3, "Boss", "/help")
+      assert(not table.concat(to(3), "\n"):find("/discord", 1, true), "/discord listed while link is off")
+    end
+  end)
+  G.prev.drChat = keep
+  os.time = t0
+  os.remove(DIR .. "discord.txt")
+  assert(ok, err)
+end)
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

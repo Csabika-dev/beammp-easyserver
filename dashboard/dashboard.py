@@ -1928,25 +1928,31 @@ def dgate_allowed(link, cfg):
     return bool(link.get("member")) and (not cfg["role"] or cfg["role"] in (link.get("roles") or []))
 
 
-def write_dgate(inst, links=None):
-    """discord.txt for the game plugin: on/off, where to join the Discord, and the names that may join."""
+def write_dgate(inst, links=None, rewards=None):
+    """discord.txt for the game plugin: on/off, where to join the Discord, whether /discord hands out a code to
+    link (role rewards, 1.23), and the names that may join - only while the gate is on (the plugin reads them only
+    then, and role rewards must not copy the list of linked names into every server's folder)."""
     cfg, links = dgate_cfg(inst), dlinks() if links is None else links
     invite = str(APP.settings.get("statuspage_discord") or "") if APP else ""
+    rewards = rw_cfg()["on"] if rewards is None else rewards
     lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
-             "on=%s" % ("on" if cfg["on"] else "off"), "invite=%s" % invite.replace("\n", "")]
-    lines += ["name=" + k for k, v in sorted(links.items()) if dgate_allowed(v, cfg)]
+             "on=%s" % ("on" if cfg["on"] else "off"), "invite=%s" % invite.replace("\n", ""),
+             "link=%s" % ("on" if rewards and signup_link_on() else "off")]
+    if cfg["on"]:
+        lines += ["name=" + k for k, v in sorted(links.items()) if dgate_allowed(v, cfg)]
     os.makedirs(inst.STATS_DIR, exist_ok=True)
     shared_write(os.path.join(inst.STATS_DIR, "discord.txt"), "\n".join(lines) + "\n")
 
 
 def write_dgate_all(links=None):
     links = dlinks() if links is None else links
+    rewards = rw_cfg()["on"]
     with LOCK:
         insts = list(INSTANCES.values())
     for inst in insts:
-        if dgate_cfg(inst)["on"] or os.path.exists(os.path.join(inst.STATS_DIR, "discord.txt")):
+        if dgate_cfg(inst)["on"] or rewards or os.path.exists(os.path.join(inst.STATS_DIR, "discord.txt")):
             try:
-                write_dgate(inst, links)
+                write_dgate(inst, links, rewards)
             except OSError as e:
                 sys.stderr.write("discord.txt %s: %s\n" % (inst.id, short_err(e)))
     write_reserved_all(links)            # the team and Discord-role names of reserved places come from the links too
@@ -8409,10 +8415,24 @@ PERM_ADMIN, PERM_MANAGE_GUILD = 0x8, 0x20
 STATE_EMOJI = {"running": "🟢", "stopped": "🔴", "failed": "🔴", "starting": "🟡", "restarting": "🟡", "stopping": "🟡"}
 
 
-def discord_api(method, path, token=None, body=None, timeout=20):
+def discord_audit_reason(text, limit=512):
+    """The X-Audit-Log-Reason header value: URL-encoded (which also removes CR/LF, so no header injection), cut by
+    whole characters until the encoded value is at most `limit` characters (Discord's limit is on the encoded
+    header; a Cyrillic letter is 6 characters once encoded)."""
+    text = str(text or "")[:limit]
+    q = urllib.parse.quote(text, safe="")
+    while len(q) > limit and text:
+        text = text[:-max(1, (len(q) - limit) // 12)]    # one character is at most 12 once encoded
+        q = urllib.parse.quote(text, safe="")
+    return q
+
+
+def discord_api(method, path, token=None, body=None, timeout=20, reason=None):
     headers = {"User-Agent": "DiscordBot (https://github.com/Csabika-dev/beammp-easyserver, %s)" % EASY_VERSION}
     if token:
         headers["Authorization"] = "Bot " + token
+    if reason:
+        headers["X-Audit-Log-Reason"] = discord_audit_reason(reason)
     data = None
     if body is not None:
         data = json.dumps(body).encode()
@@ -16832,6 +16852,824 @@ def discord_events_view(inst):
     return {"on": on, "state": "ok", "note": "Up to date."}
 
 
+# ----------------------------------------------------------------------------- Discord role rewards (1.23)
+# The owner maps a reward (the last champion, last season's winners, a badge, the top places of a leaderboard) of
+# one server to a role in their Discord. The bot gives that role to the linked Discord accounts that earned it and
+# takes it back when the reason ends - slowly, and only for roles that are safe (RW_SAFE). This part is the plain
+# logic: the settings, the ledger of what the bot gave, the role checks, who should have which role (rw_wanted) and
+# what to change (rw_plan). Nothing here calls Discord; the worker (DiscordBot) does that.
+RW_FILE = os.path.join(DATA_DIR, "discord_rewards.json")              # the owner's settings
+RW_GIVEN_FILE = os.path.join(DATA_DIR, "discord_rewards_given.json")  # what the bot gave (ledger)
+RW_KINDS = ("champ", "season", "badge", "board")
+RW_BOARDS = {"time": "Most played (last 30 days)", "champ": "Championship standings (now)"}
+RW_MAX = 20                  # rewards
+RW_PEOPLE_MAX = 300          # linked people one reward may give a role to; over that it gives nobody
+RW_GIVEN_MAX = 3000          # ledger rows (given + had + hand together)
+RW_PER_MIN = 10              # default role changes a minute (owner: 1-30)
+RW_EVERY = 60                # seconds between passes
+RW_WANT_EVERY = 600          # who should have which role: recount (sooner after a wake)
+RW_BOARD_EVERY = 6 * 3600    # leaderboards: recount
+RW_ROLES_EVERY = 600         # re-read the guild's roles and the bot's own member
+RW_CHECK_EVERY = 86400       # each ledger row is checked against Discord at least this often
+RW_READS = 30                # member reads in any 60 s (rolling)
+RW_WAKE_GAP = 5              # seconds: a wake never starts a pass sooner than this after the last one
+RW_REGIVE_WAIT = 600         # a pair taken back is not given again for this long (memory only)
+RW_ABSENT_WAIT = 86400       # a linked uid that was 404 (not in the Discord) is not read again for this long (memory only)
+RW_CHECK_GAP = 10            # "Check again" (route): at most once per this many seconds
+RW_HOLD_RECOUNTS = 3         # a missing results file or a sudden "nobody" is believed at this many recounts in a row
+PERM_MANAGE_ROLES = 1 << 28
+# An ALLOW-list, not a deny-list: a reward role may only hold these bits. Any other bit - including bits Discord
+# adds in the future - makes the role "danger". Compared with Discord's permission table (docs, 2 Dec 2026).
+RW_SAFE = sum(1 << b for b in (
+    0,                   # create invite
+    6,                   # add reactions
+    8, 9,                # priority speaker, video
+    10, 11, 12,          # view channels, send messages, send TTS
+    14, 15, 16,          # embed links, attach files, read message history
+    18,                  # use external emojis
+    20, 21, 25,          # connect, speak, use voice activity
+    26,                  # change own nickname
+    31, 32,              # use application commands, request to speak
+    35, 36, 37, 38, 39,  # create public/private threads, external stickers, send in threads, activities
+    42, 45, 46,          # soundboard, external sounds, voice messages
+    49, 50))             # polls, external apps
+RW_INVITE_PERMS = INVITE_PERMS | PERM_MANAGE_ROLES
+RW_ID_RE = re.compile(r"[a-f0-9]{8}")
+RW_ROLE_RE = re.compile(r"[0-9]{15,22}")
+RW_NOT_DIGITS = 1 << 63      # a permission value that isn't a plain digit string: counts as "anything" (refused)
+# The results files the readers cap (shared_read): a file at the cap has its end cut off, so it can't be believed.
+RW_SRC = {"champ": ("champs.tsv", 256 * 1024), "season": ("seasons.tsv", 512 * 1024), "badge": ("badges.tsv", 2 * 1024 * 1024)}
+RW_WHY = {
+    "gone": "This role isn't in your Discord any more.",
+    "everyone": "That is @everyone.",
+    "managed": "Discord or another app manages this role.",
+    "danger": "This role has permissions a reward role shouldn't have, like Administrator, Ban Members or Manage Roles.",
+    "channel": "This role can manage a channel or its messages (channel permissions).",
+    "above": "This role is above the bot's own role. Drag the bot's role above it (Server Settings → Roles).",
+    "gate": "This role decides who can join a server (Discord members only).",
+}
+RW_STATE_WHY = {
+    "server_gone": "This server was deleted. Remove the reward.",
+    "too_many": "More than 300 linked players have this. Pick a rarer badge.",
+    "error": "Couldn't read the results: %s",
+}
+RW_PERM_NOTE = ("The bot can't change roles. Give its role \"Manage Roles\" and drag it above the reward roles "
+                "(Discord: Server Settings → Roles), then press Check again.")
+RW_NOTES = {   # the card's state line (DiscordBot.rw_status)
+    "botoff": "Role rewards are paused while the bot is off.",
+    "perm": RW_PERM_NOTE,
+    "error": "Role rewards couldn't be updated: %s. Trying again in a few minutes.",
+    "ok": "Up to date.",
+    "waiting": "%d changes waiting (at most %d a minute).",
+    "full": "The list of given roles is full (3000). Remove a reward with many players.",
+    "other_guild": ("Role rewards are paused: the bot now answers in another Discord server. Point it back "
+                    "(Settings → Discord bot), or turn role rewards off and set them up again."),
+    "chan": "Channel permissions couldn't be checked. Use roles that don't manage channels.",
+}
+RW_TAKE_WHY = {"nolonger": "no longer: %s", "link": "link removed", "off": "role rewards turned off",
+               "removed": "reward removed"}
+RW_AUDIT = "BeamMP EasyServer role reward: %s (BeamMP: %s)"    # Discord's audit log: English, not translated
+_RW_LOCK = threading.Lock()
+_RW_GEN = 0                  # bumped by every route that changes the ledger or "on": the worker's writes check it
+_RW_FORGOT = 0               # bumped only by "Turn off and keep roles" (rw_ledger_forget)
+
+
+def _rw_int(v, lo, hi):
+    return v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else None
+
+
+def rw_norm_reward(x):
+    """One reward from the settings file, well formed, or None. Its server may since have been deleted (the worker
+    shows "server_gone"); everything else must be one of the choices."""
+    if not isinstance(x, dict) or x.get("kind") not in RW_KINDS:
+        return None
+    rid, role, server = str(x.get("id") or ""), str(x.get("role") or ""), str(x.get("server") or "")
+    if not RW_ID_RE.fullmatch(rid) or not RW_ROLE_RE.fullmatch(role) or not ID_RE.fullmatch(server):
+        return None
+    r = {"id": rid, "kind": x["kind"], "server": server, "role": role}
+    s = lambda k: x.get(k) if isinstance(x.get(k), str) else None    # a list or a dict can't be looked up in a set
+    if r["kind"] == "season":
+        cat = s("cat")
+        if cat != "any" and cat not in SEASON_CATS:
+            return None
+        r["cat"] = cat
+    elif r["kind"] == "badge":
+        if s("badge") not in {b[0] for b in BADGES}:
+            return None
+        r["badge"] = x["badge"]
+    elif r["kind"] == "board":
+        top = _rw_int(x.get("top"), 1, 10)
+        if s("board") not in RW_BOARDS or top is None:
+            return None
+        r["board"], r["top"] = x["board"], top
+    return r
+
+
+def rw_cfg():
+    """The owner's settings (discord_rewards.json): {"on", "per_min", "gid", "rewards"}. Defaults for a missing or
+    damaged file; every reward that isn't well formed (or repeats an id) is left out. Never written here."""
+    d = read_json(RW_FILE, {})
+    d = d if isinstance(d, dict) else {}
+    rewards, seen = [], set()
+    for x in d.get("rewards") if isinstance(d.get("rewards"), list) else []:
+        r = rw_norm_reward(x)
+        if r and r["id"] not in seen and len(rewards) < RW_MAX:
+            seen.add(r["id"])
+            rewards.append(r)
+    gid = str(d.get("gid") or "")
+    return {"on": d.get("on") is True, "per_min": _rw_int(d.get("per_min"), 1, 30) or RW_PER_MIN,
+            "gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "rewards": rewards}
+
+
+def rw_save_cfg(cfg):
+    """Writes the settings (the routes check every value first; anything not well formed is left out here too)."""
+    rewards = [r for r in (rw_norm_reward(x) for x in cfg.get("rewards") or []) if r][:RW_MAX]
+    gid = str(cfg.get("gid") or "")
+    out = {"v": 1, "on": cfg.get("on") is True, "per_min": _rw_int(cfg.get("per_min"), 1, 30) or RW_PER_MIN,
+           "gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "rewards": rewards}
+    with _RW_LOCK:
+        write_json(RW_FILE, out)
+
+
+def rw_new_id(taken=()):
+    while True:
+        rid = secrets.token_hex(4)
+        if rid not in taken:
+            return rid
+
+
+# ---------- the ledger (discord_rewards_given.json): what the bot gave ("given"), what people already had ("had"),
+# and what someone removed by hand after the bot gave it ("hand"). Discord ids and BeamMP names only.
+def _rw_row(x, kind):
+    if not isinstance(x, dict):
+        return None
+    uid, role = str(x.get("uid") or ""), str(x.get("role") or "")
+    if not SIGNUP_UID_RE.fullmatch(uid) or not RW_ROLE_RE.fullmatch(role):
+        return None
+    t = _rw_int(x.get("t"), 0, 10 ** 11) or 0
+    row = {"uid": uid, "role": role, "t": t}
+    if kind != "hand":
+        row["chk"] = _rw_int(x.get("chk"), 0, 10 ** 11) or t
+    if kind == "given":
+        name = x.get("name")
+        row["name"] = name[:64] if isinstance(name, str) else ""
+        why = x.get("why") if isinstance(x.get("why"), list) else []
+        row["why"] = list(dict.fromkeys(i for i in why if isinstance(i, str) and RW_ID_RE.fullmatch(i)))[:RW_MAX]
+    return row
+
+
+def rw_ledger(keep=False):
+    """{"gid", "given", "had", "hand"}: well-formed rows only, each (uid, role) pair once over the three lists (the
+    first wins, given before had before hand), at most RW_GIVEN_MAX rows. keep=True (the writer only): a damaged
+    file is moved aside as discord_rewards_given.damaged.json instead of being overwritten by the next write."""
+    d = read_json(RW_GIVEN_FILE, {}, keep=keep)
+    d = d if isinstance(d, dict) else {}
+    gid = str(d.get("gid") or "")
+    out = {"gid": gid if RW_ROLE_RE.fullmatch(gid) else "", "given": [], "had": [], "hand": []}
+    seen, n = set(), 0
+    for kind in ("given", "had", "hand"):
+        for x in d.get(kind) if isinstance(d.get(kind), list) else []:
+            row = _rw_row(x, kind)
+            if row and (row["uid"], row["role"]) not in seen and n < RW_GIVEN_MAX:
+                seen.add((row["uid"], row["role"]))
+                out[kind].append(row)
+                n += 1
+    return out
+
+
+def rw_led_rows(led):
+    return len(led["given"]) + len(led["had"]) + len(led["hand"])
+
+
+def rw_led_find(led, uid, role):
+    """("given" | "had" | "hand", row) for this pair, or (None, None)."""
+    for kind in ("given", "had", "hand"):
+        for row in led[kind]:
+            if row["uid"] == uid and row["role"] == role:
+                return kind, row
+    return None, None
+
+
+def rw_led_remove(led, uid, role):
+    for kind in ("given", "had", "hand"):
+        led[kind] = [r for r in led[kind] if not (r["uid"] == uid and r["role"] == role)]
+
+
+def rw_led_put(led, kind, row, gid=""):
+    """Puts a row into one list (out of the others: a pair is in one list only). gid: the guild of the rows."""
+    rw_led_remove(led, row["uid"], row["role"])
+    led[kind].append(row)
+    if gid:
+        led["gid"] = gid
+
+
+def _rw_led_store(led):
+    """Under _RW_LOCK. The file goes when it has no rows, or when role rewards are off and nothing is given."""
+    if not rw_led_rows(led) or (not led["given"] and not rw_cfg()["on"]):
+        try:
+            os.remove(RW_GIVEN_FILE)
+        except OSError:
+            pass
+        return
+    write_json(RW_GIVEN_FILE, {"v": 1, "gid": led.get("gid") or "", "given": led["given"], "had": led["had"], "hand": led["hand"]})
+
+
+def rw_gen():
+    with _RW_LOCK:
+        return _RW_GEN
+
+
+def rw_gen_bump():
+    """For the routes that change the ledger or "on": a pass that started before writes nothing more."""
+    global _RW_GEN
+    with _RW_LOCK:
+        _RW_GEN += 1
+        return _RW_GEN
+
+
+def rw_forgot():
+    with _RW_LOCK:
+        return _RW_FORGOT
+
+
+def rw_ledger_edit(change, gen=None, forgot=None):
+    """One change to the ledger: lock, read the file again, apply change(led), write, unlock - never a copy loaded
+    earlier. gen: the worker's _RW_GEN at the start of its pass; when a route changed things since, nothing is
+    written and False comes back (the pass ends; the next one starts from the file). forgot: the worker's
+    _RW_FORGOT at the start of its pass, for recording a role change Discord already made: it is written even
+    after an on/off route, unless the owner made the bot forget the ledger since ("Turn off and keep roles")."""
+    with _RW_LOCK:
+        if (gen is not None and gen != _RW_GEN) or (forgot is not None and forgot != _RW_FORGOT):
+            return False
+        led = rw_ledger(keep=True)
+        change(led)
+        _rw_led_store(led)
+        return True
+
+
+def rw_ledger_forget():
+    """"Turn off and keep roles": the bot forgets which roles it gave (they stay in Discord)."""
+    global _RW_GEN, _RW_FORGOT
+    with _RW_LOCK:
+        _RW_GEN += 1
+        _RW_FORGOT += 1
+        try:
+            os.remove(RW_GIVEN_FILE)
+        except OSError:
+            pass
+
+
+# ---------- roles
+def rw_perm_bits(v):
+    """Discord sends permissions as a string of digits. Anything else counts as every bit (refuse when unsure)."""
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,30}", v):
+        return int(v)
+    return None
+
+
+def rw_parse_roles(roles, gid, channels=None):
+    """{role id: {"name", "position", "perms", "managed", "tags", "chan"}} from GET /guilds/{gid}/roles and (when
+    it could be read) GET /guilds/{gid}/channels. "perms" is None for a value that isn't plain digits; "chan" is the
+    OR of what the role's channel overwrites allow. ValueError for an answer that isn't a role list with the
+    @everyone role in it: that is an error, never "every role is gone"."""
+    if not isinstance(roles, list):
+        raise ValueError("the role list isn't a list")
+    out = {}
+    for x in roles:
+        if not isinstance(x, dict) or not RW_ROLE_RE.fullmatch(str(x.get("id") or "")):
+            continue
+        pos = x.get("position")
+        out[str(x["id"])] = {"name": clean_msg(x.get("name"))[:100], "position": pos if _rw_int(pos, 0, 10 ** 6) is not None else None,
+                             "perms": rw_perm_bits(x.get("permissions")), "managed": x.get("managed") is not False,
+                             "tags": bool(x.get("tags")), "chan": 0}
+    if str(gid) not in out:
+        raise ValueError("the role list has no @everyone role")
+    for ch in channels if isinstance(channels, list) else []:
+        ows = ch.get("permission_overwrites") if isinstance(ch, dict) else None
+        for ow in ows if isinstance(ows, list) else []:
+            if not isinstance(ow, dict) or ow.get("type") not in (0, "0") or str(ow.get("id") or "") not in out:
+                continue
+            allow = rw_perm_bits(ow.get("allow"))
+            out[str(ow["id"])]["chan"] |= RW_NOT_DIGITS if allow is None else allow
+    return out
+
+
+def rw_bot_perms(roles, member_roles, gid):
+    """(can change roles, position of the bot's highest role) from the role list and the bot's own member roles."""
+    perms, top = (roles.get(str(gid)) or {}).get("perms") or 0, 0
+    for rid in member_roles if isinstance(member_roles, list) else []:
+        r = roles.get(str(rid))
+        if r:
+            perms |= r["perms"] or 0
+            top = max(top, r["position"] or 0)
+    return bool(perms & (PERM_MANAGE_ROLES | PERM_ADMIN)), top
+
+
+def rw_gate_roles():
+    with LOCK:
+        insts = list(INSTANCES.values())
+    return {dgate_cfg(i)["role"] for i in insts} - {""}
+
+
+def rw_role_problem(role_id, gid, roles, top, gate=None):
+    """None when the bot may give this role, else the RW_WHY key: "gone", "everyone", "managed", "danger",
+    "channel", "above", "gate" (in that order). roles: rw_parse_roles(); top: the bot's highest role position."""
+    r = roles.get(str(role_id)) if isinstance(roles, dict) else None
+    if not r:
+        return "gone"
+    if str(role_id) == str(gid):
+        return "everyone"
+    if r.get("managed") or r.get("tags"):
+        return "managed"
+    if r.get("perms") is None or r["perms"] & ~RW_SAFE:
+        return "danger"
+    if (r.get("chan") or 0) & ~RW_SAFE:
+        return "channel"
+    if not isinstance(r.get("position"), int) or not isinstance(top, int) or r["position"] >= top:
+        return "above"
+    if str(role_id) in (rw_gate_roles() if gate is None else gate):
+        return "gate"
+    return None
+
+
+# ---------- who should have which role
+def rw_label(r, multi=None):
+    """The reward's name for the card, the activity log and the audit log."""
+    if r["kind"] == "champ":
+        s = "Last championship winner"
+    elif r["kind"] == "season":
+        s = "Season winner" if r.get("cat") == "any" else "Season winner: %s" % SEASON_CATS.get(r.get("cat"), r.get("cat"))
+    elif r["kind"] == "badge":
+        s = "Badge: %s" % dict((b[0], b[1]) for b in BADGES).get(r.get("badge"), r.get("badge"))
+    else:
+        s = "Top %d: %s" % (r.get("top") or 0, RW_BOARDS.get(r.get("board"), r.get("board")))
+    with LOCK:
+        if multi is None:
+            multi = len(INSTANCES) > 1
+        inst = INSTANCES.get(r["server"])
+    if multi:
+        s += " (%s)" % ((clean_msg(inst.name) or inst.id) if inst else r["server"])
+    return s
+
+
+def rw_mem():
+    """The worker's memory for rw_wanted and rw_plan (never on disk): leaderboard counts, how many each reward had
+    last recount, holds in a row, pairs seen not wanted, pairs taken back, uids not in the Discord."""
+    return {"boards": {}, "last": {}, "holds": {}, "missing": {}, "taken": {}, "absent": {}}
+
+
+def _rw_source(r, inst, mem, t, had_before):
+    """(names, hold): the names that have the reward now, or a hold = ("count" | "fix", detail) when the source
+    can't be believed. "count" holds are believed after RW_HOLD_RECOUNTS recounts in a row; "fix" ones never."""
+    kind = r["kind"]
+    if kind == "board":
+        key = (r["board"], r["top"], r["server"])
+        b = mem["boards"].get(r["id"])
+        if b and b["key"] == key and 0 <= t - b["t"] < RW_BOARD_EVERY:
+            return list(b["names"]), None
+        if r["board"] == "time":
+            names = [p.get("name") for p in playtime_top(inst, n=r["top"])]
+        else:
+            f = champ_open(read_games_cfg())
+            if f.get("damaged"):
+                return [], ("fix", "champ.tsv")
+            names = [x["name"] for x in f["rows"][:r["top"]]] if f.get("rounds", 0) > 0 else []
+        if names or not had_before:
+            mem["boards"][r["id"]] = {"t": t, "key": key, "names": list(names)}
+        else:
+            # "nobody" where there were holders isn't kept for 6 hours: the next recount reads again, so the
+            # two-recount rule for takes rests on two real reads, never on one bad read counted twice
+            mem["boards"].pop(r["id"], None)
+        return names, None
+    fname, cap = RW_SRC[kind]
+    try:
+        size = os.path.getsize(laps_file(fname))
+    except OSError:
+        return [], (("count", fname) if had_before else None)
+    if size >= cap:
+        return [], ("fix", fname)
+    if kind == "champ":
+        h = read_champ_history()
+        names = [h[0]["winner"]] if h and h[0].get("winner") else []
+    elif kind == "season":
+        s = read_seasons()
+        names = [w["name"] for w in (s[0]["winners"] if s else []) if r["cat"] == "any" or w["cat"] == r["cat"]]
+    else:
+        names = [v["name"] for v in read_badges().values() if r["badge"] in v["badges"]]
+    if not names and had_before and kind in ("badge", "season"):
+        return [], ("count", fname)      # a season ends with new winners, never with "no winners"
+    return names, None
+
+
+def rw_wanted(cfg, led=None, mem=None, links=None, t=None):
+    """Who should have which role: ({(uid, role): {"name", "why": [reward ids]}}, {reward id: {"state", "linked",
+    "unlinked", "why"}}). Counts every reward whatever cfg["on"] says (the worker wants nobody while off; the
+    preview counts as if on). mem: rw_mem() of the worker, changed here (the preview passes a copy). A source that
+    can't be believed holds the reward's current holders (state "error"), so a bad read never takes a role back."""
+    led = rw_ledger() if led is None else led
+    mem = rw_mem() if mem is None else mem
+    links = dlinks() if links is None else links
+    t = now() if t is None else t
+    want, stats = {}, {}
+
+    def add(uid, role, name, rid):
+        w = want.setdefault((uid, role), {"name": name, "why": []})
+        if rid not in w["why"]:
+            w["why"].append(rid)
+
+    ids = {r["id"] for r in cfg["rewards"]}
+    for k in ("boards", "last", "holds"):           # rewards deleted since: their memory goes, so it stays small
+        for rid in [x for x in mem[k] if x not in ids]:
+            mem[k].pop(rid, None)
+    prev = getattr(_TL, "inst", None)
+    try:
+        for r in cfg["rewards"]:
+            rid = r["id"]
+            with LOCK:
+                inst = INSTANCES.get(r["server"])
+            if not inst:
+                stats[rid] = {"state": "server_gone", "linked": 0, "unlinked": 0, "why": RW_STATE_WHY["server_gone"]}
+                continue
+            use_server(inst.id)
+            had_before = mem["last"].get(rid, 0) > 0 or any(rid in g["why"] for g in led["given"])
+            try:
+                names, hold = _rw_source(r, inst, mem, t, had_before)
+            except Exception as e:      # a reader that fails holds, whatever it raised
+                names, hold = [], ("fix", short_err(e))
+            if hold and hold[0] == "count":
+                n, first = mem["holds"].get(rid) or (0, t)
+                mem["holds"][rid] = (n + 1, first)
+                # really gone (the owner reset the stats or deleted the file): 3 recounts in a row that span at
+                # least two normal recount gaps, so a burst of wakes (/link) can't make it believed in seconds
+                if n + 1 >= RW_HOLD_RECOUNTS and t - first >= (RW_HOLD_RECOUNTS - 1) * RW_WANT_EVERY:
+                    hold = None
+            else:
+                mem["holds"].pop(rid, None)
+            if hold:
+                n = 0
+                for g in led["given"]:
+                    if rid in g["why"]:
+                        add(g["uid"], g["role"], g["name"], rid)
+                        n += 1
+                for kind in ("had", "hand"):       # no call either way, but a hand row kept keeps the bot away
+                    for g in led[kind]:
+                        if g["role"] == r["role"]:
+                            add(g["uid"], g["role"], "", rid)
+                stats[rid] = {"state": "error", "linked": n, "unlinked": 0, "why": RW_STATE_WHY["error"] % hold[1]}
+                continue
+            ok = list(dict.fromkeys(n for n in names if isinstance(n, str) and signup_name_ok(n) and not CLASS_GUEST_RE.fullmatch(n)))
+            mem["last"][rid] = len(ok)
+            pairs = [(signup_uid(n, links), n) for n in ok]
+            linked = [(u, n) for u, n in pairs if u]
+            st = {"state": "ok", "linked": len(linked), "unlinked": len(pairs) - len(linked), "why": ""}
+            if len(linked) > RW_PEOPLE_MAX:
+                st.update(state="too_many", why=RW_STATE_WHY["too_many"])
+                linked = []
+            for u, n in linked:
+                add(u, r["role"], n, rid)
+            stats[rid] = st
+    finally:
+        _TL.inst = prev
+    return want, stats
+
+
+def rw_take_reason(row, cfg, links, alive):
+    """Why a given row that nobody wants any more ends: "off", "removed" (the reward is gone, its role changed or
+    its server deleted), "link" (unlinked, linked another name, or left the Discord), or "nolonger"."""
+    if not cfg["on"]:
+        return "off"
+    if not set(row["why"]) & alive.get(row["role"], set()):
+        return "removed"
+    if signup_uid(row["name"], links) != row["uid"]:
+        return "link"
+    return "nolonger"
+
+
+def rw_plan(want, led, problems, cfg=None, links=None, mem=None, t=None, want_at=0):
+    """What to change (no call, nothing written; mem is only read). problems: {role id: rw_role_problem() result}
+    for every role in want and in the ledger (a role missing from it counts as paused, never as gone). They must
+    be the roles of the guild the ledger rows belong to: while the bot answers in another guild the worker doesn't
+    plan at all (5.1 step 5), or every row would look "gone" and be dropped.
+    Returns {"take": [{"uid", "role", "name", "reason", "reward"}] oldest first, "give": [{"uid", "role", "name",
+    "why"}], "drop": rows of gone roles, "drop_had"/"drop_hand": rows no longer wanted, "wait": rows waiting for a
+    second recount, "paused": rows of roles with a problem, "rewhy": [(uid, role, why)], "missing": the new
+    mem["missing"], "full", "waiting"}. A "no longer earned" take needs the pair seen not wanted at least
+    RW_WANT_EVERY ago in another recount (want_at); the other reasons are taken at once."""
+    t = now() if t is None else t
+    cfg = rw_cfg() if cfg is None else cfg
+    links = dlinks() if links is None else links
+    mem = mem or {}
+    missing, taken, absent = mem.get("missing") or {}, mem.get("taken") or {}, mem.get("absent") or {}
+    prob = lambda role: problems.get(role, "unknown")
+    with LOCK:
+        servers = set(INSTANCES)
+    alive = {}
+    for r in cfg["rewards"]:
+        if r["server"] in servers:
+            alive.setdefault(r["role"], set()).add(r["id"])
+    plan = {"take": [], "give": [], "drop": [], "drop_had": [], "drop_hand": [], "wait": [], "paused": [], "rewhy": [],
+            "missing": {}, "full": False, "waiting": 0}
+    left = 0
+    for row in sorted(led["given"], key=lambda x: x["t"]):
+        pair = (row["uid"], row["role"])
+        p = prob(row["role"])
+        if p == "gone":
+            plan["drop"].append(row)
+            continue
+        left += 1
+        if pair in want:
+            if sorted(want[pair]["why"]) != sorted(row["why"]):
+                plan["rewhy"].append((row["uid"], row["role"], list(want[pair]["why"])))
+            continue
+        if p:
+            plan["paused"].append(row)
+            continue
+        reason = rw_take_reason(row, cfg, links, alive)
+        rid = next((i for i in row["why"] if i in alive.get(row["role"], set())), row["why"][0] if row["why"] else "")
+        if reason == "nolonger":
+            first = missing.get(pair)
+            plan["missing"][pair] = first or (t, want_at)
+            if not first or t - first[0] < RW_WANT_EVERY or first[1] == want_at:
+                plan["wait"].append(row)
+                continue
+        plan["take"].append({"uid": row["uid"], "role": row["role"], "name": row["name"], "reason": reason, "reward": rid})
+    have = {(r["uid"], r["role"]) for r in led["given"]}
+    for kind in ("had", "hand"):
+        for row in led[kind]:
+            pair = (row["uid"], row["role"])
+            have.add(pair)
+            if prob(row["role"]) == "gone":
+                plan["drop"].append(row)
+            elif pair not in want:
+                plan["drop_" + kind].append(row)
+            else:
+                left += 1
+    give = []
+    for pair, w in sorted(want.items(), key=lambda kv: (kv[1]["name"].lower(), kv[0])):
+        uid, role = pair
+        if pair in have or prob(role):
+            continue
+        if 0 <= t - absent.get(uid, -10 ** 12) < RW_ABSENT_WAIT or 0 <= t - taken.get(pair, -10 ** 12) < RW_REGIVE_WAIT:
+            continue
+        give.append({"uid": uid, "role": role, "name": w["name"], "why": list(w["why"])})
+    room = max(0, RW_GIVEN_MAX - left)
+    if len(give) > room:
+        plan["full"], give = True, give[:room]
+    plan["give"] = give
+    plan["waiting"] = len(plan["take"]) + len(give)
+    return plan
+
+
+# ---------- the routes' side (owner only: /api/discordroles, /api/discordroles/preview)
+RW_FAIL = {
+    "setup": "Set up the Discord bot first (Settings → Discord bot).",
+    "offline": "The bot is offline. Turn it on and wait until it says Online - the role list comes from your Discord.",
+    "max": "At most 20 rewards.",
+    "kind": "Pick what the reward is for.",
+    "badge": "Pick a badge from the list.",
+    "board": "Pick a leaderboard from the list.",
+    "cat": "Pick a category from the list.",
+    "top": "Top places: pick a number from 1 to 10.",
+    "server": "Pick a server from the list.",
+    "role": "Pick a role from the list.",
+    "per_min": "Changes a minute: pick a number from 1 to 30.",
+    "problem": "The role \"%s\" can't be a reward: %s",
+    "none": "Add a reward first.",
+    "hash": "The rewards changed since the preview. Look at the preview again.",
+    "perm": "The bot can't change roles yet. Follow the steps on this card, then press Check again.",
+    "reach": "Discord couldn't be reached: %s",
+    "action": "Unknown action",
+    "earlier": ("Role rewards still have roles in your earlier Discord server. Turn role rewards off first (take back "
+                "or keep the roles), then set them up again."),
+}
+RW_ROUTE_NOTES = {
+    "saved_off": "Saved. Nothing changes in Discord while role rewards are off.",
+    "saved_on": "Saved. %d roles to give and %d to take back - at most %d changes a minute.",
+    "on": "Role rewards are on. %d roles to give - at most %d changes a minute.",
+    "off_take": "Role rewards are off. The bot takes back the %d roles it gave, at most %d a minute.",
+    "off_keep": "Role rewards are off. The roles the bot gave stay in Discord.",
+    "checked": "Checked. The bot can change roles.",
+}
+RW_PREVIEW_ROWS = 500
+
+
+def rw_bot_problem(bot=None):
+    """None when the bot is set up and online (the role list comes from Discord), else the RW_FAIL key."""
+    bot = bot or APP.bot
+    s = APP.settings
+    if not (s.get("discord_bot") and APP.secrets.has("DISCORD_BOT_TOKEN")
+            and RW_ROLE_RE.fullmatch(str(s.get("discord_bot_guild") or ""))):
+        return "setup"
+    if bot.state != "online" or not SIGNUP_UID_RE.fullmatch(str(bot.user_id or "")):
+        return "offline"
+    return None
+
+
+def rw_used():
+    """Role rewards are on, or the ledger still has rows: only then does a link change wake the worker."""
+    if rw_cfg()["on"]:
+        return True
+    return bool(rw_led_rows(rw_ledger()))
+
+
+def rw_wake_if_used(bot=None, perm=False):
+    """Wakes the role rewards worker (5.3), but only while role rewards are on or the ledger has rows - so a
+    Discord member's /unlink or /link never starts anything while the feature is off."""
+    bot = bot or (APP.bot if APP else None)
+    if bot is None or not hasattr(bot, "rw_wake"):
+        return
+    try:
+        used = rw_used()
+    except Exception:       # noqa: BLE001 - a wake is never worth an error in a link reply
+        return
+    if used:
+        if perm:
+            bot.rw_perm_retry = 0
+        bot.rw_wake.set()
+
+
+def rw_dgate_missing(inst):
+    """A server added (or restored) while role rewards are on gets its discord.txt (link=on) from the monitor, so
+    /discord hands out link codes there too. Nothing while they are off; an existing file is left to its writers."""
+    if os.path.isdir(inst.STATS_DIR) and not os.path.exists(os.path.join(inst.STATS_DIR, "discord.txt")) \
+            and rw_cfg()["on"]:
+        write_dgate(inst)
+        return True
+    return False
+
+
+def rw_mem_copy(mem):
+    """A copy of the worker's memory for the preview (rw_wanted changes the memory it gets). dict() of a dict is
+    one step for Python, so the worker thread can't change a part while it is copied."""
+    out = rw_mem()
+    for k in out:
+        try:
+            out[k] = dict(mem.get(k) or {})
+        except Exception:   # noqa: BLE001 - a fresh memory only means one more recount
+            pass
+    return out
+
+
+def rw_roles_fresh(bot, gid, timeout=15):
+    """The guild's role list for a route: read again when older than RW_ROLES_EVERY or of another guild. None when
+    it is fresh now, else the RW_FAIL key ("perm") or (RW_FAIL "reach", detail)."""
+    if bot.rw_roles_gid == gid and bot.rw_roles and 0 <= now() - bot.rw_roles_at < RW_ROLES_EVERY:
+        return None
+    return rw_route_check(bot, gid, timeout)
+
+
+def rw_route_check(bot, gid, timeout=15):
+    """rw_check from a route: None, "perm" (Discord said Missing Access/Permissions) or ("reach", short text)."""
+    try:
+        bot.rw_check(gid, timeout=timeout)
+    except DcError as e:
+        if e.status == 403 and e.code in (50013, 50001):
+            return "perm"
+        return ("reach", str(e))
+    except DcStop:
+        return ("reach", "HTTP 429")
+    except (OSError, ValueError) as e:
+        return ("reach", short_err(e))
+    return None
+
+
+def rw_role_rows(bot, gid):
+    """The role list for the card: [{"id", "name", "ok", "why"}], highest first, without @everyone; [] when it
+    was never read (or belongs to another guild). Names come from the owner's Discord (clean_msg, 100 chars)."""
+    with LOCK:
+        roles, rgid, top = bot.rw_roles, bot.rw_roles_gid, bot.rw_top
+    if not roles or rgid != gid:
+        return []
+    gate = rw_gate_roles()
+    out = []
+    for rid, r in sorted(roles.items(), key=lambda kv: (-(kv[1].get("position") or 0), kv[0])):
+        if rid == gid:
+            continue
+        p = rw_role_problem(rid, gid, roles, top, gate)
+        out.append({"id": rid, "name": r.get("name") or rid, "ok": p is None, "why": RW_WHY.get(p, "") if p else ""})
+    return out
+
+
+def rw_hash(cfg):
+    """What the preview showed: the "on" route needs the same hash (the rewards didn't change since)."""
+    return dc_hash({"rewards": cfg["rewards"], "per_min": cfg["per_min"]})
+
+
+def rw_view(bot=None, cfg=None):
+    """The GET answer of the card (no Discord call, no file write). No token, no Discord user names."""
+    bot = bot or APP.bot
+    cfg = rw_cfg() if cfg is None else cfg
+    led = rw_ledger()
+    s = APP.settings
+    gid = str(s.get("discord_bot_guild") or "")
+    ready = rw_bot_problem(bot) is None
+    with LOCK:
+        stats = dict(bot.rw_stats)
+        servers = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        roles_read = bool(bot.rw_roles) and bot.rw_roles_gid == gid
+        can, state = bot.rw_can, bot.rw_state
+    multi = len(servers) > 1
+    rewards = []
+    for r in cfg["rewards"]:
+        st = stats.get(r["id"]) or {}
+        rewards.append({"id": r["id"], "kind": r["kind"], "server": r["server"], "cat": r.get("cat") or "",
+                        "badge": r.get("badge") or "", "board": r.get("board") or "", "top": r.get("top") or 0,
+                        "role": r["role"], "label": rw_label(r, multi), "state": st.get("state") or "ok",
+                        "why": st.get("why") or "", "linked": int(st.get("linked") or 0),
+                        "unlinked": int(st.get("unlinked") or 0)})
+    if state == "perm" or (roles_read and not can):
+        perm = "missing"
+    elif roles_read and can:
+        perm = "ok"
+    else:
+        perm = "unknown"
+    # status: the card's pill ("botoff", "perm", "other_guild", "error", "full", "waiting", "ok"; "" while unused)
+    if not ready:
+        note, status = RW_NOTES["botoff"], "botoff"
+    elif not cfg["on"] and not led["given"]:
+        note, status = "", ""
+    else:
+        st = bot.rw_status(cfg)
+        note, status = st["note"], st["state"]
+    # given roles that can't be taken back right now (turned off while a role has a problem): how many and why
+    stuck_why = []
+    if bot.rw_stuck and roles_read:
+        gate = rw_gate_roles()
+        for row in led["given"]:
+            p = rw_role_problem(row["role"], gid, bot.rw_roles, bot.rw_top, gate)
+            if p and p != "gone" and RW_WHY[p] not in stuck_why:
+                stuck_why.append(RW_WHY[p])
+    return {"on": cfg["on"], "per_min": cfg["per_min"], "rewards": rewards,
+            "roles": rw_role_rows(bot, gid) if ready else [],
+            "bot": "online" if ready else "off", "perm": perm, "note": note, "status": status,
+            "invite": ("https://discord.com/oauth2/authorize?client_id=%s&scope=bot%%20applications.commands&permissions=%d"
+                       % (bot.app_id, RW_INVITE_PERMS)) if bot.app_id and re.fullmatch(r"\d{1,22}", str(bot.app_id)) else None,
+            "given": len(led["given"]), "people": len({x["uid"] for x in led["given"]}), "waiting": int(bot.rw_waiting or 0),
+            "stuck": int(bot.rw_stuck or 0), "stuck_why": " ".join(stuck_why), "chan_ok": bool(bot.rw_chan_ok),
+            "badges": [{"id": b[0], "title": b[1]} for b in BADGES],
+            "boards": [{"id": k, "name": v} for k, v in RW_BOARDS.items()],
+            "season_cats": [{"id": k, "name": v} for k, v in SEASON_CATS.items()],
+            "servers": [{"id": i.id, "name": i.name} for i in servers],
+            "max": RW_MAX, "full": bool(bot.rw_full)}
+
+
+def rw_preview(bot, cfg, t=None):
+    """What turning on (or saving while on) would change, counted as if on: the rows for the preview, no call to
+    Discord, nothing written, no change to the worker's memory. The role list must be fresh (rw_roles_fresh)."""
+    t = now() if t is None else t
+    gid = str(APP.settings.get("discord_bot_guild") or "")
+    son = dict(cfg, on=True)
+    led, links = rw_ledger(), dlinks()
+    want, stats = rw_wanted(son, led, rw_mem_copy(bot.rw_mem), links, t)
+    with LOCK:
+        roles, top = bot.rw_roles, bot.rw_top
+    gate = rw_gate_roles()
+    used = {p[1] for p in want} | {r["role"] for r in cfg["rewards"]} \
+        | {x["role"] for k in ("given", "had", "hand") for x in led[k]}
+    problems = {r: rw_role_problem(r, gid, roles, top, gate) for r in used}
+    # a pair seen not wanted counts as taken here: the worker takes it at the next recount
+    plan = rw_plan(want, led, problems, son, links, rw_mem_copy(bot.rw_mem), t, bot.rw_want_at)
+    with LOCK:
+        multi = len(INSTANCES) > 1
+    labels = {r["id"]: rw_label(r, multi) for r in cfg["rewards"]}
+    users = {}
+    for v in links.values():
+        users.setdefault(str(v.get("uid") or ""), clean_player_name(str(v.get("user") or ""))[:64])
+
+    def rname(role):
+        return (roles.get(role) or {}).get("name") or role
+
+    def label(why):
+        return next((labels[i] for i in why if i in labels), "")
+
+    def row(do, uid, role, name, why):
+        return {"do": do, "reward": label(why), "role": rname(role), "name": name or "", "user": users.get(uid, "")}
+
+    takes = plan["take"] + [{"uid": x["uid"], "role": x["role"], "name": x["name"], "reward": next(iter(x["why"]), "")}
+                            for x in plan["wait"]]
+    rows = [row("give", x["uid"], x["role"], x["name"], x["why"]) for x in plan["give"]]
+    rows += [row("take", x["uid"], x["role"], x["name"], [x["reward"]]) for x in takes]
+    for x in led["given"]:
+        pair = (x["uid"], x["role"])
+        if pair in want and not problems.get(x["role"]):
+            rows.append(row("keep", x["uid"], x["role"], x["name"], want[pair]["why"]))
+    for k in ("had", "hand"):
+        for x in led[k]:
+            pair = (x["uid"], x["role"])
+            if pair in want and not problems.get(x["role"]):
+                rows.append(row("skip", x["uid"], x["role"], want[pair]["name"], want[pair]["why"]))
+    unlinked = [{"reward": labels[rid], "n": st["unlinked"]} for rid, st in stats.items() if st.get("unlinked") and rid in labels]
+    probs = []
+    for r in cfg["rewards"]:
+        st, p = stats.get(r["id"]) or {}, problems.get(r["role"])
+        why = RW_WHY.get(p, "") if p else (st.get("why") or "") if st.get("state") not in (None, "ok") else ""
+        if why:
+            probs.append({"reward": labels[r["id"]], "why": why})
+    give, take = len(plan["give"]), len(takes)
+    return {"hash": rw_hash(cfg), "rows": rows[:RW_PREVIEW_ROWS], "unlinked": unlinked, "problems": probs,
+            "give": give, "take": take, "minutes": -(-(give + take) // cfg["per_min"]), "full": plan["full"]}
+
+
 class DiscordBot:
     def __init__(self, app):
         self.app = app
@@ -16859,6 +17697,34 @@ class DiscordBot:
         self._ev_dead = set()                 # ids this pass deleted (still in that list read)
         self.ev_400 = {}                      # (server id, event id) -> 400 replies in a row
         self._ev_budget = {"w": 0, "u": 0}
+        # Discord role rewards (1.23): the worker thread and what it keeps in memory only (a restart forgets it:
+        # the worst result is one early member read or one take that waits another recount)
+        self.rw_wake = threading.Event()
+        self._rw_started = False
+        self.rw_state, self.rw_err = "", ""     # "" / "ok" / "perm" / "error" / "other_guild"
+        self.rw_wait_until = 0                # rate limited (429) or an error: no pass before then (now() seconds)
+        self.rw_perm_retry = 0                # missing Manage Roles: next try (or right after Check again / Save)
+        self.rw_roles = {}                    # rw_parse_roles() of the guild below; {} until read
+        self.rw_roles_gid = ""                # the guild rw_roles belongs to
+        self.rw_can = False                   # the bot has Manage Roles (or Administrator)
+        self.rw_top = 0                       # position of the bot's highest role
+        self.rw_chan_ok = True                # the channel list (overwrites) could be read
+        self.rw_roles_at = 0                  # when rw_roles was read
+        self.rw_want = {}                     # the last recount: {(uid, role): {"name", "why"}}
+        self.rw_want_at = 0
+        self.rw_mem = rw_mem()                # rw_wanted/rw_plan memory: boards, holds, missing, taken, absent
+        self.rw_stats = {}                    # reward id -> {"state", "linked", "unlinked", "why"} (last pass)
+        self.rw_waiting = 0                   # changes planned and not sent yet
+        self.rw_full = False                  # the ledger is full: nothing more is given
+        self.rw_stuck = 0                     # given rows that can't be taken back right now (role paused)
+        self.rw_notified = set()              # bell notes sent for the current state (once per change)
+        self.rw_sent = collections.deque()    # times of the role changes sent (rolling 60 s: per_min)
+        self.rw_read = collections.deque()    # times of the member reads sent (rolling 60 s: RW_READS)
+        self.rw_last_pass = 0.0               # time.monotonic() at the end of the last pass (wake gap)
+        self.rw_check_at = 0                  # the route's last "Check again"
+        self._rw_per_min = RW_PER_MIN         # this pass's role changes a minute (the settings' per_min)
+        self._rw_forgot = 0                   # rw_forgot() at the start of this pass
+        self._rw_wstats, self._rw_want_key = {}, None
 
     def info(self):
         s = self.app.settings
@@ -16886,6 +17752,9 @@ class DiscordBot:
         if not self._ev_started:              # Discord's Events list: its own thread (HTTP calls must not hold up beat())
             self._ev_started = True
             threading.Thread(target=self.events_loop, daemon=True).start()
+        if not self._rw_started:              # Discord role rewards: its own thread too
+            self._rw_started = True
+            threading.Thread(target=self.rw_loop, daemon=True).start()
         backoff = 5
         while True:
             token = self.app.secrets.get("DISCORD_BOT_TOKEN")
@@ -17081,7 +17950,8 @@ class DiscordBot:
              "contexts": [0], "options": [{"type": 3, "name": "code", "description": "The 6-letter code from the game",
                                            "required": True, "min_length": 6, "max_length": 6}]},
             {"name": "unlink", "description": "Unlink your BeamMP name from your Discord account", "type": 1, "contexts": [0]},
-        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) else [])   # event sign-up pings linked names too
+        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) or rw_cfg()["on"] else [])
+        # event sign-up pings linked names too, and role rewards give roles to linked names
 
     def sync_commands(self, token):
         if not self.app_id:
@@ -17261,15 +18131,21 @@ class DiscordBot:
         write_dgate_all(links)
         write_signup_all(links)
         activity(user, "Linked BeamMP name %s" % name, "discord")
+        rw_wake_if_used(self)          # Discord role rewards: the roles for this name come in the next pass
+        rewards = rw_cfg()["on"]
+        more = " Reward roles come within a few minutes." if rewards else ""
         with LOCK:
             insts = [i for i in INSTANCES.values() if dgate_cfg(i)["on"]]
-        if not insts:                  # linked only for event sign-up (no server has "Discord members only" on)
-            return "✅ Linked **%s** to your Discord. You'll get a ping for the events you sign up for." % discord_escape(name)
+            signup = any(signup_cfg(i)["on"] for i in INSTANCES.values())
+        if not insts:                  # linked for event sign-up or role rewards (no server has "Discord members only" on)
+            if rewards and not signup:
+                return "✅ Linked **%s** to your Discord. Your reward roles come within a few minutes." % discord_escape(name)
+            return ("✅ Linked **%s** to your Discord. You'll get a ping for the events you sign up for." % discord_escape(name)) + more
         miss = [i.name for i in insts if not dgate_allowed(links[name.lower()], dgate_cfg(i))]
         if insts and len(miss) == len(insts):
             return ("🔗 Linked **%s** to your Discord. You don't have the role this server needs yet, so you can't join - "
-                    "ask the server's team." % discord_escape(name))
-        return "✅ Linked **%s** to your Discord. Join the server again - you're in." % discord_escape(name)
+                    "ask the server's team." % discord_escape(name)) + more
+        return ("✅ Linked **%s** to your Discord. Join the server again - you're in." % discord_escape(name)) + more
 
     def do_unlink(self, uid):
         with LOCK:
@@ -17279,6 +18155,8 @@ class DiscordBot:
             write_json(DLINKS_FILE, links)
         write_dgate_all(links)
         write_signup_all(links)
+        if gone:                       # any Discord member can send /unlink: only a real unlink wakes role rewards
+            rw_wake_if_used(self)
         return ("Unlinked **%s**." % discord_escape(", ".join(gone))) if gone else "Your Discord isn't linked to a BeamMP name."
 
     def recheck_links(self, token):
@@ -17687,6 +18565,373 @@ class DiscordBot:
         with LOCK:
             self.ev_uids[key], self.ev_fetch[key], self.ev_seen[key] = uids[:500], (n, time.time()), time.time()
 
+    # ---------- Discord role rewards (1.23)
+    def rw_loop(self):
+        """A pass every RW_EVERY seconds, sooner after a wake (a save, a real link change...), but never sooner than
+        RW_WAKE_GAP after the last one, so a stream of wakes can't run passes back to back."""
+        woken = False
+        while True:
+            try:
+                self.rw_pass(woken)
+            except Exception as e:
+                sys.stderr.write("discord role rewards: %s\n" % short_err(e))
+            self.rw_last_pass = time.monotonic()
+            woken = self.rw_wake.wait(RW_EVERY)
+            self.rw_wake.clear()
+            gap = self.rw_last_pass + RW_WAKE_GAP - time.monotonic()
+            if gap > 0:
+                time.sleep(gap)
+
+    def rw_budget(self, kind, limit=None):
+        """How many calls of this kind ("w": role changes, "r": member reads) may still be sent: a rolling 60-second
+        window over all passes (a wake never gives a fresh budget)."""
+        q = self.rw_sent if kind == "w" else self.rw_read
+        limit = (self._rw_per_min if kind == "w" else RW_READS) if limit is None else limit
+        t = now()
+        while q and t - q[0] >= 60:
+            q.popleft()
+        return max(0, limit - len(q))
+
+    def rw_call(self, method, path, kind, body=None, reason="", timeout=20):
+        """One Discord REST call for role rewards, with the bot token. kind "w": a role change (at most per_min in
+        any 60 s), "r": a member read (at most RW_READS in any 60 s), "g": a guild read (roles, the bot's own
+        member, channels: every RW_ROLES_EVERY). Out of budget: DcStop. 429: no pass until Discord's wait is over
+        (at most 5 minutes; rw_wait_until, never the events worker's) and DcStop. Other HTTP errors: DcError."""
+        if kind in ("w", "r"):
+            if self.rw_budget(kind) <= 0:
+                raise DcStop()
+            (self.rw_sent if kind == "w" else self.rw_read).append(now())
+        try:
+            return discord_api(method, path, self.app.secrets.get("DISCORD_BOT_TOKEN"), body, timeout=timeout,
+                               reason=reason or None)
+        except urllib.error.HTTPError as e:
+            try:
+                j = json.loads(e.read(65536) or b"{}")
+            except (ValueError, OSError):
+                j = {}
+            j = j if isinstance(j, dict) else {}
+            if e.code == 429:
+                try:
+                    ra = float(j.get("retry_after") or 5)
+                except (TypeError, ValueError):
+                    ra = 5.0
+                self.rw_wait_until = now() + int(min(max(ra, 1.0), 300.0) + 0.999)
+                raise DcStop()
+            code = j.get("code")
+            raise DcError(e.code, code if isinstance(code, int) and not isinstance(code, bool) else 0, j.get("message"))
+
+    def rw_check(self, gid=None, timeout=20):
+        """Reads the guild's roles, the bot's own member and the channels' role overwrites (three reads) and keeps
+        what they say (rw_roles, rw_can, rw_top, rw_chan_ok, rw_roles_at), each replaced as a whole new object:
+        the routes (preview, Check again) and the worker both run this. Returns rw_can. Raises DcError, DcStop,
+        OSError, or ValueError for an answer that isn't a role list with the @everyone role in it (an error, never
+        "every role is gone"). A 403 on the channel list only means the channels weren't checked (rw_chan_ok)."""
+        gid = str(gid or self.app.settings.get("discord_bot_guild") or "")
+        if not RW_ROLE_RE.fullmatch(gid) or not SIGNUP_UID_RE.fullmatch(str(self.user_id or "")):
+            raise ValueError("the bot isn't ready yet")
+        roles = self.rw_call("GET", "/guilds/%s/roles" % gid, "g", timeout=timeout)
+        me = self.rw_call("GET", "/guilds/%s/members/%s" % (gid, self.user_id), "g", timeout=timeout)
+        chans, chan_ok = None, True
+        try:
+            chans = self.rw_call("GET", "/guilds/%s/channels" % gid, "g", timeout=timeout)
+        except DcError as e:
+            if e.status != 403:
+                raise
+            chan_ok = False
+        if chan_ok and not isinstance(chans, list):
+            raise ValueError("the channel list isn't a list")
+        parsed = rw_parse_roles(roles, gid, chans)
+        mine = me.get("roles") if isinstance(me, dict) else None
+        if not isinstance(mine, list):
+            raise ValueError("the bot's own member couldn't be read")
+        can, top = rw_bot_perms(parsed, mine, gid)
+        with LOCK:
+            self.rw_roles, self.rw_roles_gid, self.rw_can, self.rw_top = parsed, gid, can, top
+            self.rw_chan_ok, self.rw_roles_at = chan_ok, now()
+        return can
+
+    def rw_perm(self, t):
+        """The bot can't change roles: try again in DC_PERM_RETRY (or right after Check again), one bell note."""
+        self.rw_state, self.rw_err, self.rw_perm_retry = "perm", "", t + DC_PERM_RETRY
+        if "perm" not in self.rw_notified:
+            self.rw_notified.add("perm")
+            self.app.notifier.add("network", "Discord role rewards need a permission", RW_PERM_NOTE, "warning", send=False)
+
+    def rw_status(self, cfg=None):
+        """For the card: {"state": "botoff" | "perm" | "other_guild" | "error" | "full" | "waiting" | "ok", "note"}
+        (+ "err" with "error"). No ids, no names."""
+        cfg = rw_cfg() if cfg is None else cfg
+        s = self.app.settings
+        gid = str(s.get("discord_bot_guild") or "")
+        if not (s.get("discord_bot") and self.app.secrets.has("DISCORD_BOT_TOKEN") and gid) or self.state != "online":
+            return {"state": "botoff", "note": RW_NOTES["botoff"]}
+        if self.rw_state == "perm":
+            return {"state": "perm", "note": RW_NOTES["perm"]}
+        if self.rw_state == "other_guild" or (cfg["on"] and cfg["gid"] and cfg["gid"] != gid):
+            return {"state": "other_guild", "note": RW_NOTES["other_guild"]}
+        chan = "" if self.rw_chan_ok else " " + RW_NOTES["chan"]
+        if self.rw_state == "error":
+            err = str(self.rw_err or "error")[:160]
+            return {"state": "error", "err": err, "note": RW_NOTES["error"] % err + chan}
+        if self.rw_full:
+            return {"state": "full", "note": RW_NOTES["full"] + chan}
+        if self.rw_waiting:
+            return {"state": "waiting", "note": RW_NOTES["waiting"] % (self.rw_waiting, cfg["per_min"]) + chan}
+        return {"state": "ok", "note": RW_NOTES["ok"] + chan}
+
+    def rw_pass(self, woken=False):
+        """One pass of the role rewards worker (1.23 design, section 5.1): who should have which reward role, then
+        takes before gives, paced by rolling limits, each change written to the ledger right away (before its
+        activity line). Off with nothing given: no call and no file. Never a call while the bot answers in another
+        Discord than the one the rewards were set up for (except taking back after the owner turned it off)."""
+        # the counters first: a route that turns off (or forgets) after this is seen by every write of the pass
+        gen, forgot = rw_gen(), rw_forgot()
+        cfg, led = rw_cfg(), rw_ledger()
+        if not cfg["on"] and not led["given"]:
+            self.rw_waiting, self.rw_stuck, self.rw_full, self.rw_stats = 0, 0, False, {}
+            if self.rw_state in ("other_guild", "error"):     # nothing left to do: no stale note on the card
+                self.rw_state, self.rw_err = "", ""
+            if os.path.exists(RW_GIVEN_FILE):         # left from an earlier "off": deleted here once
+                rw_ledger_edit(lambda led: None)
+            return
+        s = self.app.settings
+        gid = str(s.get("discord_bot_guild") or "")
+        if self.state != "online" or not RW_ROLE_RE.fullmatch(gid) or not s.get("discord_bot") \
+                or not self.app.secrets.has("DISCORD_BOT_TOKEN") or not SIGNUP_UID_RE.fullmatch(str(self.user_id or "")):
+            return                                    # bot off: nothing is sent, the ledger stays
+        t = now()
+        if t < self.rw_wait_until or (self.rw_state == "perm" and t < self.rw_perm_retry):
+            return
+        self._rw_forgot = forgot
+        self._rw_per_min = cfg["per_min"]
+        lgid = led["gid"]
+        if cfg["on"]:
+            if (cfg["gid"] and cfg["gid"] != gid) or (lgid and lgid != gid):
+                # an admin pointed the bot at another Discord (or a new token cleared it): no call at all, nothing
+                # dropped as "gone", until the owner points it back or turns role rewards off
+                self.rw_state, self.rw_err, self.rw_waiting = "other_guild", "", 0
+                self.rw_stats = {r["id"]: {"state": "other_guild", "linked": 0, "unlinked": 0, "why": RW_NOTES["other_guild"]}
+                                 for r in cfg["rewards"]}
+                return
+            tgid = gid
+        else:
+            tgid = lgid or gid                        # turned off with take back: in the guild the rows belong to
+        prev = getattr(_TL, "inst", None)
+        try:
+            self._rw_pass(cfg, led, gid, tgid, t, gen, woken)
+        except DcStop:
+            return
+        except DcError as e:
+            if e.status == 403 and e.code in (50013, 50001):
+                self.rw_perm(t)
+            else:
+                self.rw_state, self.rw_err, self.rw_wait_until = "error", str(e), now() + 300
+        except (OSError, ValueError) as e:
+            self.rw_state, self.rw_err, self.rw_wait_until = "error", short_err(e), now() + 300
+        finally:
+            _TL.inst = prev
+
+    def _rw_pass(self, cfg, led, gid, tgid, t, gen, woken):
+        remote = tgid != gid       # taking back in a Discord the bot doesn't answer in any more: best effort
+        if not remote:
+            if self.rw_state == "perm" or t - self.rw_roles_at >= RW_ROLES_EVERY or self.rw_roles_gid != gid:
+                self.rw_check(gid)
+            if not self.rw_can:
+                self.rw_perm(t)
+                return
+        roles, top = self.rw_roles, self.rw_top
+        links = dlinks()
+        if cfg["on"]:
+            key = json.dumps(cfg["rewards"], sort_keys=True)
+            if woken or not self.rw_want_at or t - self.rw_want_at >= RW_WANT_EVERY or key != self._rw_want_key:
+                want, stats = rw_wanted(cfg, led, self.rw_mem, links, t)
+                self.rw_want, self.rw_want_at, self._rw_wstats, self._rw_want_key = want, t, stats, key
+            want, stats = self.rw_want, {k: dict(v) for k, v in self._rw_wstats.items()}
+        else:
+            want, stats = {}, {}
+        used = {p[1] for p in want} | {r["role"] for r in cfg["rewards"]} \
+            | {x["role"] for k in ("given", "had", "hand") for x in led[k]}
+        if remote:
+            problems = {r: None for r in used}
+        else:
+            gate = rw_gate_roles()
+            problems = {r: rw_role_problem(r, gid, roles, top, gate) for r in used}
+        labels = {r["id"]: rw_label(r) for r in cfg["rewards"]}
+        for r in cfg["rewards"]:                      # the reward's state for the card, and one note for a gone role
+            st = stats.get(r["id"]) or {"state": "ok", "linked": 0, "unlinked": 0, "why": ""}
+            p = problems.get(r["role"])
+            note = "gone:%s:%s" % (r["id"], r["role"])
+            if p == "gone" and st["state"] != "server_gone":
+                st = dict(st, state="role_gone", why=RW_WHY["gone"])
+                if cfg["on"] and note not in self.rw_notified:
+                    self.rw_notified.add(note)
+                    self.app.notifier.add("network", "A reward role is gone",
+                                          "The role for \"%s\" isn't in your Discord any more. Pick another one under "
+                                          "Settings → Discord role rewards." % labels[r["id"]], "warning", send=False)
+            elif p and st["state"] == "ok":
+                st = dict(st, state="paused", why=RW_WHY.get(p, ""))
+            if p != "gone":
+                self.rw_notified.discard(note)
+            stats[r["id"]] = st
+        self.rw_stats = stats
+        plan = rw_plan(want, led, problems, cfg, links, self.rw_mem, t, self.rw_want_at)
+        mem = self.rw_mem
+        mem["missing"] = plan["missing"]
+        for d, keep in ((mem["taken"], RW_REGIVE_WAIT), (mem["absent"], RW_ABSENT_WAIT)):
+            for k in [k for k, v in d.items() if not 0 <= t - v < keep]:
+                d.pop(k, None)
+        self.rw_full = plan["full"]
+        self.rw_stuck = 0 if cfg["on"] else len(plan["paused"])
+        self.rw_waiting = plan["waiting"]
+
+        quiet = plan["drop"] + plan["drop_had"] + plan["drop_hand"]
+        if quiet or plan["rewhy"]:                    # no call: rows of gone roles, rows nobody wants, new reasons
+            def change(lg):
+                for x in quiet:
+                    rw_led_remove(lg, x["uid"], x["role"])
+                for uid, role, why in plan["rewhy"]:
+                    k, row = rw_led_find(lg, uid, role)
+                    if k == "given":
+                        row["why"] = list(why)
+            if not rw_ledger_edit(change, gen):
+                return
+
+        def rname(role):
+            return (roles.get(role) or {}).get("name") or role
+
+        def refused(role):
+            """A 403 (50013) for one member: True when the bot can still change roles and this role is still fine
+            (then Discord refused for this person only); False when the bot lost the permission (raise: "perm");
+            None when the role has a problem now (the next pass pauses that reward)."""
+            if not self.rw_check(gid):
+                return False
+            return True if rw_role_problem(role, gid, self.rw_roles, self.rw_top) is None else None
+
+        def put_hand(uid, role, name):
+            ok = rw_ledger_edit(lambda lg: rw_led_put(lg, "hand", {"uid": uid, "role": role, "t": t}), gen)
+            activity("Role rewards", "Discord refused the role %s for %s" % (rname(role), name), "discord", ok=False)
+            return ok
+
+        # takes first, oldest first
+        for x in plan["take"]:
+            if rw_gen() != gen:                       # a route changed things: the next pass starts from the files
+                return
+            if not self.rw_budget("w"):
+                return self._rw_end()
+            uid, role, pair = x["uid"], x["role"], (x["uid"], x["role"])
+            label = labels.get(x["reward"], "")
+            why = RW_TAKE_WHY[x["reason"]] % label if x["reason"] == "nolonger" else RW_TAKE_WHY[x["reason"]]
+            self.rw_waiting -= 1
+            done = True
+            try:
+                self.rw_call("DELETE", "/guilds/%s/members/%s/roles/%s" % (tgid, uid, role), "w",
+                             reason=RW_AUDIT % (label or why, clean_player_name(x["name"])))
+            except DcError as e:
+                if e.status == 404 or (remote and e.status in (403, 404)):
+                    done = False                      # not in that Discord any more (or the role isn't): forget it
+                elif e.status == 403 and e.code == 50013 and not remote:
+                    r = refused(role)
+                    if r is False:
+                        raise
+                    if r is None or not put_hand(uid, role, x["name"]):
+                        return
+                    continue
+                else:
+                    raise
+            # Discord already took it back: the row goes even if a route turned role rewards on or off meanwhile
+            rw_ledger_edit(lambda lg, p=pair: rw_led_remove(lg, *p), forgot=self._rw_forgot)
+            mem["taken"][pair] = t
+            if done:
+                activity("Role rewards", "Took back the Discord role %s from %s (%s)" % (rname(role), x["name"], why), "discord")
+        # then gives: a member read first (who already has the role keeps it as "had": never removed)
+        for x in plan["give"]:
+            if rw_gen() != gen:
+                return
+            if not self.rw_budget("w") or not self.rw_budget("r"):
+                return self._rw_end()
+            uid, role = x["uid"], x["role"]
+            self.rw_waiting -= 1
+            try:
+                m = self.rw_call("GET", "/guilds/%s/members/%s" % (gid, uid), "r")
+            except DcError as e:
+                if e.status == 404:
+                    mem["absent"][uid] = t            # not in the Discord: not read again for a day
+                    continue
+                raise
+            mine = m.get("roles") if isinstance(m, dict) else None
+            if not isinstance(mine, list):
+                raise ValueError("a member couldn't be read")
+            if role in [str(r) for r in mine]:
+                if not rw_ledger_edit(lambda lg: rw_led_put(lg, "had", {"uid": uid, "role": role, "t": t, "chk": t}, gid), gen):
+                    return
+                continue
+            label = next((labels[i] for i in x["why"] if i in labels), "")
+            try:
+                self.rw_call("PUT", "/guilds/%s/members/%s/roles/%s" % (gid, uid, role), "w",
+                             reason=RW_AUDIT % (label, clean_player_name(x["name"])))
+            except DcError as e:
+                if e.status == 403 and e.code == 50013:
+                    r = refused(role)
+                    if r is False:
+                        raise
+                    if r is None or not put_hand(uid, role, x["name"]):
+                        return
+                    continue
+                if e.status == 404:
+                    if e.code == 10011:               # the role went since the last check: read the roles again
+                        self.rw_roles_at = 0
+                        return
+                    mem["absent"][uid] = t
+                    continue
+                raise
+            row = {"uid": uid, "role": role, "name": x["name"], "why": list(x["why"]), "t": t, "chk": t}
+            # Discord already gave it: recorded even if a route turned role rewards off meanwhile (so the next pass
+            # takes it back), but not after "Turn off and keep roles" (the owner told the bot to forget)
+            rw_ledger_edit(lambda lg: rw_led_put(lg, "given", row, gid), forgot=self._rw_forgot)
+            activity("Role rewards", "Gave the Discord role %s to %s (%s)" % (rname(role), x["name"], label), "discord")
+        # the daily check with the reads left: is a role the bot gave (or someone had) still there?
+        if cfg["on"] and not remote:
+            led = rw_ledger()
+            due = sorted(((k, x) for k in ("given", "had") for x in led[k]
+                          if t - x.get("chk", 0) >= RW_CHECK_EVERY and problems.get(x["role"], "unknown") is None),
+                         key=lambda kx: kx[1].get("chk", 0))
+            for kind, x in due:
+                if not self.rw_budget("r"):
+                    break
+                uid, role = x["uid"], x["role"]
+                try:
+                    m = self.rw_call("GET", "/guilds/%s/members/%s" % (gid, uid), "r")
+                except DcError as e:
+                    if e.status != 404:
+                        raise
+                    mem["absent"][uid] = t
+                    m = None
+                mine = m.get("roles") if isinstance(m, dict) else None
+                if m is not None and not isinstance(mine, list):
+                    raise ValueError("a member couldn't be read")
+                has = m is not None and role in [str(r) for r in mine]
+
+                def change(lg, kind=kind, uid=uid, role=role, has=has, gone=m is None):
+                    k, cur = rw_led_find(lg, uid, role)
+                    if k != kind:
+                        return
+                    if gone:
+                        rw_led_remove(lg, uid, role)                   # left the Discord
+                    elif has:
+                        cur["chk"] = t
+                    elif kind == "given":                              # removed by hand: left alone from now on
+                        rw_led_put(lg, "hand", {"uid": uid, "role": role, "t": cur["t"]})
+                    else:                                              # "had" and gone: given next pass if wanted
+                        rw_led_remove(lg, uid, role)
+                if not rw_ledger_edit(change, gen):
+                    return
+        self._rw_end()
+
+    def _rw_end(self):
+        """A pass that ran without an error (it may have stopped at the rolling limit)."""
+        self.rw_state, self.rw_err = "ok", ""
+        self.rw_notified.discard("perm")
+
     def do_join(self, inst, who):
         """/join: anyone in the Discord server can open the port for a while ("Only when needed" mode)."""
         app = self.app
@@ -17793,8 +19038,10 @@ VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/a
 OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugins/fetch", "/api/plugins/upload", "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove", "/api/plugins/adopt", "/api/users", "/api/password", "/api/2fa/begin", "/api/2fa/confirm", "/api/2fa/disable", "/api/remote",
                "/api/authkey", "/api/import", "/api/backups/restore", "/api/power/helper", "/api/servers/delete", "/api/statuspage", "/api/supporter",
                "/api/pi", "/api/machines", "/api/gdrive", "/api/updates/auto", "/api/updates/easyinstall", "/api/profiles",
-               "/api/migrate", "/api/migrate/upload"}
-OWNER_GET = {"/api/migrate"}         # owner-only pages (import a BeamMP server): never grantable to another role
+               "/api/migrate", "/api/migrate/upload", "/api/discordroles"}
+# owner-only pages (import a BeamMP server; Discord role rewards: they give roles in the owner's Discord and show
+# Discord user names): never grantable to another role
+OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage"}
 
@@ -18439,6 +19686,7 @@ ACTION_LABELS["/api/totw"] = "Changed the track of the week"
 ACTION_LABELS["/api/totw/pick"] = "Track of the week: {action}"
 ACTION_LABELS["/api/totw/remove"] = "Took {name}'s laps off the track of the week"
 ACTION_LABELS["/api/totw/reset"] = "Started the track of the week again from zero"
+ACTION_LABELS["/api/discordroles"] = "Discord role rewards: {action}"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -20292,6 +21540,10 @@ class App:
                 write_signup_txt(inst)       # the open events and the linked names follow the clock and the links
         except Exception as e:
             log_throttled("event sign-up %s: %s" % (inst.id, short_err(e)))
+        try:
+            rw_dgate_missing(inst)
+        except Exception as e:
+            log_throttled("discord.txt %s: %s" % (inst.id, short_err(e)))
         try:
             self._rotation_tick(inst, S)
         except Exception as e:
@@ -22246,6 +23498,7 @@ class Handler(BaseHTTPRequestHandler):
         if not gone:
             return self.fail(404, "That player isn't linked")
         write_dgate_all(links)
+        rw_wake_if_used(APP.bot)       # Discord role rewards: a role given for this name is taken back
         self.send(200, {"ok": True, "note": "Unlinked %s. They get a new code the next time they try to join." % gone["name"]})
 
     # ---------- reserved places (1.23): Config -> Reserved places. GET is for moderators (it lists players' names),
@@ -26557,12 +27810,200 @@ class Handler(BaseHTTPRequestHandler):
             app.status_next = 0
         app.bot.ev_perm_retry = 0              # Discord's Events list: look again now
         app.bot.ev_wake.set()
+        rw_wake_if_used(app.bot, perm=True)    # Discord role rewards: the same (only while they are used)
+        if upd and rw_cfg()["on"]:
+            write_dgate_all()                  # discord.txt link=on/off follows the bot being set up
         if "token" in b or "enabled" in b or bridge_changed:
             app.bot.reconnect()
         elif "guild" in b:
             threading.Thread(target=lambda: app.bot.sync_commands(app.secrets.get("DISCORD_BOT_TOKEN")),
                              daemon=True).start()
         self.send(200, dict(app.bot.info(), ok=True))
+
+    # ---------- Discord role rewards (1.23; owner only: OWNER_GET / OWNER_WRITE)
+    def get_discordroles(self, q):
+        self.send(200, rw_view())
+
+    def get_discordroles_preview(self, q):
+        bot = APP.bot
+        p = rw_bot_problem(bot)
+        if p:
+            return self.fail(400, RW_FAIL[p])
+        gid = str(APP.settings.get("discord_bot_guild") or "")
+        led = rw_ledger()
+        if led["gid"] and led["gid"] != gid and rw_led_rows(led):
+            return self.fail(400, RW_FAIL["earlier"])
+        err = rw_roles_fresh(bot, gid)
+        if err:
+            return self.fail(400, RW_FAIL["perm"] if err == "perm" else RW_FAIL["reach"] % err[1])
+        self.send(200, rw_preview(bot, rw_cfg()))
+
+    def post_discordroles(self, q):
+        b = self.body_json()
+        action = b.get("action")
+        if action not in ("save", "on", "off", "check"):
+            return self.fail(400, RW_FAIL["action"])
+        return getattr(self, "_rw_" + action)(b, APP.bot)
+
+    def _rw_answer(self, bot, note, cfg=None):
+        self.send(200, dict(rw_view(bot, cfg), ok=True, note=note))
+
+    def _rw_save(self, b, bot):
+        raw = b.get("rewards")
+        if not isinstance(raw, list):                  # never "no rewards" by accident: the card always sends a list
+            return self.fail(400, RW_FAIL["kind"])
+        if len(raw) > RW_MAX:
+            return self.fail(400, RW_FAIL["max"])
+        p = rw_bot_problem(bot)
+        if p:
+            return self.fail(400, RW_FAIL[p])
+        gid = str(APP.settings.get("discord_bot_guild") or "")
+        led = rw_ledger()
+        if led["gid"] and led["gid"] != gid and rw_led_rows(led):
+            return self.fail(400, RW_FAIL["earlier"])
+        cfg = rw_cfg()
+        per_min = _rw_int(b.get("per_min", cfg["per_min"]), 1, 30)
+        if per_min is None:
+            return self.fail(400, RW_FAIL["per_min"])
+        with LOCK:
+            servers = set(INSTANCES)
+        badges, rewards, ids = {x[0] for x in BADGES}, [], set()
+        sv = lambda x, k: x.get(k) if isinstance(x.get(k), str) else None
+        for x in raw:
+            x = x if isinstance(x, dict) else {}
+            kind = sv(x, "kind")
+            if kind not in RW_KINDS:
+                return self.fail(400, RW_FAIL["kind"])
+            server = sv(x, "server") or ("main" if x.get("server") in (None, "") else None)
+            if server not in servers:
+                return self.fail(400, RW_FAIL["server"])
+            r = {"kind": kind, "server": server}
+            if kind == "badge":
+                if sv(x, "badge") not in badges:
+                    return self.fail(400, RW_FAIL["badge"])
+                r["badge"] = x["badge"]
+            elif kind == "season":
+                cat = sv(x, "cat") or ("any" if x.get("cat") in (None, "") else None)
+                if cat != "any" and cat not in SEASON_CATS:
+                    return self.fail(400, RW_FAIL["cat"])
+                r["cat"] = cat
+            elif kind == "board":
+                if sv(x, "board") not in RW_BOARDS:
+                    return self.fail(400, RW_FAIL["board"])
+                top = _rw_int(x.get("top"), 1, 10)
+                if top is None:
+                    return self.fail(400, RW_FAIL["top"])
+                r["board"], r["top"] = x["board"], top
+            role = sv(x, "role")
+            if not role or not RW_ROLE_RE.fullmatch(role):
+                return self.fail(400, RW_FAIL["role"])
+            r["role"] = role
+            rid = sv(x, "id")
+            # an id the page sends back is kept, so the ledger's "why" stays valid across edits
+            r["id"] = rid if rid and RW_ID_RE.fullmatch(rid) and rid not in ids else None
+            if r["id"]:
+                ids.add(r["id"])
+            rewards.append(r)
+        for r in rewards:
+            if not r["id"]:
+                r["id"] = rw_new_id(ids)
+                ids.add(r["id"])
+        if rewards:
+            err = rw_roles_fresh(bot, gid)
+            if err:
+                return self.fail(400, RW_FAIL["perm"] if err == "perm" else RW_FAIL["reach"] % err[1])
+            with LOCK:
+                roles, top = bot.rw_roles, bot.rw_top
+            gate = rw_gate_roles()
+            for r in rewards:
+                pr = rw_role_problem(r["role"], gid, roles, top, gate)
+                if pr:
+                    name = (roles.get(r["role"]) or {}).get("name") or r["role"]
+                    return self.fail(400, RW_FAIL["problem"] % (name, RW_WHY[pr]))
+        new = {"on": cfg["on"], "per_min": per_min, "gid": gid, "rewards": rewards}
+        rw_save_cfg(new)
+        cfg = rw_cfg()
+        bot.rw_perm_retry = 0
+        rw_wake_if_used(bot)
+        if not cfg["on"]:
+            return self._rw_answer(bot, RW_ROUTE_NOTES["saved_off"], cfg)
+        pv = rw_preview(bot, cfg)
+        return self._rw_answer(bot, RW_ROUTE_NOTES["saved_on"] % (pv["give"], pv["take"], cfg["per_min"]), cfg)
+
+    def _rw_on(self, b, bot):
+        p = rw_bot_problem(bot)
+        if p:
+            return self.fail(400, RW_FAIL[p])
+        cfg = rw_cfg()
+        if not cfg["rewards"]:
+            return self.fail(400, RW_FAIL["none"])
+        gid = str(APP.settings.get("discord_bot_guild") or "")
+        led = rw_ledger()
+        if led["gid"] and led["gid"] != gid and rw_led_rows(led):
+            return self.fail(400, RW_FAIL["earlier"])
+        if cfg["gid"] and cfg["gid"] != gid:          # the roles were picked in another Discord: Save them again
+            return self.fail(400, RW_NOTES["other_guild"])
+        err = rw_roles_fresh(bot, gid)
+        if err:
+            return self.fail(400, RW_FAIL["perm"] if err == "perm" else RW_FAIL["reach"] % err[1])
+        if not bot.rw_can:
+            return self.fail(400, RW_FAIL["perm"])
+        if str(b.get("seen") or "") != rw_hash(cfg):
+            return self.fail(400, RW_FAIL["hash"])
+        pv = rw_preview(bot, cfg)
+        rw_save_cfg(dict(cfg, on=True, gid=gid))
+        rw_gen_bump()
+        cfg = rw_cfg()
+        write_dgate_all()
+        threading.Thread(target=lambda: bot.sync_commands(APP.secrets.get("DISCORD_BOT_TOKEN")), daemon=True).start()
+        bot.rw_perm_retry = 0
+        bot.rw_wake.set()
+        return self._rw_answer(bot, RW_ROUTE_NOTES["on"] % (pv["give"], cfg["per_min"]), cfg)
+
+    def _rw_off(self, b, bot):
+        take_back = b.get("take_back") is not False
+        cfg = rw_cfg()
+        was_on = cfg["on"]
+        if cfg["on"] or os.path.exists(RW_FILE):      # never makes the settings file: it comes with the first Save
+            rw_save_cfg(dict(cfg, on=False))
+            cfg = rw_cfg()
+        led = rw_ledger()
+        n, rows = len(led["given"]), rw_led_rows(led) or os.path.exists(RW_GIVEN_FILE)
+        if take_back:
+            rw_gen_bump()
+        else:
+            rw_ledger_forget()                        # the bot forgets which roles it gave; they stay in Discord
+        if was_on:                                    # discord.txt link=off and /link as before: only after a real "on"
+            write_dgate_all()
+            threading.Thread(target=lambda: bot.sync_commands(APP.secrets.get("DISCORD_BOT_TOKEN")), daemon=True).start()
+        if was_on or rows:
+            bot.rw_wake.set()
+        if take_back and n:
+            return self._rw_answer(bot, RW_ROUTE_NOTES["off_take"] % (n, cfg["per_min"]), cfg)
+        return self._rw_answer(bot, RW_ROUTE_NOTES["off_keep"], cfg)
+
+    def _rw_check(self, b, bot):
+        bot.rw_perm_retry = 0
+        p = rw_bot_problem(bot)
+        if p:
+            return self.fail(400, RW_FAIL[p])
+        gid = str(APP.settings.get("discord_bot_guild") or "")
+        t = now()
+        if 0 <= t - bot.rw_check_at < RW_CHECK_GAP:      # a fast second click: the last result, no Discord call
+            ok = bot.rw_can and bot.rw_roles_gid == gid and bot.rw_state != "perm"
+            return self._rw_answer(bot, RW_ROUTE_NOTES["checked"] if ok else RW_FAIL["perm"])
+        bot.rw_check_at = t
+        err = rw_route_check(bot, gid)
+        if err and err != "perm":
+            return self.fail(400, RW_FAIL["reach"] % err[1])
+        if err == "perm" or not bot.rw_can:
+            bot.rw_perm(t)                            # the next try in DC_PERM_RETRY, or at the next Check again
+            return self._rw_answer(bot, RW_FAIL["perm"])
+        if bot.rw_state == "perm":
+            bot.rw_state, bot.rw_err = "", ""
+            bot.rw_notified.discard("perm")
+        rw_wake_if_used(bot)
+        return self._rw_answer(bot, RW_ROUTE_NOTES["checked"])
 
     # ---------- settings
     def get_settings(self, q):

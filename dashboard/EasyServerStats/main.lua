@@ -4978,19 +4978,20 @@ end
 -- Discord members only (dashboard: Config -> Who can join). discord.txt lists the BeamMP names that
 -- linked their Discord and have the role. Anyone else gets a code to type in the Discord (/link CODE):
 -- only they see it, so it proves the name is theirs. Players on the allow-list and admins always get in.
-local dgate = { at = -100, on = false, invite = "", names = {}, codes = {} }
+local dgate = { at = -100, on = false, invite = "", names = {}, codes = {}, link = false }
 local CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 local function readDiscordGate(t)
   if math.abs(t - dgate.at) < 10 then return end
   dgate.at = t
   local text = lap.capped(DIR .. "discord.txt", lap.CAP.list)
-  dgate.on, dgate.invite, dgate.names = false, "", {}
+  dgate.on, dgate.invite, dgate.names, dgate.link = false, "", {}, false
   if not text then return end
   for line in text:gmatch("[^\n]+") do
     line = trim(line)
     local k, v = line:match("^(%a+)=(.*)$")
     if k == "on" then dgate.on = v == "on"
     elseif k == "invite" then dgate.invite = v
+    elseif k == "link" then dgate.link = v == "on"         -- Discord role rewards (1.23): /discord gives a code
     elseif k == "name" and v ~= "" then dgate.names[v:lower()] = true end
   end
 end
@@ -6831,15 +6832,7 @@ function G.su.link(id)
   if not G.su.c.link then say(id, "Linking with Discord isn't set up on this server.") return 1 end
   local l, t = name:lower(), os.time()
   if G.su.c.linked[l] then say(id, "Your Discord is already linked. You'll get a ping for the events you sign up for.") return 1 end
-  local c = dgate.codes[l]
-  if not c or t - c.t > 1500 then              -- the dashboard accepts a code for 30 minutes
-    local s = {}
-    for i = 1, 6 do local n = math.random(1, #CODE_CHARS) s[i] = CODE_CHARS:sub(n, n) end
-    c = { code = table.concat(s), t = t }
-    dgate.codes[l] = c
-    event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), c.code))
-  end
-  say(id, string.format("In our Discord, type /link %s within 25 minutes.", c.code))
+  say(id, string.format("In our Discord, type /link %s within 25 minutes.", G.dr.code(name, t)))
   return 1
 end
 
@@ -7672,6 +7665,65 @@ function esGameTick(fromPlayer)
 end
 
 G.totw.load()
+
+-- ------------------------------------------------------------------ Discord role rewards (1.23): /discord
+-- While role rewards are on (discord.txt: link=on), any logged-in player can get a code to link their
+-- Discord (/link CODE in the Discord), also on a server without "Discord members only" or event sign-up.
+-- While they are off, /discord is passed on untouched, exactly as before (another plugin may use the word).
+G.dr = { stamp = {} }
+
+-- The code for a name: the same codes as "Discord members only" and /event link (one per name; a new one
+-- after 25 minutes, since the dashboard accepts a code for 30).
+function G.dr.code(name, t)
+  local l = name:lower()
+  local c = dgate.codes[l]
+  if not c or t - c.t > 1500 then
+    -- codes the dashboard no longer accepts (30 minutes) go, so the table doesn't keep every name ever seen
+    for k, v in pairs(dgate.codes) do
+      if math.abs(t - v.t) > 1800 then dgate.codes[k] = nil end
+    end
+    local s = {}
+    for i = 1, 6 do local n = math.random(1, #CODE_CHARS) s[i] = CODE_CHARS:sub(n, n) end
+    c = { code = table.concat(s), t = t }
+    dgate.codes[l] = c
+    event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), c.code))
+  end
+  return c.code
+end
+
+function G.dr.cmd(id, name, message, cmd, arg)
+  local t = os.time()
+  readDiscordGate(t)
+  if not dgate.link then return G.prev.drChat(id, name, message, cmd, arg) end
+  local s = G.dr
+  if s.stamp[id] and math.abs(t - s.stamp[id]) < 2 then return 1 end
+  s.stamp[id] = t
+  if G.isGuest(id) then say(id, "Log in with a BeamMP account to link your Discord.") return 1 end
+  local pname = G.pname(id)
+  if pname == "" then return 1 end
+  say(id, string.format("In our Discord, type /link %s within 25 minutes.", s.code(pname, t)))
+  return 1
+end
+
+G.prev.drChat = esExtraChat
+function esExtraChat(id, name, message, cmd, arg)
+  if cmd and cmd:lower() == "discord" then return G.dr.cmd(id, name, message, cmd, arg) end
+  return G.prev.drChat(id, name, message, cmd, arg)
+end
+
+G.prev.drSug = sug.list
+function sug.list(id)
+  local out = G.prev.drSug(id)
+  readDiscordGate(os.time())
+  if dgate.link then out[#out + 1] = { c = "discord", a = "", d = "Link your Discord for role rewards" } end
+  return out
+end
+
+G.prev.drLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.drLeft(id)
+  G.dr.stamp[id] = nil
+end
 
 -- ------------------------------------------------------------------ titles and name colours
 -- Something more to spend credits on: a title shown before the name in the chat ("[Drifter] Bob: hi") and

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Ip } from "./pages.jsx";
 import { $, S, val, chk, Toggle, useLoad, PageWait } from "./ui.jsx";
-import { Supporter, Phone, DiscordBot, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
+import { Supporter, Phone, DiscordBot, DiscordRewards, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
 import { Power } from "./power.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
@@ -238,6 +238,7 @@ export function Settings({ reload }) {
 
     <Phone />
     {lv >= 1 && <DiscordBot />}
+    {lv >= 1 && owner && <DiscordRewards />}
     {lv >= 1 && <Integrations />}
     {lv >= 2 && owner && <StatusPage />}
     {lv >= 1 && !SESSION.container && <Power />}
