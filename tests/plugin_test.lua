@@ -3931,5 +3931,294 @@ test("1.22.1: games.txt, laps, tracks, lap times, stats, badges, seasons and dis
   eq(L.CAP.cfg, 64 * 1024) eq(L.CAP.rows, 4 * 1024 * 1024) eq(L.CAP.list, 1024 * 1024)
 end)
 
+-- ------------------------------------------------------------------ 1.23.0: reserved places
+do
+local G = esTestG
+local rt, keepPlayers, keepDropped = os.time, players, #dropped
+local keepSettings, keepGet = MP.Settings, MP.Get
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "allowlist.txt", "bans.txt", "maintenance.txt", "discord.txt", "reserved.txt" }) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used (they reach months ahead), so every reader's "read again after N seconds" is due
+local rclock = rt() + 100000000
+os.time = function(t) if t then return rt(t) end return rclock end
+local function later(s) rclock = rclock + s end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\n")
+local getLive = 3
+MP.Settings = { MaxPlayers = 3 }          -- the setting's id, as BeamMP has one; MP.Get answers getLive for it
+MP.Get = function(k) if k == 3 then return getLive end end   -- 3 = MP.Settings.MaxPlayers here
+local function log() return read("events.log") end
+local function count(text, pat) local n = 0 for _ in text:gmatch(pat) do n = n + 1 end return n end
+local function since(mark) return log():sub(mark + 1) end
+local function reserved(text) write("reserved.txt", text) later(31) end   -- read again, old grants gone
+
+test("reserved places: no reserved.txt changes nothing at all", function()
+  later(31)
+  local mark = #log()
+  eq(esOnAuth("Newbie", "", false, {}), nil, "a new player while 3 of 3 are online")
+  eq(esOnAuth("Dani", "", false, {}), nil)
+  eq(esOnAuth("Boss", "", false, {}), nil, "an admin")
+  eq(esOnAuth("Guesty", "", true, {}), nil, "a guest")
+  for _, n in ipairs({ "Newbie", "Boss", "Zed" }) do
+    eq(G.reserveAuth(n, "", false, {}), G.authBeforeReserved(n, "", false, {}), n)
+  end
+  esOnJoined(1)
+  for _, c in ipairs(to(1)) do assert(not c:find("reserved place"), c) end
+  eq(since(mark), "", "events written")
+  eq(exists("reserved.txt"), false, "the plugin made the file")
+  eq(G.res.on, false)
+end)
+
+test("reserved places: a listed friend gets past a full server, everyone else gets a clear text", function()
+  reserved("# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).\non=on\nplaces=1\nadmins=on\nname=Dani\n")
+  local mark = #log()
+  local why = esOnAuth("Zed", "", false, {})
+  eq(why, "The server is full (3 players). Try again in a few minutes.")
+  local ev = since(mark)
+  eq(count(ev, '"ev":"refused"'), 1) eq(count(ev, '"name":"Zed","why":"full"'), 1, ev)
+  eq(esOnAuth("dani", "", false, {}), 2, "the friend, any case")
+  ev = since(mark)
+  eq(count(ev, '"ev":"reserved","name":"dani","n":3,"max":3'), 1, ev)
+  mark = #log()
+  eq(esOnAuth("Zed", "", false, {}), why, "the text again")
+  eq(since(mark), "", "a second refused line within 60 s")
+end)
+
+test("reserved places: admins only when ticked, guests never", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\n")
+  eq(esOnAuth("Boss", "", false, {}), 2, "the admin")
+  later(31)
+  eq(type(esOnAuth("Boss", "", true, {})), "string", "a guest named like the admin")
+  eq(type(esOnAuth("Dani", "", true, {})), "string", "a guest named like the friend")
+  reserved("on=on\nplaces=2\nadmins=off\nname=Dani\n")
+  local why = esOnAuth("Boss", "", false, {})
+  assert(type(why) == "string" and why:find("full"), tostring(why))
+end)
+
+test("reserved places: two friends back to back can't both get the last place", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\nname=Erik\n")
+  local mark = #log()
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  eq(esOnAuth("Erik", "", false, {}), "The server is full and the reserved places are taken too. Try again in a few minutes.")
+  eq(count(since(mark), '"name":"Erik","why":"reserved_full"'), 1)
+  later(31)                                        -- Dani never arrived: the place is free again
+  eq(esOnAuth("Erik", "", false, {}), 2)
+  -- once a granted player is counted by the server, the grant isn't counted twice
+  later(31)
+  players[4] = "Dani"
+  getLive = 4
+  eq(esOnAuth("Erik", "", false, {}), 2, "4 of 4 online, one place over")
+  players[5] = "Erik"
+  eq(type(esOnAuth("Fay", "", false, {})), "string")
+  players[4], players[5], getLive = nil, nil, 3
+end)
+
+test("reserved places: never 2 while the server isn't full", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\n")
+  getLive = 5
+  local mark = #log()
+  for _, n in ipairs({ "Dani", "Boss", "Zed" }) do eq(esOnAuth(n, "", false, {}), nil, n) end
+  eq(esOnAuth("Dani", "", true, {}), nil, "guest")
+  eq(since(mark), "")
+  getLive = 3
+end)
+
+test("reserved places: maintenance, bans, the name filter, anti-bot, the allow-list and Discord members only still win", function()
+  reserved("on=on\nplaces=2\nadmins=on\nname=Dani\nname=Erik\nname=badwordguy\n")
+  write("bans.txt", "Dani\t0\tcheating\tBoss\t0\n")
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("banned"), "ban")
+  os.remove(DIR .. "bans.txt")
+  write("maintenance.txt", "on\nmessage=Back soon\n")
+  later(6)
+  eq(esOnAuth("Dani", "", false, {}), "Back soon", "maintenance")
+  os.remove(DIR .. "maintenance.txt")
+  later(6)
+  write("moderation.txt", "admins=Boss\nfilter=on\nwords=badword\nantibot=off\n")
+  later(11)
+  assert(tostring(esOnAuth("badwordguy", "", false, {})):find("isn't allowed"), "name filter")
+  write("moderation.txt", "admins=Boss\nfilter=off\nantibot=on\nguests=block\nverify=off\nper_ip=0\njoin_flood=1\n")
+  later(61)
+  local gw = tostring(esOnAuth("Dani", "", true, {})) assert(gw:find("Guests can.t join"), "anti-bot guests: " .. gw)
+  eq(esOnAuth("Dani", "", false, {}), 2, "the first new player this minute")
+  assert(tostring(esOnAuth("Erik", "", false, {})):find("Lots of new players"), "anti-bot join flood")
+  write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\n")
+  later(121)
+  write("allowlist.txt", "mode=on\nAlice\n")
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("invite%-only"), "allow-list")
+  os.remove(DIR .. "allowlist.txt")
+  write("discord.txt", "on=on\ninvite=discord.gg/x\n")
+  later(11)
+  assert(tostring(esOnAuth("Dani", "", false, {})):find("members of its Discord"), "Discord members only")
+  os.remove(DIR .. "discord.txt")
+  later(11)
+  eq(esOnAuth("Dani", "", false, {}), 2, "all doors open again")
+end)
+
+test("reserved places: only the live player limit counts; without it they do nothing", function()
+  reserved("on=on\nplaces=2\nadmins=on\nmax=3\nname=Dani\n")
+  getLive = 10
+  local mark = #log()
+  eq(esOnAuth("Dani", "", false, {}), nil, "a hand-written max= is ignored")
+  eq(esOnAuth("Zed", "", false, {}), nil)
+  eq(since(mark), "")
+  G.res.noLive = false
+  for _, get in ipairs({ function() error("no such setting") end, function() return nil end,
+                         function() return "3" end, function() return 0 end, function() return 3.5 end,
+                         function() return 1 / 0 end, function() return 0 / 0 end }) do
+    MP.Get = get
+    for _, n in ipairs({ "Dani", "Zed", "Boss" }) do eq(esOnAuth(n, "", false, {}), nil, n) end
+  end
+  local keepS = MP.Settings
+  MP.Settings = nil
+  MP.Get = function() return 3 end
+  eq(esOnAuth("Zed", "", false, {}), nil, "no MP.Settings")
+  MP.Settings = keepS
+  local ev = since(mark)
+  eq(count(ev, '"ev":"reservedoff","why":"nolimit"'), 1, ev)
+  eq(count(ev, '"ev":"refused"'), 0) eq(count(ev, '"ev":"reserved"'), 0)
+  MP.Get = function() return 3.0 end
+  later(31)
+  eq(esOnAuth("Zed", "", false, {}), "The server is full (3 players). Try again in a few minutes.")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  assert(log():sub(mark + 1):find('"n":3,"max":3}', 1, true))
+  MP.Get = function(k) if k == 3 then return getLive end end   -- 3 = MP.Settings.MaxPlayers here
+  getLive = 3
+end)
+
+test("reserved places: a guest flood while full writes at most 30 lines a minute", function()
+  reserved("on=on\nplaces=1\nadmins=on\nname=Dani\n")
+  later(61)
+  local mark, texts = #log(), 0
+  for i = 1, 40 do
+    if tostring(esOnAuth("Guest" .. i, "", true, {})):find("full") then texts = texts + 1 end
+  end
+  eq(texts, 40)
+  eq(count(since(mark), '"ev":"refused"'), 30)
+  later(61)
+  assert(tostring(esOnAuth("Guest41", "", true, {})):find("full"))
+  eq(count(since(mark), '"ev":"refused"'), 31, "a new minute")
+end)
+
+test("reserved places: a huge hand-made reserved.txt", function()
+  local t = { "on=on", "places=1", "admins=off", "garbage", "=x", "name=", "name=   ", "name=" .. string.rep("L", 65) }
+  for i = 1, 5000 do t[#t + 1] = "name=P" .. i if i % 7 == 0 then t[#t + 1] = "### junk ### " .. i end end
+  local text = table.concat(t, "\n") .. "\n"
+  text = text .. string.rep("z", 100 * 1024 - #text)
+  assert(#text >= 100 * 1024)
+  reserved(text)
+  local t0 = os.clock()
+  eq(esOnAuth("P1", "", false, {}), 2)
+  assert(os.clock() - t0 < 0.5, "slow")
+  local n = 0
+  for _ in pairs(G.res.names) do n = n + 1 end
+  eq(n, 1000)
+  later(31)
+  eq(esOnAuth("P1000", "", false, {}), 2)
+  later(31)
+  eq(type(esOnAuth("P1001", "", false, {})), "string", "name 1001")
+  eq(type(esOnAuth(string.rep("L", 65), "", false, {})), "string", "a name over 64 bytes")
+end)
+
+test("reserved places: the player who got one hears it once on joining, nobody else does", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  players[4] = "Dani"
+  esOnJoined(4)
+  local line = "You joined on a reserved place - the server is full for everyone else."
+  local n = 0
+  for _, c in ipairs(to(4)) do if c == line then n = n + 1 end end
+  eq(n, 1)
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(c ~= line, "said twice") end
+  esOnJoined(1)
+  for _, c in ipairs(to(1)) do assert(c ~= line, "an ordinary player heard it") end
+  esOnLeave(4)
+  players[4] = nil
+  -- a later login under the same name that wasn't granted (not full now) hears nothing
+  later(31)
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  getLive = 5
+  eq(esOnAuth("Dani", "", false, {}), nil)
+  players[4] = "Dani"
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(c ~= line, "line from an older grant") end
+  esOnLeave(4)
+  players[4], getLive = nil, 3
+end)
+
+test("reserved places: the guard stays outermost, and an error inside lets the login through", function()
+  eq(esOnAuth(5, "Mallory"), nil, "a call from a player's game")
+  eq(G.guarded.auth, G.reserveAuth)
+  eq(G.guarded.joined, G.reserveJoined)
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  local keepGP, out = MP.GetPlayers, {}
+  MP.GetPlayers = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  local ok, a = pcall(esOnAuth, "Dani", "", false, {})
+  local b = esOnAuth("Zed", "", false, {})
+  print = _print
+  MP.GetPlayers = keepGP
+  eq(ok, true) eq(a, nil) eq(b, nil)
+  eq(#out, 1, "logged once")
+  assert(out[1]:find("^EasyServerStats: reserved places failed: "), out[1])
+end)
+
+test("reserved places: places outside 1..5 or on= anything but on is off", function()
+  for _, text in ipairs({ "on=on\nplaces=9\nname=Zed\n", "on=yes\nplaces=2\nname=Zed\n", "on=on\nplaces=0\nname=Zed\n",
+                          "on=on\nname=Zed\n", "on=on\nplaces=1.5\nname=Zed\n", "places=2\nname=Zed\n" }) do
+    reserved(text)
+    local mark = #log()
+    eq(esOnAuth("Zed", "", false, {}), nil, text)
+    eq(esOnAuth("Bert", "", false, {}), nil, text)
+    eq(since(mark), "", text)
+    eq(G.res.on, false, text)
+  end
+  eq(#dropped, keepDropped, "somebody was kicked")
+end)
+
+test("reserved places: player names are escaped in the events, and old grants don't greet", function()
+  local evil = 'Ev"il\\\n{"ev":"x"}'
+  reserved("on=on\nplaces=1\nadmins=off\nname=" .. 'Fr"iend' .. "\n")
+  local mark = #log()
+  eq(esOnAuth(evil, "", false, {}), "The server is full (3 players). Try again in a few minutes.")
+  eq(esOnAuth('fr"iend', "", false, {}), 2)
+  local ev = since(mark)
+  eq(count(ev, "\n"), 2, ev)                      -- one line each, the name can't break out
+  assert(ev:find('"name":"Ev\\"il\\\\\\u000a{\\"ev\\":\\"x\\"}","why":"full"', 1, true), ev)
+  assert(ev:find('"name":"fr\\"iend","n":3', 1, true), ev)
+  -- a grant whose player never finished loading for over 5 minutes: no line when they finally arrive
+  later(301)
+  players[4] = 'fr"iend'
+  chats = {}
+  esOnJoined(4)
+  for _, c in ipairs(to(4)) do assert(not c:find("reserved place"), c) end
+  esOnLeave(4)
+  players[4] = nil
+end)
+
+test("reserved places: turning them off while over the limit kicks nobody and lets nobody past", function()
+  reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  players[4] = "Dani"
+  reserved("on=off\nplaces=1\nadmins=off\nname=Dani\nname=Erik\n")
+  local mark = #log()
+  eq(esOnAuth("Erik", "", false, {}), nil, "off: BeamMP decides as before")
+  eq(esOnAuth("Zed", "", false, {}), nil)
+  eq(since(mark), "")
+  eq(#dropped, keepDropped, "somebody was kicked")
+  esOnLeave(4)
+  players[4] = nil
+end)
+
+os.time, players, MP.Settings, MP.Get = rt, keepPlayers, keepSettings, keepGet
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+G.res.at = -100
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -25,6 +25,8 @@
 --   chat.log       every chat message, for the dashboard's chat history (only while it's on; rolls over at 5 MB)
 --   challenges.txt / challenges.tsv  daily and weekly challenges: the owner's settings, and the picks and
 --                  everyone's progress (see below)
+--   reserved.txt   written by the dashboard: reserved places (on=on|off, places=1..5, admins=on|off, name=...):
+--                  when the server is full, those players may still join, up to "places" over the limit
 
 local DIR = "Resources/Server/EasyServerStats/"
 local EVENTS = DIR .. "events.log"
@@ -7534,6 +7536,125 @@ function esEventGame(mode, num, text)
   local ok, err = pcall(G.ev.start, mode, num, text)
   if not ok then print("EasyServerStats: event game failed: " .. tostring(err)) end
 end
+
+-- ------------------------------------------------------------------ reserved places
+-- Dashboard: Config -> Reserved places. When the server is full, the names in reserved.txt (and the in-game
+-- admins, if ticked) may still join, up to "places" over the limit: the login answers 2, which BeamMP reads as
+-- "let this player past Max players". Only when the server really is full, so a BeamMP that reads 2 as "refuse"
+-- refuses them only where they'd have been refused anyway. Never kicks anyone, never gets anyone past the
+-- layers before it (maintenance, bans, the name filter, anti-bot, the allow-list, Discord members only), and a
+-- guest never gets a place. Off (no file, or anything odd in it): the login is exactly as without this.
+G.res = { at = -100, on = false, places = 0, admins = false, names = {}, granted = {}, hello = {},
+          lastFull = {}, fullMin = 0, fullN = 0, noLive = false, failed = false }
+
+function G.readReserved(t)
+  local r = G.res
+  if math.abs(t - r.at) < 10 then return end
+  r.at = t
+  local text = lap.capped(DIR .. "reserved.txt", lap.CAP.cfg)
+  local on, places, admins, names, count = false, 0, false, {}, 0
+  for line in (text or ""):gmatch("[^\n]+") do
+    local k, v = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" then on = v == "on"
+    elseif k == "places" then places = v:match("^[1-5]$") and tonumber(v) or 0
+    elseif k == "admins" then admins = v == "on"
+    elseif k == "name" and count < 1000 then
+      v = trim(v)
+      if v ~= "" and #v <= 64 and not names[v:lower()] then names[v:lower()] = true; count = count + 1 end
+    end
+  end
+  r.on = on and places >= 1
+  r.places, r.admins, r.names = places, admins, r.on and names or {}
+end
+
+-- the limit the running server really uses, or 0 when this BeamMP doesn't say (then the feature does nothing:
+-- a guessed limit could answer 2 while public places are still free)
+function G.reserveMax()
+  local ok, v = pcall(function() return MP.Get(MP.Settings.MaxPlayers) end)
+  if ok and type(v) == "number" and v >= 1 and v <= 1000 and v == math.floor(v) then return math.floor(v) end
+  return 0
+end
+
+-- a "refused" line for the dashboard: once a minute per name and at most 30 a minute in all (guests come with
+-- a new name each time). The text itself is answered every time.
+function G.reserveRefused(name, lname, why, t)
+  local r = G.res
+  local last = r.lastFull[lname]
+  if last and t - last < 60 then return end
+  if t - r.fullMin >= 60 then r.fullMin, r.fullN = t, 0 end
+  if r.fullN >= 30 then return end
+  r.fullN = r.fullN + 1
+  local n = 0
+  for _ in pairs(r.lastFull) do n = n + 1 end
+  if n > 200 then
+    for k, x in pairs(r.lastFull) do if t - x >= 60 then r.lastFull[k] = nil end end
+  end
+  r.lastFull[lname] = t
+  event("refused", string.format(',"name":"%s","why":"%s"', jsonEscape(name), why))
+end
+
+-- nil = nothing to say (BeamMP decides as usual), a text = refuse, 2 = let past the limit
+function G.reserveCheck(name, isGuest)
+  local t = os.time()
+  G.readReserved(t)
+  local r = G.res
+  if not r.on then return nil end
+  local max = G.reserveMax()
+  if max < 1 then
+    if not r.noLive then r.noLive = true; event("reservedoff", ',"why":"nolimit"') end
+    return nil
+  end
+  for k, h in pairs(r.hello) do if t - h > 300 then r.hello[k] = nil end end
+  local online = {}
+  for _, p in pairs(MP.GetPlayers() or {}) do online[tostring(p):lower()] = true end
+  local n = MP.GetPlayerCount()
+  n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
+  -- a player let in a moment ago may not be counted yet: two friends at the same second can't both get the last place
+  for k, gt in pairs(r.granted) do
+    if online[k] or t - gt > 30 then r.granted[k] = nil else n = n + 1 end
+  end
+  if n < max then return nil end
+  local lname = name:lower()
+  if isGuest or not (r.names[lname] or (r.admins and isAdmin(lname))) then
+    G.reserveRefused(name, lname, "full", t)
+    return string.format("The server is full (%d players). Try again in a few minutes.", max)
+  end
+  if n >= max + r.places then
+    G.reserveRefused(name, lname, "reserved_full", t)
+    return "The server is full and the reserved places are taken too. Try again in a few minutes."
+  end
+  r.granted[lname], r.hello[lname] = t, t
+  event("reserved", string.format(',"name":"%s","n":%d,"max":%d', jsonEscape(name), n, max))
+  return 2
+end
+
+G.authBeforeReserved = esOnAuth
+function esOnAuth(name, role, isGuest, identifiers)
+  local why = G.authBeforeReserved(name, role, isGuest, identifiers)
+  if why then return why end                -- maintenance, ban, name filter, anti-bot, allow-list, Discord gate
+  name = tostring(name or "")
+  G.res.hello[name:lower()] = nil           -- only a grant of this very login sends the line on joining
+  local ok, r = pcall(G.reserveCheck, name, isGuest)
+  if ok then return r end
+  if not G.res.failed then
+    G.res.failed = true
+    print("EasyServerStats: reserved places failed: " .. tostring(r))
+  end
+  return nil
+end
+G.reserveAuth = esOnAuth
+
+G.joinedBeforeReserved = esOnJoined
+function esOnJoined(id)
+  G.joinedBeforeReserved(id)
+  local lname = tostring(MP.GetPlayerName(id) or ""):lower()
+  local h = G.res.hello[lname]
+  if h then
+    G.res.hello[lname] = nil
+    if os.time() - h <= 300 then say(id, "You joined on a reserved place - the server is full for everyone else.") end
+  end
+end
+G.reserveJoined = esOnJoined
 
 -- ------------------------------------------------------------------ calls that come from a player's game
 -- A player's game can send the server an event with any name, and BeamMP then runs the handler

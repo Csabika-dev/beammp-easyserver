@@ -1949,6 +1949,180 @@ def write_dgate_all(links=None):
                 write_dgate(inst, links)
             except OSError as e:
                 sys.stderr.write("discord.txt %s: %s\n" % (inst.id, short_err(e)))
+    write_reserved_all(links)            # the team and Discord-role names of reserved places come from the links too
+
+
+# ----------------------------------------------------------------------------- reserved places (1.23)
+# When the server is full, the names in reserved.txt (and the in-game admins, if ticked) may still join, up to
+# "places" over Max players: the game plugin lets them past the limit. Nobody is ever kicked. The file is only
+# written once the owner turned the feature on; the plugin reads the live Max players itself (no copy here).
+RESERVED_DEFAULTS = {"on": False, "places": 2, "admins": True, "team": True, "friends": [], "role": ""}
+RESERVED_FRIENDS_MAX = 200
+RESERVED_LOCK = threading.Lock()        # one writer of reserved.txt at a time (POST, upkeep, Discord changes)
+
+
+def reserved_key(n):
+    """The plugin's own case-insensitive key: Lua's string.lower only changes A-Z, so only those count as the same."""
+    return n.encode("utf-8").lower()
+
+
+def clean_reserved_names(raw):
+    """The friends list, checked like the allow-list's names (same texts), except that a name may start with "mode"
+    (reserved.txt holds name= lines, so there is nothing to mix it up with). Duplicates are dropped the way the
+    plugin sees them (reserved_key)."""
+    out, seen = [], set()
+    for n in raw if isinstance(raw, list) else str(raw or "").splitlines():
+        n = str(n).strip()
+        if not n:
+            continue
+        if not ALLOW_NAME.fullmatch(n):
+            raise ValueError("\"%s\" is not a valid player name" % n[:40])
+        if reserved_key(n) not in seen:
+            seen.add(reserved_key(n))
+            out.append(n)
+    return out
+
+
+def reserved_name_ok(n):
+    """A name the plugin honours: a valid player name, no spaces around it, at most 64 bytes (the plugin skips longer)."""
+    return isinstance(n, str) and bool(ALLOW_NAME.fullmatch(n)) and n == n.strip() and len(n.encode("utf-8")) <= 64
+
+
+def reserved_cfg(inst):
+    """This server's reserved places settings; a value of the wrong type (a hand-edited servers.json) is the default."""
+    m = inst.meta.get("reserved")
+    d = json.loads(json.dumps(RESERVED_DEFAULTS))
+    if not isinstance(m, dict):
+        return d
+    for k, dv in RESERVED_DEFAULTS.items():
+        v = m.get(k, dv)
+        if k == "places":
+            ok = type(v) is int and 1 <= v <= 5
+        elif k == "friends":
+            ok = isinstance(v, list)
+            v = [x for x in v if reserved_name_ok(x)][:RESERVED_FRIENDS_MAX] if ok else v
+        elif k == "role":
+            ok = isinstance(v, str) and (v == "" or bool(re.fullmatch(r"\d{5,25}", v)))
+        else:
+            ok = isinstance(v, bool)
+        if ok:
+            d[k] = v
+    return d
+
+
+def reserved_names(inst, cfg=None, links=None, users=None):
+    """Who has a reserved place on this server, by group, and all of them ("all": case-insensitive, at most 1000).
+    The in-game admins are not in here: the plugin reads them live from moderation.txt (admins=on)."""
+    cfg = reserved_cfg(inst) if cfg is None else cfg
+    links = dlinks() if links is None else links
+    out = {"friends": list(cfg["friends"]), "team": [], "discord": []}
+    if cfg["team"]:
+        # built-in admins and moderators of this server (not disabled) whose account's Discord is linked to a BeamMP name
+        ids = uid_names(links)
+        for u in load_users() if users is None else users:
+            if not isinstance(u, dict) or u.get("disabled") or user_role_for(u, inst.id) not in ("admin", "moderator"):
+                continue
+            dc = u.get("discord")
+            did = str(dc.get("id") or "") if isinstance(dc, dict) else ""
+            if did and did in ids:
+                out["team"].append(ids[did])
+    if cfg["role"]:
+        rc = {"role": cfg["role"]}
+        out["discord"] = sorted((v["name"] for v in links.values() if isinstance(v, dict) and isinstance(v.get("roles") or [], list)
+                                 and dgate_allowed(v, rc) and signup_name_ok(v.get("name"))), key=str.lower)
+    seen, every = set(), []
+    for grp in ("friends", "team", "discord"):
+        out[grp] = [n for n in out[grp] if reserved_name_ok(n)]
+        for n in out[grp]:
+            if reserved_key(n) not in seen and len(every) < 1000:
+                seen.add(reserved_key(n))
+                every.append(n)
+    out["all"] = every
+    return out
+
+
+def reserved_text(inst, cfg=None, links=None, users=None):
+    """The text of reserved.txt (the names only while the feature is on; never a max= line: the plugin asks BeamMP)."""
+    cfg = reserved_cfg(inst) if cfg is None else cfg
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+             "on=%s" % ("on" if cfg["on"] else "off"), "places=%d" % cfg["places"],
+             "admins=%s" % ("on" if cfg["admins"] else "off")]
+    if cfg["on"]:
+        lines += ["name=" + n for n in reserved_names(inst, cfg, links, users)["all"]]
+    return "\n".join(lines) + "\n"
+
+
+def write_reserved(inst, links=None, users=None):
+    """reserved.txt for the game plugin. Never created while the feature is off (turning it off writes on=off into
+    a file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "reserved.txt")
+    with RESERVED_LOCK:                 # the settings are read inside: the newest save always writes last
+        cfg = reserved_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = reserved_text(inst, cfg, links, users)
+        if shared_read(path, 256 * 1024) == text:
+            return False
+        shared_write(path, text)
+        return True
+
+
+def write_reserved_all(links=None):
+    links = dlinks() if links is None else links
+    with LOCK:
+        insts = list(INSTANCES.values())
+    users = None
+    for inst in insts:
+        if reserved_cfg(inst)["on"] or os.path.exists(os.path.join(inst.STATS_DIR, "reserved.txt")):
+            try:
+                users = load_users() if users is None else users
+                write_reserved(inst, links, users)
+            except Exception as e:      # noqa: BLE001 - never stops a Discord link or recheck that called it
+                sys.stderr.write("reserved.txt %s: %s\n" % (inst.id, short_err(e)))
+
+
+def reserved_people(inst, cfg=None, links=None, users=None):
+    """Everyone who can use a reserved place now, lower-cased: the names of reserved.txt plus the in-game admins if ticked."""
+    cfg = reserved_cfg(inst) if cfg is None else cfg
+    people = {n.lower() for n in reserved_names(inst, cfg, links, users)["all"]}
+    if cfg["admins"]:
+        people |= {a.lower() for a in read_mod(inst)["admins"]}
+    return people
+
+
+RESERVED_CONFIRM_SECS = 120         # a grant is confirmed by a join of the same name within this time
+
+
+def reserved_selfcheck(evs, t_now):
+    """Does this BeamMP honour "let past the limit" (return 2)? From events only: a "reserved" grant is confirmed when
+    a "join" of the same name follows within 2 minutes, a miss when none did and 2 minutes have passed. One miss can
+    be a player who gave up; the newest miss is returned only when the two newest decided grants are both misses."""
+    joins = {}
+    for e in evs:
+        if e.get("ev") == "join" and isinstance(e.get("name"), str):
+            joins.setdefault(e["name"].lower(), []).append(e["t"])
+    decided = []
+    for e in evs:
+        if e.get("ev") != "reserved" or not isinstance(e.get("name"), str):
+            continue
+        ok = any(e["t"] <= j <= e["t"] + RESERVED_CONFIRM_SECS for j in joins.get(e["name"].lower(), ()))
+        if ok or t_now - e["t"] > RESERVED_CONFIRM_SECS:
+            decided.append((e, ok))
+    if len(decided) >= 2 and not decided[-1][1] and not decided[-2][1]:
+        return {"t": decided[-1][0]["t"], "name": decided[-1][0]["name"][:64]}
+    return None
+
+
+def reserved_status():
+    """What the plugin's events of the last 7 days say about reserved places on the selected server: how often a
+    place was used, the self-check (bypass_miss) and whether the plugin couldn't read the live Max players (no_limit:
+    its newest "reservedoff"/"nolimit" event is newer than the newest grant). Reads only."""
+    t = now()
+    evs = read_events(t - 7 * 86400)
+    grants = [e["t"] for e in evs if e.get("ev") == "reserved"]
+    off = [e["t"] for e in evs if e.get("ev") == "reservedoff" and e.get("why") == "nolimit"]
+    return {"used_7d": len(grants), "bypass_miss": reserved_selfcheck(evs, t),
+            "no_limit": bool(off) and max(off) > max(grants, default=0)}
 
 
 def dlink_find_code(code, max_age=1800):
@@ -6057,7 +6231,8 @@ def analytics(max_players):
             "avg_session_min": round(total_secs / len(s30) / 60, 1) if s30 else 0,
             "peak": peak_sample[1] if peak_sample else 0,
             "peak_at": peak_sample[0] if peak_sample else None,
-            "utilization": round(100 * avg / max_players, 1) if max_players else 0,
+            # reserved places can take the average above Max players
+            "utilization": min(100.0, round(100 * avg / max_players, 1)) if max_players else 0,
             "avg_players": round(avg, 2),
             "busiest_hour": busiest,
         },
@@ -6396,7 +6571,8 @@ def beammp_backend_ok():
 
 
 HEALTH_GO = {"process": "overview", "port": "logs", "config": "config", "authkey": "config", "plugin": "logs", "mods": "mods",
-             "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods"}
+             "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods",
+             "reserved": "config"}
 
 
 def health_report(deep=False):
@@ -6570,6 +6746,24 @@ def health_report(deep=False):
     elif total and not up:
         c("join", "Joining time", "warn", "Your upload speed isn't entered, so joining time and upload warnings are unknown.",
           "Run a speed test on this computer and enter the upload number under Settings → Computer load.")
+    # 10. reserved places (1.23): only while the feature is on
+    rcfg = reserved_cfg(inst)
+    if rcfg["on"]:
+        people = len(reserved_people(inst, rcfg))
+        rst = reserved_status()
+        if not people:
+            c("reserved", "Reserved places", "warn", "Reserved places are on, but nobody is on the reserved list.",
+              "Tick the admins, add friends or pick a Discord role under Config → Reserved places.")
+        elif rst["no_limit"]:
+            c("reserved", "Reserved places", "warn", "Reserved places are on, but this BeamMP-Server doesn't tell the plugin "
+              "its player limit, so they do nothing.", "Update BeamMP-Server on the Updates page.")
+        elif rst["bypass_miss"]:
+            c("reserved", "Reserved places", "warn", "A reserved player was let past the limit but didn't get in (%s)." % (
+                ago_text(rst["bypass_miss"]["t"])),
+              "Your BeamMP-Server may be too old for reserved places. Update it on the Updates page, then try again.")
+        else:
+            c("reserved", "Reserved places", "pass", "%d places for %d people. Used %d times in the last 7 days." % (
+                rcfg["places"], people, rst["used_7d"]))
     checks.sort(key=lambda x: HEALTH_ORDER.get(x["state"], 9))
     worst = checks[0]["state"] if checks else "pass"
     return {"t": now(), "server": inst.name, "overall": worst, "checks": checks, "deep": bool(deep),
@@ -6702,7 +6896,20 @@ def connection_doctor(player):
         f("fail", "The server isn't running", "Nobody can join until it's started (Overview → Start).")
     maxp = g.get("MaxPlayers") if isinstance(g.get("MaxPlayers"), int) else 8
     online = online_names()
-    if len(online) >= maxp:
+    rcfg = reserved_cfg(inst)
+    if len(online) >= maxp and rcfg["on"]:
+        # reserved places (1.23): up to "places" listed players may still come in above Max players
+        places = rcfg["places"]
+        free = max(0, maxp + places - len(online))
+        if player and player.lower() in reserved_people(inst, rcfg):
+            # all reserved places taken too: they can't get in right now, so not just "info"
+            f("info" if free else "warn", "Public places are full, but %s has a reserved place" % player,
+              "%d of %d players are online. %d of %d reserved places are free." % (len(online), maxp, free, places))
+        else:
+            f("fail", "The server is full", "%d of %d players are online, and %d more places are kept for reserved players. "
+              "Raise Max players under Config, wait for a free place, or add them under Config → Reserved places." % (
+                  len(online), maxp, places))
+    elif len(online) >= maxp:
         f("fail", "The server is full", "%d of %d players are online. Raise Max players under Config or wait for a free slot." % (len(online), maxp))
     if isinstance(inst.meta.get("maintenance"), dict) and inst.meta["maintenance"].get("on"):
         f("warn", "Maintenance mode is on", "Only admins and the players on the maintenance list can join.")
@@ -6712,7 +6919,12 @@ def connection_doctor(player):
                "per_ip": ("Too many players from the same internet connection", "Raise 'players per address' under Config → Moderation."),
                "maintenance": ("Maintenance mode refused them", "Add them to the maintenance list or end maintenance."),
                "denied": ("They're not on the allow-list", "Add them under Config → Who can join (or turn the list off)."),
-               "joinflood": ("Join-flood protection was active", "Lots of new players joined at once; it lifts after 2 minutes.")}
+               "joinflood": ("Join-flood protection was active", "Lots of new players joined at once; it lifts after 2 minutes."),
+               # reserved places (1.23): the plugin writes these only while the feature is on
+               "full": ("The server was full", "Wait for a free place, raise Max players under Config, or add them under "
+                        "Config → Reserved places."),
+               "reserved_full": ("The server and its reserved places were full", "Raise the number of reserved places "
+                                 "under Config → Reserved places, or wait for a free place.")}
     if player:
         evs = [e for e in read_events(now() - 7 * 86400)]
         mine = [e for e in evs if str(e.get("name", "")).lower() == player.lower()]
@@ -7368,6 +7580,7 @@ GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signu
 # 1.22: never carried either: kicks and messages waiting to run now (they'd run again after a restore), and the files
 # the dashboard rebuilds from this computer's own data (Discord links, the chosen chat language)
 GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
+GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_MAX = 64 * 1024 ** 2
 # 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
 # garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
@@ -7383,7 +7596,7 @@ _IMPORT_GAMES_LOCK = threading.Lock()
 # Discord's event ids of this computer's bot)
 EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events", "event_signup", "event_discord", "timed_msgs", "mod_sets",
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
-                    "maintenance", "desc_modsize")
+                    "maintenance", "desc_modsize", "reserved")
 
 
 def games_name_ok(name):
@@ -7579,6 +7792,20 @@ def _import_meta_value(k, v, skipped):
         msg = clean_msg(c["message"])[:200] if isinstance(c["message"], str) else ""
         return {"on": c["on"] is True, "message": msg or "The server is in maintenance - back soon!",
                 "allow": allow, "since": since, "kick": c["kick"] is not False}
+    if k == "reserved":
+        if not isinstance(v, dict):
+            return None
+        try:
+            friends = clean_reserved_names(v["friends"] if isinstance(v.get("friends"), list) else [])[:RESERVED_FRIENDS_MAX]
+        except ValueError:
+            friends = []
+        c = reserved_cfg(_MetaOnly(k, dict(v, friends=friends)))
+        if c["role"] and c["role"] == str((APP.settings.get("discord_bot_guild") if APP else "") or ""):
+            c["role"] = ""              # the @everyone role of this computer's Discord: the card never saves it
+        if not (c["admins"] or c["team"] or c["friends"] or c["role"]):
+            c["on"] = False             # on with nobody on the list: the card never saves it either
+        return {"on": c["on"], "places": c["places"], "admins": c["admins"], "team": c["team"],
+                "friends": c["friends"], "role": c["role"]}
     if k in ("restart", "rotation"):
         if not isinstance(v, dict):
             return None
@@ -7662,7 +7889,8 @@ def import_server_data(z, names, report):
         set_server_meta(inst.id, event_active=dict(act, end=0))     # its event isn't in the backup: it ends
     for what, fn in (("signup.txt", lambda: write_signup_txt(inst)), ("chatlang.tsv", lambda: ensure_chat_lang(inst)),
                      ("discord.txt", lambda: write_dgate(inst)),
-                     ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst)))):
+                     ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
+                     ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst))):
         try:
             fn()
         except Exception as e:      # noqa: BLE001
@@ -15629,7 +15857,8 @@ class DiscordBot:
         """Still in the Discord, and which roles? Someone who left or lost the role can't join any more."""
         gid = self.app.settings.get("discord_bot_guild")
         with LOCK:
-            used = any(dgate_cfg(i)["on"] for i in INSTANCES.values())
+            # Discord members only, or reserved places that go by a Discord role
+            used = any(dgate_cfg(i)["on"] or (reserved_cfg(i)["on"] and reserved_cfg(i)["role"]) for i in INSTANCES.values())
         if not (gid and used):
             return
         changed = False
@@ -16125,7 +16354,7 @@ ROLES = {"viewer": 0, "moderator": 1, "admin": 2, "owner": 3}
 USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
 MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles",
-           "/api/events/signups"}         # what players wrote: not for read-only viewers
+           "/api/events/signups", "/api/reserved"}   # what players wrote, players' names: not for read-only viewers
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide",
@@ -16274,6 +16503,7 @@ _PG_EXACT = {
     "/api/challenges": "config", "/api/challenges/reset": "config",
     "/api/profiles": "players", "/api/profiles/hide": "players",
     "/api/events/signups": "players", "/api/events/signups/remove": "players",
+    "/api/reserved": "players",
 }
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
@@ -16767,6 +16997,7 @@ ACTION_LABELS = {
 }
 ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
+ACTION_LABELS["/api/reserved"] = "Changed reserved places"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -18513,13 +18744,15 @@ class App:
             # 1.22.1: each piece on its own, so one that fails (an unwritable file, a damaged value) doesn't
             # stop the others; the same line is logged at most once an hour
             moved = how = None
-            for step in ("timeline", "chat", "light", "tools"):
+            for step in ("timeline", "chat", "reserved", "light", "tools"):
                 try:
                     if step == "timeline":
                         if not map_timeline(inst):
                             record_map(inst, current_map())
                     elif step == "chat":
                         ensure_chat_lang(inst)           # picks up translations that came with a dashboard update
+                    elif step == "reserved":
+                        write_reserved(inst)             # follows team changes (accounts, roles, an account's Discord link)
                     elif online_names():                 # never pull mods away under players' feet
                         break
                     elif step == "light":
@@ -20080,6 +20313,7 @@ class Handler(BaseHTTPRequestHandler):
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
             "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()},
+            "reserved": reserved_cfg(I())["places"] if reserved_cfg(I())["on"] else 0,
         })
 
     def post_map(self, q):
@@ -20518,6 +20752,66 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(404, "That player isn't linked")
         write_dgate_all(links)
         self.send(200, {"ok": True, "note": "Unlinked %s. They get a new code the next time they try to join." % gone["name"]})
+
+    # ---------- reserved places (1.23): Config -> Reserved places. GET is for moderators (it lists players' names),
+    # POST for admins (custom roles: "Players"). Neither writes anything while the feature was never turned on.
+    def get_reserved(self, q):
+        inst, bot = I(), APP.bot
+        cfg, links = reserved_cfg(inst), dlinks()
+        users = load_users()
+        # the group sizes as if each group were ticked (the card shows them next to the tick boxes)
+        groups = reserved_names(inst, dict(cfg, team=True), links, users)
+        admins = read_mod(inst)["admins"]
+        gid = APP.settings.get("discord_bot_guild") or ""
+        with LOCK:
+            roles = list(bot.roles.get(gid) or [])
+        status = reserved_status()          # used_7d, bypass_miss (the self-check), no_limit
+        self.send(200, dict(cfg, max=APP.max_players(), **status,
+                            counts={"admins": len(admins), "team": len(groups["team"]), "friends": len(groups["friends"]),
+                                    "discord": len(groups["discord"]), "total": len(reserved_people(inst, cfg, links, users))},
+                            team_names=groups["team"], roles=roles, bot=bot.state == "online" and bool(gid),
+                            bot_setup=bool(APP.settings.get("discord_bot")),
+                            plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                            container=bool(CONTAINER)))
+
+    def post_reserved(self, q):
+        b, inst = self.body_json(), I()
+        cur = reserved_cfg(inst)
+        places = b.get("places", cur["places"])
+        if type(places) is not int or not 1 <= places <= 5:
+            return self.fail(400, "Pick between 1 and 5 places")
+        try:
+            friends = clean_reserved_names(b["friends"] if "friends" in b else cur["friends"])
+        except ValueError as e:
+            return self.fail(400, str(e))
+        if len(friends) > RESERVED_FRIENDS_MAX:
+            return self.fail(400, "The friends list can hold at most 200 names")
+        bad = next((n for n in friends if not reserved_name_ok(n)), None)
+        if bad is not None:                 # over 64 bytes: the plugin couldn't use it (same text as clean_allow_names)
+            return self.fail(400, "\"%s\" is not a valid player name" % bad[:40])
+        role = str(b.get("role") or "") if "role" in b else cur["role"]
+        gid = str(APP.settings.get("discord_bot_guild") or "")
+        if role and (not re.fullmatch(r"\d{5,25}", role) or role == gid):
+            return self.fail(400, "Pick a role from the list")       # the guild's own id is the @everyone role
+        on = bool(b.get("on", cur["on"]))
+        # a role that was saved before the bot went away doesn't stop turning the feature off
+        if role and not (APP.settings.get("discord_bot") and gid) and (on or role != cur["role"]):
+            return self.fail(400, "Set up the Discord bot first (Settings → Discord bot) to use a role")
+        cfg = {"on": on, "places": places, "admins": bool(b.get("admins", cur["admins"])),
+               "team": bool(b.get("team", cur["team"])), "friends": friends, "role": role}
+        if cfg["on"] and not (cfg["admins"] or cfg["team"] or cfg["friends"] or cfg["role"]):
+            return self.fail(400, "Nobody would get a reserved place - tick a group, add a friend or pick a role first")
+        set_server_meta(inst.id, reserved=cfg)
+        write_reserved(inst)
+        if cfg["on"] != cur["on"]:
+            if cfg["on"]:
+                APP.notifier.add("server", "Reserved places turned on", "%d extra places are kept for %d people when %s is full." % (
+                    cfg["places"], len(reserved_people(inst, cfg)), inst.name), "info", send=False)
+            else:
+                APP.notifier.add("server", "Reserved places turned off", "%s no longer keeps extra places." % inst.name,
+                                 "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed." +
+                        (" Players already online stay connected." if cur["on"] and not cfg["on"] else "")})
 
     def post_authkey(self, q):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))

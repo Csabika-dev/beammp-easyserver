@@ -346,7 +346,8 @@ const evText = h => {
     case "votekick": return `Vote kick started by ${h.by}${h.reason ? ": " + h.reason : ""}`;
     case "vehblock": return `Spawned a blocked car (${h.jbm || "?"})`;
     case "vehspam": return "Spawned cars too fast";
-    case "refused": return h.why === "banned" ? "Tried to join while banned" : h.why === "maintenance" ? "Tried to join during maintenance" : "Wasn't let in";
+    case "refused": return h.why === "banned" ? "Tried to join while banned" : h.why === "maintenance" ? "Tried to join during maintenance"
+      : FULL_WHY.includes(h.why) ? "The server was full" : "Wasn't let in";
     case "denied": return "Not on the allow-list";
     case "lap": return lapHist(h);
     case "racepos": return `Race on ${h.track}: P${h.pos} of ${h.of}${h.time ? " in " + h.time : ""}`;
@@ -376,7 +377,10 @@ const evText = h => {
     default: return h.ev;
   }
 };
-const evKind = ev => ["kick", "ban", "vehblock", "vehspam", "refused"].includes(ev) ? "bad" : ["mute", "report", "votekick", "denied"].includes(ev) ? "warn" : "info";
+// a full server (reserved places on) isn't the player's fault: shown as plain information, not in red
+const FULL_WHY = ["full", "reserved_full"];
+const evKind = (ev, why) => ev === "refused" && FULL_WHY.includes(why) ? "info"
+  : ["kick", "ban", "vehblock", "vehspam", "refused"].includes(ev) ? "bad" : ["mute", "report", "votekick", "denied"].includes(ev) ? "warn" : "info";
 
 export function ProfileHost({ onBan }) {
   const [name, setName] = useState(null);
@@ -459,8 +463,8 @@ function Profile({ name, close, onBan }) {
         {p.notes.map(n => <div key={n.id} className="pnote"><div>{n.text}</div><div className="small muted">{`${n.by} · ${L.fmtTime(n.t)} · `}
           <button type="button" className="linkbtn" onClick={() => delNote(n.id)}>Delete</button></div></div>)}
         <h3 className="ph">History</h3>
-        {p.history.length ? <div className="phist">{p.history.map((h, i) => <div key={i} className={"issue " + evKind(h.ev)}>
-          <span className="ic">{evKind(h.ev) === "bad" ? "!" : evKind(h.ev) === "warn" ? "⚠" : "i"}</span><span>{evText(h)}</span><span className="ln">{L.ago(h.t)}</span></div>)}</div>
+        {p.history.length ? <div className="phist">{p.history.map((h, i) => <div key={i} className={"issue " + evKind(h.ev, h.why)}>
+          <span className="ic">{evKind(h.ev, h.why) === "bad" ? "!" : evKind(h.ev, h.why) === "warn" ? "⚠" : "i"}</span><span>{evText(h)}</span><span className="ln">{L.ago(h.t)}</span></div>)}</div>
           : <p className="small muted">Nothing on record - no kicks, bans, mutes or reports.</p>}
       </>}
     </div></div>);
