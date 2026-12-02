@@ -24968,6 +24968,17 @@ class Handler(BaseHTTPRequestHandler):
         if pending or self.headers.get("Transfer-Encoding"):
             self.close_connection = True
             extra = dict(extra or {}, Connection="close")
+            # A small unread body is read and thrown away first. Closing a connection that still holds unread
+            # data makes Linux reset it, and the browser can then show a network error instead of this answer
+            # (for example "Too many wrong attempts" at a paused login).
+            if pending and not self.headers.get("Transfer-Encoding"):
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if 0 < n <= 65536:
+                        self.rfile.read(n)
+                        self._body_done = True
+                except (ValueError, OSError):
+                    pass
         self._code = code
         if isinstance(obj, (bytes, bytearray)):
             data = bytes(obj)

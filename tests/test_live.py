@@ -392,7 +392,8 @@ def harness_reset_lockouts():
             v.clear()
     for name in dir(D):
         v = getattr(D, name)
-        if name.isupper() and "FAIL" in name and hasattr(v, "clear"):
+        # (counters only: a table of texts such as RW_FAIL is not a counter and must stay)
+        if name.isupper() and "FAIL" in name and hasattr(v, "clear")                 and not (isinstance(v, dict) and v and all(isinstance(x, (str, tuple)) for x in v.values())):
             v.clear()
 
 

@@ -163,7 +163,7 @@ class ImportLimits(Saved):
         D.APP.secrets.set(self.inst.authkey_name, "OWNER-KEY-0000-1111", start=False)
         cfg = self._cfg.replace('AuthKey = ""', 'AuthKey = "ATTACKER-KEY-0001"') + 'ResourceFolder = "Resources2"\n'
         body = self.run_import({}, config=cfg)
-        self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "OWNER-KEY-0000-1111")
+        self.assertEqual(harness.stored_key(self.inst.authkey_name), "OWNER-KEY-0000-1111")
         g = D.toml_parse(config_text())[0]["General"]
         self.assertEqual((g.get("AuthKey"), g.get("ResourceFolder")), ("", "Resources"))
         self.assertEqual(body["report"]["kept"], ["alerts", "authkey", "resource_folder"])
@@ -174,7 +174,7 @@ class ImportLimits(Saved):
         with open(self.inst.CONFIG, "w", encoding="utf-8") as f:
             f.write(self._cfg.replace('AuthKey = ""', 'AuthKey = "PASTED-OWNER-KEY-22"'))
         self.run_import({}, settings=None)
-        self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "PASTED-OWNER-KEY-22")
+        self.assertEqual(harness.stored_key(self.inst.authkey_name), "PASTED-OWNER-KEY-22")
 
     def test_games_names_in_any_case(self):
         for n in ("Actions.txt", "BANS.txt", "Online.json", "Discord.txt", "Reserved.txt", "Bridge.txt", "LinkCodes.txt",
@@ -192,7 +192,7 @@ class AuthKeyShape(Saved):
         for bad in ("x", "short"):
             with self.assertRaises(ValueError):
                 D.APP.move_plaintext_authkey('[General]\nAuthKey = "%s"\n' % bad)
-        self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "OWNER-KEY-0000-1111")
+        self.assertEqual(harness.stored_key(self.inst.authkey_name), "OWNER-KEY-0000-1111")
 
 
 # ----------------------------------------------------------------------------- shared files

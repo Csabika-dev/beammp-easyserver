@@ -78,6 +78,7 @@ Six new things. None of them changes anything until you turn it on (or, for serv
   - The settings are in backups and exports.
   - Not tried on every BeamMP-Server version yet: if yours is too old, Health tells you to update it. If your hosting plan limits the number of players, check its rules first.
 - **Website help**: a new entry, "Port forwarding or a tunnel: which should I use?".
+- **Paused logins**: when logins are paused after too many wrong passwords, the login page now always says so. On Linux it could show a network error instead.
 - Note for going back to 1.22: a challenges file that picked a delivery challenge is called damaged by the older plugin. This only matters when you downgrade.
 
 ### Security fixes

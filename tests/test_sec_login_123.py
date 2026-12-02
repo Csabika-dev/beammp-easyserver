@@ -260,6 +260,7 @@ class CodeReplay(Base):
         self.assertNotIn(code, json.dumps(saved))
         self.assertNotIn(SECRET, json.dumps(saved))
         restarted = D.App()                             # a restart reads it back
+        restarted.secrets.cache["TOTP_SECRET"] = SECRET   # (Linux: the start script hands the secrets over again)
         self.assertEqual(restarted.totp_last, D.APP.totp_last)
         self.assertFalse(restarted.verify_totp(code))
 

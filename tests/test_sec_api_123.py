@@ -118,7 +118,7 @@ class ConfigHttp(Users, unittest.TestCase):
             text = self.file()
             self.assertIn(line, text)                       # still in the file, as pasted
             self.assertIn('Name = "Renamed"', text)
-            self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "stored-owner-key-1")
+            self.assertEqual(harness.stored_key(self.inst.authkey_name), "stored-owner-key-1")
             st, d, _ = admin.call("/api/config/save", {"fields": [{"section": "General", "key": "MaxPlayers", "value": 9}]})
             self.assertEqual(st, 200, d)
             self.assertIn(line, self.file())
@@ -129,13 +129,13 @@ class ConfigHttp(Users, unittest.TestCase):
             raw = c.call("/api/config")[1]["raw"]
             st, d, _ = c.call("/api/config/save", {"raw": raw.replace('AuthKey = ""', 'AuthKey = "attacker-key-123"')})
             self.assertEqual((st, d.get("error")), (403, "Only the owner can change the AuthKey."))
-            self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "stored-owner-key-1")
+            self.assertEqual(harness.stored_key(self.inst.authkey_name), "stored-owner-key-1")
             self.assertNotIn("attacker", self.file())
         # the owner still moves a key from the text into the store
         raw = self.owner.call("/api/config")[1]["raw"]
         st, d, _ = self.owner.call("/api/config/save", {"raw": raw.replace('AuthKey = ""', 'AuthKey = "owner-new-key-9"')})
         self.assertEqual(st, 200, d)
-        self.assertEqual(D.APP.secrets.get(self.inst.authkey_name), "owner-new-key-9")
+        self.assertEqual(harness.stored_key(self.inst.authkey_name), "owner-new-key-9")
         self.assertNotIn("owner-new-key-9", self.file())
 
     def test_restore_keeps_a_key_in_any_quoting(self):

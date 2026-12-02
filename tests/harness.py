@@ -35,6 +35,12 @@ import dashboard as D  # noqa: E402
 FAKE_SECRETS = {}
 
 
+def stored_key(name):
+    """The AuthKey that is really stored under this name. On Linux the dashboard itself only knows "(set)": the
+    value goes to the root helper (here: fake_control) and never comes back."""
+    return D.APP.secrets.get(name) if D.IS_WIN else FAKE_SECRETS.get(name)
+
+
 def fake_control(action, timeout=240, **kw):
     """Stands in for linux/control.py (the root helper)."""
     if action == "set-secret":
