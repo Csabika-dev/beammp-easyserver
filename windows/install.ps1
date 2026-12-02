@@ -821,6 +821,9 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     # the ready-made mod packs (Mods page)
     $packs = Join-Path $src 'modpacks.json'
     if (Test-Path $packs) { Copy-Item -Force $packs (Join-Path $dst 'modpacks.json') }
+    # the server styles (Config page)
+    $styles = Join-Path $src 'styles.json'
+    if (Test-Path $styles) { Copy-Item -Force $styles (Join-Path $dst 'styles.json') }
     # player statistics plugin, runs inside the BeamMP server
     $plug = Join-Path $dir 'Resources\Server\EasyServerStats'
     New-Item -ItemType Directory -Force -Path $plug | Out-Null

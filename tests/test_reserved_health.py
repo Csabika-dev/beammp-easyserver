@@ -19,18 +19,25 @@ class ReservedHealth(base.ReservedBase):
     def setUp(self):
         super().setUp()
         self.events = os.path.join(self.inst.STATS_DIR, "events.log")
-        size = os.path.getsize(self.events) if os.path.exists(self.events) else None
-        self.addCleanup(self.cut_events, size)
+        # every test starts with an EMPTY events.log (other test files leave lines behind, and the counts here
+        # are exact); what was there is put back afterwards
+        before = None
+        if os.path.exists(self.events):
+            with open(self.events, "rb") as f:
+                before = f.read()
+            with open(self.events, "wb"):
+                pass
+        self.addCleanup(self.put_events_back, before)
 
-    def cut_events(self, size):
-        if size is None:
+    def put_events_back(self, before):
+        if before is None:
             try:
                 os.remove(self.events)
             except OSError:
                 pass
         else:
-            with open(self.events, "r+b") as f:
-                f.truncate(size)
+            with open(self.events, "wb") as f:
+                f.write(before)
 
     def ev(self, ago, kind, **kw):
         with open(self.events, "a", encoding="utf-8") as f:

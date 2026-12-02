@@ -8,6 +8,7 @@
 !dashboard/selfupdate.py
 !dashboard/whatsnew.json
 !dashboard/modpacks.json
+!dashboard/styles.json
 !dashboard/lang/
 !dashboard/EasyServerStats/main.lua
 !docker/supervisor.py

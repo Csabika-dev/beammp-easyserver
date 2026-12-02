@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { $, S, val, chk, lines, commas, TIME, DAYS, clock, Pill, Mono, Toggle, Warn, Head, everyText, warnText, useLoad, post, SkelCard, SkelPage, CardWait, PageWait } from "./ui.jsx";
 import { canModerate } from "./players.jsx";
+import { ServerStyles } from "./serverstyles.jsx";
 
 /* ---------------- problems found in the config */
 const Issues = ({ list }) => list.length ? list.map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">{i.level === "error" ? "!" : i.level === "warning" ? "⚠" : "i"}</span><span>{i.message}</span>{i.line ? <span className="ln">{`line ${i.line}`}</span> : null}</div>)
@@ -391,6 +392,7 @@ function Templates({ reloadPage }) {
   };
   return (<div className="card" style={{ marginTop: 16 }}><h2>Quick setup: server templates</h2>
     <p className="small muted">One click sets the player limit, car cleanup, AFK removal, chat tags, chat rules, a welcome message and tips for the kind of server you want. You can change everything afterwards.</p>
+    <p className="small muted">{"For a whole server with games, credits and a weekly event, use Server styles at the top of this page."}</p>
     <div className="grid g2" style={{ gap: 10 }}>{tp.templates.map(t => <div key={t.id} className="card tight" style={{ padding: "12px 14px" }}>
       <div className="row"><b>{t.label}</b>{tp.current === t.id && <span className="badge good" style={{ marginLeft: 6 }}>{"In use"}</span>}<span className="spacer" /><button className="btn sm" onClick={() => use(t)}>Use</button></div>
       <div className="small muted">{t.about}</div><div className="small" style={{ marginTop: 4 }}>{`Map ${t.map} · ${t.max_players} players · tags ${t.tags.join(", ")}`}</div>
@@ -764,6 +766,7 @@ export function Config({ reload }) {
       <div className="row" style={{ marginTop: 16 }}><button className="btn primary" onClick={saveForm}>Save changes</button><span className="muted small" /></div>
     </div>
     <div key={"c" + page + ":" + reload}>
+      <ServerStyles reloadPage={reloadPage} />
       <WhoCanJoin />
       <DiscordOnly />
       <ReservedPlaces />

@@ -5907,6 +5907,850 @@ TEMPLATES = {
 }
 
 
+# ----------------------------------------------------------------------------- server styles (1.23.0)
+# dashboard/styles.json ships with EasyServer (never fetched from the website: a style writes settings and chat lines
+# onto the server, so it only changes with a reviewed release). A style is a named bundle of settings that already
+# exist (games, lap boards, credits, vehicle rules, Cars & chat, chat messages, a weekly event, a timed message) plus
+# the ids of ready-made packs it suggests. Every part is checked here against the same lists the pages use; a style
+# with any bad part is left out whole. Mod packs are only named by id: no mod file is ever in this file.
+STYLES_FILE = os.path.join(HERE, "styles.json")
+STYLES_BYTES = 64 * 1024
+STYLES_MAX = 8
+STYLES_ERROR = "The list of server styles is missing or damaged. Update or reinstall EasyServer."
+_STYLES_CACHE = {}
+# {day} in a style's timed message (EVENT_DAYS holds only "Mon".."Sun")
+STYLE_DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_STYLE_KEYS_EXTRAS = ("countdown", "tag", "top", "afk", "afk_minutes", "every", "tags")
+_STYLE_KEYS_EVENT = ("name", "days", "at", "minutes", "map", "game", "announce", "text", "steps")
+_STYLE_KEYS_STEP = {"say": ("after", "do", "text"), "race": ("after", "do", "track", "laps")}
+_STYLE_TIMED_FIELDS = ("{event}", "{day}", "{time}")
+
+
+def _style_plain(v, n):
+    """Text that reaches the game chat or a setting: one plain line of 1..n characters that clean_msg leaves as it
+    is, with no < >, control, bidi or lone surrogate characters."""
+    return isinstance(v, str) and 1 <= len(v) <= n and clean_msg(v) == v and not _PACK_DROP_RE.search(v) \
+        and not re.search(r"[\ud800-\udfff]", v) \
+        and not any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in v)
+
+
+def _style_int(v, lo, hi):
+    return type(v) is int and lo <= v <= hi
+
+
+def _style_days(v):
+    """A non-empty list of day numbers 0 (Monday) .. 6 (Sunday), ascending, no repeats."""
+    return isinstance(v, list) and bool(v) and all(_style_int(d, 0, 6) for d in v) and v == sorted(set(v))
+
+
+def style_timed_text(style):
+    """The style's timed message with {event}, {day} and {time} filled in from its event ("" without one)."""
+    t, ev = style.get("timed"), style.get("event")
+    if not t or not ev:
+        return ""
+    day = " and ".join(STYLE_DAY_NAMES[d] for d in ev["days"])
+    fill = {"{event}": ev["name"], "{day}": day, "{time}": ev["at"]}
+    return re.sub(r"\{(?:event|day|time)\}", lambda m: fill[m.group(0)], t["text"])     # one pass: nothing filled twice
+
+
+def _style_event(e):
+    """The weekly event of a style, checked as the Events page checks one (clean_event) plus the stricter rules of
+    a data file -> the cleaned event without "id" (clean_event makes a random one), or None."""
+    if not isinstance(e, dict) or any(k not in _STYLE_KEYS_EVENT for k in e):
+        return None
+    if not _style_plain(e.get("name"), 60) or not _style_days(e.get("days")) or not isinstance(e.get("at"), str) \
+            or not _style_int(e.get("minutes"), 15, 720) or e.get("map") not in BUILTIN_MAPS:
+        return None
+    game = e.get("game", "")
+    if not isinstance(game, str) or (game and game not in EVENT_GAMES):
+        return None
+    if "announce" in e and type(e["announce"]) is not int:
+        return None
+    text = e.get("text", "")
+    if text != "" and not _style_plain(text, 200):
+        return None
+    steps = e.get("steps", [])
+    if not isinstance(steps, list):
+        return None
+    for s in steps:
+        if not isinstance(s, dict) or s.get("do") not in EVENT_STEPS or not _style_int(s.get("after"), 0, 720):
+            return None
+        do = s["do"]
+        if any(k not in _STYLE_KEYS_STEP.get(do, ("after", "do", "minutes")) for k in s):
+            return None
+        if do == "say" and not _style_plain(s.get("text"), 150):
+            return None
+        # the only race track a style can name is "*": the first track on the event's map, chosen at apply
+        if do == "race" and (s.get("track") != "*" or ("laps" in s and type(s["laps"]) is not int)):
+            return None
+        if do not in ("say", "race") and type(s.get("minutes")) is not int:
+            return None
+    out, err = clean_event(e, set(BUILTIN_MAPS), set(), [{"name": "*", "map": e["map"]}])
+    if err or out is None:
+        return None
+    # nothing may be cut or changed on the way (a text clean_event shortens would reach the chat changed)
+    if out["name"] != e["name"] or out["text"] != text or out["days"] != e["days"] or out["game"] != game \
+            or [s.get("text") for s in out.get("steps", []) if s["do"] == "say"] \
+            != [s["text"] for s in sorted(steps, key=lambda s: s["after"]) if s["do"] == "say"]:
+        return None
+    out.pop("id", None)
+    return out
+
+
+def _style_one(s):
+    """One style from the file -> the checked style, or None (a style with any bad part is left out whole)."""
+    if not isinstance(s, dict):
+        return None
+    sid, name = s.get("id"), pack_text(s.get("name"), 40)
+    if not isinstance(sid, str) or not _PACK_ID_RE.fullmatch(sid) or not name:
+        return None
+    # games: switches the style turns on, and ones it suggests turning off (unknown names: left out - a later
+    # feature adds its switch to GAME_SWITCHES before a style may use it)
+    games = s.get("games", {})
+    if not isinstance(games, dict) or any(k not in ("on", "off") for k in games):
+        return None
+    g = {}
+    for k in ("on", "off"):
+        v = games.get(k, [])
+        if not isinstance(v, list) or len(v) > len(GAME_SWITCHES) \
+                or any(not isinstance(x, str) or x not in GAME_SWITCHES for x in v) or len(set(v)) != len(v):
+            return None
+        g[k] = list(v)
+    if set(g["on"]) & set(g["off"]):
+        return None
+    out = {"id": sid, "name": name, "about": pack_text(s.get("about"), 160), "games": g}
+    for k in ("laps", "classes", "money", "challenges", "spam"):
+        v = s.get(k, False)
+        if type(v) is not bool:
+            return None
+        out[k] = v
+    if out["classes"] and not out["laps"]:
+        return None
+    champ = s.get("champ")
+    if champ is not None:
+        if not isinstance(champ, dict) or set(champ) != {"name"} or not _style_plain(champ["name"], 60) \
+                or "champ" not in g["on"]:
+            return None
+        champ = {"name": champ["name"]}
+    out["champ"] = champ
+    veh = s.get("vehicles")
+    if veh is not None and (not isinstance(veh, str) or veh not in VEH_PRESETS or veh == "anything"):
+        return None             # a style never turns the vehicle rules off
+    out["vehicles"] = veh
+    ex = s.get("extras", {})
+    if ex is None:
+        ex = {}
+    if not isinstance(ex, dict) or any(k not in _STYLE_KEYS_EXTRAS for k in ex):
+        return None
+    for k in ("countdown", "tag", "top", "afk"):
+        if k in ex and type(ex[k]) is not bool:
+            return None
+    if ("afk_minutes" in ex and not _style_int(ex["afk_minutes"], 2, 120)) \
+            or ("every" in ex and (type(ex["every"]) is not int or ex["every"] not in CLEAR_EVERY)):
+        return None
+    if "tags" in ex and (not isinstance(ex["tags"], list) or len(ex["tags"]) > 8
+                         or any(not isinstance(t, str) for t in ex["tags"]) or clean_tags(ex["tags"]) != ex["tags"]):
+        return None
+    out["extras"] = dict(ex, tags=list(ex["tags"])) if "tags" in ex else dict(ex)
+    welcome = s.get("welcome")
+    if welcome is not None and not _style_plain(welcome, 200):
+        return None
+    out["welcome"] = welcome
+    msgs = s.get("messages", [])
+    if not isinstance(msgs, list) or len(msgs) > 5 or len(set(m for m in msgs if isinstance(m, str))) != len(msgs) \
+            or not all(_style_plain(m, 200) for m in msgs):
+        return None
+    out["messages"] = list(msgs)
+    ev = None
+    if s.get("event") is not None:
+        ev = _style_event(s["event"])
+        if ev is None:
+            return None
+    out["event"] = ev
+    timed = s.get("timed")
+    if timed is not None:
+        if not isinstance(timed, dict) or set(timed) != {"days", "at", "text"} or ev is None \
+                or not _style_days(timed["days"]) or not isinstance(timed["at"], str) \
+                or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", timed["at"]) or not _style_plain(timed["text"], 200):
+            return None
+        rest = timed["text"]
+        for f in _STYLE_TIMED_FIELDS:
+            rest = rest.replace(f, "")
+        if "{" in rest or "}" in rest:
+            return None
+        timed = {"days": list(timed["days"]), "at": timed["at"], "text": timed["text"]}
+    out["timed"] = timed
+    if timed and len(style_timed_text(out)) > 600:
+        return None
+    packs = s.get("packs", [])
+    if not isinstance(packs, list) or len(packs) > 3 or len(set(p for p in packs if isinstance(p, str))) != len(packs) \
+            or any(not isinstance(p, str) or not _PACK_ID_RE.fullmatch(p) for p in packs):
+        return None
+    out["packs"] = list(packs)      # whether they exist is looked up when the style is shown (lists can change)
+    return out
+
+
+def _styles_parse(d):
+    """The whole file -> {"styles", "updated", "dropped", "error": ""}, or None when the file itself is bad (wrong
+    format or version, no list of styles, or no style that passes the checks)."""
+    if not isinstance(d, dict) or d.get("format") != "easyserver-styles" or type(d.get("version")) is not int \
+            or d.get("version") != 1 or not isinstance(d.get("styles"), list):
+        return None
+    styles, ids, dropped = [], set(), 0
+    for s in d["styles"]:
+        try:
+            st = _style_one(s) if len(styles) < STYLES_MAX else None
+        except (TypeError, ValueError, KeyError, AttributeError, IndexError, RecursionError):
+            st = None           # a damaged style never stops the others (or the dashboard)
+        if st is None or st["id"] in ids:
+            dropped += 1
+            continue
+        ids.add(st["id"])
+        styles.append(st)
+    if not styles:
+        return None
+    upd = d.get("updated")
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", upd) if isinstance(upd, str) else None
+    y, mo, dy = (int(x) for x in m.groups()) if m else (0, 0, 0)
+    upd = upd if m and 2000 <= y and 1 <= mo <= 12 and 1 <= dy <= calendar.monthrange(y, mo)[1] else ""
+    return {"styles": styles, "updated": upd, "dropped": dropped, "error": ""}
+
+
+def load_styles(path=None):
+    """The server styles -> {"styles": [...], "updated": "YYYY-MM-DD" or "", "dropped": n, "error": ""}. A missing,
+    too big or broken file gives styles=[] and the error sentence; nothing else breaks. Read once per (path, mtime,
+    size); the result is a copy, so a caller can change it freely."""
+    path = path or STYLES_FILE
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    res = _STYLES_CACHE.get(key) if key else None
+    if res is None:
+        if key and st.st_size <= STYLES_BYTES:
+            try:
+                with open(path, "rb") as f:
+                    raw = f.read(STYLES_BYTES + 1)
+                if len(raw) <= STYLES_BYTES:
+                    res = _styles_parse(json.loads(raw.decode("utf-8-sig")))
+            except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
+                res = None
+        if res is None:
+            res = {"styles": [], "updated": "", "dropped": 0, "error": STYLES_ERROR}
+        elif res["dropped"]:
+            print("styles.json: left out %d styles that did not pass the checks" % res["dropped"], file=sys.stderr)
+        if key:
+            for k in [k for k in _STYLES_CACHE if k[0] == key[0]]:
+                _STYLES_CACHE.pop(k, None)
+            _STYLES_CACHE[key] = res
+    return json.loads(json.dumps(res))
+
+
+# The plan of one style on one server (the preview) and applying it. The plan only reads; it is a list of lines, one
+# per change, each with a default tick. Applying recomputes the plan and refuses when its token differs from the one
+# the owner saw, so exactly what was shown is applied, and only the lines the owner ticked. A style only switches
+# things on and adds things; it never needs a restart and never changes who can join. Undo reads meta["style"].
+STYLE_LOCK = threading.Lock()           # one apply (or undo) at a time, on every server
+STYLE_UNDO_SECS = 24 * 3600             # only the newest apply on a server can be undone, for this long
+STYLE_IDS_MAX = 60
+STYLE_BOOL_EXTRAS = ("countdown", "tag", "top", "afk")
+STYLE_SET_EXTRAS = ("afk_minutes", "every")
+STYLE_VEH_KEYS = ("on", "props", "trailers", "heavyprops", "heavymods", "cooldown", "spam")
+STYLE_CHAMP_KEYS = ("champ", "champ_name", "champ_started", "champ_id", "champ_format", "champ_total", "champ_games",
+                    "champ_min", "champ_count", "champ_guests", "champ_state", "champ_finish")
+STYLE_EVENTS_MAX, STYLE_TIMED_MAX, STYLE_MSGS_MAX = 20, 20, 30
+
+
+def style_by_id(sid):
+    return next((s for s in load_styles()["styles"] if isinstance(sid, str) and s["id"] == sid), None)
+
+
+def _style_line(lid, group, kind, key, frm, to, tick=True, can=True, why="", info=None):
+    return {"id": lid, "group": group, "kind": kind, "key": key, "from": frm, "to": to,
+            "tick": bool(tick and can), "can": bool(can), "why": why, "info": info or {}}
+
+
+def _style_info(lid, group, why, info=None):
+    """A line that only tells something: never ticked, never applied."""
+    return _style_line(lid, group, "info", "", None, None, tick=False, can=False, why=why, info=info)
+
+
+def _style_spans(days, at, minutes):
+    h, m = (int(x) for x in str(at).strip().split(":"))
+    return [(d * 1440 + h * 60 + m, d * 1440 + h * 60 + m + minutes) for d in days]
+
+
+def style_overlap(new, events):
+    """The name of the first weekly event that is on and runs at the same time as new (minutes of the week, modulo a
+    week, so an event that runs past Sunday midnight also meets one on Monday), or None. One-off events are not
+    compared."""
+    mine = _style_spans(new["days"], new["at"], new["minutes"])
+    for e in events:
+        if e.get("date") or not e.get("on", True):
+            continue
+        try:
+            theirs = _style_spans([d for d in e["days"] if 0 <= d <= 6], e["at"], int(float(e["minutes"])))
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            continue
+        for a0, a1 in mine:
+            for b0, b1 in theirs:
+                if any(a0 < b1 + s and b0 + s < a1 for s in (-10080, 0, 10080)):
+                    return str(e.get("name") or "")[:60]
+    return None
+
+
+def style_plan(style, inst, may_events):
+    """The lines of style on inst (= I()). Reads only. may_events: the account may change Events (Maps & events)."""
+    lines = []
+    add = lines.append
+    # games, and a league
+    games = read_games_cfg()
+    for g in style["games"]["on"]:
+        if g != "champ" and not games[g]:
+            add(_style_line("games." + g, "games", "on", g, False, True, info={"game": g}))
+    if "champ" in style["games"]["on"]:
+        # only a new league: never one that is on, and never resume a paused one (its old settings and standings)
+        name = (style.get("champ") or {}).get("name") or ""
+        why = "champ_running" if games["champ"] else "champ_paused" if games["champ_started"] else ""
+        add(_style_line("champ.on", "games", "on", "champ",
+                        {"champ": games["champ"], "champ_started": games["champ_started"], "champ_id": games["champ_id"]},
+                        {"champ": True, "champ_name": name}, can=not why, why=why,
+                        info={"name": name or games["champ_name"]}))
+    for g in style["games"]["off"]:
+        if games[g]:
+            add(_style_line("games." + g, "games", "off", g, True, False, tick=False, why="suggest", info={"game": g}))
+    # lap times and car classes
+    laps_on = read_laps_cfg()["on"]
+    if style["laps"] and not laps_on:
+        add(_style_line("laps.on", "laps", "on", "on", False, True))
+    if style["classes"] and not read_classes_cfg()["on"]:
+        add(_style_line("classes.on", "laps", "on", "on", False, True, info={"needs_laps": not laps_on}))
+    # credits and challenges (only "on": rewards, limits and prices stay as they are)
+    if style["money"]:
+        money = read_money_cfg()
+        if not money["on"]:
+            prices = len(money["prices"])
+            # with credits on, every car that has a price is locked until a player buys it
+            add(_style_line("money.on", "economy", "on", "on", False, True, tick=not prices,
+                            why="prices" if prices else "", info={"prices": prices}))
+            if not prices:
+                add(_style_info("info.no_prices", "economy", "no_prices"))
+    if style["challenges"] and not read_chal_cfg()["on"]:
+        add(_style_line("chal.on", "economy", "on", "on", False, True))
+    # vehicle rules: a preset, as the Vehicle rules card applies one (the owner's car lists stay)
+    pid = style["vehicles"]
+    if pid:
+        veh = read_veh()
+        match = veh_preset_match(veh)
+        if match != pid:
+            ok = not veh["on"] or match is not None
+            add(_style_line("veh.preset", "vehicles", "preset", pid, {k: veh[k] for k in STYLE_VEH_KEYS},
+                            dict(VEH_PRESETS[pid][2]), tick=ok, why="" if ok else "custom",
+                            info={"preset": pid, "label": VEH_PRESETS[pid][0], "now": match or ("custom" if veh["on"] else "off")}))
+    # Cars & chat
+    ex, sx = read_extras(), style["extras"]
+    for k in STYLE_BOOL_EXTRAS:
+        if k in sx and sx[k] != ex[k]:
+            add(_style_line("extras." + k, "extras", "on" if sx[k] else "off", k, ex[k], sx[k], tick=sx[k],
+                            why="" if sx[k] else "suggest"))
+    for k in STYLE_SET_EXTRAS:
+        if k in sx and sx[k] != ex[k]:
+            dflt = ex[k] == EXTRAS_DEFAULTS[k]
+            add(_style_line("extras." + k, "extras", "set", k, ex[k], sx[k], tick=dflt, why="" if dflt else "custom",
+                            info={"n": sx[k]}))
+    missing = [t for t in sx.get("tags") or [] if t not in ex["tags"]]
+    if missing:
+        kept = clean_tags(ex["tags"] + missing)            # at most 20; the owner's own tags first
+        fits = [t for t in missing if t in kept]
+        out = [t for t in missing if t not in kept]
+        add(_style_line("extras.tags", "extras", "add", "tags", list(ex["tags"]), fits, can=bool(fits),
+                        why="full" if out else "", info={"add": fits, "left_out": out, "max": 20}))
+    # moderation
+    if style["spam"] and not read_mod()["spam"]:
+        add(_style_line("mod.spam", "moderation", "on", "spam", False, True))
+    # welcome message and announcements
+    msg = read_messages()
+    if style["welcome"]:
+        text = style["welcome"]
+        if not (msg["welcome"] and msg["welcome_text"] == [text]):
+            dflt = msg["welcome_text"] in ([], MSG_DEFAULTS["welcome_text"])      # ticked: replaces the text
+            add(_style_line("msg.welcome", "chat", "set", "welcome",
+                            {"welcome": msg["welcome"], "welcome_text": list(msg["welcome_text"])},
+                            {"welcome": True, "welcome_text": [text]}, tick=dflt, why="" if dflt else "custom",
+                            info={"text": text, "replace": not dflt}))
+    adds = []
+    if style["messages"]:
+        missing = [m for m in style["messages"] if m not in msg["messages"]]
+        if missing:
+            adds = missing[:max(0, STYLE_MSGS_MAX - len(msg["messages"]))]
+            add(_style_line("msg.add", "chat", "add", "messages", list(msg["messages"]), adds, can=bool(adds),
+                            why="full" if len(adds) < len(missing) else "",
+                            info={"add": adds, "left_out": missing[len(adds):], "max": STYLE_MSGS_MAX}))
+        if not msg["announce"] and (msg["messages"] or adds):
+            add(_style_line("msg.announce", "chat", "on", "announce", False, True, info={"have": len(msg["messages"])}))
+    # the weekly event and its timed message
+    ev, tm = style.get("event"), style.get("timed")
+    ev_line = None
+    if ev:
+        stored = events_cfg(inst, True)
+        names = {e["name"].casefold() for e in stored if isinstance(e.get("name"), str)}
+        e = json.loads(json.dumps(ev))
+        e.update(discord=False, results=False, ping=False, on=True)
+        notes = []
+        tracks = read_tracks()
+        if any(s["do"] == "race" for s in e.get("steps") or []):
+            here = [t for t in tracks if t["map"] in (e["map"], "")]
+            if here:                    # "*" = the first race track on the event's map
+                for s in e["steps"]:
+                    if s["do"] == "race" and s.get("track") == "*":
+                        s["track"] = here[0]["name"]
+            else:                       # no track there yet: the races still count through the event's game
+                e["steps"] = [s for s in e["steps"] if s["do"] != "race"]
+                if not e["steps"]:
+                    e.pop("steps")
+                notes.append(_style_info("info.no_track", "event", "no_track", {"map": e["map"]}))
+        other = style_overlap(e, events_cfg(inst))
+        if other is not None:
+            e["on"] = False             # added switched off: two events can't run at once
+            notes.append(_style_info("info.overlap", "event", "overlap", {"name": other}))
+        cleaned, err = clean_event(e, set(BUILTIN_MAPS) | set(enabled_mod_maps()), {m["name"] for m in list_mods()}, tracks)
+        if err or cleaned is None:
+            cleaned = None
+        else:
+            cleaned.pop("id", None)     # random on every call: apply gives it a new one
+        why = "role" if not may_events else "exists" if e["name"].casefold() in names \
+            else "full" if len(stored) >= STYLE_EVENTS_MAX else "bad_event" if cleaned is None else ""
+        shown = cleaned or e
+        info = {k: shown.get(k) for k in ("name", "days", "at", "minutes", "map", "game", "announce", "text", "on")}
+        info.update(steps=shown.get("steps") or [], overlap=other or "", restart=shown.get("map") != current_map())
+        ev_line = _style_line("event.add", "event", "add", "event", sorted(names), cleaned if not why else None,
+                              can=not why, why=why or ("overlap" if other is not None else ""), info=info)
+        add(ev_line)
+        if not why:
+            lines.extend(notes)
+    if tm and ev:
+        text = style_timed_text(style)
+        timed = timed_msgs(inst)
+        why = ev_line["why"] if not ev_line["can"] else \
+            "exists" if any(x.get("text") == text for x in timed) else "full" if len(timed) >= STYLE_TIMED_MAX else ""
+        add(_style_line("timed.add", "event", "add", "timed", len(timed),
+                        {"at": tm["at"], "days": list(tm["days"]), "text": text, "discord": False,
+                         "on": bool(ev_line["can"] and ev_line["to"]["on"])} if not why else None,
+                        can=not why, why=why, info={"text": text, "days": list(tm["days"]), "at": tm["at"]}))
+    return lines
+
+
+def style_token(lines):
+    """What the owner saw, in 16 characters: apply refuses when the plan of the moment gives another one."""
+    return hashlib.sha256(json.dumps([[l["id"], l["from"], l["to"], l["can"], l["tick"]] for l in lines],
+                                     sort_keys=True).encode()).hexdigest()[:16]
+
+
+def style_select(lines, ids):
+    """The lines to apply: those in ids that can run (info lines never), minus those whose need is not met."""
+    want = set(ids)
+    sel = [l for l in lines if l["id"] in want and l["can"] and l["kind"] != "info"]
+    have = {l["id"] for l in sel}
+    out = []
+    for l in sel:
+        if l["id"] == "classes.on" and l["info"].get("needs_laps") and "laps.on" not in have:
+            continue                    # class boards need lap times
+        if l["id"] == "timed.add" and "event.add" not in have:
+            continue                    # it would advertise an event that isn't there
+        if l["id"] == "msg.announce" and not l["info"].get("have") and "msg.add" not in have:
+            continue                    # nothing to announce
+        out.append(l)
+    return out
+
+
+def style_apply(style, sel, inst, who):
+    """Write the selected lines (style_select) on inst (= I()). Each area is read again right before its write; the
+    undo record holds what was there just before. On an error part-way it stops and still saves the record of what
+    was written. -> (changes made, the meta["style"] record, the OSError or None)."""
+    by = {l["id"]: l for l in sel}
+    undo = {"set": [], "added": {"tags": [], "messages": [], "events": [], "timed": []}, "champ": None}
+    n = [0]
+
+    def area(lids, fn):
+        todo = [by[i] for i in lids if i in by]
+        if todo:
+            got = []            # [(undo "set" entries, count)] kept only once the file is written
+            fn(todo, got)
+            for sets, k in got:
+                undo["set"].extend(sets)
+                n[0] += k
+
+    def games(todo, got):
+        with GAMES_LOCK:
+            cfg = read_games_cfg()
+            sets, k, champ = [], 0, None
+            for l in todo:
+                if l["id"] == "champ.on":
+                    if cfg["champ"] or cfg["champ_started"]:
+                        continue        # on or paused since the preview: never touched
+                    was = json.loads(json.dumps({x: cfg[x] for x in STYLE_CHAMP_KEYS}))
+                    cfg["champ"] = True
+                    champ_switched_on(cfg)      # a league every race counts for
+                    # the id now (not later from the monitor), so undo knows this league; accounts only (guests get
+                    # nothing from a new feature); always the style's name (champ_name may hold an old one)
+                    cfg.update(champ_id=new_champ_id(), champ_guests=False)
+                    if l["to"]["champ_name"]:
+                        cfg["champ_name"] = l["to"]["champ_name"]
+                    champ = {"id": cfg["champ_id"], "was": was}
+                elif cfg[l["key"]] != l["to"]:
+                    sets.append({"f": "games", "k": l["key"], "was": cfg[l["key"]], "now": l["to"]})
+                    cfg[l["key"]] = l["to"]
+                else:
+                    continue
+                k += 1
+            if not k:
+                return
+            if not cfg["champ"]:
+                cfg["champ_finish"] = 0     # as on the Games page: an old "End it" must not end the next one
+            write_games_cfg(cfg)
+            if champ:
+                undo["champ"] = champ
+            got.append((sets, k))
+
+    def flag(f, lock, read, write):
+        def fn(todo, got):
+            if lock:
+                with lock:
+                    return fn2(got)
+            return fn2(got)
+
+        def fn2(got):
+            cfg = read()
+            if not cfg["on"]:
+                write(dict(cfg, on=True))
+                got.append(([{"f": f, "k": "on", "was": False, "now": True}], 1))
+        return fn
+
+    def veh(todo, got):
+        d = read_veh()
+        new = VEH_PRESETS[todo[0]["key"]][2]
+        sets = [{"f": "veh", "k": k, "was": d[k], "now": new[k]} for k in STYLE_VEH_KEYS if d[k] != new[k]]
+        if sets:
+            d.update(new)
+            write_veh(d)
+            got.append((sets, 1))
+
+    def extras(todo, got):
+        ex = read_extras()
+        sets, k, tags = [], 0, []
+        for l in todo:
+            if l["id"] == "extras.tags":
+                kept = clean_tags(ex["tags"] + l["to"])
+                tags = [t for t in l["to"] if t not in ex["tags"] and t in kept]
+                if tags:
+                    ex["tags"] = kept
+                    k += 1
+            elif ex[l["key"]] != l["to"]:
+                sets.append({"f": "extras", "k": l["key"], "was": ex[l["key"]], "now": l["to"]})
+                ex[l["key"]] = l["to"]
+                k += 1
+        if k:
+            write_extras(ex)
+            undo["added"]["tags"] = tags
+            got.append((sets, k))
+
+    def moderation(todo, got):
+        d = read_mod()
+        if not d["spam"]:
+            d["spam"] = True
+            write_mod(d)
+            got.append(([{"f": "mod", "k": "spam", "was": False, "now": True}], 1))
+
+    def messages(todo, got):
+        d = read_messages()
+        sets, k, added = [], 0, []
+        for l in todo:
+            if l["id"] == "msg.welcome":
+                for key in ("welcome", "welcome_text"):
+                    if d[key] != l["to"][key]:
+                        sets.append({"f": "msg", "k": key, "was": d[key], "now": l["to"][key]})
+                        d[key] = json.loads(json.dumps(l["to"][key]))
+                k += 1
+            elif l["id"] == "msg.add":
+                added = [m for m in l["to"] if m not in d["messages"]][:max(0, STYLE_MSGS_MAX - len(d["messages"]))]
+                if added:
+                    d["messages"] = d["messages"] + added
+                    k += 1
+        if "msg.announce" in by and not d["announce"] and d["messages"]:
+            sets.append({"f": "msg", "k": "announce", "was": False, "now": True})
+            d["announce"] = True
+            k += 1
+        if k:
+            write_messages(d)
+            undo["added"]["messages"] = added
+            got.append((sets, k))
+
+    err = None
+    try:
+        area([l["id"] for l in sel if l["group"] == "games"], games)
+        area(["laps.on"], flag("laps", None, read_laps_cfg, write_laps_cfg))       # (lap times have no lock)
+        area(["classes.on"], flag("classes", _CLASS_LOCK, read_classes_cfg, write_classes_cfg))
+        area(["money.on"], flag("money", _MONEY_LOCK, read_money_cfg, write_money_cfg))
+        area(["chal.on"], flag("chal", _CHAL_LOCK, read_chal_cfg, write_chal_cfg))
+        area(["veh.preset"], veh)
+        area(["extras." + k for k in STYLE_BOOL_EXTRAS + STYLE_SET_EXTRAS] + ["extras.tags"], extras)
+        area(["mod.spam"], moderation)
+        area(["msg.welcome", "msg.add", "msg.announce"], messages)
+    except OSError as e:
+        err = e
+    meta = {}
+    if err is None and "event.add" in by:
+        events = events_cfg(inst, True)      # every stored event, also one the clock leaves out
+        e = by["event.add"]["to"]
+        if len(events) < STYLE_EVENTS_MAX and e["name"].casefold() not in \
+                {x["name"].casefold() for x in events if isinstance(x.get("name"), str)}:
+            used = {str(x.get("id")) for x in events}
+            eid = uuid.uuid4().hex[:8]
+            while eid in used:
+                eid = uuid.uuid4().hex[:8]
+            e = dict(json.loads(json.dumps(e)), id=eid)     # never from the style id: sign-ups are kept by event id
+            meta["events"] = events + [e]
+            undo["added"]["events"] = [{"id": eid, "sig": style_event_sig(e)}]
+            n[0] += 1
+            if "timed.add" in by:
+                timed = timed_msgs(inst)
+                t = by["timed.add"]["to"]
+                if len(timed) < STYLE_TIMED_MAX and not any(x.get("text") == t["text"] for x in timed):
+                    meta["timed_msgs"] = timed + [dict(t, days=list(t["days"]))]
+                    undo["added"]["timed"] = [{"at": t["at"], "days": list(t["days"]), "text": t["text"]}]
+                    n[0] += 1
+    rec = {"v": 1, "id": style["id"], "name": style["name"], "t": now(), "who": str(who or "owner")[:60], "undo": undo}
+    try:
+        set_server_meta(inst.id, style=rec, **meta)
+    except OSError as e:
+        err = err or e
+    if meta.get("events") and signup_cfg(inst)["on"]:
+        try:
+            write_signup_txt(inst)          # the new event opens for sign-ups
+        except OSError as e:
+            sys.stderr.write("signup.txt %s: %s\n" % (inst.id, short_err(e)))
+    return n[0], rec, err
+
+
+def style_last(inst):
+    """The last apply on this server, from meta["style"], for GET /api/styles (None when there was none)."""
+    rec = inst.meta.get("style")
+    if not isinstance(rec, dict) or not isinstance(rec.get("name"), str) or type(rec.get("t")) is not int:
+        return None
+    return {"id": str(rec.get("id") or "")[:40], "name": rec["name"][:40], "t": rec["t"],
+            "who": str(rec.get("who") or "")[:60],
+            "undo_until": rec["t"] + STYLE_UNDO_SECS if style_undo_open(inst) else None}
+
+
+def style_undo_open(inst):
+    """meta["style"] while its undo still works (24 hours), else None."""
+    rec = inst.meta.get("style")
+    if isinstance(rec, dict) and isinstance(rec.get("undo"), dict) and type(rec.get("t")) is int \
+            and rec["t"] + STYLE_UNDO_SECS > now():
+        return rec
+    return None
+
+
+STYLE_UNDO_FILES = ("games", "laps", "classes", "money", "chal", "veh", "extras", "mod", "msg")
+
+
+def _style_set_line(s):
+    """The preview line an undo "set" entry came from (for the "kept" list)."""
+    f, k = s["f"], s["k"]
+    if f in ("games", "extras"):
+        return f + "." + k
+    if f == "msg":
+        return "msg.announce" if k == "announce" else "msg.welcome"
+    return {"laps": "laps.on", "classes": "classes.on", "money": "money.on", "chal": "chal.on", "veh": "veh.preset",
+            "mod": "mod.spam"}[f]
+
+
+def style_event_sig(e):
+    """The fingerprint of an event as stored: undo removes an added event only while it is unchanged."""
+    return hashlib.sha256(json.dumps(e, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def style_undo(inst, rec, may_events=True):
+    """Undo the apply that rec (= meta["style"], its undo still open) recorded, on inst (= I()). A setting goes back
+    only while it still holds what the style gave it, and an added thing goes only while it is still there as added;
+    everything changed since stays ("kept"). Files are written in the order of the apply, then the server meta once,
+    which also drops the undo record. On an OSError part-way it stops and the record stays: undoing again goes on,
+    and what is back already counts as nothing to do. may_events: the account may change Events; without it the
+    style's event and timed message stay (as at apply, where they need "Maps & events").
+    -> (settings put back, things removed, kept [{"id": line id, "why"}], the OSError or None)."""
+    u = rec["undo"]
+    sets = [s for s in u.get("set") or [] if isinstance(s, dict) and s.get("f") in STYLE_UNDO_FILES
+            and isinstance(s.get("k"), str) and "was" in s and "now" in s]
+    added = u.get("added") if isinstance(u.get("added"), dict) else {}
+    strs = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    back, gone, kept = [0], [0], []
+
+    def keep(lid, why):
+        if {"id": lid, "why": why} not in kept:
+            kept.append({"id": lid, "why": why})
+
+    def put(cfg, f):
+        """The recorded settings of area f back into cfg, where they still hold the style's value. -> changed."""
+        changed = False
+        for s in sets:
+            if s["f"] != f or s["k"] not in cfg or cfg[s["k"]] == s["was"]:
+                continue                # back already (an undo that stopped part-way, or the owner did it)
+            if cfg[s["k"]] == s["now"]:
+                cfg[s["k"]] = json.loads(json.dumps(s["was"]))
+                back[0] += 1
+                changed = True
+            else:
+                keep(_style_set_line(s), "changed")
+        return changed
+
+    def games():
+        with GAMES_LOCK:
+            cfg = read_games_cfg()
+            changed = put(cfg, "games")
+            ch = u.get("champ")
+            was = ch.get("was") if isinstance(ch, dict) else None
+            if isinstance(was, dict) and all(k in was for k in STYLE_CHAMP_KEYS) and ch.get("id") \
+                    and cfg["champ_id"] == ch["id"]:
+                f = champ_open(cfg)
+                # a standings file that can't be read is not "nothing played": keep the league then
+                if f["rounds"] == 0 and not f["rows"] and not f.get("damaged"):
+                    # every champ_* key as it was: switched off with no start and no id, so nothing is left paused
+                    cfg.update(json.loads(json.dumps({k: was[k] for k in STYLE_CHAMP_KEYS})))
+                    back[0] += 1
+                    changed = True
+                else:
+                    keep("champ.on", "champ_rounds")        # a round was played: the league is the players' now
+            # (ended or replaced since: another id, nothing to do)
+            if changed:
+                write_games_cfg(cfg)
+
+    def flag(f, lock, read, write):
+        def fn():
+            if lock:
+                with lock:
+                    return fn2()
+            return fn2()
+
+        def fn2():
+            cfg = read()
+            if put(cfg, f):
+                write(cfg)
+        return fn
+
+    def veh():
+        d = read_veh()
+        if put(d, "veh"):
+            write_veh(d)
+
+    def extras():
+        ex = read_extras()
+        changed = put(ex, "extras")
+        tags = strs(added.get("tags"))
+        left = [t for t in ex["tags"] if t not in tags]
+        if len(left) != len(ex["tags"]):
+            gone[0] += len(ex["tags"]) - len(left)
+            ex["tags"] = left
+            changed = True
+        if changed:
+            write_extras(ex)
+
+    def moderation():
+        d = read_mod()
+        if put(d, "mod"):
+            write_mod(d)
+
+    def messages():
+        d = read_messages()
+        changed = put(d, "msg")         # announcements go off again only if the style turned them on
+        msgs = strs(added.get("messages"))
+        left = [m for m in d["messages"] if m not in msgs]
+        if len(left) != len(d["messages"]):
+            gone[0] += len(d["messages"]) - len(left)
+            d["messages"] = left
+            changed = True
+        if changed:
+            write_messages(d)
+
+    try:
+        games()
+        flag("laps", None, read_laps_cfg, write_laps_cfg)()
+        flag("classes", _CLASS_LOCK, read_classes_cfg, write_classes_cfg)()
+        flag("money", _MONEY_LOCK, read_money_cfg, write_money_cfg)()
+        flag("chal", _CHAL_LOCK, read_chal_cfg, write_chal_cfg)()
+        veh()
+        extras()
+        moderation()
+        messages()
+    except OSError as e:
+        return back[0], gone[0], kept, e
+    meta = {}
+    # the weekly event: only while it is unchanged, not running and nobody signed up for it
+    events = events_cfg(inst, True)
+    act = inst.meta.get("event_active")
+    running = act.get("id") if isinstance(act, dict) else None
+    drop = set()
+    for a in added.get("events") or []:
+        if not isinstance(a, dict) or not isinstance(a.get("id"), str):
+            continue
+        e = next((x for x in events if x.get("id") == a["id"]), None)
+        if e is None:
+            continue                    # deleted since: nothing to do
+        if not may_events:
+            keep("event.add", "role")
+            continue
+        if style_event_sig(e) != a.get("sig"):
+            keep("event.add", "edited")
+            continue
+        if running is not None and running == e["id"]:
+            keep("event.add", "running")
+            continue
+        try:
+            n = event_signup_count(inst, e, event_next_start(e, now()))
+        except (TypeError, ValueError, KeyError, AttributeError, OverflowError):
+            n = 0
+        if n:
+            keep("event.add", "signups")
+            continue
+        drop.add(e["id"])
+    if drop:
+        left = [x for x in events if x.get("id") not in drop]
+        meta["events"] = left or None
+        gone[0] += len(events) - len(left)
+    # the timed message: an exact match only
+    raw = inst.meta.get("timed_msgs")
+    timed = list(raw) if isinstance(raw, list) else []
+    n0 = len(timed)
+    for a in added.get("timed") or []:
+        if not isinstance(a, dict):
+            continue
+        if not may_events:
+            if any(isinstance(x, dict) and x.get("text") == a.get("text") for x in timed):
+                keep("timed.add", "role")
+            continue
+        same = lambda x: isinstance(x, dict) and x.get("text") == a.get("text")
+        hit = next((i for i, x in enumerate(timed) if same(x) and x.get("at") == a.get("at")
+                    and x.get("days") == a.get("days")), None)
+        if hit is not None:
+            del timed[hit]
+        elif any(same(x) for x in timed):
+            keep("timed.add", "edited")
+    if len(timed) != n0:
+        meta["timed_msgs"] = timed or None
+        gone[0] += n0 - len(timed)
+    try:
+        # the "Applied ... on ..." line stays; the undo is used up
+        set_server_meta(inst.id, style={k: v for k, v in rec.items() if k != "undo"}, **meta)
+    except OSError as e:
+        return back[0], gone[0], kept, e
+    if drop and signup_cfg(inst)["on"]:
+        try:
+            write_signup_txt(inst)          # the removed event is no longer open for sign-ups
+        except OSError as e:
+            sys.stderr.write("signup.txt %s: %s\n" % (inst.id, short_err(e)))
+    return back[0], gone[0], kept, None
+
+
 # ----------------------------------------------------------------------------- config history + comparison
 HIST_DIR = os.path.join(DATA_DIR, "config-history")
 HIST_KEEP = 40
@@ -16505,6 +17349,11 @@ _PG_EXACT = {
     "/api/events/signups": "players", "/api/events/signups/remove": "players",
     "/api/reserved": "players",
 }
+# server styles (1.23.0): admins, or a custom role with "Server config"; the list and the preview show settings and
+# the moderation state, so they are not for moderators and viewers either
+ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
+_PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
+                  "/api/styles/undo": "config"})
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -16998,6 +17847,8 @@ ACTION_LABELS = {
 ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
+ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
+ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -22413,6 +23264,124 @@ class Handler(BaseHTTPRequestHandler):
             app.write_config_text(text)
             note += " " + app.applied_note()
         self.send(200, {"ok": True, "note": note, "search": tp.get("search") or ""})
+
+    # ---------- server styles (1.23.0): dashboard/styles.json, a preview of every change, then apply
+    def _styles_may_events(self):
+        """May this account change Events (the style's weekly event and its timed message)? As _packs_can_add."""
+        s = self.sess
+        u = s.get("user", "owner")
+        if u == "owner" or s.get("role") == "owner":
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES["admin"]
+        return team_allows(find_user(u) or {}, I().id, "POST", "/api/events")[0]
+
+    def _styles_packs(self, style, full):
+        """The packs a style suggests, looked up by id now (the lists can change from the website). Nothing is
+        downloaded or started here. full (the preview): also how many of each this server has, and missing ones."""
+        data = load_modpacks()
+        if data["error"]:
+            return [], data["error"]
+        states, out = None, []
+        for pid in style["packs"]:
+            p = next((x for x in data["packs"] if x["id"] == pid), None)
+            if not p:
+                if full:
+                    out.append({"id": pid, "name": "", "kind": "", "count": 0, "have": 0, "mb": 0, "mb_all": False,
+                                "missing": True})
+                continue
+            mb, mb_all = modpack_size(p["mods"])
+            d = {"id": p["id"], "name": p["name"], "kind": p.get("kind", "cars"), "count": len(p["mods"]),
+                 "mb": mb, "mb_all": mb_all}
+            if full:
+                states = repo_mod_states() if states is None else states
+                d.update(have=len([m for m in p["mods"] if m["id"] in states]), missing=False)
+            out.append(d)
+        return out, ""
+
+    def get_styles(self, q):
+        data = load_styles()
+        out = []
+        for s in data["styles"]:
+            ev = s.get("event")
+            out.append({"id": s["id"], "name": s["name"], "about": s["about"], "games_on": list(s["games"]["on"]),
+                        "event": {k: ev[k] for k in ("name", "days", "at", "minutes", "map")} if ev else None,
+                        "packs": self._styles_packs(s, False)[0]})
+        self.send(200, {"styles": out, "error": data["error"], "last": style_last(I()), "tz": event_tz()})
+
+    def _styles_preview_body(self, style, lines):
+        packs, perr = self._styles_packs(style, True)
+        free = modb_free() if packs else None
+        rec = style_undo_open(I())
+        return {"id": style["id"], "name": style["name"], "plan": style_token(lines), "lines": lines,
+                "packs": packs, "packs_error": perr, "free": max(0, free - UPLOAD_SPARE) if free is not None else None,
+                "can_add_packs": self._packs_can_add(), "chat_lang": str(I().meta.get("chat_lang") or ""),
+                "tz": event_tz(), "replaces_undo": {"name": str(rec.get("name") or "")[:40]} if rec else None}
+
+    def get_styles_preview(self, q):
+        st = style_by_id(q.get("id"))
+        if not st:
+            return self.fail(404, "There's no server style called that. Reload the page.")
+        self.send(200, self._styles_preview_body(st, style_plan(st, I(), self._styles_may_events())))
+
+    def post_styles_apply(self, q):
+        b = self.body_json()
+        st = style_by_id(b.get("id"))
+        # the activity log reads self._json after the handler: only the style's own name from the file goes in there
+        self._json = {"name": st["name"] if st else ""}
+        if not st:
+            return self.fail(404, "There's no server style called that. Reload the page.")
+        ids = b.get("ids")
+        if not isinstance(ids, list) or len(ids) > STYLE_IDS_MAX or any(not isinstance(x, str) for x in ids):
+            return self.fail(400, "Bad request")
+        if not STYLE_LOCK.acquire(blocking=False):
+            return self.fail(409, "A style is being applied right now. Try again in a moment.")
+        try:
+            lines = style_plan(st, I(), self._styles_may_events())
+            if b.get("plan") != style_token(lines) or not set(ids) <= {l["id"] for l in lines}:
+                return self.fail(409, "Something changed since the preview. Look at the preview again.")
+            sel = style_select(lines, ids)
+            if not sel:
+                return self.fail(400, "Tick at least one change.")
+            n, rec, err = style_apply(st, sel, I(), getattr(_TL, "user", "owner"))
+        finally:
+            STYLE_LOCK.release()
+        packs = self._styles_packs(st, True)[0]
+        if err is not None:
+            return self.fail(500, "Couldn't save everything: %s. Undo puts back what did change." % short_err(err), packs=packs)
+        note = ("Applied %s: 1 change. It works within 10 seconds, no restart." % st["name"]) if n == 1 else \
+            ("Applied %s: %d changes. It works within 10 seconds, no restart." % (st["name"], n))
+        self.send(200, {"ok": True, "note": note, "packs": packs})
+
+    def post_styles_undo(self, q):
+        """Undo the newest apply on this server, for 24 hours. Body: {"t": the apply's t from GET /api/styles}."""
+        b = self.body_json()
+        rec = I().meta.get("style")
+        # the activity log reads self._json after the handler: only the style's name from the apply record
+        self._json = {"name": rec["name"][:40] if isinstance(rec, dict) and isinstance(rec.get("name"), str) else ""}
+        if not STYLE_LOCK.acquire(blocking=False):
+            return self.fail(409, "A style is being applied right now. Try again in a moment.")
+        try:
+            rec = I().meta.get("style")         # again, now that nothing else applies or undoes
+            if not isinstance(rec, dict) or not isinstance(rec.get("undo"), dict) or type(rec.get("t")) is not int \
+                    or not isinstance(rec.get("name"), str):
+                return self.fail(400, "There's nothing to undo.")
+            if not style_undo_open(I()):
+                try:
+                    set_server_meta(I().id, style={k: v for k, v in rec.items() if k != "undo"})    # run out: gone
+                except OSError:
+                    pass
+                return self.fail(400, "The undo for this style has run out (it lasts 24 hours).")
+            t = b.get("t")
+            if type(t) is not int or t != rec["t"]:
+                return self.fail(409, "That isn't the newest style any more. Reload the page.")
+            back, gone, kept, err = style_undo(I(), rec, self._styles_may_events())
+        finally:
+            STYLE_LOCK.release()
+        if err is not None:
+            return self.fail(500, "Couldn't undo everything: %s. Try Undo again." % short_err(err))
+        note = "Undid %s: put back %d settings and removed %d added things." % (rec["name"][:40], back, gone)
+        if kept:
+            note += " Kept %d things that were changed after the style." % len(kept)
+        self.send(200, {"ok": True, "note": note, "kept": kept})
 
     # ---------- presets
     def get_preset(self, q):

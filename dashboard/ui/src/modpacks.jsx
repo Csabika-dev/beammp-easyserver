@@ -88,6 +88,10 @@ function Car({ m, ticked, onTick, locked, map }) {
 }
 
 /* ---------------- the card: Ready-made mod packs */
+// Another page (Server styles) can ask for a pack to be open when the Mods page shows next: read once on mount,
+// then cleared. Only the pack opens; nothing in it is ticked.
+let PACK_LATER = null;
+export function openPackLater(id) { PACK_LATER = typeof id === "string" && id ? id : null; }
 export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   const [d, setD] = useState(null), [err, setErr] = useState("");
   const [open, setOpen] = useState(null), [pk, setPk] = useState(null), [pkErr, setPkErr] = useState("");
@@ -98,6 +102,15 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
     catch (e) { if (e.message !== "Please log in") setErr(e.message); }
   };
   useEffect(() => { load(); }, [tick]);
+  const jump = useRef(null);
+  useEffect(() => { const id = PACK_LATER; PACK_LATER = null; if (id) { jump.current = id; setKind("all"); setOpen(id); } }, []);
+  useEffect(() => {
+    if (!jump.current || !d) return;
+    const el = document.getElementById("mp-pack-" + jump.current);
+    jump.current = null;
+    const row = el && el.parentElement && el.parentElement.querySelector(".mp-row");
+    if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });      // its name in view, below the page's top bar
+  }, [d, open]);
   useEffect(() => { if (!busyHere) setNote(""); }, [busyHere]);      // the "Downloading n mods…" note is over
   useEffect(() => {
     if (!open) { setPk(null); return; }

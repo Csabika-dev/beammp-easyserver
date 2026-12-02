@@ -11,6 +11,7 @@ export const PLACES = [
   ["config", "Scheduled restarts", "restart schedule daily"],
   ["config", "Vehicle rules", "block props trailers cars spawn spam heavy"],
   ["config", "In-game tools (/tp, /repair)", "teleport repair tools"],
+  ["config", "Server styles", "style drift night race league cruise roleplay derby one click setup weekly event"],
   ["config", "Presets", "preset racing drift roleplay"],
   ["config", "Config history", "undo older version restore"],
   ["config", "Map rotation", "rotation change map automatically"],

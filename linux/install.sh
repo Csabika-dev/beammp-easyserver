@@ -1393,8 +1393,9 @@ EOF
 }
 
 # the dashboard's own program files (selfupdate.py is the updater)
-# (modpacks.json: the ready-made mod packs of the Mods page - lists of beamng.com mod ids, no mod files)
-ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py modpacks.json)
+# (modpacks.json: the ready-made mod packs of the Mods page - lists of beamng.com mod ids, no mod files;
+#  styles.json: the server styles of the Config page - settings, chat lines and pack ids, no mod files)
+ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py modpacks.json styles.json)
 install_es_files() { # the dashboard, the root helper, the updater and the statistics plugin
   local es="$ES_DIR" f
   mkdir -p "$es/dashboard/lang"
