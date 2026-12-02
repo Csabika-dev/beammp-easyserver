@@ -87,6 +87,19 @@ class Decisions(unittest.TestCase):
         self.assertEqual(G.norm_ip("::ffff:45.33.32.156"), SCAN)
         self.assertIsNone(G.norm_ip("nope"))
 
+    def test_an_address_with_a_zone_is_no_address(self):
+        # 1.23: after the "%" any text is taken, line breaks too - it would go into the firewall's list as written
+        for bad in ("fe80::1%eth0", "fe80::1%x\n203.0.113.9", "2001:db8::1%1\r\nports=1-65535", "::1%"):
+            self.assertIsNone(G.norm_ip(bad), ascii(bad))
+        self.assertEqual(G.norm_ip("2001:db8::1"), "2001:db8::1")
+
+    def test_a_saved_list_keeps_plain_addresses_only(self):
+        # one odd entry in guard.json would make the firewall helper refuse the whole list
+        one = {"until": 9e9, "times": 1, "at": 1.0, "why": "x"}
+        g = G.Guard({"blocked": {SCAN: dict(one), "fe80::1%x\n203.0.113.9": dict(one), "::ffff:1.2.3.4": dict(one),
+                                 "not an address": dict(one), "198.51.100.7": "odd", "2001:db8::1": dict(one)}})
+        self.assertEqual(g.block_list(), sorted([SCAN, "2001:db8::1"]))
+
     def test_proc_table(self):
         text = ("  sl  local_address rem_address   st\n"
                 "   0: 00000000:787E 00000000:0000 0A\n"                       # listening on 30846: ignored

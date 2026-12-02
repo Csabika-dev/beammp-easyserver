@@ -358,8 +358,8 @@ class InstallerMode(unittest.TestCase):
     def test_mod_check_has_a_time_limit(self):
         hits = [l for l in SH.splitlines() if "modscan.py" in l and "--sweep" in l]
         self.assertEqual(len(hits), 2)
-        self.assertIn('"${AS_DASH[@]}" timeout -k 10 3600 python3 "$ES/dashboard/modscan.py" --sweep', hits[0])
-        self.assertIn("--init-groups -- timeout -k 10 3600 \\\n    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep", SH)
+        self.assertIn('"${AS_DASH[@]}" timeout -k 10 3600 python3 -I "$ES/dashboard/modscan.py" --sweep', hits[0])
+        self.assertIn("--init-groups -- timeout -k 10 3600 \\\n    python3 -I /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep", SH)
 
 
 class MacInstaller(unittest.TestCase):

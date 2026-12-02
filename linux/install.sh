@@ -493,7 +493,7 @@ case "${1:-}" in
     # safety check of all mods before players can download them
     v=$(SEC VT_API_KEY); [[ -n "$v" ]] && export VT_API_KEY="$v"
     # (with a time limit: a mod made to keep the check busy for ever must not keep the server off for ever)
-    "${AS_DASH[@]}" timeout -k 10 3600 python3 "$ES/dashboard/modscan.py" --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" \
+    "${AS_DASH[@]}" timeout -k 10 3600 python3 -I "$ES/dashboard/modscan.py" --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" \
       || { [[ $? -ne 124 ]] || echo "The mod check took more than an hour and was stopped." >&2; }
     unset VT_API_KEY
     # The BeamMP server rewrites its config file (including the AuthKey) when
@@ -544,7 +544,8 @@ case "${1:-}" in
     chown root:root /run/beammp-easyserver-ctl-out; chmod 755 /run/beammp-easyserver-ctl-out
     cd "$DIR"
     umask 0002
-    exec "${AS_DASH[@]}" python3 "$ES/dashboard/dashboard.py" ;;
+    # -I: no code from the folder it runs in or from PYTHON* settings (dashboard.py adds its own folder itself)
+    exec "${AS_DASH[@]}" python3 -I "$ES/dashboard/dashboard.py" ;;
   *) echo "usage: launch.sh server|dashboard" >&2; exit 1 ;;
 esac
 LAUNCH_EOF
@@ -765,6 +766,10 @@ set -euo pipefail
 DIR="/opt/beammp-server"; SVC="beammp-server"
 RELEASE_BASE="https://github.com/BeamMP/BeamMP-Server/releases/latest/download"
 need_root() { [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"; }
+# Programs come from these folders only, and every Python here runs with -I: never code from the
+# folder the command is typed in (a "zipfile.py" next to a mod), from PYTHON* settings or from the
+# per-user folder.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # files in $DIR belong to the game server: root never writes them directly
 AS_SERVER=(setpriv --reuid=beammp --regid=beammp --init-groups --)
 AS_DASH=(setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups --)
@@ -815,13 +820,14 @@ case "${1:-help}" in
              echo "Checking $(basename "$f") for viruses..."
              vt=$(/usr/local/lib/beammp-easyserver/secrets.sh get VT_API_KEY 2>/dev/null || true)
              if ! VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" PYTHONNOUSERSITE=1 setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
-                  python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py "$tmp"; then
+                  python3 -I /usr/local/lib/beammp-easyserver/dashboard/modscan.py "$tmp"; then
                rm -f "$tmp"; echo "NOT added: $(basename "$f") failed the safety check."; continue
              fi
              unset vt
              "${AS_DASH[@]}" mv -f "$tmp" "$DIR/Resources/Client/$(basename "$f")"
              echo "Added: $(basename "$f")"
-             maps=$(python3 - "$f" <<'PYEOF' 2>/dev/null || true
+             fa=$(readlink -f -- "$f")
+             maps=$(cd / || exit 0; python3 -I - "$fa" <<'PYEOF' 2>/dev/null || true
 import re,sys,zipfile
 print(" ".join(sorted({m.group(1) for n in zipfile.ZipFile(sys.argv[1]).namelist() for m in [re.match(r"^levels/([^/]+)/info\.json$",n,re.I)] if m})))
 PYEOF
@@ -1029,7 +1035,7 @@ PACK_PY
            /usr/local/lib/beammp-easyserver/secrets.sh unset TOTP_SECRET
            f="$DIR/.easyserver/dashboard.json"
            if [[ -f "$f" ]]; then
-             "${AS_DASH[@]}" python3 - "$f" <<'PYEOF'
+             ( cd / && "${AS_DASH[@]}" python3 -I - "$f" ) <<'PYEOF'
 import json, sys
 p = sys.argv[1]
 d = json.load(open(p))
@@ -1045,7 +1051,7 @@ PYEOF
            targets=("$@"); [[ ${#targets[@]} -gt 0 ]] || targets=("$DIR"/Resources/Client/*.zip)
            [[ -e "${targets[0]}" ]] || { echo "No mods to check."; exit 0; }
            VT_API_KEY="$vt" MODSCAN_CACHE="$DIR/.easyserver/scancache.json" HOME="$DIR" PYTHONNOUSERSITE=1 setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
-             python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py "${targets[@]}" || true
+             python3 -I /usr/local/lib/beammp-easyserver/dashboard/modscan.py "${targets[@]}" || true
            echo; echo "Blocked mods are kept in $DIR/Resources/Quarantine";;
   ip)      echo "LAN address:    $(hostname -I | awk '{print $1}')"
            echo "Public address: $(curl -fsS --max-time 5 https://api.ipify.org || echo unknown)";;
@@ -1057,7 +1063,7 @@ PYEOF
              systemctl disable --now "beammp-server@$id" "beammp-mods-apply@$id.path" 2>/dev/null || true
            done
            rm -rf /etc/beammp-easyserver/limits /etc/systemd/system.control/beammp-server*.service.d
-           python3 /usr/local/lib/beammp-easyserver/control.py --shape >/dev/null 2>&1 || true   # removes the upload limits
+           ( cd / && python3 -I /usr/local/lib/beammp-easyserver/control.py --shape >/dev/null 2>&1 ) || true   # removes the upload limits
            nft delete table inet beammp_easyserver 2>/dev/null || true                           # flood protection rules
            nft delete table inet beammp_easyserver_guard 2>/dev/null || true                     # BeamMP-only guard rules
            nft delete table inet beammp_easyserver_tunnel 2>/dev/null || true                    # what the tunnel program may reach
@@ -1175,7 +1181,7 @@ install_mods() {
   if [[ "${EASY_HOST:-}" == mac ]]; then
     PORTS_CHOICE="${EASY_MAC_PORTS:-manual}"
     SNIP_RC=0
-    "${AS_DASH_USER[@]}" python3 - "$DATA_DIR" "$PORTS_CHOICE" "${EASY_HOST_LAN_IP:-}" <<'PY' || SNIP_RC=$?
+    ( cd / && "${AS_DASH_USER[@]}" python3 -I - "$DATA_DIR" "$PORTS_CHOICE" "${EASY_HOST_LAN_IP:-}" ) <<'PY' || SNIP_RC=$?
 import json, os, sys, time
 d, ports, ip = sys.argv[1], sys.argv[2], sys.argv[3]
 def merge(name, upd):
@@ -1214,7 +1220,7 @@ PY
     local pick; pick=$(ask "Choose 1, 2 or 3" "$cur")
     case "$pick" in 2) PORTS_CHOICE=manual;; 3) PORTS_CHOICE=later;; *) PORTS_CHOICE=auto;; esac
     SNIP_RC=0
-    "${AS_DASH_USER[@]}" python3 - "$dj" "$PORTS_CHOICE" <<'PY' || SNIP_RC=$?
+    ( cd / && "${AS_DASH_USER[@]}" python3 -I - "$dj" "$PORTS_CHOICE" ) <<'PY' || SNIP_RC=$?
 import json, os, sys
 path, choice = sys.argv[1], sys.argv[2]
 try:
@@ -1241,7 +1247,7 @@ PY
   local oldpw; oldpw=$(sed -n 's/^password *= *//p' "$conf")
   if [[ -n "$oldpw" ]]; then secret_set MODS_PASSWORD "$oldpw"; sed -i '/^password *=/d' "$conf"; fi
   if ! "$ES_DIR/secrets.sh" has MODS_PASSWORD; then
-    secret_set MODS_PASSWORD "$(python3 -c 'import secrets,string;print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(10)))')"
+    secret_set MODS_PASSWORD "$(cd / && python3 -I -c 'import secrets,string;print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(10)))')"
   fi
   MODS_PORT=$(sed -n 's/^port *= *//p' "$conf"); MODS_PORT=${MODS_PORT:-30815}
   MODS_PASS=$("$ES_DIR/secrets.sh" get MODS_PASSWORD)
@@ -1279,6 +1285,8 @@ PY
   fi
   write_dash_units
   systemctl daemon-reload
+  # a helper that an older version's start limit stopped runs again
+  systemctl reset-failed beammp-control.service beammp-control.path >/dev/null 2>&1 || true
   systemctl enable --now beammp-control.path >/dev/null 2>&1
   "$es/apply.sh" --record || true
   systemctl enable --now beammp-mods-apply.path >/dev/null 2>&1
@@ -1332,7 +1340,7 @@ if [[ -z "$REC" ]]; then
   # PYTHONNOUSERSITE: HOME belongs to the game server user - no Python code from there
   export MODSCAN_CACHE=/opt/beammp-server/.easyserver/scancache.json HOME=$DIR PYTHONNOUSERSITE=1
   setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- timeout -k 10 3600 \
-    python3 /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" || true
+    python3 -I /usr/local/lib/beammp-easyserver/dashboard/modscan.py --sweep "$DIR/Resources/Client" "$DIR/Resources/Quarantine" || true
   unset VT_API_KEY VT
 fi
 # only the mod zips and the config count (the server writes its own mods.json)
@@ -1481,9 +1489,15 @@ EOF
   cat >/etc/systemd/system/beammp-control.service <<EOF
 [Unit]
 Description=BeamMP dashboard helper (BeamMP EasyServer)
+# every job is a start of this unit. systemd's own limit (5 starts in 10 seconds) would stop the helper for
+# good after a few quick jobs - no start, stop, firewall or update any more until a reboot. A wide limit
+# still ends a loop if a request can never be taken away.
+StartLimitIntervalSec=10
+StartLimitBurst=60
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/env python3 $ES_DIR/control.py
+WorkingDirectory=/
+ExecStart=/usr/bin/env python3 -I $ES_DIR/control.py
 EOF
   cat >/etc/systemd/system/beammp-control.path <<EOF
 [Unit]

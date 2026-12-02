@@ -509,10 +509,15 @@ assert(code, "an unchecked player wasn't asked for the code: " .. to(2))
 eq(read("champ.tsv"), "", "signed up before the check")
 esOnChat(2, "Bob", "/champ leave")
 eq(read("champ.tsv"), "")
+-- 1.23.0: the check comes first for every command, the standings too
 chats = {}
 esOnChat(2, "Bob", "/champ")
-assert(to(2):find("no rounds played yet", 1, true), "the standings aren't behind the check: " .. to(2))
+assert(to(2):find("/verify " .. code, 1, true), "the standings came before the check: " .. to(2))
+assert(not to(2):find("no rounds played yet", 1, true), "the standings came before the check: " .. to(2))
 esOnChat(2, "Bob", "/verify " .. code)
+chats = {}
+esOnChat(2, "Bob", "/champ")
+assert(to(2):find("no rounds played yet", 1, true), "no standings after the check: " .. to(2))
 esOnChat(2, "Bob", "/champ join")
 eq(read("champ.tsv"), "#rounds\t0\n#id\tabcdef0123\nBob\t0\t0\t0\t0\n", "signed up after the check")
 -- ... not as a guest (the flag from the login), whatever the spelling of the command ...

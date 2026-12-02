@@ -233,7 +233,8 @@ def open_servers_dir():
 def create_server(server, config, start):
     if not isinstance(server, str) or not ID_RE.fullmatch(server) or server == "main":
         return {"ok": False, "msg": "bad server id"}
-    if not isinstance(config, str) or not 10 < len(config) < 60000 or "[General]" not in config:
+    if not isinstance(config, str) or not 10 < len(config) < 60000 or "[General]" not in config \
+            or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", config):      # lines of text only (tab, CR, LF)
         return {"ok": False, "msg": "bad config"}
     try:
         sfd, base = open_servers_dir()
@@ -534,10 +535,14 @@ def start_self_update(version, retry=False):
     return {"ok": True, "msg": "started"}
 
 
+CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")     # control characters except the tab
+
+
 def set_secret(name, value):
-    if name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", str(name)):
+    if not isinstance(name, str) or (name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", name)):
         return {"ok": False, "msg": "unknown key name"}
-    if not isinstance(value, str) or len(value) > 2048 or "\n" in value or "\r" in value:
+    # one line of text for secrets.sh's "read" (it would cut a NUL off without a word)
+    if not isinstance(value, str) or len(value) > 2048 or CONTROL_RE.search(value):
         return {"ok": False, "msg": "invalid value"}
     if value:
         r = run([LIB + "/secrets.sh", "set", name], input=value + "\n")
@@ -687,6 +692,7 @@ def flood_protect(state, ports):
 
 
 GUARD_TABLE = "beammp_easyserver_guard"
+PLAIN_IP_RE = re.compile(r"[0-9a-f.:]{2,45}")      # what str() of a plain IPv4 / IPv6 address is made of
 
 
 def guard_block(ports, ips):
@@ -699,10 +705,17 @@ def guard_block(ports, ips):
         assert len(ports) <= 64 and all(1024 <= p <= 65535 for p in ports)
         v4, v6 = [], []
         for ip in list(ips or [])[:5000]:
-            a = ipaddress.ip_address(str(ip))
+            if not isinstance(ip, str):
+                raise TypeError
+            a = ipaddress.ip_address(ip)
+            text = str(a)
+            # goes into the nft script as it is: a plain address only. ip_address() takes an IPv6 zone
+            # id ("%" + any text, line breaks too) and str() keeps it.
+            if getattr(a, "scope_id", None) or not PLAIN_IP_RE.fullmatch(text):
+                raise ValueError
             if a.is_private or a.is_loopback or a.is_link_local:
                 continue
-            (v4 if a.version == 4 else v6).append(str(a))
+            (v4 if a.version == 4 else v6).append(text)
     except (TypeError, ValueError, AssertionError):
         return {"ok": False, "msg": "bad list"}
     run(["nft", "delete", "table", "inet", GUARD_TABLE])
@@ -827,7 +840,15 @@ def power_status():
 
 
 def wol_enable(iface):
-    if not (isinstance(iface, str) and IFACE_RE.fullmatch(iface) and os.path.isdir(os.path.join(SYS_NET, iface))):
+    # goes into ethtool's command line, a unit file and the sleep script: only the name of an adapter that
+    # exists ("." and ".." are folders too), and never one that reads as an option
+    if not (isinstance(iface, str) and IFACE_RE.fullmatch(iface) and iface[0] not in "-."):
+        return {"ok": False, "msg": "unknown network adapter"}
+    try:
+        known = iface in os.listdir(SYS_NET)
+    except OSError:
+        known = False
+    if not known or not os.path.isdir(os.path.join(SYS_NET, iface)):
         return {"ok": False, "msg": "unknown network adapter"}
     if os.path.exists(os.path.join(SYS_NET, iface, "wireless")):
         return {"ok": False, "msg": "Wake-on-LAN only works on a network cable adapter, not Wi-Fi"}
@@ -1444,8 +1465,12 @@ def main():
                 continue
             try:
                 fst = os.fstat(fd)
-                ok_file = stat.S_ISREG(fst.st_mode) and fst.st_uid == dash_uid and fst.st_size <= 65536
+                # the dashboard writes each request as a new file of its own (mode 0600) and renames it here:
+                # one name only (never a second name of a file that is written elsewhere), at most 64 KB
+                ok_file = (stat.S_ISREG(fst.st_mode) and fst.st_uid == dash_uid and fst.st_nlink == 1
+                           and not fst.st_mode & 0o077 and fst.st_size <= 65536)
                 raw = os.read(fd, 65537) if ok_file else b""
+                ok_file = ok_file and len(raw) <= 65536          # it grew after the check
             finally:
                 os.close(fd)
                 try:

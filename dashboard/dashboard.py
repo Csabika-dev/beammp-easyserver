@@ -687,8 +687,33 @@ class Secrets:
 
 
 # ----------------------------------------------------------------------------- Linux root helper
+_CTL_CACHE = {}
+_CTL_CACHE_LOCK = threading.Lock()
+
+
+def control_cached(action, ttl, timeout=20):
+    """A read-only root helper answer (status jobs), shared for ttl seconds by every page and account: page loads
+    start at most one root job per ttl, however many come in (each job starts the helper service; a burst of
+    them could trip its start limit and stop every root job). Callers that come while one runs wait for it."""
+    with _CTL_CACHE_LOCK:
+        lock = _CTL_CACHE.setdefault("lock:" + action, threading.Lock())
+    with lock:
+        hit = _CTL_CACHE.get(action)
+        if hit and 0 <= time.time() - hit[0] < ttl:
+            return hit[1]
+        r = control(action, timeout=timeout)
+        _CTL_CACHE[action] = (time.time(), r)
+        return r
+
+
+def control_cache_drop(action):
+    _CTL_CACHE.pop(action, None)
+
+
 def control(action, timeout=240, **kw):
     """Ask the root helper (Linux) to do a whitelisted job. Returns its answer."""
+    if action.startswith("firewall-") and action != "firewall-status":
+        control_cache_drop("firewall-status")       # the network page shows the change, not the cached state
     if IS_WIN:
         return {"ok": False, "msg": "not available on Windows"}
     rid = uuid.uuid4().hex
@@ -903,7 +928,7 @@ class ServerManager:
         try:
             out = subprocess.run([EXE, "--version"], capture_output=True, text=True, timeout=15,
                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WIN else 0)
-            m = re.search(r"v?(\d+\.\d+\.\d+)", out.stdout + out.stderr)
+            m = re.search(r"v?(\d+\.\d+\.\d+)", (out.stdout + out.stderr)[:4096])
             ver = m.group(1) if m else None
         except (OSError, subprocess.TimeoutExpired):
             ver = None
@@ -933,7 +958,9 @@ class ServerManager:
                     if size > len(data):                     # ...or further down when the log was appended to
                         f.seek(max(len(data), size - 256 * 1024))
                         data += b"\n" + f.read()
-                found = SERVER_VERSION_LINE_RE.findall(data.decode("utf-8", "replace"))
+                # only a line whose own level tag BeamMP wrote (never a [CHAT] line, whatever the player typed)
+                found = [m.group(1) for m in SERVER_VERSION_LINE_RE.finditer(data.decode("utf-8", "replace"))
+                         if log_level(m.group(0)) != "CHAT"]
                 ver = found[-1] if found else None
             except OSError:
                 ver = None
@@ -1132,8 +1159,19 @@ def win_upload_limit(inst):
     return "Windows asks for permission on the server PC - click Yes there to apply the speed limit."
 
 
+# Characters never written into a file the game plugin reads, nor into ServerConfig.toml: control characters (NUL,
+# Ctrl-Z - the end of a file for Lua on Windows -, carriage return, form feed, the file and group separators), the C1
+# controls with U+0085, the line and paragraph separators U+2028/U+2029, direction marks and overrides, and the byte
+# order mark. Python, Lua and BeamMP's TOML reader don't agree on what such a character means (a new line or not, the
+# end of the file or not), so the dashboard and the plugin would read the same file differently.
+ODD_CHARS = "\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff"
+
+
 # ----------------------------------------------------------------------------- TOML (flat BeamMP config)
-_KEYLINE = re.compile(r'^(\s*)([A-Za-z0-9_\-]+)(\s*=\s*)(.*)$')
+# TOML's own white space is a space or a tab, nothing else: Python's \s also takes U+0085, U+00A0, U+3000 and more,
+# which BeamMP's reader refuses - a line indented with one would be a setting here and an error for the server.
+_KEYLINE = re.compile(r'^([ \t]*)([A-Za-z0-9_\-]+)([ \t]*=[ \t]*)(.*)$')
+_SECTION_RE = re.compile(r"\[[ \t]*([A-Za-z0-9_\-.]+)[ \t]*\][ \t]*(#.*)?")
 
 
 def _split_value(rest):
@@ -1148,12 +1186,13 @@ def _split_value(rest):
         elif c == '"':
             in_q = not in_q
         elif c == "#" and not in_q:
-            return rest[:i].rstrip(), rest[i:]
-    return rest.rstrip(), ""
+            return rest[:i].rstrip(" \t"), rest[i:]
+    return rest.rstrip(" \t"), ""
 
 
 _TOML_ESC = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
 _TOML_CTRL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+_TOML_ODD = re.compile("[%s]" % ODD_CHARS)       # written as \uXXXX (toml_format; tab and line feed before that)
 
 
 def _parse_value(raw):
@@ -1190,9 +1229,9 @@ def _parse_value(raw):
         return "".join(out)
     if raw in ("true", "false"):
         return raw == "true"
-    if re.fullmatch(r"[+-]?\d+", raw):
+    if re.fullmatch(r"[+-]?[0-9]+", raw):          # (not \d: that takes other scripts' digits, TOML doesn't)
         return int(raw)
-    if re.fullmatch(r"[+-]?\d+\.\d+", raw):
+    if re.fullmatch(r"[+-]?[0-9]+\.[0-9]+", raw):
         return float(raw)
     if raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
         # A '...' value can't contain a ' in TOML. This also refuses ''' (text over several lines): the server
@@ -1224,10 +1263,10 @@ def toml_parse(text):
             issues.append({"level": "error", "line": n, "field": None,
                            "message": "Line %d contains an invisible control character - delete the line and type it again" % n})
             continue
-        s = line.strip()
+        s = line.strip(" \t")
         if not s or s.startswith("#"):
             continue
-        m = re.fullmatch(r"\[\s*([A-Za-z0-9_\-.]+)\s*\]\s*(#.*)?", s)
+        m = _SECTION_RE.fullmatch(s)
         if m:
             section = m.group(1)
             if section in data:
@@ -1264,8 +1303,9 @@ def toml_format(v):
     if isinstance(v, (int, float)):
         return str(v)
     s = str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\t", "\\t")
-    # every other control character as \uXXXX, so a value can never break out of its own line
-    s = _TOML_CTRL.sub(lambda m: "\\u%04X" % ord(m.group()), s)
+    # every other control character as \uXXXX, so a value can never break out of its own line - and the other odd
+    # characters too (U+0085, U+2028, direction overrides ...): the file itself stays plain text for every reader
+    s = _TOML_ODD.sub(lambda m: "\\u%04X" % ord(m.group()), s)
     return '"%s"' % s
 
 
@@ -1273,8 +1313,8 @@ def toml_set(text, section, key, value):
     lines = _toml_lines(text)
     cur, last_in_section, sec_line = "", None, None
     for i, line in enumerate(lines):
-        s = line.strip()
-        m = re.fullmatch(r"\[\s*([A-Za-z0-9_\-.]+)\s*\]\s*(#.*)?", s)
+        s = line.strip(" \t")
+        m = _SECTION_RE.fullmatch(s)
         if m:
             cur = m.group(1)
             if cur == section:
@@ -1842,19 +1882,29 @@ class Notifier:
         # Same rule as the webhook: no connections into the home network, or the email test would be a port
         # scanner. Checked here again because a name can point somewhere else later. The one exception is the
         # exact server the owner saved (None = saved before this check existed).
+        # The connection goes to the very address that was checked (a second lookup could answer a home address).
         lan = self.s.get("smtp_lan")
-        if lan is not None and lan != "%s:%d" % (host, port) and not public_host(str(host).strip("[]")):
-            raise ValueError("the mail server isn't an internet address - only the owner can save one inside the home network")
+        pin = None
+        if lan is not None and lan != "%s:%d" % (host, port):
+            pin = public_addr(str(host).strip("[]"))
+            if not pin:
+                raise ValueError("the mail server isn't an internet address - only the owner can save one inside the home network")
         msg = EmailMessage()
         msg["Subject"] = "[BeamMP] " + title
         msg["From"] = self.s.get("smtp_from") or self.s.get("smtp_user") or to[0]
         msg["To"] = ", ".join(to)
         msg.set_content("%s\n\n%s\n\n-- BeamMP EasyServer on %s" % (title, message, socket.gethostname()))
         ctx = tls_context()
-        if sec == "ssl":
-            smtp = smtplib.SMTP_SSL(host, port, timeout=25, context=ctx)
-        else:
-            smtp = smtplib.SMTP(host, port, timeout=25)
+        smtp = _PinnedSMTP_SSL(timeout=25, context=ctx) if sec == "ssl" else _PinnedSMTP(timeout=25)
+        smtp._pin = pin
+        # the name the certificate is checked against (SSL and STARTTLS). smtplib sets it when it is given the
+        # server at once; connect() alone only does so in newer Pythons, and an empty name fails every TLS mail.
+        smtp._host = host
+        try:
+            smtp.connect(host, port)
+        except BaseException:
+            smtp.close()
+            raise
         with smtp:
             if sec == "starttls":
                 smtp.starttls(context=ctx)
@@ -1889,7 +1939,7 @@ def read_allowlist():
     on, names = False, []
     try:
         with open_shared(I().ALLOW_FILE) as f:
-            for line in f.read(1024 * 1024).splitlines():
+            for line in plugin_lines(f.read(1024 * 1024)):
                 line = line.strip()
                 m = re.fullmatch(r"mode\s*=\s*(\w+)", line)
                 if m:
@@ -1924,7 +1974,7 @@ def write_allowlist(on, names):
         os.unlink(tmp)
     except OSError:
         pass
-    with open_shared(tmp, "w") as f:
+    with open_plugin_write(tmp) as f:
         f.write("# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).\n")
         f.write("# mode=on: only the names below can join. Names are not case-sensitive.\n")
         f.write("mode=%s\n" % ("on" if on else "off"))
@@ -2177,7 +2227,7 @@ def write_reserved(inst, links=None, users=None):
         if not cfg["on"] and not os.path.exists(path):
             return False
         text = reserved_text(inst, cfg, links, users)
-        if shared_read(path, 256 * 1024) == text:
+        if shared_read(path, 256 * 1024) == plugin_text(text):
             return False
         shared_write(path, text)
         return True
@@ -2374,7 +2424,7 @@ def read_mapvote():
     on, maps = False, []
     try:
         with open_shared(I().VOTE_FILE) as f:
-            for line in f.read(256 * 1024).splitlines():
+            for line in plugin_lines(f.read(256 * 1024)):
                 line = line.strip()
                 m = re.fullmatch(r"mode\s*=\s*(\w+)", line)
                 if m:
@@ -2393,7 +2443,7 @@ def write_mapvote(on, maps):
         os.unlink(tmp)
     except OSError:
         pass
-    with open_shared(tmp, "w") as f:
+    with open_plugin_write(tmp) as f:
         f.write("# Managed by the BeamMP EasyServer dashboard (Config -> Map vote).\n")
         f.write("mode=%s\n" % ("on" if on else "off"))
         for m in maps:
@@ -2415,7 +2465,7 @@ def read_extras():
     d = json.loads(json.dumps(EXTRAS_DEFAULTS))
     try:
         with open_shared(I().EXTRAS_FILE) as f:
-            lines = f.read(64 * 1024).splitlines()
+            lines = plugin_lines(f.read(64 * 1024))
     except OSError:
         return d
     for line in lines:
@@ -2457,7 +2507,7 @@ def write_extras(d):
     except OSError:
         pass
     onoff = lambda b: "on" if b else "off"
-    with open_shared(tmp, "w") as f:
+    with open_plugin_write(tmp) as f:
         f.write("# Managed by the BeamMP EasyServer dashboard (Config -> Cars & chat).\n")
         f.write("clear=%s\nevery=%d\nat=%s\nwarn=%d\nafk=%s\nafk_minutes=%d\ncountdown=%s\ntag=%s\ntop=%s\ntags=%s\n" % (
             onoff(d["clear"]), d["every"], d["at"], d["warn"], onoff(d["afk"]), d["afk_minutes"],
@@ -2479,7 +2529,7 @@ def read_records(limit=10):
     rows = []
     try:
         with open_shared(I().RECORDS_FILE) as f:
-            for line in f.read(2 * 1024 * 1024).splitlines():
+            for line in plugin_lines(f.read(2 * 1024 * 1024)):
                 p = line.split("\t")
                 if len(p) == 4:
                     try:
@@ -2505,7 +2555,7 @@ def laps_file(name):
 
 def read_laps_cfg():
     d = {"on": False, "radius": 15, "public": True}
-    for line in shared_read(laps_file("laps.txt"), 4096).splitlines():
+    for line in plugin_lines(shared_read(laps_file("laps.txt"), 4096)):
         k, _, v = line.partition("=")
         v = v.strip()
         if k == "mode":
@@ -2523,7 +2573,7 @@ def write_laps_cfg(d):
 
 
 def read_track_lines():
-    return [l for l in shared_read(laps_file("tracks.tsv"), 512 * 1024).splitlines() if TRACK_RE.match(l)]
+    return [l for l in plugin_lines(shared_read(laps_file("tracks.tsv"), 512 * 1024)) if TRACK_RE.match(l)]
 
 
 def read_tracks():
@@ -2538,7 +2588,7 @@ def read_tracks():
 def read_laptimes():
     """{track id: [{"name", "ms", "car", "t"}] fastest first}"""
     out = {}
-    for line in shared_read(laps_file("laptimes.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("laptimes.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 5 and p[2].isdigit() and p[4].isdigit():
             out.setdefault(p[0], []).append({"name": p[1][:64], "ms": int(p[2]), "car": p[3][:40], "t": int(p[4])})
@@ -3577,10 +3627,21 @@ def pi_remote(pi, op, name="", data=None, timeout=60):
     return pi_ssh(pi, cmd, stdin_data=data if data is not None else b"", timeout=timeout)
 
 
+def plain_int(x):
+    """A whole number from another computer's file, or 0 (text, true/false, 1e999 and lists are not numbers)."""
+    if isinstance(x, bool):
+        return 0
+    if isinstance(x, int):
+        return x if abs(x) < 10 ** 15 else 0
+    if isinstance(x, float) and abs(x) < 1e15:     # (also False for nan and inf)
+        return int(x)
+    return 0
+
+
 def pi_remote_json(out):
     try:
         d = json.loads(out[out.index("{"):])
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return d if isinstance(d, dict) else None
 
@@ -3618,11 +3679,18 @@ def pi_overview():
         d = pi_remote_json(out)
         if d is None:
             return {"error": "nokey" if "password is required" in out else "old"}
-        servers = [{"id": str(v.get("id"))[:12], "name": str(v.get("name"))[:80], "state": str(v.get("state"))[:20],
-                    "players": int(v.get("players") or 0), "max": int(v.get("max") or 0), "map": str(v.get("map") or "")[:60]}
-                   for v in (d.get("servers") or [])[:10] if isinstance(v, dict)]
-        return {"servers": servers, "version": str(d.get("version") or "")[:20],
-                "stale": now() - int(d.get("t") or 0) > REMOTE_STALE}
+        # status.json is that computer's file: whatever is in it, only its own row may show an error, never the list
+        try:
+            srv = d.get("servers") if isinstance(d.get("servers"), list) else []
+            servers = [{"id": str(v.get("id"))[:12], "name": str(v.get("name"))[:80], "state": str(v.get("state"))[:20],
+                        "players": plain_int(v.get("players")), "max": plain_int(v.get("max")),
+                        "map": str(v.get("map") or "")[:60]}
+                       for v in srv[:10] if isinstance(v, dict)]
+            age = now() - plain_int(d.get("t"))
+            return {"servers": servers, "version": str(d.get("version") or "")[:20],
+                    "stale": age > REMOTE_STALE or age < -FUTURE_SLACK}
+        except Exception:       # noqa: BLE001
+            return {"error": "old"}
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(one, pis))
@@ -3646,7 +3714,7 @@ def remote_snapshot():
             except Exception:
                 st = "unknown"
             o = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
-            fresh = isinstance(o, dict) and now() - int(o.get("t", 0) or 0) < 120
+            fresh = isinstance(o, dict) and fresh_t(o.get("t"))
             try:
                 mx, mp = APP.max_players(), current_map()
             except Exception:
@@ -4622,7 +4690,7 @@ def read_games_cfg():
          # a games.txt from before tournaments has none of these: a league that every race with 2 drivers counts for
          "champ_id": "", "champ_format": "league", "champ_total": 0, "champ_games": ["race"], "champ_min": 2,
          "champ_count": "all", "champ_guests": True, "champ_state": "running", "champ_finish": 0}
-    for line in shared_read(laps_file("games.txt"), 8192).splitlines():
+    for line in plugin_lines(shared_read(laps_file("games.txt"), 8192)):
         k, _, v = line.partition("=")
         v = v.strip()
         if k in GAME_SWITCHES:
@@ -4713,7 +4781,7 @@ def read_champ_file():
     known = False                                    # a header or a row that could be read
     seen = set()
     num = lambda x: min(10 ** 9, int(x)) if re.fullmatch(r"[0-9]{1,12}", x or "") else None
-    for line in text.splitlines():
+    for line in plugin_lines(text):
         p = line.split("\t")
         if p[0].startswith("#"):
             if p[0] == "#rounds" and len(p) >= 2 and num(p[1]) is not None:
@@ -4769,7 +4837,7 @@ def write_champ_text(text):
         os.unlink(tmp)
     except OSError:
         pass
-    with open_shared(tmp, "w") as f:
+    with open_plugin_write(tmp) as f:
         f.write(text)
     shared_replace(tmp, path)
 
@@ -4810,7 +4878,7 @@ def _champ_line_id(p):
 def _champ_hist_lines():
     """(line, its fields, id) for every finished championship in champs.tsv, oldest first."""
     out = []
-    for line in shared_read(laps_file("champs.tsv"), 256 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("champs.tsv"), 256 * 1024)):
         p = line.split("\t")
         if 6 <= len(p) <= 8 and all(re.fullmatch(r"[0-9]{1,12}", x) for x in p[2:6]):
             out.append((line, p, _champ_line_id(p)))
@@ -4820,7 +4888,7 @@ def _champ_hist_lines():
 def read_champ_final():
     """The final standings of past championships (champfinal.tsv): {id: [rows, best first]}, oldest first."""
     out = {}
-    for line in shared_read(laps_file("champfinal.tsv"), 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("champfinal.tsv"), 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 6 and CHAMP_ID_RE.fullmatch(p[0]) and p[1] and all(re.fullmatch(r"[0-9]{1,10}", x) for x in p[2:]):
             rows = out.setdefault(p[0], [])
@@ -4917,7 +4985,7 @@ def end_champ(cfg, notes=None):
 def read_drift():
     """Best drift per player per map (drift.tsv, kept by the plugin): [{"raw_map", "name", "score", "car", "t"}]"""
     out = []
-    for line in shared_read(laps_file("drift.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("drift.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 5 and p[1] and p[2].isdigit() and p[4].isdigit():
             out.append({"raw_map": p[0], "name": p[1][:64], "score": int(p[2]), "car": p[3][:40], "t": int(p[4])})
@@ -4943,7 +5011,7 @@ def drift_boards():
 
 def read_game_counts(season=False):
     out = []
-    for line in shared_read(laps_file("seasonstats.tsv" if season else "gamestats.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("seasonstats.tsv" if season else "gamestats.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 7 and p[0] and all(x.isdigit() for x in p[1:]):
             out.append(dict(zip(("name",) + GAME_COUNTS, [p[0][:64]] + [int(x) for x in p[1:]])))
@@ -4953,7 +5021,7 @@ def read_game_counts(season=False):
 def read_badges():
     """{lower-case name: {"name", "badges": {badge id: unix time}}}"""
     out = {}
-    for line in shared_read(laps_file("badges.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("badges.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 3 and p[2].isdigit() and re.fullmatch(r"\w+", p[1]):
             me = out.setdefault(p[0].lower(), {"name": p[0][:64], "badges": {}})
@@ -4963,7 +5031,7 @@ def read_badges():
 
 def read_traps():
     out = []
-    for line in shared_read(laps_file("traps.tsv"), 256 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("traps.tsv"), 256 * 1024)):
         m = TRAP_RE.match(line)
         if m:
             tid, name, mp, x, y, z = m.groups()
@@ -4973,7 +5041,7 @@ def read_traps():
 
 def read_trap_speeds():
     out = {}
-    for line in shared_read(laps_file("trapspeeds.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("trapspeeds.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 5 and p[4].isdigit():
             try:
@@ -4998,7 +5066,7 @@ SEASON_CATS = {"lap": "Fastest lap", "trap": "Speed trap", "wins": "Most race wi
 def read_seasons():
     """Past seasons, newest first: [{"season", "winners": [{"cat", "what", "name", "value", "shown"}]}]"""
     by, ccfg = {}, None
-    for line in shared_read(laps_file("seasons.tsv"), 512 * 1024).splitlines():
+    for line in plugin_lines(shared_read(laps_file("seasons.tsv"), 512 * 1024)):
         p = line.split("\t")
         if len(p) != 5 or not re.fullmatch(r"\d{4}-\d\d", p[0]) or p[1] not in SEASON_CATS:
             continue
@@ -5617,7 +5685,7 @@ def player_profile(name):
     rec = None
     try:
         with open_shared(I().RECORDS_FILE) as f:
-            for line in f.read(2 * 1024 * 1024).splitlines():
+            for line in plugin_lines(f.read(2 * 1024 * 1024)):
                 p = line.split("\t")
                 if len(p) == 4 and p[0].lower() == lname:
                     rec = {"speed": round(float(p[1])), "dist": round(float(p[2]), 1), "streak": int(float(p[3]))}
@@ -5752,7 +5820,9 @@ def perf_series(hist, bucket):
     return out
 
 
-MOD_DESC_RE = re.compile(r"\s*\|\s*(Mods: [\d.]+ [KMGT]?B|No mods to download)$")
+# (?<!\s): the spaces before the | are tried from the first one only - else a long run of spaces is tried again
+# from each of its characters (seconds for a description of many spaces)
+MOD_DESC_RE = re.compile(r"(?<!\s)\s*\|\s*(Mods: [\d.]+ [KMGT]?B|No mods to download)$")
 
 
 def fmt_bytes(n):
@@ -5790,7 +5860,24 @@ MOD_DEFAULTS = {"admins": [], "filter": False, "words": [], "spam": False, "spam
                 "report": True, "votekick": False, "votekick_min": 4, "chatlog": True,
                 "kickwords": [], "kickwords_action": "kick"}
 KICKWORD_ACTIONS = ("kick", "ban60", "ban1440", "ban10080", "banperm")
-NAME_RE = re.compile(r"[^\t\r\n,]{1,64}")
+_ODD_RE = re.compile("[%s]" % ODD_CHARS)
+_ODD_FIELD_RE = re.compile("[\t\n%s]" % ODD_CHARS)       # one field or one line: tab and line feed too
+NAME_RE = re.compile("[^,\t\n%s]{1,64}" % ODD_CHARS)
+
+
+def plugin_text(text):
+    """Text as the dashboard writes it into a file the plugin reads: line feeds and tabs stay (they are the files'
+    own structure), every other odd character (ODD_CHARS) becomes a space. Used by every such writer."""
+    return _ODD_RE.sub(" ", str(text).replace("\r\n", "\n"))
+
+
+def plugin_lines(text):
+    """The lines of a file the plugin also reads, split the way Lua does: at a line feed only (str.splitlines()
+    also splits at U+2028, U+0085, form feeds and more), a carriage return before it dropped."""
+    lines = (text or "").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [l[:-1] if l.endswith("\r") else l for l in lines]
 
 
 def clean_name(n):
@@ -5800,6 +5887,26 @@ def clean_name(n):
     return n
 
 
+class _PluginFile:
+    """A file opened for writing whose every write goes through plugin_text()."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def write(self, s):
+        return self.f.write(plugin_text(s))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return self.f.__exit__(*a)
+
+
+def open_plugin_write(tmp):
+    return _PluginFile(open_shared(tmp, "w"))
+
+
 def shared_write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -5807,7 +5914,7 @@ def shared_write(path, text):
         os.unlink(tmp)
     except OSError:
         pass
-    with open_shared(tmp, "w") as f:
+    with open_plugin_write(tmp) as f:
         f.write(text)
     shared_replace(tmp, path)
 
@@ -5836,7 +5943,7 @@ def shared_read(path, limit=1024 * 1024):
 def read_mod(inst=None):
     d = json.loads(json.dumps(MOD_DEFAULTS))
     path = getattr(inst, "MOD_FILE", None) or os.path.join(inst.STATS_DIR, "moderation.txt") if inst else I().MOD_FILE
-    for line in shared_read(path, 256 * 1024).splitlines():
+    for line in plugin_lines(shared_read(path, 256 * 1024)):
         m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line)
         if not m:
             continue
@@ -5885,7 +5992,7 @@ def load_reports(inst):
 
 def chat_text(t):
     """Player chat for alerts: no control characters, no clickable [masked](links) in Discord."""
-    return re.sub(r"[\x00-\x1f\x7f]", " ", str(t if t is not None else "")).replace("[", "(").replace("]", ")").strip()[:300]
+    return _ODD_FIELD_RE.sub(" ", str(t if t is not None else "")).replace("[", "(").replace("]", ")").strip()[:300]
 
 
 def read_chat(inst, since=0, until=None):
@@ -5893,7 +6000,7 @@ def read_chat(inst, since=0, until=None):
     out = []
     for name in CHAT_FILES:
         raw = shared_read(os.path.join(inst.STATS_DIR, name), 6 * 1024 * 1024)
-        for line in raw.splitlines():
+        for line in plugin_lines(raw):
             try:
                 e = json.loads(line)
             except ValueError:
@@ -5921,7 +6028,7 @@ def add_report(inst, e):
 
 def read_bans():
     out, t = [], now()
-    for line in shared_read(I().BANS_FILE).splitlines():
+    for line in plugin_lines(shared_read(I().BANS_FILE)):
         p = line.split("\t")
         if len(p) >= 2 and p[1].isdigit():
             u = int(p[1])
@@ -5932,7 +6039,7 @@ def read_bans():
 
 
 def write_bans(bans):
-    clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
+    clean = lambda x: _ODD_FIELD_RE.sub(" ", str(x))
     shared_write(I().BANS_FILE, "".join("%s\t%d\t%s\t%s\t%d\n" % (clean(b["name"]), b["until"], clean(b["reason"]), clean(b["by"]), b["at"])
                                         for b in bans[:5000]))
 
@@ -5956,9 +6063,11 @@ _ACTION_LOCK = threading.Lock()
 def queue_action(action, name="", num="", text=""):
     """Tell the plugin to do something now (kick, mute, chat message). It reads
     the file every second; old lines are dropped after a while."""
-    clean = lambda x: re.sub(r"[\t\r\n]", " ", str(x))
+    clean = lambda x: _ODD_FIELD_RE.sub(" ", str(x))
     with _ACTION_LOCK:
-        lines = [l for l in shared_read(I().ACTIONS_FILE, 256 * 1024).splitlines() if re.match(r"\d+\t\d+\t", l)]
+        # a line with a huge number (a damaged or planted file) is dropped: the plugin reads numbers that big as
+        # rounded decimals, so every later line would look old to it and nothing would run
+        lines = [l for l in plugin_lines(shared_read(I().ACTIONS_FILE, 256 * 1024)) if re.match(r"\d{1,12}\t\d+\t", l)]
         seq = max([int(l.split("\t")[0]) for l in lines] or [0]) + 1
         lines = lines[-40:] + ["%d\t%d\t%s\t%s\t%s\t%s" % (seq, now(), action, clean(name), num, clean(text)[:300])]
         shared_write(I().ACTIONS_FILE, "\n".join(lines) + "\n")
@@ -5971,7 +6080,7 @@ MSG_EVERY = (5, 10, 15, 20, 30, 45, 60, 90, 120)
 
 
 def clean_msg(t):
-    return re.sub(r"[\x00-\x1f\x7f]", " ", str(t if t is not None else "")).strip()[:200]
+    return _ODD_FIELD_RE.sub(" ", str(t if t is not None else "")).strip()[:200]
 
 
 def read_messages():
@@ -5980,7 +6089,7 @@ def read_messages():
     if not raw:
         return d
     d["welcome_text"], d["messages"] = [], []
-    for line in raw.splitlines():
+    for line in plugin_lines(raw):
         m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line)
         if not m:
             continue
@@ -6962,7 +7071,9 @@ def save_config_version(inst, old, new, why=""):
             pass
 
 
-_AUTHKEY_LINE = re.compile(r'''(?im)^(\s*authkey\s*=\s*)(?:"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"[^"\n]*"|'[^'\n]*'|[^\s#]+)''')
+# [^\S\n]: white space within the line only. With \s the start was tried again from every line of a long run of
+# empty lines (a config of a few hundred KB of line breaks took minutes).
+_AUTHKEY_LINE = re.compile(r'''(?im)^([^\S\n]*authkey[^\S\n]*=[^\S\n]*)(?:"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"[^"\n]*"|'[^'\n]*'|[^\s#]+)''')
 
 
 def redact_key(text):
@@ -7103,7 +7214,7 @@ def fmt_secs(sec):
 
 def online_names():
     o = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
-    if isinstance(o, dict) and now() - int(o.get("t", 0)) < 120:
+    if isinstance(o, dict) and fresh_t(o.get("t")):
         return [str(p)[:64] for p in o.get("players", [])][:200]
     return []
 
@@ -7113,18 +7224,32 @@ def chat_say(text):
 
 
 # ----------------------------------------------------------------------------- analytics
+FUTURE_SLACK = 120      # seconds: a time in a shared file later than now + this is planted or broken, never trusted
+
+
+def fresh_t(t, t_now=None, max_age=120):
+    """Is the time t from a shared file (online.json and the like) recent? A time in the future is not."""
+    if not isinstance(t, int) or isinstance(t, bool):
+        return False
+    age = (now() if t_now is None else t_now) - t
+    return -FUTURE_SLACK <= age < max_age
+
+
 def read_events(since=0):
+    """events.log (and the one before) from since on. A line dated in the future is never read: the file can be
+    written by the game server (and came from imports before 1.23), and such a line would count as newest forever."""
     evs = []
+    until = now() + FUTURE_SLACK
     for name in ("events.log.1", "events.log"):
         try:
             with open_shared(os.path.join(I().STATS_DIR, name), "rb") as f:
                 size = os.fstat(f.fileno()).st_size
                 if size > 32 * 1024 ** 2:           # only the newest part of a huge log
                     f.seek(size - 32 * 1024 ** 2)
-                for line in f.read(32 * 1024 ** 2).decode("utf-8", "replace").splitlines():
+                for line in plugin_lines(f.read(32 * 1024 ** 2).decode("utf-8", "replace")):
                     try:
                         e = json.loads(line)
-                        if isinstance(e, dict) and isinstance(e.get("t"), int) and e["t"] >= since:
+                        if isinstance(e, dict) and isinstance(e.get("t"), int) and since <= e["t"] <= until:
                             evs.append(e)
                     except ValueError:
                         continue
@@ -7223,7 +7348,7 @@ def analytics(max_players):
 
     online = {"fresh": False, "players": []}
     o = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
-    if isinstance(o, dict) and t_now - int(o.get("t", 0)) < 120:
+    if isinstance(o, dict) and fresh_t(o.get("t"), t_now):
         online = {"fresh": True, "players": [str(p)[:64] for p in o.get("players", [])][:200]}
 
     def window(days):
@@ -7516,15 +7641,18 @@ def fmt_addr(host, port):
 
 
 def relay_reach_ok(host):
-    """May the dashboard connect to the relay address to test it? Yes when it is an internet address, or the
-    exact address inside the home network that the owner saved (a VPN, for example). Otherwise someone with
-    the settings permission could save a name of their own, point it at a device in the home network later
-    and read from the setup checks which of its ports are open. None = saved before this check existed.
+    """The address to connect to when testing the relay address, or None when the dashboard may not. Allowed when
+    it is an internet address (then the checked address itself is returned, so a second lookup can't answer a home
+    address), or the exact address inside the home network that the owner saved (a VPN, for example). Otherwise
+    someone with the settings permission could save a name of their own, point it at a device in the home network
+    later and read from the setup checks which of its ports are open. None = saved before this check existed.
     A tunnel address always has to be an internet address (no home-network exception)."""
     if str(host).lower() in tunnel_hosts():
-        return public_host(host)
+        return public_addr(host)
     lan = APP.settings.get("relay_lan")
-    return lan is None or (bool(lan) and lan == host) or public_host(host)
+    if lan is None or (bool(lan) and lan == host):
+        return host
+    return public_addr(host)
 
 
 def tcp_open(host, port, timeout=3.0):
@@ -7569,11 +7697,21 @@ def listening(port):
     return tcp, udp
 
 
+_SERVER_LIST = {"t": 0, "data": None}
+_SERVER_LIST_LOCK = threading.Lock()
+
+
 def server_list_lookup(ip, port):
-    req = urllib.request.Request("https://backend.beammp.com/servers-info",
-                                 headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        servers = json.loads(r.read(20 * 1024 * 1024))
+    # the list (several MB) is fetched at most once a minute, however many pages ask (any account can press Full check)
+    with _SERVER_LIST_LOCK:
+        if _SERVER_LIST["data"] is not None and 0 <= time.time() - _SERVER_LIST["t"] < 60:
+            servers = _SERVER_LIST["data"]
+        else:
+            req = urllib.request.Request("https://backend.beammp.com/servers-info",
+                                         headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                servers = json.loads(r.read(20 * 1024 * 1024))
+            _SERVER_LIST.update(t=time.time(), data=servers)
     for s in servers if isinstance(servers, list) else []:
         try:
             if str(s.get("ip")) == ip and int(s.get("port")) == int(port):
@@ -7729,7 +7867,8 @@ def network_check(cfg, status, deep):
         else:
             c("Hide my IP", "ok", "On - players join through the relay at %s instead of your home address" % fmt_addr(rhost, rport))
         if running and tcp:
-            ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
+            rip = relay_reach_ok(rhost)
+            ok = bool(rip) and tcp_open(rip, rport, timeout=5)
             c("Reachable through the relay (quick test)", "ok" if ok else "bad",
               "The relay forwards to this server" if ok else
               ("Nothing answers at %s. Check that the playit.gg program runs (Health page → Join without port "
@@ -7789,7 +7928,7 @@ def network_check(cfg, status, deep):
             except Exception as e:
                 c("Public server list", "warn", "Couldn't download the server list (%s)" % e.__class__.__name__)
     if not IS_WIN and not CONTAINER:
-        fw = control("firewall-status", timeout=20)
+        fw = control_cached("firewall-status", 60)
         if fw.get("ok") and fw.get("data"):
             c("Firewall", "info", fw["data"])
     if pip and not vr and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
@@ -7923,11 +8062,11 @@ def health_report(deep=False):
     # 4. our plugin
     plug = os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))
     online = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
-    fresh = isinstance(online, dict) and now() - int(online.get("t", 0)) < 120
+    fresh = isinstance(online, dict) and fresh_t(online.get("t"))
     lua_errors = []
     lines, _ = tail_log(400)
     for line in lines:
-        if re.search(r"(?i)\[LUA\].*error|lua error|\[LUA ERROR\]", line):
+        if log_level(line) in LUA_ERROR_LEVELS and re.search(r"(?i)\[LUA\].{0,80}error|lua error|\[LUA ERROR\]", line[:LOG_LINE_MAX]):
             lua_errors.append(line.strip()[-200:])
     if not plug:
         c("plugin", "Plugin loading", "fail", "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
@@ -7978,7 +8117,8 @@ def health_report(deep=False):
     if via_relay(inst):
         rhost, rport, _ = game_address(inst)
         if running:
-            ok = relay_reach_ok(rhost) and tcp_open(rhost, rport, timeout=5)
+            rip = relay_reach_ok(rhost)
+            ok = bool(rip) and tcp_open(rip, rport, timeout=5)
         if running and via_tunnel(inst):
             c("external", "External connectivity", "pass" if ok else "fail",
               "Players can reach the server through the tunnel." if ok else "Nothing answers at the tunnel address.",
@@ -8320,7 +8460,7 @@ def github_latest(repo):
                                           "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=20) as r:
         tag = json.loads(r.read(2 * 1024 * 1024)).get("tag_name", "")
-    m = re.search(r"(\d+\.\d+\.\d+)", tag)
+    m = re.search(r"(\d+\.\d+\.\d+)", str(tag)[:200])
     return m.group(1) if m else None
 
 
@@ -8541,7 +8681,7 @@ def tail_log(lines=300):
             data = f.read().decode("utf-8", "replace")
     except OSError:
         return [], []
-    out = data.splitlines()[-lines:]
+    out = plugin_lines(data)[-lines:]
     hints, seen = [], set()
     for line in out:
         x = explain_line(line)          # read as written; only what is shown is redacted
@@ -8815,8 +8955,10 @@ def fail_key(ip):
         return str(ip)
 
 
-LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".box",
-                  ".router", ".intranet", ".private", ".corp", ".localnet", ".gateway")
+# Only endings that public DNS never answers (reserved, or never to be given out), so no website can own such a name
+# and point it at this computer (DNS rebinding). Not .box (a real ending anyone can buy a name under) and not the
+# ones that could become real later (.router, .private, ...): open the dashboard by its address or bare name then.
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".corp")
 
 
 def host_name(host_header):
@@ -10073,7 +10215,7 @@ BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 BACKUP_KEEP = 7
 STATS_EXPORT = ("allowlist.txt", "extras.txt", "moderation.txt", "bans.txt", "messages.txt")
 # a move also takes the stats, lap times, championships, drift and race results the plugin keeps
-GAMES_RE = re.compile(r"[\w.-]{1,64}\.(?:tsv|txt|log|json)")
+GAMES_RE = re.compile(r"[\w.-]{1,64}\.(?:tsv|txt|log|json)", re.ASCII)
 GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signup.txt"}   # signup.txt: rebuilt by the dashboard
 # 1.22: never carried either: kicks and messages waiting to run now (they'd run again after a restore), and the files
 # the dashboard rebuilds from this computer's own data (Discord links, the chosen chat language)
@@ -10098,8 +10240,23 @@ EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events"
                     "maintenance", "desc_modsize", "reserved")
 
 
+# the dashboard settings an export carries - and so the only ones an import may set. The alert and email ones
+# (EXPORT_ALERT_KEYS) only when the owner ticked them for this import: a file must not send the alerts elsewhere.
+EXPORT_SETTINGS_KEYS = ("notify", "smtp_host", "smtp_port", "smtp_security", "smtp_user", "smtp_from", "smtp_to",
+                        "auto_restart", "update_check", "discord_enabled", "email_enabled")
+EXPORT_ALERT_KEYS = ("notify", "smtp_host", "smtp_port", "smtp_security", "smtp_user", "smtp_from", "smtp_to",
+                     "discord_enabled", "email_enabled")
+
+
+def file_key(name):
+    """A file name as the disk may see it: Windows and the Mac don't tell upper and lower case apart, and the Mac
+    stores another Unicode form. Compare names with this, never as they are written."""
+    return unicodedata.normalize("NFKC", str(name)).casefold()
+
+
 def games_name_ok(name):
-    return bool(GAMES_RE.fullmatch(name)) and name not in GAMES_SKIP and name not in STATS_EXPORT
+    k = file_key(name)
+    return bool(GAMES_RE.fullmatch(name)) and k not in GAMES_SKIP and k not in STATS_EXPORT
 
 
 def export_server_data():
@@ -10126,10 +10283,7 @@ def build_export(path, include_mods, include_games=True):
     mods = list_mods()
     meta = {"format": "beammp-easyserver-export", "version": 1, "easy_version": EASY_VERSION,
             "exported_at": now(), "server_name": server_name(),
-            "settings": {k: v for k, v in app.settings.public().items()
-                         if k in ("notify", "smtp_host", "smtp_port", "smtp_security", "smtp_user",
-                                  "smtp_from", "smtp_to", "auto_restart", "update_check",
-                                  "discord_enabled", "email_enabled")},
+            "settings": {k: v for k, v in app.settings.public().items() if k in EXPORT_SETTINGS_KEYS},
             "server_meta": {k: v for k, v in I().meta.items() if k in ("restart", "rotation")},
             "mods": [{"name": m["name"], "enabled": m["enabled"], "size": m["size"]} for m in mods],
             "includes_mods": include_mods, "includes_games": include_games, "includes_data": True}
@@ -10195,6 +10349,12 @@ class _MetaOnly:
     """Stands in for a server so the cfg readers (recap_cfg, profiles_cfg...) can clean one imported value."""
     def __init__(self, k, v):
         self.meta = {k: v}
+
+
+# Discord mentions for the join alerts: one or more of <@id>, <@&id>, <@!id>, @everyone, @here. Written so each
+# space belongs to exactly one place: the text is read in one pass (the old pattern with spaces on both sides of
+# each mention took seconds on 300 characters of "@here      @here ... x").
+MENTION_RE = re.compile(r"(?:(?:<@[!&]?\d{5,25}>|@everyone|@here)\s*)+")
 
 
 def _import_meta_value(k, v, skipped):
@@ -10276,7 +10436,7 @@ def _import_meta_value(k, v, skipped):
         except ValueError:
             players = []
         mention = str(v.get("mention") or "").strip()[:300]
-        if mention and not re.fullmatch(r"(?:\s*(?:<@[!&]?\d{5,25}>|@everyone|@here)\s*)+", mention):
+        if mention and not MENTION_RE.fullmatch(mention):
             mention = ""
         return {"enabled": bool(v.get("enabled")), "players": players, "mention": mention, "address": bool(v.get("address"))}
     if k == "maintenance":
@@ -10598,6 +10758,11 @@ REPO_PAGE = "https://www.beamng.com/resources/%d/"
 REPO_DL = "https://www.beamng.com/resources/%d/download?version=%d"
 
 
+# a BBCode tag ([b], [/b], [url=https://...]). The part after the tag name can't hold another [ and doesn't start
+# with a word character, so a title full of "[word" without "]" is read in a straight line, not tried again and again
+BBCODE_TAG_RE = re.compile(r"\[/?\w+(?:[^\w\[\]][^\[\]]*)?\]")
+
+
 def mod_repo_info(path):
     try:
         with zipfile.ZipFile(path) as z:
@@ -10609,9 +10774,10 @@ def mod_repo_info(path):
                 rid = int(d.get("resource_id") or 0)
                 vid = int(d.get("resource_version_id") or d.get("current_version_id") or 0)
                 if rid > 0 and vid > 0:
+                    # the mod's own text: cut before any pattern runs on it (a 2 MB title must not hold the page up)
                     return {"tagid": m.group(1), "resource_id": rid, "version_id": vid,
-                            "version": clean_msg(d.get("version_string"))[:40],
-                            "title": clean_msg(re.sub(r"\[/?\w+[^\]]*\]", "", str(d.get("title") or "")))[:120]}
+                            "version": clean_msg(str(d.get("version_string") or "")[:200])[:40],
+                            "title": clean_msg(BBCODE_TAG_RE.sub("", str(d.get("title") or "")[:400]))[:120]}
     except (OSError, ValueError, zipfile.BadZipFile, RuntimeError):
         pass
     return None
@@ -10627,12 +10793,14 @@ def repo_latest(rid):
         raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     if not vids:
         return None
-    ver = re.search(r"<h1[^>]*>.*?<span class=\"muted\">\s*([^<]{1,40}?)\s*</span>", html, re.S)
+    i = html.find("<h1")
+    j = html.find(">", i + 3) if i >= 0 else -1
+    ver = _muted_version(html, j + 1) if j >= 0 else None             # the first after the <h1> tag (one pass)
     # beamng.com puts "Outdated" / "Unsupported" in front of the title (the first word of the <h1> text)
-    h1 = re.search(r"<h1[^>]*>(.*?)</h1>", html, re.S)
-    words = _txt(h1.group(1)).split() if h1 else []
+    h1 = html_tag_body(html, "<h1", "</h1>")
+    words = _txt(h1).split() if h1 is not None else []
     first = words[0] if words else ""
-    return {"version_id": max(vids), "version": clean_msg(ver.group(1)) if ver else "", "url": url.split("?")[0],
+    return {"version_id": max(vids), "version": clean_msg(ver) if ver else "", "url": url.split("?")[0],
             "label": first.lower() if first in ("Outdated", "Unsupported") else ""}
 
 
@@ -10753,26 +10921,58 @@ class RepoBotCheck(RuntimeError):
     RuntimeError keep working; the batch runner tells it apart and stops (never retried, never worked around)."""
 
 
-def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600):
+# beamng.com pages and icons the mod browser may load (not from the cache), all accounts together: about what the
+# owner's own browsing needs. Any account can open the mod browser, and every other category, order and page is a
+# new load from the owner's home address; too many get it blocked by beamng.com's bot check.
+REPO_BROWSE_BUDGET = {"page": (40, 600), "icon": (240, 600)}       # (loads, seconds)
+REPO_BOT_PAUSE = 1800
+_REPO_BROWSE = {"page": [], "icon": [], "paused_until": 0}
+
+
+def repo_browse_ok(kind):
+    """May the mod browser load one more page (kind "page") or icon ("icon") from beamng.com now? Counts it."""
+    n, win = REPO_BROWSE_BUDGET[kind]
+    t = time.time()
+    with _REPO_LOCK:
+        if t < _REPO_BROWSE["paused_until"]:
+            return False
+        q = [x for x in _REPO_BROWSE[kind] if 0 <= t - x < win]
+        ok = len(q) < n
+        if ok:
+            q.append(t)
+        _REPO_BROWSE[kind] = q
+        return ok
+
+
+def _repo_get(url, limit=4 * 1024 * 1024, ttl=6 * 3600, browse=False):
+    """A beamng.com page (cached for ttl). browse: for the mod browser, which any account can open - counted against
+    REPO_BROWSE_BUDGET, and not loaded at all for a while after beamng.com showed its bot check."""
     with _REPO_LOCK:
         c = _REPO_CACHE.get(url)
         if c and time.time() - c[0] < ttl:
             return c[1]
+    if browse and time.time() < _REPO_BROWSE["paused_until"]:
+        raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
+    if browse and not repo_browse_ok("page"):
+        raise RuntimeError("too many pages loaded in the last minutes - try again in a few minutes")
     req = urllib.request.Request(url, headers={"User-Agent": "BeamMP-EasyServer/%s (mod browser)" % EASY_VERSION,
                                                "Accept-Language": "en"})
     with urllib.request.urlopen(req, timeout=25) as r:
         html = r.read(limit).decode("utf-8", "replace")
     if "CrowdSec" in html[:3000] and "resourceListItem" not in html:
+        with _REPO_LOCK:
+            _REPO_BROWSE["paused_until"] = time.time() + REPO_BOT_PAUSE     # the mod browser waits; asking again won't help
         raise RepoBotCheck("beamng.com asked for a browser check - try again in a while")
     with _REPO_LOCK:
-        if len(_REPO_CACHE) > 300:
-            _REPO_CACHE.clear()
+        if len(_REPO_CACHE) > 300:       # the oldest half goes (not all: many new pages must not empty the cache)
+            for k in sorted(_REPO_CACHE, key=lambda k: _REPO_CACHE[k][0])[:len(_REPO_CACHE) // 2]:
+                _REPO_CACHE.pop(k, None)
         _REPO_CACHE[url] = (time.time(), html)
     return html
 
 
 def _txt(h):
-    return clean_msg(html_unescape(re.sub(r"<[^>]+>", " ", h or "")))
+    return clean_msg(html_unescape(re.sub(r"<[^<>]+>", " ", h or "")))      # (a tag holds no "<": one pass)
 
 
 def html_unescape(t):
@@ -10796,44 +10996,108 @@ def _repo_date(text):
     return calendar.timegm((year, mon, day, 12, 0, 0))
 
 
+# beamng.com's pages are another site's text: every pattern on them is read in one pass (see html_between).
+_DATA_TIME_RE = re.compile(r'data-time="(\d+)"')
+_REPO_ITEM_RE = re.compile(r'<li class="resourceListItem[^"<]*" id="resource-(\d+)">((?:(?!<li class="resourceListItem)[\s\S])*?)'
+                           r'</li>\s*(?=<li class="resourceListItem|</ol>|$)')
+_REPO_TITLE_LINK_RE = re.compile(r'<a\s[^<>]*href="(resources/[^"<>]*)"[^<>]*>((?:(?!<a\s)[\s\S])*?)</a>')
+_REPO_LINK_TEXT_RE = re.compile(r'<a [^<>]*>((?:(?!<a )[\s\S])*?)</a>')
+_REPO_MUTED_RE = re.compile(r'<span class="muted">([^<]*)</span>')
+_MUTED_OPEN = '<span class="muted">'
+REPO_BLOCK_MAX = 8000       # characters of one title or details block that are read (a real one is under 1000)
+
+
+def _muted_version(text, pos=0):
+    r"""The text of the first <span class="muted"> from pos on that holds 1 to 40 characters (spaces around it not
+    counted) - what <span class="muted">\s*([^<]{1,40}?)\s*</span> found, read in one pass (that pattern tried
+    every split of a long row of spaces again and again)."""
+    for m in _REPO_MUTED_RE.finditer(text, pos):
+        v = m.group(1).strip()
+        if 1 <= len(v) <= 40:
+            return v
+    return None
+
+
+def _h1_title_version(h1):
+    """(title, version or None) of a mod page's <h1> text: a <span class="muted"> at its very end is the version."""
+    inner = h1.rstrip()
+    k = inner.rfind(_MUTED_OPEN)
+    if k >= 0 and inner.endswith("</span>"):
+        v = inner[k + len(_MUTED_OPEN):-len("</span>")]
+        if "<" not in v and 1 <= len(v.strip()) <= 40:
+            return inner[:k], v.strip()
+    return inner, None
+
+
+def html_between(text, start, end):
+    """The text between the first start and the first end after it, or None. The same as
+    re.search(start + "(.*?)" + end, text, re.S), but one pass: that pattern is tried again from every start, and a
+    page with many starts and no end took minutes."""
+    i = text.find(start)
+    if i < 0:
+        return None
+    j = text.find(end, i + len(start))
+    return None if j < 0 else text[i + len(start):j]
+
+
+def html_tag_body(text, opener, end):
+    """What re.search(opener + "[^>]*>(.*?)" + end, text, re.S) finds (opener like "<h1"), in one pass."""
+    i = text.find(opener)
+    j = text.find(">", i + len(opener)) if i >= 0 else -1
+    k = text.find(end, j + 1) if j >= 0 else -1
+    return None if k < 0 else text[j + 1:k]
+
+
+def _html_datetime(b, pos):
+    """(attributes, text) of the first class="DateTime" element from pos on, as the pattern
+    class="DateTime"([^>]*)>([^<]*)< finds it, in one pass; or None."""
+    i = b.find('class="DateTime"', pos)
+    j = b.find(">", i) if i >= 0 else -1
+    k = b.find("<", j + 1) if j >= 0 else -1
+    return None if k < 0 else (b[i + len('class="DateTime"'):j], b[j + 1:k])
+
+
 def _repo_item_date(b):
     """The 'updated' time of one list item: data-time (older pages, and recent dates on the current
     ones), else the date text of the DateTime element in resourceUpdated (fallback: the first in the item)."""
-    upd = re.search(r'resourceUpdated.*?data-time="(\d+)"', b, re.S) or re.search(r'data-time="(\d+)"', b)
+    # (found from the first "resourceUpdated" on: the same answer as "resourceUpdated.*?..." in one pass - that
+    # pattern was tried again from every "resourceUpdated" of a page, minutes for a page made to do that)
+    i = b.find("resourceUpdated")
+    upd = (_DATA_TIME_RE.search(b, i) if i >= 0 else None) or _DATA_TIME_RE.search(b)
     if upd:
         return int(upd.group(1))
-    dt = (re.search(r'resourceUpdated.*?class="DateTime"([^>]*)>([^<]*)<', b, re.S)
-          or re.search(r'class="DateTime"([^>]*)>([^<]*)<', b))
+    dt = (_html_datetime(b, i) if i >= 0 else None) or _html_datetime(b, 0)
     if not dt:
         return None
-    t = re.search(r'\stitle="([^"]*)"', dt.group(1))
-    return (_repo_date(html_unescape(t.group(1))) if t else None) or _repo_date(html_unescape(dt.group(2)))
+    t = re.search(r'\stitle="([^"]*)"', dt[0])
+    return (_repo_date(html_unescape(t.group(1))) if t else None) or _repo_date(html_unescape(dt[1]))
 
 
 def parse_repo_list(html):
     """Mods on a beamng.com list page."""
     out = []
-    for m in re.finditer(r'<li class="resourceListItem[^"]*" id="resource-(\d+)">(.*?)</li>\s*(?=<li class="resourceListItem|</ol>|$)', html, re.S):
+    for m in _REPO_ITEM_RE.finditer(html):
         rid, b = int(m.group(1)), m.group(2)
         # The title block alone: since 2026 the title link is written "<a" + line break + "href=", and a
         # "Beta"/"Outdated" prefix link can come before it. Use the link to the item's own page.
-        h3 = re.search(r'<h3 class="title">(.*?)</h3>', b, re.S)
-        if not h3:
+        h3 = html_between(b, '<h3 class="title">', '</h3>')
+        if h3 is None:
             continue
-        tl = re.findall(r'<a\s[^>]*href="(resources/[^"]*)"[^>]*>(.*?)</a>', h3.group(1), re.S)
+        h3 = h3[:REPO_BLOCK_MAX]
+        tl = _REPO_TITLE_LINK_RE.findall(h3)
         if not tl:
             continue
         own = [x for x in tl if re.search(r"\.%d/$" % rid, x[0])]
-        ver = re.search(r'<span class="version">(.*?)</span>', h3.group(1), re.S)
-        title = (None, (own or tl)[-1][1], ver.group(1) if ver else "")
-        det = re.search(r'<div class="resourceDetails muted">(.*?)</div>', b, re.S)
-        links = re.findall(r'<a [^>]*>(.*?)</a>', det.group(1), re.S) if det else []
+        ver = html_between(h3, '<span class="version">', '</span>')
+        title = (None, (own or tl)[-1][1], ver or "")
+        det = (html_between(b, '<div class="resourceDetails muted">', '</div>') or "")[:REPO_BLOCK_MAX] or None
+        links = _REPO_LINK_TEXT_RE.findall(det) if det is not None else []
         dl = re.search(r'Downloads:</dt>\s*<dd>([\d,]+)', b)
         rating = re.search(r'itemprop="average">([\d.]+)', b)
         icon = re.search(r'class="resourceIcon"><img src="([^"]+)"', b)
         out.append({"id": rid, "title": _txt(title[1])[:120], "version": _txt(title[2])[:40],
                     "author": _txt(links[0])[:60] if links else "", "category": _txt(links[-1])[:40] if len(links) > 2 else "",
-                    "tagline": _txt((re.search(r'<div class="tagLine">(.*?)</div>', b, re.S) or [None, ""])[1])[:220],
+                    "tagline": _txt(html_between(b, '<div class="tagLine">', '</div>') or "")[:220],
                     "downloads": int(dl.group(1).replace(",", "")) if dl else 0,
                     "rating": round(float(rating.group(1)), 1) if rating else None,
                     "updated": _repo_item_date(b),
@@ -10842,14 +11106,15 @@ def parse_repo_list(html):
     return out
 
 
-def repo_mod_page(rid):
+def repo_mod_page(rid, browse=False):
     """Title, version and newest download for one mod page."""
-    html = _repo_get(REPO_PAGE % rid, ttl=1800)
+    html = _repo_get(REPO_PAGE % rid, ttl=1800, browse=browse)
     vids = [int(v) for v in re.findall(r"/download\?version=(\d+)", html)]
-    t = re.search(r"<h1[^>]*>(.*?)(?:<span class=\"muted\">\s*([^<]{1,40}?)\s*</span>)?\s*</h1>", html, re.S)
-    tag = re.search(r'<p class="tagLine">(.*?)</p>', html, re.S)
-    return {"id": rid, "title": _txt(t.group(1))[:120] if t else "Mod %d" % rid, "version": _txt(t.group(2))[:40] if t and t.group(2) else "",
-            "tagline": _txt(tag.group(1))[:220] if tag else "", "version_id": max(vids) if vids else None,
+    h1 = html_tag_body(html, "<h1", "</h1>")
+    t = _h1_title_version(h1) if h1 is not None else None
+    tag = html_between(html, '<p class="tagLine">', '</p>')
+    return {"id": rid, "title": _txt(t[0])[:120] if t else "Mod %d" % rid, "version": _txt(t[1])[:40] if t and t[1] else "",
+            "tagline": _txt(tag)[:220] if tag is not None else "", "version_id": max(vids) if vids else None,
             "page": REPO_PAGE % rid, "icon": True, "author": "", "category": "", "downloads": 0, "rating": None, "updated": None}
 
 
@@ -11728,7 +11993,7 @@ def mod_update_game_busy(inst):
     try:
         t = now()
         o = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
-        if isinstance(o, dict) and isinstance(o.get("t"), int) and t - o["t"] < 120:
+        if isinstance(o, dict) and fresh_t(o.get("t"), t):
             g = {"race": "a race", "cnr": "a game of cops and robbers", "party": "a party game"}.get(o.get("game"))
             if g:
                 return g
@@ -11842,11 +12107,16 @@ def modb_update_job(job, inst_id, rid):
             shutil.rmtree(tdir, ignore_errors=True)
 
 
+_LINKISH_RE = re.compile(r"(?i)https?:|www\.|[a-z]\.[a-z]{2,}(?![a-z])")
+
+
 def _modupd_chat_title(t):
     """A mod title for the game chat: the mod's author wrote it, so no colour codes (^4), no links and nothing but
     letters, numbers, spaces and . - _ ( ) (a title can't pose as a server message there)."""
     t = re.sub(r"\^.", "", str(t or ""))
-    t = re.sub(r"(?i)\S*(?:https?:|www\.|[a-z]\.[a-z]{2,}(?![a-z]))\S*", " ", t)
+    # every word that holds a link goes (word by word: one pattern over the whole title was tried again from each
+    # character of a long word - minutes for a long title)
+    t = " ".join(w for w in t.split() if not _LINKISH_RE.search(w))
     t = re.sub(r"[^\w .()-]+", " ", t)
     return re.sub(r"\s+", " ", t).strip() or "a mod"
 
@@ -12037,6 +12307,12 @@ def ntfy_server():
     return (APP.settings.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
 
 
+def ntfy_open(req, timeout):
+    """Open a request to the ntfy server without following redirects: a server that answers "go to
+    http://192.168.1.1/..." must not make the dashboard call into the home network (as the custom webhook)."""
+    return urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout)
+
+
 def ntfy_send(title, message, level="info", click=None):
     s, topic = APP.settings, APP.secrets.get("NTFY_TOPIC")
     if not topic:
@@ -12049,7 +12325,7 @@ def ntfy_send(title, message, level="info", click=None):
     if click:
         hdr["Click"] = click
     req = urllib.request.Request("%s/%s" % (server, topic), data=message[:3900].encode("utf-8"), method="POST", headers=hdr)
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with ntfy_open(req, 20) as r:
         r.read()
 
 
@@ -12688,7 +12964,7 @@ def tools_mod_bytes():
 def read_tools(inst=None):
     inst = inst or I()
     d = dict(TOOLS_DEFAULTS)
-    for line in shared_read(inst.TOOLS_FILE, 16384).splitlines():
+    for line in plugin_lines(shared_read(inst.TOOLS_FILE, 16384)):
         m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line)
         if not m:
             continue
@@ -12761,7 +13037,7 @@ def ensure_chat_lang(inst=None):
     path = os.path.join(inst.STATS_DIR, "chatlang.tsv")
     code = inst.meta.get("chat_lang")
     want = chat_lang_text(code if isinstance(code, str) else "")       # 1.22.1: a wrong type counts as English
-    if shared_read(path, 1024 * 1024) != want:
+    if shared_read(path, 1024 * 1024) != plugin_text(want):
         shared_write(path, want)
 
 
@@ -12771,7 +13047,7 @@ def games_want_mod(inst):
     if re.search(r"^mode=on\s*$", shared_read(os.path.join(sd, "laps.txt"), 4096), re.M):
         return True
     on = {"race": True, "cnr": True, "drift": False}   # the plugin's defaults when games.txt doesn't say
-    for line in shared_read(os.path.join(sd, "games.txt"), 4096).splitlines():
+    for line in plugin_lines(shared_read(os.path.join(sd, "games.txt"), 4096)):
         k, _, v = line.partition("=")
         if k in on:
             on[k] = v.strip() == "on"
@@ -12989,7 +13265,7 @@ def server_mod_vehicles(inst=None):
 def read_veh(inst=None):
     inst = inst or I()
     d = json.loads(json.dumps(VEH_DEFAULTS))
-    for line in shared_read(os.path.join(inst.STATS_DIR, "vehicles.txt"), 256 * 1024).splitlines():
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "vehicles.txt"), 256 * 1024)):
         m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line)
         if not m:
             continue
@@ -13988,7 +14264,7 @@ _TOTW_START_AT = {}                       # server id -> time of its last start 
 _TOTW_BOARD_RE = re.compile(r"[a-z][a-z0-9]*")
 _TOTW_MAP_RE = re.compile(r"[A-Za-z0-9_.\-]*")
 _TOTW_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
-_TOTW_PT_RE = re.compile(r"([-0-9.]+),([-0-9.]+),([-0-9.]+)")
+_TOTW_PT_RE = re.compile(r"(?<![-0-9.])([-0-9.]+),([-0-9.]+),([-0-9.]+)")     # (from a number's start only)
 
 
 def _totw_cut(s, n):
@@ -14257,7 +14533,7 @@ def totw_tracks(inst=None):
     """Every track in tracks.tsv, each id once: [{"id", "name", "map" (short name, "" if none), "kind", "length" (m),
     "ok"}]. ok: the plugin loads it (an id and kind it reads, two points or more) and its id can be in totw.txt."""
     out, seen = [], set()
-    for line in shared_read(_money_path("tracks.tsv", inst), 512 * 1024).splitlines():
+    for line in plugin_lines(shared_read(_money_path("tracks.tsv", inst), 512 * 1024)):
         m = TRACK_RE.match(line)
         if not m or m.group(1) in seen:
             continue
@@ -14498,7 +14774,9 @@ JOB_N_MAX = 2147483647
 JOB_ID_RE = re.compile(r"[0-9a-z]{6,16}")
 JOB_CARGO = ("parcels", "furniture", "groceries", "tyres", "timber", "machine parts")
 _JOBS_LOCK = threading.RLock()                      # jobs.txt and "Start again": one change at a time
-_JOB_COORD_RE = re.compile(r"[ \t\n\r\f\v]*-?[0-9]+\.?[0-9]*[ \t\n\r\f\v]*")   # Lua's ^%s*%-?%d+%.?%d*%s*$
+# Lua's ^%s*%-?%d+%.?%d*%s*$ - the same numbers, written so the digits can be read only one way (with "\.?" a
+# long row of digits was split between the two digit runs in every possible way)
+_JOB_COORD_RE = re.compile(r"[ \t\n\r\f\v]*-?[0-9]+(?:\.[0-9]*)?[ \t\n\r\f\v]*")
 _JOB_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -14917,6 +15195,8 @@ def veh_activity(days=7):
             spam.append({"t": e["t"], "name": name, "count": e.get("count") if isinstance(e.get("count"), int) else 0})
             continue
         j = clean_jbm(e.get("jbm"))
+        if not j and ev == "vehblock" and e.get("jbm") == "?":
+            j = "?"         # 1.23: a spawn the plugin couldn't read for certain while a rule about cars is on
         if not j:
             continue
         if ev == "spawn":
@@ -15323,8 +15603,11 @@ def plugin_errors(inst=None):
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return out
-    for line in text.splitlines():
-        if not re.search(r"(?i)lua error|\[lua\].{0,80}error|threw an error|stack traceback", line):
+    for line in plugin_lines(text):
+        # only lines BeamMP wrote under an error level: a player's chat line can hold any words and paths
+        if log_level(line) not in LUA_ERROR_LEVELS:
+            continue
+        if not re.search(r"(?i)lua error|\[lua\].{0,80}error|threw an error|stack traceback", line[:LOG_LINE_MAX]):
             continue
         m = re.search(r"Resources[\\/]+Server[\\/]+([A-Za-z0-9_.\-]+)", line)
         if m:
@@ -15422,18 +15705,29 @@ def _modwarn_which(lower, names):
     return best
 
 
-def _modwarn_rule(line):
-    """The MODLOG_RULES rule a log line falls under, or None. Only the first tag after the time stamp counts as the
-    level, so a plugin's or a player's text ("[LUA] [ERROR] ...", "[CHAT] ... [ERROR]") never passes."""
+def log_level(line):
+    """The level BeamMP itself wrote at the start of a Server.log line ("ERROR", "CHAT", "LUA ERROR" ...), or "".
+    Only the first tag after the time stamp counts: what comes later on the line can be a plugin's or a player's
+    text ("[CHAT] (0) <Eve> [ERROR] ..."), and must never be read as a message from the server."""
     m = _MODWARN_TAGS_RE.match(line)
     if not m:
-        return None
+        return ""
     tags = _MODWARN_TAG_RE.findall(m.group(0))
     if tags and re.search(r"\d", tags[0]) and re.search(r"[:/]", tags[0]):
         tags = tags[1:]
-    if not tags:
+    return tags[0].strip().upper() if tags else ""
+
+
+# the levels a Lua error of a server plugin is written under (never CHAT: that is a player's text)
+LUA_ERROR_LEVELS = ("LUA", "LUA ERROR", "LUA_ERROR", "ERROR", "WARN", "WARNING", "FATAL")
+
+
+def _modwarn_rule(line):
+    """The MODLOG_RULES rule a log line falls under, or None. Only the first tag after the time stamp counts as the
+    level, so a plugin's or a player's text ("[LUA] [ERROR] ...", "[CHAT] ... [ERROR]") never passes."""
+    level = log_level(line)
+    if not level:
         return None
-    level = tags[0].strip().upper()
     for rid, levels, rx, _need in MODLOG_RULES:
         if level in levels and (rx is None or rx.search(line)):
             return rid
@@ -15880,6 +16174,8 @@ def explain_line(line):
     if _LOG_RX is None:
         _LOG_RX = [(re.compile(r[1]),) + tuple(r[:1]) + tuple(r[2:]) for r in LOG_RULES]
     line = line[:LOG_LINE_MAX]
+    if log_level(line) == "CHAT":
+        return None             # a player's chat: whatever it says, it is no message from the server
     for rx, rid, lvl, title, what, fix in _LOG_RX:
         if rx.search(line):
             return {"id": rid, "level": lvl, "title": title, "what": what, "fix": fix}
@@ -15896,7 +16192,7 @@ def explain_line(line):
 def explain_log(text, budget=4.0):
     groups = {}
     stop = time.monotonic() + budget
-    for i, line in enumerate(text.splitlines()):
+    for i, line in enumerate(plugin_lines(text)):
         if i % 256 == 0 and time.monotonic() > stop:
             groups.setdefault("_partial", {"id": "_partial", "level": "info", "title": "Only part of the log was read",
                                            "what": "The log is very large, so EasyServer stopped after a few seconds.",
@@ -15942,7 +16238,8 @@ def telegram_send(text, level="info", chat=None):
 
 
 def telegram_find_chat(token):
-    """The chat of the newest message sent to the bot - the user sends it "hi" once."""
+    """The chat of the newest message sent to the bot - the user sends it "hi" once. -> {"id", "title", "kind",
+    "sender"} or None. Anyone can write to a bot, so this is only a suggestion: the owner confirms it (post_integrations)."""
     req = urllib.request.Request("https://api.telegram.org/bot%s/getUpdates" % token,
                                  headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
     try:
@@ -15953,11 +16250,19 @@ def telegram_find_chat(token):
     except urllib.error.URLError as e:
         raise ValueError("can't reach Telegram (%s)" % short_err(e.reason))
     for u in reversed(d.get("result") or []):
+        if not isinstance(u, dict):
+            continue
         m = u.get("message") or u.get("channel_post") or u.get("my_chat_member") or {}
-        c = m.get("chat") or {}
-        if c.get("id"):
-            return str(c["id"]), c.get("title") or c.get("first_name") or c.get("username") or ""
-    return None, None
+        c = m.get("chat") if isinstance(m, dict) else None
+        if not isinstance(c, dict) or not re.fullmatch(r"-?\d{1,20}", str(c.get("id") or "")):
+            continue
+        f = m.get("from") if isinstance(m.get("from"), dict) else {}
+        name = lambda x: clean_msg(x.get("title") or " ".join(str(x.get(k) or "") for k in ("first_name", "last_name")))[:60]
+        sender = ("@" + clean_msg(f["username"])[:40]) if f.get("username") else name(f)
+        kind = {"private": "private chat", "channel": "channel"}.get(c.get("type"), "group")
+        return {"id": str(c["id"]), "title": name(c) or ("@" + clean_msg(c.get("username"))[:40] if c.get("username") else ""),
+                "kind": kind, "sender": sender}
+    return None
 
 
 def valid_custom_webhook(url):
@@ -15972,28 +16277,72 @@ def valid_custom_webhook(url):
 def public_host(host):
     """True if every address the name points to is on the public internet (not this computer, the home
     network, link-local / cloud metadata, multicast or reserved). Stops the webhook from being used
-    to probe or poke devices inside the home network."""
-    try:
-        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
-    except (socket.gaierror, UnicodeError, OSError):
-        return False
-    if not infos:
-        return False
-    for info in infos:
-        try:
-            ip = ipaddress.ip_address(info[4][0].split("%")[0])
-        except ValueError:
-            return False
-        if getattr(ip, "ipv4_mapped", None):
-            ip = ip.ipv4_mapped
-        if not ip.is_global or ip.is_multicast:
-            return False
-    return True
+    to probe or poke devices inside the home network. The same rule as public_addr(); a connection uses
+    public_addr() itself, so the name can't be pointed somewhere else between the check and the connection."""
+    return public_addr(host) is not None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **kw):
         return None
+
+
+def _pinned_connect(ip):
+    """socket.create_connection that goes to ip whatever name it is given (the port stays)."""
+    def conn(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, **kw):
+        return socket.create_connection((ip, address[1]), timeout, source_address)
+    return conn
+
+
+class _PinnedHTTPS(urllib.request.HTTPSHandler):
+    """HTTPS to one checked address: the certificate is still checked against the name in the address."""
+
+    def __init__(self, ip):
+        super().__init__()
+        self._pin = ip
+
+    def https_open(self, req):
+        pin = self._pin
+
+        def make(host, **kw):
+            c = http.client.HTTPSConnection(host, **kw)
+            c._create_connection = _pinned_connect(pin)
+            return c
+        return self.do_open(make, req, context=self._context)
+
+
+class _PinnedSMTP(smtplib.SMTP):
+    _pin = None
+
+    def _get_socket(self, host, port, timeout):
+        return _pinned_connect(self._pin or host)((host, port), timeout, self.source_address)
+
+
+class _PinnedSMTP_SSL(smtplib.SMTP_SSL):
+    _pin = None
+
+    def _get_socket(self, host, port, timeout):
+        sock = _pinned_connect(self._pin or host)((host, port), timeout, self.source_address)
+        return self.context.wrap_socket(sock, server_hostname=self._host)
+
+
+def pinned_opener(url, *handlers):
+    """An opener for an https:// address whose name points only to internet addresses; it connects to the
+    address that was checked, never to a second lookup (DNS rebinding). Raises ValueError otherwise."""
+    ip = public_addr(urllib.parse.urlparse(url).hostname)
+    if not ip:
+        raise ValueError("the webhook must be an internet address - addresses in your home network are not allowed")
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _PinnedHTTPS(ip), *handlers)
+
+
+SLACK_PING_RE = re.compile(r"@(?=(?:channel|here|all|everyone)\b)", re.I)
+
+
+def chat_hook_text(s):
+    """Text for the "text" field of a Slack-style webhook (Slack, Mattermost, Rocket.Chat, Google Chat): no <!channel>,
+    <users/all> or <https://site|label> markup and no @channel / @here / @all pings, from whatever a player typed."""
+    s = str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return SLACK_PING_RE.sub("@\u200b", s)
 
 
 def custom_webhook_send(title, message, level="info", kind="", server=""):
@@ -16002,13 +16351,12 @@ def custom_webhook_send(title, message, level="info", kind="", server=""):
     url = APP.secrets.get("CUSTOM_WEBHOOK")
     if not valid_custom_webhook(url):
         raise ValueError("the webhook address must start with https://")
-    if not public_host(urllib.parse.urlparse(url).hostname):
-        raise ValueError("the webhook must be an internet address - addresses in your home network are not allowed")
-    body = {"text": "%s *%s*\n%s" % (LEVEL_EMOJI.get(level, ""), title, message), "title": title, "message": message,
+    opener = pinned_opener(url, _NoRedirect)
+    body = {"text": "%s *%s*\n%s" % (LEVEL_EMOJI.get(level, ""), chat_hook_text(title), chat_hook_text(message)),
+            "title": title, "message": message,
             "level": level, "kind": kind or "", "server": server or server_name(), "source": "BeamMP EasyServer", "time": now()}
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
-    opener = urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(req, timeout=20) as r:
             r.read(65536)
@@ -16447,7 +16795,7 @@ def write_profiles_txt(inst=None):
             % ("on" if cfg["on"] else "off", url))
     path = os.path.join(inst.STATS_DIR, "profiles.txt")
     with _PROFILE_TXT_LOCK:         # the monitor and a click in the dashboard can both get here at once
-        if shared_read(path, 4096) == text or (not cfg["on"] and not os.path.exists(path)):
+        if shared_read(path, 4096) == plugin_text(text) or (not cfg["on"] and not os.path.exists(path)):
             return False
         shared_write(path, text)
     return True
@@ -16458,7 +16806,7 @@ def read_profiles(inst=None):
     row for a name or for a slug, and everything after the 5000th row are skipped."""
     inst = inst or I()
     out, slugs = {}, set()
-    for line in shared_read(os.path.join(inst.STATS_DIR, "profiles.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "profiles.tsv"), 2 * 1024 * 1024)):
         if len(out) >= PROFILE_ROWS:
             break
         p = line.split("\t")
@@ -16586,7 +16934,7 @@ def _profile_snapshot(inst, base=""):
         for r in src:
             counts[key].setdefault(r["name"].lower(), r)
     km = {}
-    for line in shared_read(os.path.join(inst.STATS_DIR, "records.tsv"), 2 * 1024 * 1024).splitlines():
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "records.tsv"), 2 * 1024 * 1024)):
         p = line.split("\t")
         if len(p) == 4 and p[0].lower() in want:
             try:
@@ -17263,11 +17611,21 @@ def win_power_status():
             "power": {"laptop": laptop, "ac": (int(raw.get("bstatus") or 0) == 2) if laptop else None}}
 
 
+_POWER_FETCH = threading.Lock()
+
+
 def power_status(force=False):
-    """Network adapters, Wake-on-LAN state and whether this computer can sleep (cached for a minute)."""
-    with LOCK:
-        if not force and _POWER["data"] and time.time() - _POWER["t"] < 60:
-            return _POWER["data"]
+    """Network adapters, Wake-on-LAN state and whether this computer can sleep (cached for a minute). One look at a
+    time: page loads that come while one runs share its answer (each is a root job on Linux, a PowerShell on Windows)."""
+    t0 = time.time()
+    with _POWER_FETCH:
+        with LOCK:
+            if _POWER["data"] and (_POWER["t"] >= t0 or (not force and time.time() - _POWER["t"] < 60)):
+                return _POWER["data"]
+        return _power_status_fetch()
+
+
+def _power_status_fetch():
     if IS_WIN:
         d = win_power_status()
     elif CONTAINER:
@@ -17545,7 +17903,7 @@ def ntfy_wake_post(text, topic_suffix=""):
     server = ntfy_server()
     req = urllib.request.Request("%s/%s%s" % (server, topic, topic_suffix), data=text.encode(), method="POST",
                                  headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION, "Cache": "no"})
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with ntfy_open(req, 15) as r:
         r.read()
 
 
@@ -17555,7 +17913,7 @@ def ntfy_wake_replies(since="30s"):
     req = urllib.request.Request("%s/%s-r/json?poll=1&since=%s" % (server, topic, since),
                                  headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
     out = []
-    with urllib.request.urlopen(req, timeout=15) as r:
+    with ntfy_open(req, 15) as r:
         for line in r.read(200000).decode("utf-8", "replace").splitlines():
             try:
                 m = json.loads(line)
@@ -17989,7 +18347,7 @@ def write_signup_txt(inst=None, links=None):
             lines += dc[:20] + dn[:1000]
     text = "\n".join(lines) + "\n"
     with _SIGNUP_TXT_LOCK:
-        if shared_read(path, 1024 * 1024) == text or (not cfg["on"] and not os.path.exists(path)):
+        if shared_read(path, 1024 * 1024) == plugin_text(text) or (not cfg["on"] and not os.path.exists(path)):
             return False
         os.makedirs(inst.STATS_DIR, exist_ok=True)
         shared_write(path, text)
@@ -20034,7 +20392,10 @@ class DiscordBot:
                     "content": "This bot isn't set up for this Discord server.", "flags": 64}})
             member = d.get("member") or {}
             uid = str((member.get("user") or {}).get("id") or "")
-            who = (member.get("user") or {}).get("global_name") or (member.get("user") or {}).get("username") or "someone"
+            # a display name is the member's own text ([link](https://...), <@&role>, **bold**): cleaned once here, so
+            # every later use (alerts, activity, game chat, replies) gets plain text
+            who = clean_player_name((member.get("user") or {}).get("global_name") or (member.get("user") or {}).get("username"))
+            who = "someone" if who == "?" else who
             if name == "status":
                 discord_api("POST", cb, body={"type": 5})
                 return discord_api("PATCH", edit, body={"embeds": [{
@@ -22161,7 +22522,7 @@ class App:
         ak = data.get("General", {}).get("AuthKey")
         if isinstance(ak, str) and ak.strip():
             key = ak.strip()
-            if not re.fullmatch(r"[A-Za-z0-9-]+", key):
+            if not re.fullmatch(r"[A-Za-z0-9-]{8,128}", key):      # as /api/authkey: "x" must never replace the key
                 raise ValueError("The AuthKey in the file has unexpected characters")
             I().set_authkey(key)
             text = toml_set(text, "General", "AuthKey", "")
@@ -22293,7 +22654,7 @@ class App:
         n = 0
         for d in dirs:
             o = read_json(os.path.join(d, "online.json"), None)
-            if isinstance(o, dict) and now() - int(o.get("t", 0)) < 120:
+            if isinstance(o, dict) and fresh_t(o.get("t")):
                 n += len(o.get("players") or [])
         return n
 
@@ -22540,12 +22901,14 @@ class App:
                 if want and not r.get("ok"):
                     self.notifier.add("network", "Flood protection couldn't be turned on", r.get("msg", ""), "warning")
             self.flood_applied = key
+            control_cache_drop("flood-status")      # the page shows the new state, not the cached one
             self.flood_dropped = None
             self.flood_next = now() + 60
         if not key[0] or now() < self.flood_next:
             return
         self.flood_next = now() + 60
         st = control("flood-status", timeout=20)
+        _CTL_CACHE["flood-status"] = (time.time(), st)     # the page shares this answer
         if not st.get("active"):
             self.flood_applied = None          # rules were removed (another firewall tool?) - put them back
             return
@@ -22903,7 +23266,7 @@ class App:
                 players += len(online_names())
         use_server("main")
         o = read_json(os.path.join(INSTANCES["main"].STATS_DIR, "online.json"), None) if "main" in INSTANCES else None
-        ping = o.get("ping") if isinstance(o, dict) and t - int(o.get("t", 0)) < 120 and isinstance(o.get("ping"), int) else None
+        ping = o.get("ping") if isinstance(o, dict) and fresh_t(o.get("t"), t) and isinstance(o.get("ping"), int) else None
         sample = {"t": t, "cpu": cpu, "mem_total": tot, "mem_free": avail, "up_kbps": up, "players": players, "ping": ping}
         if "res_hist" not in self.__dict__:          # the last week survives a restart of the dashboard
             old = read_json(PERF_FILE, [])
@@ -23901,12 +24264,14 @@ class App:
                     S["ev_pos"] += len(raw)
                     chunk = raw.decode("utf-8", "replace")
                 joined, denied, modmsgs, bots, refused, chat, reports = [], [], [], 0, [], [], []
-                for line in chunk.splitlines():
+                for line in plugin_lines(chunk):
                     try:
                         e = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(e, dict) or not isinstance(e.get("t"), int) or e["t"] < S["last_t"]:
+                    # a time in the future would raise last_t and hide every later line
+                    if not isinstance(e, dict) or not isinstance(e.get("t"), int) or e["t"] < S["last_t"] \
+                            or e["t"] > now() + FUTURE_SLACK:
                         continue
                     if e.get("ev") == "join":
                         joined.append(clean_player_name(e.get("name")))
@@ -24639,8 +25004,8 @@ class Handler(BaseHTTPRequestHandler):
         self._body_done = True
         try:
             v = json.loads(raw or b"{}")
-        except ValueError:
-            raise ValueError("bad JSON")
+        except (ValueError, RecursionError):        # (too deeply nested: [[[[... is no request either)
+            raise ValueError("bad JSON") from None
         self._json = v if isinstance(v, dict) else {}
         return self._json
 
@@ -24725,6 +25090,14 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return True
 
+    def cross_site(self):
+        """Did another website (another address or port) make the browser send this request? Browsers say so in
+        Sec-Fetch-Site (also for an <img>, which sends no Origin) and in Origin ("null" from a sandboxed page)."""
+        if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() in ("cross-site", "same-site"):
+            return True
+        origin = self.headers.get("Origin")
+        return bool(origin) and urllib.parse.urlparse(origin).netloc.lower() != (self.headers.get("Host") or "").strip().lower()
+
     def csrf_ok(self, sess):
         if not hmac.compare_digest((self.headers.get("X-ES-CSRF") or "").encode(), sess["csrf"].encode()):
             return False
@@ -24781,6 +25154,17 @@ class Handler(BaseHTTPRequestHandler):
             public = {("GET", "/api/session"), ("POST", "/api/login"), ("POST", "/api/setup"),
                       ("GET", "/api/teaminvite/info"), ("POST", "/api/teaminvite/accept"),
                       ("POST", "/api/discord/start"), ("POST", "/api/discord/finish")}
+            # Another website open in the same browser (also a page on another port of this computer) can make the
+            # browser send requests here - a form, an <img>. Refused before any route runs, and never counted as a
+            # wrong login: such requests could lock the owner out or write into the activity log.
+            if path.startswith("/api/") and self.cross_site():
+                return self.fail(403, "Security check failed - reload the page")
+            if (method, path) in public and method == "POST" and \
+                    (self.content_length() > 0 or path != "/api/discord/start") and \
+                    (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                # a form can send text/plain (or nothing at all) without asking first; a JSON body needs a check
+                # the dashboard never allows. Only "log in with Discord" has no body: it takes nothing from the page.
+                return self.fail(415, "Security check failed - reload the page")
             if (method, path) in public:
                 return getattr(self, "api_" + path[5:].replace("/", "_"))(q)
             if method in ("GET", "HEAD") and path in ("/status", "/status.json"):
@@ -25006,8 +25390,10 @@ class Handler(BaseHTTPRequestHandler):
         app = APP
         sess = app.session(self.cookie("es_session"), self.ip)
         extra = None
-        if not sess and self.cookie(DEVICE_COOKIE) and app.secrets.has("MODS_PASSWORD"):
-            who = None if app.device_locked(self.ip) else device_login(self.cookie(DEVICE_COOKIE), self.ip)
+        if not sess and self.cookie(DEVICE_COOKIE) and app.secrets.has("MODS_PASSWORD") and app.device_locked(self.ip):
+            pass                        # locked for now: not logged in, but the device stays remembered for later
+        elif not sess and self.cookie(DEVICE_COOKIE) and app.secrets.has("MODS_PASSWORD"):
+            who = device_login(self.cookie(DEVICE_COOKIE), self.ip)
             if who:
                 tok = app.new_session(self.ip, who["user"], who["role"])
                 sess = app.session(tok, self.ip)
@@ -25051,8 +25437,9 @@ class Handler(BaseHTTPRequestHandler):
                              + (" (on a Mac: run the installer again, it sets the password)" if on_mac() else ""))
         host = host_name(self.headers.get("Host"))
         origin = self.headers.get("Origin")
+        # the whole origin, port included: a page on another port of this computer is another website
         if host not in ("localhost", "127.0.0.1", "::1") or (
-                origin and host_name(urllib.parse.urlparse(origin).netloc) != host):
+                origin and urllib.parse.urlparse(origin).netloc.lower() != (self.headers.get("Host") or "").strip().lower()):
             return self.fail(403, "Open http://localhost:%s on this computer to set the password" % (
                 self.server.server_address[1]))
         b = self.body_json(4096)
@@ -25406,7 +25793,7 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body_json()
         players = clean_allow_names(b.get("players", []))
         mention = str(b.get("mention") or "").strip()[:300]
-        if mention and not re.fullmatch(r"(?:\s*(?:<@[!&]?\d{5,25}>|@everyone|@here)\s*)+", mention):
+        if mention and not MENTION_RE.fullmatch(mention):
             return self.fail(400, "Mentions must look like <@123456789> (a person), <@&123456789> (a role), @here or @everyone")
         on = bool(b.get("enabled"))
         if on and not APP.secrets.has("DISCORD_WEBHOOK"):
@@ -25525,7 +25912,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_moderation(self, q):
         d = read_mod()
-        d["verified"] = len([l for l in shared_read(I().VERIFIED_FILE).splitlines() if l.strip()])
+        d["verified"] = len([l for l in plugin_lines(shared_read(I().VERIFIED_FILE)) if l.strip()])
         self.send(200, d)
 
     def post_moderation(self, q):
@@ -25544,7 +25931,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(400, "bad list")
                 items = []
                 for x in b[k][:500]:
-                    x = re.sub(r"[\t\r\n,]", "", str(x)).strip()[:64]
+                    x = _ODD_FIELD_RE.sub("", str(x)).replace(",", "").strip()[:64]
                     if k in ("words", "kickwords"):
                         x = x.lower()
                     if x and x not in items:
@@ -25617,7 +26004,7 @@ class Handler(BaseHTTPRequestHandler):
         minutes = int(b.get("minutes") or 0)
         if minutes < 0 or minutes > 10 * 365 * 1440:
             return self.fail(400, "bad duration")
-        reason = re.sub(r"[\t\r\n]", " ", str(b.get("reason") or ""))[:200]
+        reason = _ODD_FIELD_RE.sub(" ", str(b.get("reason") or ""))[:200]
         until = now() + minutes * 60 if minutes else 0
         ban_player(name, until, reason, "dashboard")
         queue_action("ban", name, "", "Banned" + ((": " + reason) if reason else ""))
@@ -25634,7 +26021,7 @@ class Handler(BaseHTTPRequestHandler):
         act = b.get("action")
         name = clean_name(b.get("name"))
         if act == "kick":
-            queue_action("kick", name, "", "Kicked by an admin" + ((": " + str(b.get("reason"))[:150]) if b.get("reason") else ""))
+            queue_action("kick", name, "", "Kicked by an admin" + ((": " + _ODD_FIELD_RE.sub(" ", str(b.get("reason")))[:150]) if b.get("reason") else ""))
             note = "%s will be kicked in a second." % name
         elif act == "mute":
             mins = int(b.get("minutes") or 10)
@@ -25646,7 +26033,7 @@ class Handler(BaseHTTPRequestHandler):
             queue_action("unmute", name)
             note = "%s can chat again." % name
         elif act == "say":
-            text = re.sub(r"[\r\n\t]", " ", str(b.get("text") or "")).strip()[:300]
+            text = _ODD_FIELD_RE.sub(" ", str(b.get("text") or "")).strip()[:300]
             if not text:
                 return self.fail(400, "Type a message")
             chat_say(text)
@@ -25665,6 +26052,10 @@ class Handler(BaseHTTPRequestHandler):
     def post_restarts(self, q):
         b = self.body_json()
         r = restart_cfg(I())
+        if "auto_update" in b and bool(b["auto_update"]) != bool(APP.settings.get("auto_update")) \
+                and not self._may_do("POST", "/api/settings"):
+            # BeamMP updates are for every server on this computer: a dashboard setting, not "Start & stop"
+            return self.fail(403, "Your role can't change the dashboard settings, so it can't switch automatic BeamMP updates.")
         if "on" in b:
             r["on"] = bool(b["on"])
         if "every" in b:
@@ -25769,6 +26160,28 @@ class Handler(BaseHTTPRequestHandler):
                         "has_authkey": I().has_authkey(),
                         "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}})
 
+    def _map_change_ok(self, old_text, new_text):
+        """A config text may only switch the map for an account that may switch maps (POST /api/map)."""
+        if self._may_do("POST", "/api/map"):
+            return True
+        g = lambda t: map_name((toml_parse(t)[0].get("General") or {}).get("Map"))
+        try:
+            return g(old_text) == g(new_text)
+        except Exception:
+            return False
+
+    def _resource_folder_ok(self, old_text, new_text):
+        """Only the owner's config text may name another resource folder: BeamMP would load its plugins and mods
+        from there, so the EasyServer plugin (bans, who can join, maintenance, the chat filter) would stop working
+        while every page still shows it as on. (No line in the file = BeamMP's own "Resources".)"""
+        if self.sess.get("role", "owner") == "owner":
+            return True
+        g = lambda t: (toml_parse(t)[0].get("General") or {}).get("ResourceFolder", "Resources")
+        try:
+            return g(old_text) == g(new_text)
+        except Exception:
+            return False
+
     def post_config_validate(self, q):
         text = str(self.body_json().get("raw", ""))
         _, issues = validate_config(text, APP.settings.get("port"), I().has_authkey())
@@ -25816,6 +26229,10 @@ class Handler(BaseHTTPRequestHandler):
         errors = [i for i in issues if i["level"] == "error"]
         if errors:
             return self.send(400, {"ok": False, "error": "Fix the errors first", "issues": issues})
+        if not self._map_change_ok(cur, text):
+            return self.fail(403, "Your role can't switch maps.")
+        if not self._resource_folder_ok(cur, text):
+            return self.fail(403, "Only the owner can change the resource folder.")
         old_port = (toml_parse(cur)[0].get("General") or {}).get("Port")
         if owner:
             try:
@@ -26599,7 +27016,7 @@ class Handler(BaseHTTPRequestHandler):
             write_drift(keep)
             return self.send(200, {"ok": True, "note": "Drift scores cleared." if act == "clear_drift" else "Drift score removed."})
         tid = str(b.get("id") or "")
-        lines = [l for l in shared_read(laps_file("traps.tsv"), 256 * 1024).splitlines() if TRAP_RE.match(l)]
+        lines = [l for l in plugin_lines(shared_read(laps_file("traps.tsv"), 256 * 1024)) if TRAP_RE.match(l)]
         mine = [l for l in lines if l.split("\t", 1)[0] == tid]
         if not mine:
             return self.fail(404, "That speed trap doesn't exist any more")
@@ -27411,17 +27828,21 @@ class Handler(BaseHTTPRequestHandler):
         """Test every server through the relay (TCP; UDP can't be tested from here)."""
         if not APP.settings.get("relay_host"):
             return self.fail(400, "Enter the relay address first")
-        if self.sess.get("role", "owner") != "owner" and not public_host(APP.settings.get("relay_host")):
-            # checked at the moment of connecting too: a name can be pointed at the home network later
-            return self.fail(403, "Only the owner can test a relay address that isn't an internet address")
+        host = APP.settings.get("relay_host")
+        ip = host
+        if self.sess.get("role", "owner") != "owner":
+            # checked at the moment of connecting, and the connection goes to the checked address: a name can be
+            # pointed at the home network later, even between a check and a second lookup
+            ip = public_addr(host)
+            if not ip:
+                return self.fail(403, "Only the owner can test a relay address that isn't an internet address")
         out = []
         for r in relay_servers():
-            host = APP.settings.get("relay_host")
             port = r["relay_port"] or r["port"]
             if not port:
                 continue
             t0 = time.time()
-            ok = tcp_open(host, port, timeout=5)
+            ok = tcp_open(ip, port, timeout=5)
             out.append({"id": r["id"], "name": r["name"], "address": fmt_addr(host, port), "ok": ok,
                         "ms": int((time.time() - t0) * 1000) if ok else None})
         self.send(200, {"results": out})
@@ -27429,7 +27850,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_flood_status(self, q):
         if IS_WIN:
             return self.send(200, {"available": False})
-        r = control("flood-status", timeout=20)
+        r = control_cached("flood-status", 30)
         self.send(200, {"available": True, "active": bool(r.get("active")), "dropped": int(r.get("dropped") or 0)})
 
     # ---------- network
@@ -27914,7 +28335,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 n.add("test", "Test notification", "Notifications work.", "success", send=False)
         except Exception as e:
-            return self.fail(400, short_err(e))
+            # the owner sees the whole error; others only our own words or its kind - a mail server's or another
+            # device's greeting text says what runs there
+            if self.sess.get("role", "owner") == "owner" or type(e) is ValueError:
+                return self.fail(400, short_err(e))
+            return self.fail(400, "Sending failed (%s)" % e.__class__.__name__)
         self.send(200, {"ok": True})
 
     # ---------- welcome message + announcements
@@ -28036,7 +28461,11 @@ class Handler(BaseHTTPRequestHandler):
         set_server_meta(I().id, template=str(b.get("id")))
         text = toml_set(app.read_config_text(), "General", "MaxPlayers", tp["max_players"])
         note = "Applied the %s template." % tp["label"]
-        if b.get("map") and (tp["map"] in BUILTIN_MAPS or tp["map"] in enabled_mod_maps()):
+        # each part needs the right its own page needs: switching the map is "Maps & events", not "Server config"
+        may_map = self._may_do("POST", "/api/map")
+        if b.get("map") and not may_map:
+            note += " Map not switched: your role can't switch maps."
+        if b.get("map") and may_map and (tp["map"] in BUILTIN_MAPS or tp["map"] in enabled_mod_maps()):
             app.write_config_text(text)
             ok, n2 = app.switch_map(tp["map"])
             note += " " + n2
@@ -28183,6 +28612,15 @@ class Handler(BaseHTTPRequestHandler):
         if not p:
             return self.fail(400, "Pick a preset")
         notes = []
+        # each part needs the right its own page needs (checked before anything is written): who can join is
+        # "Players", flood protection is a setting of the whole computer ("Dashboard settings")
+        may_allow = self._may_do("POST", "/api/allowlist")
+        may_flood = self._may_do("POST", "/api/settings")
+        if "allowlist" in p and not may_allow:
+            notes.append("Skipped who can join: your role can't change it.")
+        if p.get("flood") is not None and not may_flood and not IS_WIN and not CONTAINER \
+                and bool(APP.settings.get("flood_protect")) != p["flood"]:
+            notes.append("Skipped flood protection: your role can't change the dashboard settings.")
         if p.get("mod"):
             md = read_mod()
             md.update(p["mod"])
@@ -28191,7 +28629,7 @@ class Handler(BaseHTTPRequestHandler):
             ex = read_extras()
             ex.update(p["extras"])
             write_extras(ex)
-        if "allowlist" in p:
+        if "allowlist" in p and may_allow:
             on, names = read_allowlist()
             if p["allowlist"] and not names:
                 admins = read_mod()["admins"]
@@ -28199,7 +28637,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not names:
                     notes.append("The invite list is still empty, so it stays off - add your friends in Players → Who can join, then turn it on.")
             write_allowlist(bool(p["allowlist"] and names), names)
-        if p.get("flood") is not None and not IS_WIN and not CONTAINER and bool(APP.settings.get("flood_protect")) != p["flood"]:
+        if p.get("flood") is not None and may_flood and not IS_WIN and not CONTAINER \
+                and bool(APP.settings.get("flood_protect")) != p["flood"]:
             APP.settings.update({"flood_protect": p["flood"]})
             threading.Thread(target=APP.flood_tick, daemon=True).start()
         if p.get("config"):
@@ -28304,6 +28743,10 @@ class Handler(BaseHTTPRequestHandler):
             toml_parse(text)
         except Exception:
             return self.fail(400, "That saved version can't be read")
+        if not self._map_change_ok(APP.read_config_text(), text):
+            return self.fail(403, "Your role can't switch maps.")
+        if not self._resource_folder_ok(APP.read_config_text(), text):
+            return self.fail(403, "Only the owner can change the resource folder.")
         if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
             text = toml_set(text, "General", "Port", container_game_port())     # Docker: the panel's port wins
         APP.write_config_text(text, why="restored the version from " + time.strftime("%Y-%m-%d %H:%M", time.localtime(v["t"])))
@@ -28665,13 +29108,18 @@ class Handler(BaseHTTPRequestHandler):
             if not app.secrets.has("TELEGRAM_TOKEN"):
                 return self.fail(400, "Save the bot token first")
             try:
-                cid, title = telegram_find_chat(app.secrets.get("TELEGRAM_TOKEN"))
+                found = telegram_find_chat(app.secrets.get("TELEGRAM_TOKEN"))
             except ValueError as e:
                 return self.fail(400, str(e))
-            if not cid:
+            if not found:
                 return self.fail(400, "No message found - send your bot a message (e.g. \"hi\") in Telegram, or add it to your group, then try again")
-            upd["telegram_chat"] = cid
-            notes.append("Found the chat %s." % (title or cid))
+            # not saved here: anyone on Telegram can write to the bot, so the owner sees whose chat it is and confirms
+            # (the page then saves it as telegram_chat)
+            if upd:
+                app.settings.update(upd)
+            return self.send(200, {"ok": True, "found": found, "note": (
+                "Found a %s: \"%s\" (chat ID %s), last message from %s. Is this your chat? All alerts, login alerts "
+                "included, will go there." % (found["kind"], found["title"] or "-", found["id"], found["sender"] or "-"))})
         if "telegram_enabled" in b:
             upd["telegram_enabled"] = bool(b["telegram_enabled"])
         if "webhook_url" in b:
@@ -28905,7 +29353,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.fail(500, "Couldn't save the current settings first, so nothing was restored (%s)" % short_err(e))
                     self._restore_undo = undo
                     return self._import_zip(tmp, {"settings": "1", "mods": "1" if b.get("mods") is True else "0",
-                                                  "games": "1"})
+                                                  "games": "1", "alerts": "1" if b.get("alerts") is True else "0"})
                 finally:
                     try:
                         os.remove(tmp)
@@ -29258,12 +29706,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             rid = repo_id_from(text) or (int(text) if text.isdigit() and len(text) <= 7 else None)
             if rid:
-                items = [repo_mod_page(rid)]
+                items = [repo_mod_page(rid, browse=True)]
             elif text:
                 words = [w.lower() for w in re.findall(r"\w+", text)]
                 pages = range((page - 1) * 5 + 1, page * 5 + 1)    # search 5 list pages (100 mods) at a time
                 for n in pages:
-                    lst = parse_repo_list(_repo_get(REPO_SITE + "resources/categories/%s/?order=%s&page=%d" % (cat, order, n)))
+                    lst = parse_repo_list(_repo_get(REPO_SITE + "resources/categories/%s/?order=%s&page=%d" % (cat, order, n),
+                                                    browse=True))
                     for it in lst:
                         hay = ("%s %s %s" % (it["title"], it["tagline"], it["author"])).lower()
                         if all(w in hay for w in words):
@@ -29272,7 +29721,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not more:
                         break
             else:
-                items = parse_repo_list(_repo_get(REPO_SITE + "resources/categories/%s/?order=%s&page=%d" % (cat, order, page)))
+                items = parse_repo_list(_repo_get(REPO_SITE + "resources/categories/%s/?order=%s&page=%d" % (cat, order, page),
+                                                  browse=True))
                 more = len(items) >= 20
         except Exception as e:
             err = "Couldn't load the mod list from beamng.com: %s" % (str(e) if isinstance(e, RuntimeError) else short_err(e))
@@ -29298,6 +29748,8 @@ class Handler(BaseHTTPRequestHandler):
                     body = f.read()
         except OSError:
             pass
+        if body is None and not repo_browse_ok("icon"):
+            return self.send(404, b"", "image/jpeg", {"Cache-Control": "no-store"})     # not now: nothing is saved
         if body is None:
             try:
                 req = urllib.request.Request(REPO_SITE + "data/resource_icons/%d/%d.jpg" % (rid // 1000, rid),
@@ -29566,7 +30018,10 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- sleep + Wake-on-LAN
     def get_power(self, q):
         app, s = APP, APP.settings
-        st = power_status(force=q.get("refresh") == "1")
+        # Refresh only for who may change these settings, and not again within 10 seconds (a viewer's page load
+        # reads the cached answer: each look is a root job on Linux)
+        st = power_status(force=q.get("refresh") == "1" and self._may_do("POST", "/api/power")
+                          and time.time() - _POWER["t"] >= 10)
         mac, brd, ip = wol_target()
         t = now()
         idle_min = int(s.get("sleep_idle") or 30)
@@ -29840,14 +30295,15 @@ class Handler(BaseHTTPRequestHandler):
                         "expires": inv["expires"],
                         "note": "Send the link to them now. It works once and stops working in %d hour%s." % (hours, "" if hours == 1 else "s")})
 
-    def _invite_or_fail(self, tok):
+    def _invite_or_fail(self, tok, count=True):
         if APP.is_locked(self.ip):
             self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
             return None
         inv = find_invite(tok)
         if not inv:
             time.sleep(0.5)
-            APP.login_failed(self.ip)
+            if count:
+                APP.login_failed(self.ip)
             self.fail(404, "This invite link doesn't work any more (used, revoked or expired). Ask for a new one.")
             return None
         if CONTAINER:
@@ -29860,7 +30316,12 @@ class Handler(BaseHTTPRequestHandler):
     _INVITE_TOTP = {}
 
     def api_teaminvite_info(self, q):
-        inv = self._invite_or_fail(q.get("t"))
+        # A plain GET: an <img> on any website can make a browser send it. Browsers say where a request came
+        # from (Sec-Fetch-Site; another site's is refused before this), but an old one says nothing - then a wrong
+        # link is answered, not counted as a wrong login, or such a page could pause the owner's login. (The link
+        # is 43 random characters: nobody finds one by guessing, counted or not.)
+        own_page = (self.headers.get("Sec-Fetch-Site") or "").strip().lower() in ("same-origin", "none")
+        inv = self._invite_or_fail(q.get("t"), count=own_page)
         if not inv:
             return
         names = {r["id"]: r["name"] for r in load_roles()}
@@ -30968,7 +31429,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.fail(500, "Couldn't save the current settings first, so nothing was restored (%s)" % short_err(e))
             self._restore_undo = undo
-            return self._import_zip(tmp, {"settings": "1", "mods": "1" if b.get("mods") is True else "0"})
+            return self._import_zip(tmp, {"settings": "1", "mods": "1" if b.get("mods") is True else "0",
+                                          "alerts": "1" if b.get("alerts") is True else "0"})
         finally:
             try:
                 os.remove(tmp)
@@ -31005,23 +31467,27 @@ class Handler(BaseHTTPRequestHandler):
                     meta = None
                 s = meta.get("settings") if isinstance(meta, dict) else None
                 if isinstance(s, dict):
+                    # only what an export can hold (never security alerts, the relay, flood protection...); the
+                    # alert and email ones only when the owner ticked them for this import
+                    alerts = q.get("alerts") == "1"
+                    s = {k: v for k, v in s.items() if k in EXPORT_SETTINGS_KEYS and (alerts or k not in EXPORT_ALERT_KEYS)}
                     try:
                         allowed = clean_settings(s)
                         smtp_lan_mark(allowed, True)        # importing is the owner's own doing
-                        if "relay_host" in allowed and allowed["relay_host"] != app.settings.get("relay_host"):
-                            allowed["relay_lan"] = allowed["relay_host"] if (
-                                allowed["relay_host"] and not public_host(allowed["relay_host"])) else ""
                     except ValueError as e:
                         return self.fail(400, "Imported settings: %s" % e)
-                    if smtp_target_changed(allowed) and app.secrets.has("SMTP_PASSWORD"):
-                        # never send the saved email password to a mail server from a file
-                        for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security", "smtp_lan"):
+                    if app.secrets.has("SMTP_PASSWORD") and (smtp_target_changed(allowed) or any(
+                            k in allowed and str(allowed[k]) != str(app.settings.get(k)) for k in ("smtp_to", "smtp_from"))):
+                        # never send the saved email password to a mail server from a file, nor the mail it
+                        # sends (with the owner's login) to another address
+                        for k in ("smtp_host", "smtp_user", "smtp_port", "smtp_security", "smtp_lan", "smtp_to", "smtp_from"):
                             allowed.pop(k, None)
                         report["skipped"].append("email server settings (keeps your current mail server)")
-                    web_was = bool(app.settings.get("packs_web"))
+                    # said only when the file's ones differ (putting back your own backup of today says nothing)
+                    if not alerts and any(k in EXPORT_ALERT_KEYS and v != app.settings.get(k)
+                                          for k, v in meta["settings"].items()):
+                        report.setdefault("kept", []).append("alerts")
                     app.settings.update(allowed)
-                    if "packs_web" in allowed and allowed["packs_web"] != web_was:
-                        packs_web_switched(allowed["packs_web"])     # (as in Settings: off deletes the copy)
                     report["settings"] = True
             if "allowlist.txt" in names and z.getinfo("allowlist.txt").file_size < 256 * 1024:
                 lines = z.read("allowlist.txt").decode("utf-8", "replace").splitlines()
@@ -31139,9 +31605,26 @@ class Handler(BaseHTTPRequestHandler):
         if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
             text = toml_set(text, "General", "Port", container_game_port())     # the panel's port wins
             report["port_kept"] = True
-        if CONTAINER and AUTHKEY_FROM_PANEL:
-            text = toml_set(text, "General", "AuthKey", "")     # Docker: the panel's key wins, a key in the file is dropped
-        text = app.move_plaintext_authkey(text)
+        # The AuthKey and the resource folder stay the owner's own: an export never has a key (build_export blanks it),
+        # so a key in a file is someone else's, and another resource folder would stop BeamMP from loading the
+        # EasyServer plugin (bans, allow-list, maintenance) and the mods. (The BeamMP-server import has its own preview.)
+        cur_text = app.read_config_text()
+        cur_g = toml_parse(cur_text)[0].get("General") or {}
+        new_g = toml_parse(text)[0].get("General") or {}
+        ak = new_g.get("AuthKey")
+        if isinstance(ak, str) and ak.strip() and not (CONTAINER and AUTHKEY_FROM_PANEL):
+            report.setdefault("kept", []).append("authkey")
+        if not (CONTAINER and AUTHKEY_FROM_PANEL):
+            try:
+                app.move_plaintext_authkey(cur_text)      # a key pasted into the current file by hand is kept too
+            except ValueError:
+                pass
+        if "AuthKey" in new_g:
+            text = toml_set(text, "General", "AuthKey", "")
+        rf = cur_g.get("ResourceFolder") if isinstance(cur_g.get("ResourceFolder"), str) else "Resources"
+        if new_g.get("ResourceFolder", "Resources") != rf:      # (no line in the file = BeamMP's Resources)
+            text = toml_set(text, "General", "ResourceFolder", rf)
+            report.setdefault("kept", []).append("resource_folder")
         app.write_config_text(text)
         report["config"] = True
         new_port = (toml_parse(text)[0].get("General") or {}).get("Port")
@@ -31151,6 +31634,9 @@ class Handler(BaseHTTPRequestHandler):
                              "Remember to forward the new port on your router." % (old_port, new_port))
         undo = getattr(self, "_restore_undo", None)
         note = app.applied_note()
+        kept = {"alerts": "alert and email settings", "authkey": "AuthKey", "resource_folder": "resource folder"}
+        if report.get("kept"):
+            note = "Not taken from the file, yours are kept: %s. " % ", ".join(kept[k] for k in report["kept"]) + note
         if "restarted" in report:
             note = ("The server was stopped while its game data went back in, and started again. " if report["restarted"] else
                     "The server was stopped while its game data went back in. Start it again on the Overview page. ") + note
@@ -32874,7 +33360,7 @@ def smtp_target_changed(upd):
 
 def analytics_online():
     o = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
-    if isinstance(o, dict) and now() - int(o.get("t", 0)) < 120:
+    if isinstance(o, dict) and fresh_t(o.get("t")):
         return [str(p)[:64] for p in o.get("players", [])][:200]
     return []
 

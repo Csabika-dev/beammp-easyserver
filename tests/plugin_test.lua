@@ -206,7 +206,11 @@ test("vehicle rules: admins are exempt, spawn spam is limited", function()
   eq(esVehEdited(2, 0, spawnData(2, 0, "van")), 0, "editing a car is not a spawn")
   esMsgLeft(2)
   eq(esVehSpawn(2, 4, spawnData(2, 4, "van")), 0, "limit resets when the player leaves")
-  eq(esVehSpawn(1, 9, "garbage"), 0, "data without a model is let through")
+  -- 1.23.0: while a rule about cars is on (cars are blocked here), a spawn the server can't read is not allowed
+  chats = {}
+  eq(esVehSpawn(1, 9, "garbage"), 1, "data without a model while cars are blocked")
+  eq(to(1)[1], "This car can't be used here - the server couldn't tell which car it is.")
+  eq(esVehSpawn(3, 9, "garbage"), 0, "an admin is exempt from that too")
 end)
 
 test("vehicle rules: spawns are logged for the dashboard", function()
@@ -422,6 +426,7 @@ end)
 test("lap times do nothing while they're off", function()
   write("laps.txt", "mode=off\n")
   chats = {}
+  esTestLap.forced = nil       -- 1.23.0: a command makes the plugin read the files again at most every 2 seconds
   esOnChat(3, "Boss", "/track new Off")
   assert(table.concat(to(3), " "):find("turned off"), "tracks could be made while off")
 end)
@@ -2948,6 +2953,23 @@ test("titles: a wearer's line is re-sent as [Drifter] ^6Alice^r: hi; Discord get
   -- a message near the 500-byte limit still goes out decorated, whole
   local long = string.rep("a", 500)
   eq(line(1, long), 1) eq(to(-1)[1], "^6Alice^r: " .. long)
+  os.remove(DIR .. "bridge.txt")
+  clock = clock + 11
+end)
+
+test("1.23 honest chat: accents, an emoji and non-Latin letters arrive as typed (only odd characters are cleaned)", function()
+  lfresh()
+  wear("Alice", "drifter", "6")
+  write("bridge.txt", "bridge=on\n")
+  clock = clock + 11
+  local msg = "Szia! Árvíztűrő tükörfúrógép 🚗 Привет 名前 ¡olé!"
+  eq(line(1, msg), 1)
+  eq(to(-1)[1], "[Drifter] ^6Alice^r: " .. msg)
+  assert(read("events.log"):find('"ev":"chat","name":"Alice","msg":"' .. msg .. '"}\n', 1, true), "events.log changed the letters")
+  assert(read("chat.log"):match("([^\n]*)\n$"):find('"msg":"' .. msg .. '"}', 1, true), "chat.log changed the letters")
+  -- a player who wears nothing: the line stays BeamMP's own, and the relayed copy keeps the letters too
+  eq(line(2, msg), nil)
+  assert(read("events.log"):find('"ev":"chat","name":"Bob","msg":"' .. msg .. '"}\n', 1, true), "relay changed the letters")
   os.remove(DIR .. "bridge.txt")
   clock = clock + 11
 end)

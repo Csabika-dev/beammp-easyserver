@@ -44,14 +44,184 @@ local BRIDGEFILE = DIR .. "bridge.txt"
 local MAINTFILE = DIR .. "maintenance.txt"
 local TOOLSFILE = DIR .. "tools.txt"
 local VEHFILE = DIR .. "vehicles.txt"
-local MAX_LOG = 20 * 1024 * 1024   -- roll the log over at 20 MB
+-- Small helpers every section shares. The file's main part is at Lua's limit of 200 local variables, so they hang
+-- on one table (it took the place of the local MAX_LOG).
+local U = { MAX_LOG = 20 * 1024 * 1024 }   -- roll the log over at 20 MB
 
+-- The one cleaning function for text that came from a player before it is shown, compared or written to a file:
+-- every control character (NUL, tab, CR, LF, Ctrl-Z...) and the three Unicode line separators (U+2028, U+2029,
+-- U+0085) become `with` (a space; "" takes them out). A reader that splits a file into lines at any of them would
+-- lose the line (the dashboard's chat history, a report's chat lines, the Discord bridge), and Ctrl-Z ends a text
+-- file on Windows.
+function U.clean(s, with)
+  with = with or " "
+  s = tostring(s or ""):gsub("%c", with):gsub("\226\128[\168\169]", with):gsub("\194\133", with)
+  return s
+end
+
+-- the text as players see it: cleaned, and without the game's ^ codes (taken out until none is left: one pass
+-- turns "^^44" into "^4")
+function U.plain(s)
+  s = U.clean(s)
+  local n
+  repeat s, n = s:gsub("%^%w", "") until n == 0
+  return s
+end
+
+-- What goes into a file the dashboard reads, one row or many: tabs and line ends stay (they are the file's own),
+-- every other control character and the Unicode line separators become a space. Used at every write.
+function U.rows(text)
+  text = tostring(text):gsub("[\0-\8\11-\31\127]", " "):gsub("\226\128[\168\169]", " "):gsub("\194\133", " ")
+  return text
+end
+
+-- A whole number from lo to hi that a player or an admin typed, or nil: digits only (no sign, no "1e9", no "0x10",
+-- no "nan"), and few enough of them that Lua still counts exactly. A command answers nil with a plain line and
+-- changes nothing.
+function U.num(s, lo, hi)
+  s = tostring(s or "")
+  if not s:match("^%d+$") or #s > 9 then return nil end
+  local n = math.floor(tonumber(s))
+  if n < lo or n > hi then return nil end
+  return n
+end
+
+-- A file opened for reading, in binary mode: in text mode Windows ends the file at the first Ctrl-Z byte, so one
+-- such byte in a ban's reason or a welcome text would hide every line after it from the plugin. What comes back
+-- reads like a text file did (lines without their "\r\n" or "\n", "\r\n" counted as one character), and a NUL
+-- byte is a character like any other. nil (and io.open's message and number) when the file isn't there.
+function U.open(path)
+  local f, err, code = io.open(path, "rb")
+  if not f then return nil, err, code end
+  local h = {}
+  function h.close() f:close() return true end
+  function h.read(_, n)
+    local raw = f:read(n)
+    if raw == nil then return nil end
+    local text = raw:gsub("\r\n", "\n")
+    if type(n) ~= "number" then return text end
+    while #text < n do                       -- as many characters as asked for, like a text file gave
+      raw = f:read(n - #text)
+      if not raw then break end
+      text = (text .. raw):gsub("\r\n", "\n")
+    end
+    return text
+  end
+  function h.lines()
+    local text, pos = f:read("a") or "", 1
+    return function()
+      if pos > #text then return nil end
+      local e = text:find("\n", pos, true)
+      local line = text:sub(pos, (e or #text + 1) - 1)
+      pos = (e or #text) + 1
+      if line:sub(-1) == "\r" then line = line:sub(1, -2) end
+      return line
+    end
+  end
+  return h
+end
+
+-- What the game reads as the car in a spawn or edit packet ("USER:name:0-1:{json}"): the "jbm" at the top of the
+-- JSON, read the way a JSON reader does - not the first "jbm" that shows up in the text, which the sender chooses
+-- (one inside "vcf", the key twice, or the key written as "jbm"). Returns the models as written (every one
+-- when the key is there more than once: readers differ on which one wins) and whether the text was read for
+-- certain. Not certain: no JSON, JSON that isn't well-formed (readers differ on what they make of that), a model
+-- that isn't text, or one no car's folder can have (empty, over 80 bytes, part of a path, control characters).
+U.ESC = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+function U.carRead(s, at, out)
+  local function ws(p) return s:find("[^ \t\r\n]", p) or #s + 1 end
+  -- a string that starts at p: where it ends, and (when asked for) what it says
+  local function str(p, want)
+    local q, parts = p + 1, want and {} or nil
+    while true do
+      local e = s:find('["\\]', q)
+      if not e then error("string") end
+      if parts then parts[#parts + 1] = s:sub(q, e - 1) end
+      if s:byte(e) == 34 then return e + 1, parts and table.concat(parts) end
+      q = e + 2
+      if parts then
+        local c = s:sub(e + 1, e + 1)
+        if c == "u" then
+          local hex = s:match("^%x%x%x%x", e + 2)
+          if not hex then error("escape") end
+          parts[#parts + 1] = utf8.char(tonumber(hex, 16))
+          q = e + 6
+        elseif U.ESC[c] then parts[#parts + 1] = U.ESC[c]
+        else error("escape") end
+      end
+    end
+  end
+  -- any value that starts at p: where it ends
+  local function skip(p, depth)
+    local c = s:byte(p)
+    if c == 34 then return (str(p)) end
+    if c == 123 or c == 91 then
+      if depth > 64 then error("deep") end
+      local close = c == 123 and 125 or 93
+      p = ws(p + 1)
+      if s:byte(p) == close then return p + 1 end
+      while true do
+        if c == 123 then
+          if s:byte(p) ~= 34 then error("key") end
+          p = ws(str(p))
+          if s:byte(p) ~= 58 then error("colon") end
+          p = ws(p + 1)
+        end
+        p = ws(skip(p, depth + 1))
+        local d = s:byte(p)
+        if d == close then return p + 1 end
+        if d ~= 44 then error("comma") end
+        p = ws(p + 1)
+      end
+    end
+    local e = s:match("^[%w%.%+%-]+()", p)       -- a number, true, false, null
+    if not e then error("value") end
+    return e
+  end
+  local p, seen = ws(at + 1), {}
+  if s:byte(p) ~= 125 then
+    while true do
+      if s:byte(p) ~= 34 then error("key") end
+      local key
+      p, key = str(p, true)
+      p = ws(p)
+      if s:byte(p) ~= 58 then error("colon") end
+      p = ws(p + 1)
+      if key == "jbm" then
+        if s:byte(p) ~= 34 then error("model") end
+        local m
+        p, m = str(p, true)
+        if m == "" or #m > 80 or U.clean(m, "") ~= m or m:find('[/\\:%*%?"<>|]') or m:find("^[ %.]") or m:find("[ %.]$") then
+          error("model")
+        end
+        if not seen[m] then seen[m] = true out[#out + 1] = m end
+      else
+        p = skip(p, 1)
+      end
+      p = ws(p)
+      local d = s:byte(p)
+      if d == 125 then break end
+      if d ~= 44 then error("comma") end
+      p = ws(p + 1)
+    end
+  end
+  if ws(p + 1) <= #s then error("more") end
+end
+function U.car(data)
+  local s, out = tostring(data or ""), {}
+  local at = s:find("{", 1, true)
+  if not at then return out, false end
+  return out, (pcall(U.carRead, s, at, out))
+end
+
+-- U+2028, U+2029 and U+0085 are escaped too, so that one JSON line stays one line for every reader
 local function jsonEscape(s)
   s = tostring(s or "")
   s = s:gsub('[%c"\\]', function(c)
     if c == '"' then return '\\"' elseif c == "\\" then return "\\\\" end
     return string.format("\\u%04x", c:byte())
   end)
+  s = s:gsub("\226\128([\168\169])", function(c) return c == "\168" and "\\u2028" or "\\u2029" end):gsub("\194\133", "\\u0085")
   return s
 end
 
@@ -59,14 +229,14 @@ local function append(line)
   local f = io.open(EVENTS, "a")
   if not f then return end
   local size = f:seek("end")
-  if size and size > MAX_LOG then
+  if size and size > U.MAX_LOG then
     f:close()
     os.remove(EVENTS .. ".1")
     os.rename(EVENTS, EVENTS .. ".1")
     f = io.open(EVENTS, "a")
     if not f then return end
   end
-  f:write(line, "\n")
+  f:write((U.rows(line):gsub("\n", " ")), "\n")     -- one event, one line
   f:close()
 end
 
@@ -155,7 +325,7 @@ local function trim(s)
 end
 
 local function readAllowList()
-  local f = io.open(ALLOW, "r")
+  local f = U.open(ALLOW)
   if not f then return false, {} end
   local on, names = false, {}
   for line in f:lines() do
@@ -191,7 +361,7 @@ end
 -- map gets a majority it writes a "mapvote" event and the dashboard switches
 -- the map and restarts the server (BeamMP can't change the map live).
 local function readVote()
-  local f = io.open(VOTEFILE, "r")
+  local f = U.open(VOTEFILE)
   if not f then return false, {} end
   local on, maps = false, {}
   for line in f:lines() do
@@ -217,7 +387,7 @@ local i18n = { at = -100, sig = "", exact = nil, pats = nil, hud = "{}" }
 function i18n.read(t)
   if t - i18n.at < 30 then return end
   i18n.at = t
-  local f = io.open(DIR .. "chatlang.tsv", "r")
+  local f = U.open(DIR .. "chatlang.tsv")
   local text = f and f:read("a") or ""
   if f then f:close() end
   if text == i18n.sig then return end
@@ -284,7 +454,7 @@ function esOnChat(id, name, message)
     end
     return 1
   end
-  local pick = maps[tonumber(arg) or 0]
+  local pick = maps[U.num(arg, 1, #maps) or 0]      -- a whole number from the list, or a map's name
   if not pick then
     for _, m in ipairs(maps) do if m:lower() == arg:lower() then pick = m end end
   end
@@ -323,7 +493,7 @@ local VALID_EVERY = { [1] = true, [2] = true, [3] = true, [4] = true, [6] = true
 local function readExtras(now)
   if now - cfgRead < 10 then return end
   cfgRead = now
-  local f = io.open(EXTRAS, "r")
+  local f = U.open(EXTRAS)
   if not f then return end
   local c = { clear = true, every = 24, at = "04:00", warn = 30, afk = false, afk_minutes = 5,
               countdown = false, tag = false, top = false, tags = cfg.tags }
@@ -429,7 +599,7 @@ local driving = {}     -- pid -> seconds driven since the last reset
 local statsDirty = false
 
 local function loadRecords()
-  local f = io.open(RECORDS, "r")
+  local f = U.open(RECORDS)
   if not f then return end
   for line in f:lines() do
     local name, sp, di, st = line:match("^([^\t]+)\t([%d%.]+)\t([%d%.]+)\t([%d%.]+)$")
@@ -444,7 +614,7 @@ local function saveRecords()
   local f = io.open(RECORDS .. ".tmp", "w")
   if not f then return end
   for name, r in pairs(stats) do
-    f:write(string.format("%s\t%.1f\t%.3f\t%d\n", name, r.speed, r.dist, r.streak))
+    f:write(U.rows(string.format("%s\t%.1f\t%.3f\t%d\n", name, r.speed, r.dist, r.streak)))
   end
   f:close()
   os.remove(RECORDS)
@@ -452,7 +622,7 @@ local function saveRecords()
 end
 
 local function rec(pid)
-  local name = tostring(MP.GetPlayerName(pid) or ""):gsub("[%c\t]", "")
+  local name = U.clean(MP.GetPlayerName(pid) or "", "")
   if name == "" then return nil end
   stats[name] = stats[name] or { speed = 0, dist = 0, streak = 0 }
   return stats[name]
@@ -544,8 +714,10 @@ function esExtraChat(id, name, message, cmd, arg)
       if not cfg.countdown then say(id, "Countdowns are turned off on this server.") return 1 end
       if countdownLeft then say(id, "A countdown is already running.") return 1 end
       if os.time() - countdownLast < 20 then say(id, "Wait a few seconds before starting another countdown.") return 1 end
-      local n = math.floor(tonumber(arg) or 5)
-      n = math.max(3, math.min(10, n))
+      -- no number: 5. Anything but a whole number from 3 to 10 ("-5", "1e999", "abc"): said, and nothing starts
+      local n = 5
+      if trim(arg) ~= "" then n = U.num(trim(arg), 3, 10) end
+      if not n then say(id, "Use /countdown and a number from 3 to 10.") return 1 end
       countdownLeft, countdownLast = n, os.time()
       say(-1, tostring(name) .. " started a countdown - get ready!")
       return 1
@@ -630,7 +802,7 @@ end
 local function readMod(now)
   if now - modRead < 10 then return end
   modRead = now
-  local f = io.open(MODFILE, "r")
+  local f = U.open(MODFILE)
   if not f then return end
   local m = { admins = {}, filter = false, words = {}, spam = false, spam_limit = 5,
               antibot = false, verify = true, per_ip = 3, join_flood = 8, guests = true,
@@ -665,7 +837,7 @@ local function banFor(lname)
   if unbanned[lname] then return nil end
   local gb = gameBans[lname]
   if gb and (gb.untilT == 0 or gb.untilT > now_()) then return gb end
-  local f = io.open(BANS, "r")
+  local f = U.open(BANS)
   if not f then return nil end
   local found = nil
   for line in f:lines() do
@@ -691,7 +863,7 @@ local verified = nil
 local function isVerified(lname)
   if not verified then
     verified = {}
-    local f = io.open(VERIFIED, "r")
+    local f = U.open(VERIFIED)
     if f then for line in f:lines() do verified[trim(line):lower()] = true end f:close() end
   end
   return verified[lname]
@@ -700,7 +872,7 @@ local function markVerified(lname)
   isVerified(lname)
   verified[lname] = true
   local f = io.open(VERIFIED, "a")
-  if f then f:write(lname, "\n") f:close() end
+  if f then f:write(U.clean(lname, ""), "\n") f:close() end
 end
 
 local authIp, idIp = {}, {}            -- lower name -> ip at login; player id -> ip
@@ -725,7 +897,7 @@ local function readMaint(t)
   if t - maint.at < 5 then return end
   maint.at = t
   maint.on, maint.msg, maint.allow = false, "", {}
-  local f = io.open(MAINTFILE, "r")
+  local f = U.open(MAINTFILE)
   if not f then return end
   local first = true
   for line in f:lines() do
@@ -818,13 +990,20 @@ local function findPlayer(q)
   return nil, #hits > 1
 end
 
+-- /ban's time in seconds (0 = for good); nil when the word isn't a time (it is the start of the reason then);
+-- false when it is meant as a time but can't be one: negative, a decimal, "1e9", "0x10", "nan", or more than ten
+-- years. Whole numbers only: a number too big for one would be a float that string.format("%d") refuses, and a
+-- big one times 86400 wraps around to a ban that is already over.
 local function parseDuration(s)
   s = tostring(s or ""):lower()
   if s == "perm" or s == "forever" then return 0 end
   local n, u = s:match("^(%d+)([mhd]?)$")
-  if not n then return nil end
-  n = tonumber(n)
-  return n * (u == "d" and 86400 or u == "h" and 3600 or 60)
+  local unit = u == "d" and 86400 or u == "h" and 3600 or 60
+  n = n and U.num(n, 0, 3650 * 86400 // unit)
+  if n then return n * unit end
+  if tonumber(s) or s:match("^[%+%-]?[%d%.]+%a?$") or s:match("^[%+%-]?nan$") or s:match("^[%+%-]?inf$")
+     or s:match("^[%+%-]?infinity$") then return false end
+  return nil
 end
 
 local spamTimes, strikes = {}, {}
@@ -842,6 +1021,8 @@ local function adminCommand(id, name, cmd, arg)
   if not who then say(id, "Use: /" .. cmd .. " <player> ...") return end
   local pid, many = findPlayer(who)
   local target = pid and tostring(MP.GetPlayerName(pid)) or who
+  -- the reason goes to the player's screen and to the dashboard: no control characters, line separators or ^ codes
+  rest = trim(U.plain(rest))
   if cmd == "kick" then
     if not pid then say(id, many and "More than one player matches - type more of the name." or "No player called " .. who .. " is online.") return end
     MP.DropPlayer(pid, rest ~= "" and ("Kicked: " .. rest) or "Kicked by an admin")
@@ -851,6 +1032,8 @@ local function adminCommand(id, name, cmd, arg)
     if many then say(id, "More than one player matches - type more of the name.") return end
     local dur, reason = rest:match("^(%S+)%s*(.-)$")
     local secs = parseDuration(dur)
+    -- a time that can't be one: said, and nobody is banned (not a ban for good with the number as its reason)
+    if secs == false then say(id, "That isn't a time a ban can have. Use 30m, 12h or 7d (3650d at most), or perm.") return end
     if secs == nil then secs, reason = 0, rest end
     local l = target:lower()
     gameBans[l] = { untilT = secs == 0 and 0 or now_() + secs, reason = reason or "" }
@@ -861,7 +1044,10 @@ local function adminCommand(id, name, cmd, arg)
     say(-1, target .. " was banned " .. fmtUntil(gameBans[l].untilT) .. ".")
   elseif cmd == "mute" then
     if not pid then say(id, "No player called " .. who .. " is online.") return end
-    local mins = tonumber(rest:match("^(%d+)")) or 10
+    -- no number: 10 minutes. Anything but a whole number from 1 to 1440 (like the dashboard): said, nobody is muted
+    local mins = 10
+    if rest ~= "" then mins = U.num(rest:match("^%S+"), 1, 1440) end
+    if not mins then say(id, "Use: /mute <player> <minutes>, from 1 to 1440.") return end
     muted[target:lower()] = now_() + mins * 60
     event("mute", string.format(',"name":"%s","by":"%s","minutes":%d', jsonEscape(target), jsonEscape(name), mins))
     say(-1, target .. " is muted for " .. mins .. " minutes.")
@@ -881,8 +1067,11 @@ local function kickWordIn(low)
   end
 end
 
--- returns true when the message must not be shown
-function esModChat(id, name, message)
+-- The checks every chat line and every command passes before anything else looks at it: the guard (the outermost
+-- esOnChat, at the end of this file) calls this first, so no command of any section - games, laps, reports, the
+-- shop - is reached by a player who is muted, over the anti-spam limit or still has to pass the "are you a bot"
+-- check. Then the kick words, on the whole line. Returns true when the line stops here.
+function esModGate(id, name, message)
   local t = now_()
   readMod(t)
   local lname = name:lower()
@@ -903,13 +1092,24 @@ function esModChat(id, name, message)
     say(id, "You are muted for " .. math.ceil((m - t) / 60) .. " more minute(s).")
     return true
   end
+  -- every line counts, commands too: a command that tells everyone something ("/cnr start") is chat like any other
+  if mod.spam and mod.spam_limit > 0 and not isAdmin(lname) then
+    local keep = {}
+    for _, x in ipairs(spamTimes[id] or {}) do if x > t - 10 then keep[#keep + 1] = x end end
+    keep[#keep + 1] = t
+    spamTimes[id] = keep
+    if #keep > mod.spam_limit then
+      muted[lname] = t + 120
+      spamTimes[id] = {}
+      event("mute", string.format(',"name":"%s","by":"anti-spam","minutes":2', jsonEscape(name)))
+      say(id, "Slow down - you're muted for 2 minutes for spamming.")
+      return true
+    end
+  end
   -- the text as players see it: "ba^1dword" is drawn (and re-sent behind a title) as "badword", so the kick
   -- words and the filter look at the line without its ^ codes too (taken out like G.looks.line does)
-  local shown, codes = message:gsub("%c", " "), 0
-  repeat shown, codes = shown:gsub("%^%w", "") until codes == 0
-  shown = shown:lower()
   if #mod.kickwords > 0 and not isAdmin(lname) then
-    local w = kickWordIn(message:lower()) or kickWordIn(shown)
+    local w = kickWordIn(message:lower()) or kickWordIn(U.plain(message):lower())
     if w then
       local act = mod.kickwords_action
       local mins = ({ ban60 = 60, ban1440 = 1440, ban10080 = 10080, banperm = 0 })[act]
@@ -930,6 +1130,39 @@ function esModChat(id, name, message)
       return true
     end
   end
+  return false
+end
+
+-- The chat filter on a text a player wrote: a chat line, or the words of a command that other players or the
+-- admins get to read (the reason of a /report or a /votekick, the name of a new track). Returns true when it is
+-- blocked: the player is told, and three in ten minutes is a 5-minute mute - the same as for a chat line.
+function esModText(id, name, text)
+  if not mod.filter then return false end
+  local bad = false
+  for _, low in ipairs({ text:lower(), U.plain(text):lower() }) do
+    bad = bad or low:find("@everyone", 1, true) or low:find("@here", 1, true) or low:find("discord.gg/", 1, true)
+    if not bad then for _, w in ipairs(mod.words) do if low:find(w, 1, true) then bad = true break end end end
+  end
+  if not bad then return false end
+  local t, lname, keep = now_(), name:lower(), {}
+  for _, x in ipairs(strikes[id] or {}) do if x > t - 600 then keep[#keep + 1] = x end end
+  keep[#keep + 1] = t
+  strikes[id] = keep
+  if #keep >= 3 then
+    muted[lname] = t + 300
+    strikes[id] = {}
+    event("mute", string.format(',"name":"%s","by":"chat filter","minutes":5', jsonEscape(name)))
+    say(id, "Your message was blocked. You're muted for 5 minutes.")
+  else
+    say(id, "Your message was blocked by the chat filter.")
+  end
+  return true
+end
+
+-- returns true when the message must not be shown. esModGate has let the line through before this is reached.
+function esModChat(id, name, message)
+  readMod(now_())
+  local lname = name:lower()
   local cmd, arg = message:match("^%s*/(%a+)%s*(.-)%s*$")
   cmd = cmd and cmd:lower()
   if cmd == "kick" or cmd == "ban" or cmd == "unban" or cmd == "mute" or cmd == "unmute" then
@@ -937,49 +1170,14 @@ function esModChat(id, name, message)
     adminCommand(id, name, cmd, arg)
     return true
   end
-  if mod.spam and mod.spam_limit > 0 and not isAdmin(lname) then
-    local keep = {}
-    for _, x in ipairs(spamTimes[id] or {}) do if x > t - 10 then keep[#keep + 1] = x end end
-    keep[#keep + 1] = t
-    spamTimes[id] = keep
-    if #keep > mod.spam_limit then
-      muted[lname] = t + 120
-      spamTimes[id] = {}
-      event("mute", string.format(',"name":"%s","by":"anti-spam","minutes":2', jsonEscape(name)))
-      say(id, "Slow down - you're muted for 2 minutes for spamming.")
-      return true
-    end
-  end
-  if mod.filter and not cmd then
-    local bad = false
-    for _, low in ipairs({ message:lower(), shown }) do
-      bad = bad or low:find("@everyone", 1, true) or low:find("@here", 1, true) or low:find("discord.gg/", 1, true)
-      if not bad then for _, w in ipairs(mod.words) do if low:find(w, 1, true) then bad = true break end end end
-    end
-    if bad then
-      local keep = {}
-      for _, x in ipairs(strikes[id] or {}) do if x > t - 600 then keep[#keep + 1] = x end end
-      keep[#keep + 1] = t
-      strikes[id] = keep
-      if #keep >= 3 then
-        muted[lname] = t + 300
-        strikes[id] = {}
-        event("mute", string.format(',"name":"%s","by":"chat filter","minutes":5', jsonEscape(name)))
-        say(id, "Your message was blocked. You're muted for 5 minutes.")
-      else
-        say(id, "Your message was blocked by the chat filter.")
-      end
-      return true
-    end
-  end
-  return false
+  return not cmd and esModText(id, name, message)
 end
 
 -- dashboard -> plugin: kick / mute / unmute / say, one per line
 -- seq<TAB>time<TAB>action<TAB>name<TAB>number<TAB>text
 local actionSeq = nil
 local function runActions(t)
-  local f = io.open(ACTIONS, "r")
+  local f = U.open(ACTIONS)
   if not f then actionSeq = actionSeq or 0 return end
   local lines = {}
   for line in f:lines() do lines[#lines + 1] = line end
@@ -1003,9 +1201,10 @@ local function runActions(t)
         elseif act == "unban" then
           gameBans[who:lower()] = nil
         elseif act == "mute" then
-          muted[who:lower()] = t + (tonumber(num) or 10) * 60
+          local mins = U.num(num, 1, 1440) or 10         -- the dashboard's own range; a damaged line mutes for 10
+          muted[who:lower()] = t + mins * 60
           local pid = findPlayer(who)
-          if pid then say(pid, "You were muted for " .. (tonumber(num) or 10) .. " minutes by an admin.") end
+          if pid then say(pid, "You were muted for " .. mins .. " minutes by an admin.") end
         elseif act == "unmute" then
           muted[who:lower()] = nil
         elseif act == "game" then
@@ -1067,7 +1266,7 @@ local function readMsgs(now)
   if now - msgRead < 10 then return end
   msgRead = now
   local c = { welcome = false, welcome_text = {}, announce = false, every = 15, list = {}, bridge = false }
-  local f = io.open(MSGFILE, "r")
+  local f = U.open(MSGFILE)
   if f then
     for line in f:lines() do
       local k, v = trim(line):match("^([%w_]+)%s*=%s*(.-)$")
@@ -1078,7 +1277,7 @@ local function readMsgs(now)
     end
     f:close()
   end
-  local b = io.open(BRIDGEFILE, "r")
+  local b = U.open(BRIDGEFILE)
   if b then
     for line in b:lines() do
       local k, v = trim(line):match("^([%w_]+)%s*=%s*(.-)$")
@@ -1111,7 +1310,7 @@ function esOnChat(id, name, message)
     readMsgs(os.time())
     local m = tostring(message or "")
     if msgs.bridge and m ~= "" and not m:match("^%s*/") then
-      event("chat", string.format(',"name":"%s","msg":"%s"', jsonEscape(name), jsonEscape(m:sub(1, 300))))
+      event("chat", string.format(',"name":"%s","msg":"%s"', jsonEscape(name), jsonEscape(U.clean(m):sub(1, 300))))
     end
   end
   return r
@@ -1167,7 +1366,7 @@ local tpLast, repLast, tpAsked, helloAt = {}, {}, {}, {}
 local function readTools(t)
   if t - tools.at < 10 then return end
   local c = { at = t, tp = false, tp_cd = 60, repair = "free", repair_cd = 5, suggest = true }
-  local f = io.open(TOOLSFILE, "r")
+  local f = U.open(TOOLSFILE)
   if f then
     for line in f:lines() do
       local k, v = trim(line):match("^([%w_]+)%s*=%s*(.-)$")
@@ -1483,7 +1682,7 @@ local vehLast, vehTimes, vehSpamSaid = {}, {}, {}
 local function readVeh(t)
   if t - veh.at < 10 then return end
   local c = { at = t, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {} }
-  local f = io.open(VEHFILE, "r")
+  local f = U.open(VEHFILE)
   if f then
     for line in f:lines() do
       local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
@@ -1510,21 +1709,34 @@ end
 local function vehCheck(pid, data, spawning)
   local t = os.time()
   readVeh(t)
-  local jbm = jbmOf(data)
+  -- The car the game will use: the "jbm" at the top of the packet's JSON (U.car), every one if it is there more
+  -- than once. Not the first "jbm" in the text: the sender picks where that is, so a free car's name inside "vcf"
+  -- or in front of the real one would hide a blocked car.
+  local models, sure = U.car(data)
   local name = MP.GetPlayerName(pid)
+  local jbm = models[#models]
+  if not sure then jbm = jbmOf(data) end       -- only for the dashboard's list of the cars used here
   if spawning and jbm then
     event("spawn", string.format(',"name":"%s","jbm":"%s"', jsonEscape(name), jsonEscape(jbm)))
   end
   if not veh.on then return 0 end
   if veh.exempt and name and isAdmin(tostring(name):lower()) then return 0 end
-  if jbm then
-    local key = jbm:lower()
-    local why = veh.block[key]
-    if not why and veh.only and not veh.allow[key] then why = "only certain cars are allowed here" end
-    if why then
-      say(pid, "\"" .. jbm .. "\" isn't allowed on this server (" .. why .. ").")
-      event("vehblock", string.format(',"name":"%s","jbm":"%s","why":"%s"', jsonEscape(name), jsonEscape(jbm), jsonEscape(why)))
+  if veh.only or next(veh.block) ~= nil then
+    -- a rule about cars is on: a packet that can't be read for certain, or a spawn that names no car, isn't allowed
+    if not sure or (spawning and #models == 0) then
+      say(pid, "This car can't be used here - the server couldn't tell which car it is.")
+      event("vehblock", string.format(',"name":"%s","jbm":"?","why":"the server couldn\'t tell which car it is"', jsonEscape(name)))
       return 1
+    end
+    for _, m in ipairs(models) do
+      local key = m:lower()
+      local why = veh.block[key]
+      if not why and veh.only and not veh.allow[key] then why = "only certain cars are allowed here" end
+      if why then
+        say(pid, "\"" .. m .. "\" isn't allowed on this server (" .. why .. ").")
+        event("vehblock", string.format(',"name":"%s","jbm":"%s","why":"%s"', jsonEscape(name), jsonEscape(m), jsonEscape(why)))
+        return 1
+      end
     end
   end
   if not spawning then return 0 end
@@ -1589,8 +1801,9 @@ local function chatLog(t, name, msg, hidden)
     f = io.open(CHATLOG, "a")
     if not f then return end
   end
-  f:write(string.format('{"t":%d,"name":"%s","msg":"%s"%s}\n', t, jsonEscape(name), jsonEscape(msg:sub(1, 300)),
-    hidden and ',"hid":1' or ""))
+  -- the line as players saw it: a control character or a Unicode line separator in it is a space here
+  f:write(U.rows(string.format('{"t":%d,"name":"%s","msg":"%s"%s}\n', t, jsonEscape(name), jsonEscape(U.clean(msg):sub(1, 300)),
+    hidden and ',"hid":1' or "")))
   f:close()
 end
 
@@ -1637,10 +1850,14 @@ end
 local function reportCmd(id, name, arg, t)
   if not mod.report then say(id, "Reports are turned off on this server.") return 1 end
   local who, reason = arg:match("^(%S+)%s*(.-)$")
+  -- the reason is read by the admins (in the game and on the dashboard): cleaned like a chat line that is shown
+  -- again (no control characters, line separators or ^ codes), and the chat filter looks at it like at any line
+  reason = trim(U.plain(reason or ""))
   if not who or reason == "" then say(id, "Use: /report <player> <what happened>, for example /report Bob ramming at spawn") return 1 end
   local pid, many = findPlayer(who)
   if not pid then say(id, many and "More than one player matches - type more of the name." or "No player called " .. who .. " is online.") return 1 end
   if pid == id then say(id, "You can't report yourself.") return 1 end
+  if esModText(id, name, reason) then return 1 end
   local lname, keep = name:lower(), {}
   for _, x in ipairs(repTimes[lname] or {}) do if x > t - 3600 then keep[#keep + 1] = x end end
   if #keep > 0 and keep[#keep] > t - 60 then say(id, "Please wait a minute before sending another report.") return 1 end
@@ -1670,7 +1887,12 @@ local function votekickCmd(id, name, arg, t)
     return 1
   end
   if vk then say(id, "A vote to kick " .. vk.name .. " is already running - type /yes to agree.") return 1 end
+  -- the reason is told to everyone as a line from the server: cleaned like a chat line that is shown again (no
+  -- control characters, line separators or ^ codes - nothing that looks like a second line or a notice), and the
+  -- chat filter looks at it like at any line
+  reason = trim(U.plain(reason or ""))
   if not who or reason == "" then say(id, "Use: /votekick <player> <reason>") return 1 end
+  if esModText(id, name, reason) then return 1 end
   if (MP.GetPlayerCount() or 0) < mod.votekick_min then
     say(id, "Vote kick needs at least " .. mod.votekick_min .. " players online." .. (mod.report and " Use /report to tell the admins." or "")) return 1
   end
@@ -1772,7 +1994,7 @@ lap.CLS_RESERVED = { all = true, help = true, class = true, classes = true, mine
 -- a file's text read with a cap, cut after its last whole line when the cap is reached; nil when it isn't there.
 -- A hand-made 50 MB file then costs a few milliseconds instead of stalling the game tick for a second.
 function lap.capped(path, max)
-  local f = io.open(path, "r")
+  local f = U.open(path)
   if not f then return nil end
   local text = f:read(max) or ""
   f:close()
@@ -1813,7 +2035,7 @@ local function writeTracks()
   for _, t in ipairs(lap.tracks) do
     local pts = {}
     for _, p in ipairs(t.pts) do pts[#pts + 1] = string.format("%.2f,%.2f,%.2f", p[1], p[2], p[3]) end
-    f:write(table.concat({ t.id, t.name, t.map, t.kind, table.concat(pts, ";") }, "\t") .. "\n")
+    f:write(U.rows(table.concat({ t.id, t.name, t.map, t.kind, table.concat(pts, ";") }, "\t") .. "\n"))
   end
   f:close()
   os.remove(TRACKS)
@@ -1838,7 +2060,7 @@ local function writeBest()
   if not f then return end
   for id, rows in pairs(lap.best) do
     for _, r in pairs(rows) do
-      f:write(string.format("%s\t%s\t%d\t%s\t%d\n", id, r.name, r.ms, r.car, r.t))
+      f:write(U.rows(string.format("%s\t%s\t%d\t%s\t%d\n", id, r.name, r.ms, r.car, r.t)))
     end
   end
   f:close()
@@ -1899,8 +2121,13 @@ end
 local function carName(pid, vid)
   local vs = MP.GetPlayerVehicles(pid)
   local data = type(vs) == "table" and vs[vid]
-  local m = type(data) == "string" and data:match('"jbm"%s*:%s*"([^"]+)"')
-  return (m or ""):gsub("[%c\t]", ""):sub(1, 40)
+  local m
+  if type(data) == "string" then
+    -- the car the game uses (U.car), not the first "jbm" in the text; the plain search only when that can't be read
+    local top, sure = U.car(data)
+    if sure then m = top[#top] else m = data:match('"jbm"%s*:%s*"([^"]+)"') end
+  end
+  return U.clean(m or "", ""):sub(1, 40)
 end
 
 -- ---- car classes: one board per track per class next to the All cars board (laptimes.tsv).
@@ -1913,7 +2140,7 @@ end
 function lap.readCls()
   local c = lap.cls
   local text = ""
-  local f = io.open(lap.F.cls, "r")
+  local f = U.open(lap.F.cls)
   if f then
     text = f:read(64 * 1024) or ""
     f:close()
@@ -1983,7 +2210,7 @@ end
 -- loses them (only the dashboard removes a class's times). A file that is there but can't be read is never written.
 function lap.readCBest()
   local c = lap.cls
-  local f, _, code = io.open(lap.F.cbest, "r")
+  local f, _, code = U.open(lap.F.cbest)
   if not f then
     if code == 2 then c.cbest, c.loaded = {}, true else c.loaded = false end     -- 2: no such file
     return
@@ -2083,7 +2310,7 @@ function lap.writeCBest()
   end
   local f = io.open(lap.F.cbest .. ".tmp", "w")
   if not f then return end
-  f:write(table.concat(out))
+  f:write(U.rows(table.concat(out)))
   f:close()
   -- in one step where the system can (Linux, Mac): the dashboard never finds the file missing. Windows can't
   -- rename onto a file that is there, so only then the old one goes first (the dashboard waits out that moment).
@@ -2118,7 +2345,7 @@ function lap.classOf(data)
     if cls and k ~= cls then return "open", "", "mixed" end
     cls = k
   end
-  return cls, (ms[1]:gsub("[%c\t]", ""):sub(1, 40)), nil
+  return cls, U.clean(ms[1], ""):sub(1, 40), nil
 end
 
 function lap.clsName(cls)
@@ -2166,7 +2393,7 @@ function lap.onEdit(pid, vid, data)
 end
 
 local function lapDone(pid, vid, t, ms, data, s)
-  local name = tostring(MP.GetPlayerName(pid) or ""):gsub("[%c\t]", "")
+  local name = U.clean(MP.GetPlayerName(pid) or "", "")
   if name == "" or ms < 3000 then return end
   local cls, car, cr, why = nil, nil, nil, nil
   if lap.cls.on and s and s.cls then
@@ -2345,8 +2572,10 @@ local function trackCmd(id, name, arg)
   if sub == "new" then
     local p = carPos(id)
     if not p then say(id, "Get in a car first - the start line goes where your car is.") return 1 end
-    local tname = rest:gsub("[%c\t;,]", ""):sub(1, 40)
+    -- the name is told to everyone and kept in the files: cleaned like a chat line, and the chat filter looks at it
+    local tname = trim(U.plain(rest):gsub("[;,]", "")):sub(1, 40)
     if tname == "" then say(id, "Give the track a name: /track new <name>") return 1 end
+    if esModText(id, name, tname) then return 1 end
     lapDraft[id] = { name = tname, pts = { p } }
     say(id, "Start line set for " .. tname .. ". Drive to the next checkpoint and type /track cp.")
     return 1
@@ -2423,7 +2652,7 @@ function lap.boardView(id, t, cls)
   local list = lap.cranked(t.id, cls)
   if #list == 0 then say(id, "No " .. lap.clsName(cls) .. " times on " .. t.name .. " yet.") return 1 end
   say(id, t.name .. " - " .. lap.clsName(cls) .. " board: " .. table.concat(lap.topText(list, 5), "   "))
-  local me = tostring(MP.GetPlayerName(id) or ""):gsub("[%c\t]", ""):lower()
+  local me = U.clean(MP.GetPlayerName(id) or "", ""):lower()
   for i, r in ipairs(list) do
     if i > 5 and r.name:lower() == me then say(id, "You: P" .. i .. " " .. fmtLap(r.ms) .. ".") break end
   end
@@ -2513,13 +2742,21 @@ local function lapsCmd(id, arg)
   return 1
 end
 
+-- A command wants the dashboard's newest tracks and times, so it doesn't wait for the 10-second look. But not a
+-- new read of every file for every command: at most one forced read every 2 seconds, however many are typed
+-- (a script sending /laps in a loop would otherwise hold up lap timing and the games for everyone).
+function lap.fresh(now)
+  if math.abs(now - (lap.forced or -1000)) >= 2 then lap.forced, lap.read = now, -1000 end
+  readLapCfg(now)
+end
+
 local chatBeforeLaps = esOnChat
 function esOnChat(id, name, message)
   local cmd, arg = tostring(message or ""):match("^%s*/(%a+)%s*(.-)%s*$")
   cmd = cmd and cmd:lower()
-  if cmd == "track" or cmd == "tracks" then lap.read = -1000 readLapCfg(os.time()) return trackCmd(id, tostring(name or ""), arg) end
-  if cmd == "laps" then lap.read = -1000 readLapCfg(os.time()) return lapsCmd(id, arg) end
-  if cmd == "class" or cmd == "classes" then lap.read = -1000 readLapCfg(os.time()) return lap.classCmd(id) end
+  if cmd == "track" or cmd == "tracks" then lap.fresh(os.time()) return trackCmd(id, tostring(name or ""), arg) end
+  if cmd == "laps" then lap.fresh(os.time()) return lapsCmd(id, arg) end
+  if cmd == "class" or cmd == "classes" then lap.fresh(os.time()) return lap.classCmd(id) end
   return chatBeforeLaps(id, name, message)
 end
 
@@ -2574,7 +2811,7 @@ local G = {
   JOIN_SECONDS = 30,
 }
 
-function G.pname(pid) return (tostring(MP.GetPlayerName(pid) or ""):gsub("[%c\t]", "")) end
+function G.pname(pid) return U.clean(MP.GetPlayerName(pid) or "", "") end
 
 -- ------------------------------------------------------------------ shared by every game
 -- This file's main part is at Lua's limit of 200 local variables: nothing new may be a top-level
@@ -2707,7 +2944,7 @@ function G.writeStats(file, tbl)
   for _, r in pairs(tbl) do
     local row = { r.name }
     for _, k in ipairs(G.COUNTS) do row[#row + 1] = tostring(math.floor(r[k] or 0)) end
-    f:write(table.concat(row, "\t") .. "\n")
+    f:write(U.rows(table.concat(row, "\t") .. "\n"))
   end
   f:close()
   os.remove(file)
@@ -2760,7 +2997,7 @@ function G.give(name, id)
   mine[id] = os.time()
   G.badges[name:lower()] = mine
   local f = io.open(G.F.badges, "a")
-  if f then f:write(string.format("%s\t%s\t%d\n", name, id, os.time())) f:close() end
+  if f then f:write(U.rows(string.format("%s\t%s\t%d\n", name, id, os.time()))) f:close() end
   say(-1, name .. " earned a badge: " .. b[2] .. " (" .. b[3] .. ")")
   event("badge", string.format(',"name":"%s","badge":"%s","title":"%s"', jsonEscape(name), id, jsonEscape(b[2])))
   for _, fn in ipairs(G.onBadge) do
@@ -2943,9 +3180,11 @@ function G.raceCmd(id, name, arg)
   local t = (tq and G.findTrack(tq)) or G.findTrack(arg)
   if not t then say(id, "There's no track called " .. arg .. " on this map. /race lists the tracks.") return 1 end
   if not (tq and G.findTrack(tq) == t) then lq = nil end
-  local laps = tonumber(lq or "") or (t.kind == "sprint" and 1 or 3)
+  -- no number: 3 laps. Anything but a whole number from 1 to 20: said, and no race starts (a sprint is always 1)
+  local laps = 3
+  if lq then laps = U.num(lq, 1, 20) end
+  if not laps then say(id, "Use /race <track> and the laps, from 1 to 20.") return 1 end
   if t.kind == "sprint" then laps = 1 end
-  laps = math.max(1, math.min(20, laps))
   local now = os.time()
   if G.lastRace[id] and now - G.lastRace[id] < 60 then say(id, "Wait a minute before starting another race.") return 1 end
   G.lastRace[id] = now
@@ -3139,7 +3378,7 @@ function G.champId() return (G.cfg.champ_id or "") ~= "" and G.cfg.champ_id or "
 -- finished (nil while it runs). Every line that starts with # is a header, never a player.
 function G.champRead()
   local t, rounds, id, done, why = {}, 0, "", nil, nil
-  local f = io.open(G.F.champ, "r")
+  local f = U.open(G.F.champ)
   if not f then return t, rounds, id, done, why end
   local text = f:read(65536) or ""
   f:close()
@@ -3189,7 +3428,7 @@ function G.champWrite(rows, rounds, id, done, why)
   f:write("#rounds\t" .. math.floor(rounds) .. "\n")
   if id and id ~= "" then f:write("#id\t" .. id .. "\n") end
   if done then f:write("#done\t" .. math.floor(done) .. "\t" .. (why == "asked" and "asked" or "rounds") .. "\n") end
-  for _, r in ipairs(rows) do f:write(table.concat({ r.name, r.pts, r.races, r.wins, r.pod }, "\t") .. "\n") end
+  for _, r in ipairs(rows) do f:write(U.rows(table.concat({ r.name, r.pts, r.races, r.wins, r.pod }, "\t") .. "\n")) end
   f:close()
   -- The dashboard reads and changes this file too. Where a rename can replace a file (Linux, Mac) it is
   -- swapped in one step, so there is never a moment without standings; Windows needs the old one gone first.
@@ -3444,8 +3683,10 @@ function G.cnrCmd(id, name, arg)
     if k then say(id, "A game is already on - type /cnr join" .. (k.state == "join" and "" or " for the next one") .. ".") return 1 end
     if G.race then say(id, "A race is on - start cops and robbers when it's over.") return 1 end
     if not G.may(id, G.cfg.cnr_who) then say(id, "Only admins can start cops and robbers on this server.") return 1 end
-    local mins = tonumber(rest:match("^(%d+)") or "") or G.cfg.cnr_minutes
-    mins = math.max(3, math.min(60, mins))
+    -- no number: the server's own length. Anything but a whole number from 3 to 60: said, and no game starts
+    local mins = G.cfg.cnr_minutes
+    if rest ~= "" then mins = U.num(rest:match("^%S+"), 3, 60) end
+    if not mins then say(id, "Use /cnr start and the minutes, from 3 to 60.") return 1 end
     G.cnr = { state = "join", by = id, byName = name, byAdmin = isAdmin(name:lower()) and true or false,
               untilT = os.time() + G.JOIN_SECONDS, minutes = mins, join = { [id] = "any" }, names = { [id] = name } }
     say(-1, string.format("%s started cops and robbers (%d minutes)! Type /cnr join in the next %d seconds - add cop or robber if you have a wish.",
@@ -3665,7 +3906,7 @@ end
 -- ------------------------------------------------------------------ speed traps
 function G.readTraps()
   local list = {}
-  local f = io.open(G.F.traps, "r")
+  local f = U.open(G.F.traps)
   if f then
     for line in f:lines() do
       local id, name, map, x, y, z = line:match("^([%w%-]+)\t([^\t]+)\t([^\t]*)\t([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$")
@@ -3675,7 +3916,7 @@ function G.readTraps()
   end
   G.traps = list
   G.trapBest = {}
-  f = io.open(G.F.speeds, "r")
+  f = U.open(G.F.speeds)
   if f then
     for line in f:lines() do
       local id, name, kmh, car, t = line:match("^([%w%-]+)\t([^\t]+)\t([%d%.]+)\t([^\t]*)\t(%d+)$")
@@ -3691,7 +3932,7 @@ end
 function G.writeTraps()
   local f = io.open(G.F.traps .. ".tmp", "w")
   if not f then return end
-  for _, t in ipairs(G.traps) do f:write(string.format("%s\t%s\t%s\t%.2f,%.2f,%.2f\n", t.id, t.name, t.map, t.p[1], t.p[2], t.p[3])) end
+  for _, t in ipairs(G.traps) do f:write(U.rows(string.format("%s\t%s\t%s\t%.2f,%.2f,%.2f\n", t.id, t.name, t.map, t.p[1], t.p[2], t.p[3]))) end
   f:close()
   os.remove(G.F.traps)
   os.rename(G.F.traps .. ".tmp", G.F.traps)
@@ -3701,7 +3942,7 @@ function G.writeSpeeds()
   local f = io.open(G.F.speeds .. ".tmp", "w")
   if not f then return end
   for id, rows in pairs(G.trapBest) do
-    for _, r in pairs(rows) do f:write(string.format("%s\t%s\t%.1f\t%s\t%d\n", id, r.name, r.kmh, r.car, r.t)) end
+    for _, r in pairs(rows) do f:write(U.rows(string.format("%s\t%s\t%.1f\t%s\t%d\n", id, r.name, r.kmh, r.car, r.t))) end
   end
   f:close()
   os.remove(G.F.speeds)
@@ -3796,8 +4037,10 @@ function G.trapCmd(id, name, arg)
   if sub == "new" then
     local p = carPos(id)
     if not p then say(id, "Get in a car first - the trap goes where your car is.") return 1 end
-    local tname = rest:gsub("[%c\t;,]", ""):sub(1, 40)
+    -- the name is told to everyone and kept in the files: cleaned like a chat line, and the chat filter looks at it
+    local tname = trim(U.plain(rest):gsub("[;,]", "")):sub(1, 40)
     if tname == "" then say(id, "Give the trap a name: /trap new <name>") return 1 end
+    if esModText(id, name, tname) then return 1 end
     for _, t in ipairs(G.traps) do if t.name:lower() == tname:lower() then say(id, "There's already a trap called " .. t.name .. ".") return 1 end end
     G.traps[#G.traps + 1] = { id = string.format("%x%04x", os.time(), math.random(0, 65535)), name = tname, map = currentMap(), p = p }
     G.writeTraps()
@@ -3819,7 +4062,7 @@ end
 
 -- ------------------------------------------------------------------ seasons
 function G.readSeason()
-  local f = io.open(G.F.season, "r")
+  local f = U.open(G.F.season)
   if not f then return nil end
   local s = f:read(64)      -- "2026-12": never a whole hand-made 50 MB line
   f:close()
@@ -3883,7 +4126,7 @@ function G.endSeason(season)
   end
   if #lines > 0 then
     local f = io.open(G.F.seasons, "a")
-    if f then f:write(table.concat(lines, "\n") .. "\n") f:close() end
+    if f then f:write(U.rows(table.concat(lines, "\n") .. "\n")) f:close() end
   end
   say(-1, "Season " .. season .. " is over!" .. (#winners > 0 and (" Winners - " .. table.concat(winners, ", ")) or "") .. " A new season starts now - all times are back to zero.")
   if nClass > 0 then say(-1, "Class winners: " .. nClass .. " - see the dashboard.") end
@@ -3894,7 +4137,7 @@ function G.endSeason(season)
   -- the class boards start again too. The one write while classes are off: a file left from before is emptied,
   -- else last season's class times would come back when classes are switched on again. None is ever created.
   lap.cls.cbest, lap.cls.loaded = {}, true
-  local cf = io.open(lap.F.cbest, "r")
+  local cf = U.open(lap.F.cbest)
   if cf then cf:close() end
   if lap.cls.on or cf then lap.writeCBest() end
   G.trapBest = {}
@@ -3952,7 +4195,7 @@ function G.mapWanted(now)
   if now - G.mapRead >= 3 then
     G.mapRead = now
     G.mapUntil = 0
-    local f = io.open(G.F.mapwant, "r")
+    local f = U.open(G.F.mapwant)
     if f then
       local u = tonumber((f:read("a") or ""):match("until=(%d+)") or "")
       f:close()
@@ -4192,7 +4435,7 @@ end
 
 function G.driftRead()
   local rows = {}
-  local f = io.open(G.F.drift, "r")
+  local f = U.open(G.F.drift)
   if not f then return rows end
   for line in f:lines() do
     local m, n, s, car, t = line:match("^([^\t]*)\t([^\t]+)\t(%d+)\t([^\t]*)\t(%d+)$")
@@ -4212,6 +4455,8 @@ end
 function esDrift(pid, data)
   pid = tonumber(pid)
   if not pid or not G.cfg.drift or G.inGame(pid) then return end
+  -- like the chat (esModGate): nothing counts from a player who still has to pass the "are you a bot" check
+  if pendingV[pid] then return end
   local now = os.time()
   if G.driftAt[pid] and now - G.driftAt[pid] < 2 then return end
   G.driftAt[pid] = now
@@ -4237,12 +4482,14 @@ function esDrift(pid, data)
   else rows[#rows + 1] = { map = map, name = name, score = s, car = car, t = now } end
   local f = io.open(G.F.drift .. ".tmp", "w")
   if not f then return end
-  for _, r in ipairs(rows) do f:write(table.concat({ r.map, r.name, r.score, r.car, r.t }, "\t") .. "\n") end
+  for _, r in ipairs(rows) do f:write(U.rows(table.concat({ r.map, r.name, r.score, r.car, r.t }, "\t") .. "\n")) end
   f:close()
   os.remove(G.F.drift)
   os.rename(G.F.drift .. ".tmp", G.F.drift)
   event("drift", string.format(',"name":"%s","score":%d,"map":"%s"', jsonEscape(name), s, jsonEscape(map)))
-  if not top[1] or s > top[1].score then
+  -- a muted player's score is kept, but it is no line to everyone while the mute lasts
+  local quiet = muted[name:lower()]
+  if (not top[1] or s > top[1].score) and not (quiet and quiet > now) then
     say(-1, name .. " set a new drift record: " .. s .. " points!")
   else
     say(pid, "New personal best drift: " .. s .. " points.")
@@ -4319,7 +4566,7 @@ function esOnChat(id, name, message)
   local nm = (tostring(name or ""):gsub("[%c\t]", ""))
   if cmd then
     G.readCfg(os.time())
-    if cmd == "race" or cmd == "races" then lap.read = -1000 readLapCfg(os.time()) return G.raceCmd(id, nm, arg) end
+    if cmd == "race" or cmd == "races" then lap.fresh(os.time()) return G.raceCmd(id, nm, arg) end
     if cmd == "cnr" or cmd == "copsandrobbers" then return G.cnrCmd(id, nm, arg) end
     if cmd == "trap" or cmd == "traps" then return G.trapCmd(id, nm, arg) end
     if cmd == "badges" or cmd == "badge" then return G.badgesCmd(id, nm, arg) end
@@ -4466,8 +4713,10 @@ function G.partyCmd(mode, id, name, arg)
     local busy = G.busyWith()
     if busy then say(id, busy .. " is on - one game at a time.") return 1 end
     if not G.may(id, G.cfg.party_who) then say(id, "Only admins can start " .. info.title .. " on this server.") return 1 end
-    local mins = tonumber(rest:match("^(%d+)") or "") or G.cfg.party_minutes
-    mins = math.max(3, math.min(30, mins))
+    -- no number: the server's own length. Anything but a whole number from 3 to 30: said, and no game starts
+    local mins = G.cfg.party_minutes
+    if rest ~= "" then mins = U.num(rest:match("^%S+"), 3, 30) end
+    if not mins then say(id, string.format("Use /%s start and the minutes, from 3 to 30.", mode)) return 1 end
     G.party = { mode = mode, state = "join", by = id, byName = name, byAdmin = isAdmin(name:lower()) and true or false,
                 untilT = os.time() + G.JOIN_SECONDS, minutes = mins, join = { [id] = true }, names = { [id] = name } }
     say(-1, string.format("%s started %s (%d minutes)! Type /%s join in the next %d seconds.", name, info.title, mins, mode, G.JOIN_SECONDS))
@@ -4848,7 +5097,7 @@ function G.writeMap(now)
   G.writeMapBeforeParty(now)
   local r, k = G.race, G.party
   if not r and not k then return end
-  local f = io.open(G.F.map, "r")
+  local f = U.open(G.F.map)
   local text = f and f:read("a") or ""
   if f then f:close() end
   if text:sub(-1) ~= "}" then return end
@@ -5120,7 +5369,7 @@ end
 
 -- a player's name as the wallet and the garage keep it, or nil
 function G.eco.name(s)
-  s = trim((tostring(s or ""):gsub("[%c\t]", "")))
+  s = trim(U.clean(s, ""))
   if s == "" or #s > 60 or s:sub(1, 1) == "#" then return nil end
   return s
 end
@@ -5139,7 +5388,7 @@ function G.eco.readCfg(now)
   for k, d in pairs(e.KEYS) do c[k] = d[1] end
   -- titles counted against the 40 (also one hidden by the chat filter), and the ids, texts and colours seen
   local ntitle, ids, texts, codes = 0, {}, {}, {}
-  local f = io.open(G.F.money, "r")
+  local f = U.open(G.F.money)
   if f then
     local text = f:read(65536) or ""
     f:close()
@@ -5193,7 +5442,7 @@ end
 
 -- a file of ours: its text when it is complete, false when it isn't there, nil when it is damaged
 function G.eco.slurp(path)
-  local f = io.open(path, "r")
+  local f = U.open(path)
   if not f then return false end
   local text = f:read(G.eco.MAX.bytes + 1) or ""
   f:close()
@@ -5217,7 +5466,7 @@ function G.eco.put(path, text)
   local f = io.open(path .. ".tmp", "w")
   local ok = false
   if f then
-    f:write(text)
+    f:write(U.rows(text))
     f:close()
     ok = os.rename(path .. ".tmp", path) and true or false
     if not ok then
@@ -5502,7 +5751,7 @@ end
 
 -- the owner's changes (walletops.tsv), in order
 function G.eco.readOps()
-  local f = io.open(G.F.ops, "r")
+  local f = U.open(G.F.ops)
   if not f then return {} end
   local text = f:read(G.eco.MAX.ops) or ""
   f:close()
@@ -5637,6 +5886,12 @@ function G.eco.models(data)
     if m ~= "" and not seen[m] then seen[m] = true out[#out + 1] = m end
   end
   for m in text:gmatch('"jbm"%s*:%s*"([^"]*)"') do add(m) end
+  -- the car at the top of the JSON, read the way a JSON reader does: also when the key or the name is written
+  -- with escapes and this BeamMP has no JSON reader of its own. unread: there is JSON, but it isn't well-formed
+  -- (readers differ on what they make of that) or its model isn't one a car can have.
+  local top, sure = U.car(text)
+  for _, m in ipairs(top) do add(m) end
+  if not sure and text:find("{", 1, true) then out.unread = true end
   if type(Util) == "table" and type(Util.JsonDecode) == "function" then
     local at = text:find("{", 1, true)
     if at then
@@ -5661,19 +5916,26 @@ function G.eco.locked(pid, data, spawning)
   local l = name:lower()
   if e.c.admins_free and isAdmin(l) then return false end
   local models = G.eco.models(data)
-  if #models == 0 or models.escaped then
-    if spawning or models.escaped then say(pid, "This car can't be used here - the server couldn't tell which car it is.") return true end
+  if #models == 0 or models.escaped or models.unread then
+    if spawning or models.escaped or models.unread then
+      say(pid, "This car can't be used here - the server couldn't tell which car it is.")
+      return true
+    end
     return false
   end
   local guest = G.isGuest(pid)
-  -- a car the vehicle rules refuse is theirs to answer - but they only look at the first car named,
-  -- and they let admins through when "exempt" is on: then the price still counts
-  local ruled = jbmOf(data)
-  ruled = ruled and ruled:lower()
-  if ruled and (not G.eco.blocked(ruled) or (veh.exempt and isAdmin(l))) then ruled = nil end
+  -- a car the vehicle rules refuse is theirs to answer: they look at the car at the top of the packet (U.car).
+  -- But they let admins through when "exempt" is on: then the price still counts
+  local ruled = {}
+  readVeh(os.time())
+  if not (veh.exempt and isAdmin(l)) then
+    for _, m in ipairs((U.car(data))) do
+      if G.eco.blocked(m:lower()) then ruled[m:lower()] = true end
+    end
+  end
   for _, m in ipairs(models) do
     local price = e.c.price[m]
-    if price and m ~= ruled and (guest or not G.eco.owns(l, m)) then
+    if price and not ruled[m] and (guest or not G.eco.owns(l, m)) then
       local now = os.time()
       if math.abs(now - (e.lockAt[l] or -1000)) >= 60 then
         e.lockAt[l] = now
@@ -5913,7 +6175,7 @@ function G.prof.readCfg(now)
   if math.abs(now - p.cfgAt) < 10 then return p.c end
   p.cfgAt = now
   local c = { on = false, url = "" }
-  local f = io.open(G.F.profcfg, "r")
+  local f = U.open(G.F.profcfg)
   if f then
     local text = f:read(4096) or ""
     f:close()
@@ -5930,7 +6192,7 @@ end
 -- every good row of profiles.tsv: lower-case name -> { lname, name, slug, on, t }, and how many there are
 function G.prof.read()
   local rows, slugs, n = {}, {}, 0
-  local f = io.open(G.F.profiles, "r")
+  local f = U.open(G.F.profiles)
   if not f then return rows, 0 end
   local text = f:read(1048576) or ""
   f:close()
@@ -6144,7 +6406,7 @@ function G.chal.readCfg(now)
   if math.abs(now - ch.cfgAt) < 10 then return end
   ch.cfgAt = now
   local c = { on = false, daily = 2, weekly = 2, count = "all", item = {} }
-  local f = io.open(G.F.chalcfg, "r")
+  local f = U.open(G.F.chalcfg)
   if f then
     c.file = true                      -- the owner has set up challenges here: /daily and /weekly are ours
     local text = f:read(ch.MAX.cfg) or ""
@@ -6183,6 +6445,9 @@ end
 
 -- the file's text when it is complete, false when it isn't there, nil when it is damaged (too big, no #end)
 function G.chal.slurp(path)
+  -- Text mode on purpose (not U.open): the dashboard reads this file the same way, byte for byte (on Windows: CR LF
+  -- as one character, a Ctrl-Z byte as the end), so both always agree on "damaged". A file cut short there has no
+  -- #end line and is damaged for both - it is never read half.
   local f = io.open(path, "r")
   if not f then return false end
   local text = f:read(G.chal.MAX.bytes + 1) or ""
@@ -6749,7 +7014,7 @@ function G.su.readCfg(now)
   if math.abs(now - s.cfgAt) < 10 then return s.c end
   s.cfgAt = now
   local c = { on = false, link = false, max = 50, ev = {}, skip = {}, removed = {}, linked = {}, dc = {}, dname = {} }
-  local f = io.open(G.F.sucfg, "r")
+  local f = U.open(G.F.sucfg)
   if f then
     -- up to 2000 linked names, 500 removed and 1000 Discord names fit in 256 KB (64 KB cut the linked list short,
     -- and a cut line could name a player who isn't linked); a line cut at the limit is dropped
@@ -6798,7 +7063,7 @@ end
 
 -- signups.tsv as text: false (no file), nil (too big or cut off before #end) or the text
 function G.su.slurp(path)
-  local f = io.open(path, "r")
+  local f = U.open(path)
   if not f then return false end
   local text = f:read(G.su.BYTES + 1) or ""
   f:close()
@@ -7097,6 +7362,7 @@ end
 
 -- the file's text when it is complete, false when it isn't there, nil when it is damaged (too big, no #end)
 function G.totw.slurp(path, cap)
+  -- text mode on purpose, like G.chal.slurp: the dashboard reads this file the same way
   local f = io.open(path, "r")
   if not f then return false end
   local text = f:read(cap + 1) or ""
@@ -7852,6 +8118,7 @@ end
 -- the file's text when it is complete, false when it isn't there, nil when it is damaged (too big, no #end).
 -- G.eco.slurp has a fixed cap, so this is a small copy with the cap given.
 function G.job.slurp(path, max)
+  -- text mode on purpose, like G.chal.slurp: the dashboard reads this file the same way
   local f = io.open(path, "r")
   if not f then return false end
   local text = f:read(max + 1) or ""
@@ -7920,7 +8187,7 @@ function G.job.readCfg(now)
   jb.cfgAt = now
   local c = { on = false, radius = 20, cmd = "job", place = {}, over = {} }
   for k, d in pairs(jb.KEYS) do c[k] = d[1] end
-  local f = io.open(G.F.jobcfg, "r")
+  local f = U.open(G.F.jobcfg)
   if f then
     local text = f:read(jb.MAX.cfg) or ""
     f:close()
@@ -8360,8 +8627,10 @@ end
 function G.job.addPlace(id, name, arg)
   local jb, map = G.job, currentMap()
   if not G.job.okMap(map) then say(id, "The server's map isn't known, so delivery places can't be added.") return 1 end
-  local pname = G.job.cleanName(G.job.cut((tostring(arg or ""):gsub("[%c\t;,]", "")), 32))
+  -- the name is shown to every player who takes a job: cleaned like a chat line, and the chat filter looks at it
+  local pname = G.job.cleanName(G.job.cut((U.plain(arg):gsub("[;,]", "")), 32))
   if not pname then say(id, "Give the place a name: /job place <name>") return 1 end
+  if esModText(id, name, pname) then return 1 end
   G.job.readPlaces()
   if jb.gameBad then say(id, "The places file is damaged - fix or remove jobplaces.tsv first.") return 1 end
   G.job.build()
@@ -9244,6 +9513,13 @@ function esOnChat(id, name, message)
   if type(real) == "string" and real ~= name then return 1 end
   if #message > G.CHAT_MAX then        -- before any pattern looks at it
     say(id, "That message is too long.")
+    return 1
+  end
+  -- A mute, the anti-spam, the "are you a bot" check and the kick words come before every layer, for every line
+  -- and every command (the layers further in answer their own commands and never get to the moderation in the
+  -- innermost one). A line that stops here is still kept for the chat history, as a hidden one.
+  if esModGate(id, name, message) then
+    chatLog(os.time(), name, message, not message:match("^%s*/%a"))
     return 1
   end
   -- The layers inside return 2 for a line the plugin re-sent itself (titles, /tag). BeamMP only knows 1

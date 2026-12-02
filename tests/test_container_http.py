@@ -220,7 +220,8 @@ class ContainerHttp(unittest.TestCase):
         with mock.patch.object(D.APP.alerts, "raise_"):
             st, j, _ = c2.call("/api/session")
             self.assertTrue(j["logged_in"], j)             # the remembered device gets in
-            st, j, _ = harness.tls_client(self.base).call("/api/login", method="POST")
+            # (as the login page sends it: since 1.23 a POST without a JSON body is no login at all, 415)
+            st, j, _ = harness.tls_client(self.base).call("/api/login", {"user": "", "password": "not-the-password"})
             self.assertEqual(st, 429)                      # a password login is paused
 
     def test_13_login_reset_from_the_panel(self):

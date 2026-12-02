@@ -322,13 +322,13 @@ class RootWrites(unittest.TestCase):
     def test_settings_are_edited_as_the_dashboard_user(self):
         mods = section("install_mods() {", "\n# ---- uninstall / update shortcuts")
         self.assertIn('local AS_DASH_USER=(setpriv --reuid="$DASH_USER" --regid="$DASH_USER" --init-groups --)', mods)
-        calls = [l.strip() for l in mods.splitlines() if re.search(r"python3 - ", l)]
+        calls = [l.strip() for l in mods.splitlines() if re.search(r"python3 (-I )?- ", l)]
         self.assertEqual(len(calls), 2, calls)
         for l in calls:
-            self.assertTrue(l.startswith('"${AS_DASH_USER[@]}" python3 - '), l)
+            self.assertTrue(l.startswith('( cd / && "${AS_DASH_USER[@]}" python3 -I - '), l)
         # and nothing else in the whole script lets root's python open a file in that folder
         for l in SH.splitlines():
-            if re.search(r'python3 - "\$(DATA_DIR|dj)"', l):
+            if re.search(r'python3 (-I )?- "\$(DATA_DIR|dj)"', l):
                 self.assertRegex(l, r'"\$\{AS_DASH(_USER)?\[@\]\}" python3', l)
 
     def test_dashboard_user_can_read_its_files_by_then(self):
@@ -365,7 +365,7 @@ class RootWrites(unittest.TestCase):
         # as the dashboard user the write can fail (a planted link it may not write through);
         # the installer runs with "set -e", so that must be caught
         mods = section("install_mods() {", "\n# ---- uninstall / update shortcuts")
-        self.assertEqual(len(re.findall(r'"\$\{AS_DASH_USER\[@\]\}" python3 - [^\n]*<<\'PY\' \|\| SNIP_RC=\$\?\n', mods)), 2)
+        self.assertEqual(len(re.findall(r'"\$\{AS_DASH_USER\[@\]\}" python3 -I - [^\n]*<<\'PY\' \|\| SNIP_RC=\$\?\n', mods)), 2)
         self.assertEqual(len(re.findall(r'\nPY\n\s*\[\[ \$SNIP_RC -eq 0 \]\] \|\| warn ', mods)), 2)
 
 

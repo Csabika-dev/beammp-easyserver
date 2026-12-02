@@ -256,6 +256,8 @@ export function Integrations() {
   const T = d.telegram, W = d.webhook;
   const send = async (body, re = true) => { try { const r = await L.api("/api/integrations", { json: body }); L.toast(r.note, 6000); if (re) again(); } catch (e) { L.toast(e.message, 8000); } };
   const tgSave = () => { const b = { telegram_enabled: chk("tg_on"), telegram_chat: val("tg_chat") }; if (val("tg_token").trim()) b.telegram_token = val("tg_token").trim(); send(b); };
+  // Find only suggests the newest chat that wrote to the bot (anyone can): it is saved after the owner says it is theirs
+  const tgFind = async () => { try { const r = await L.api("/api/integrations", { json: { telegram_find: true } }); if (r.found && confirm(r.note)) send({ telegram_chat: r.found.id }); } catch (e) { L.toast(e.message, 8000); } };
   const whSave = () => { const b = { webhook_enabled: chk("wh_on") }; if (val("wh_url").trim()) b.webhook_url = val("wh_url").trim(); send(b); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>{T_}</h2>
     <p className="small muted">The same alerts as Discord and email (the switches under Notifications decide which), sent to more places. Security alerts always go to every channel that is set up.</p>
@@ -263,7 +265,7 @@ export function Integrations() {
       <div><h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Telegram</h3>
         <ol className="small muted" style={{ margin: "0 0 8px", paddingLeft: 18 }}><li>In Telegram, open <b>@BotFather</b>, send <Mono>/newbot</Mono> and copy the token.</li><li>Paste it below and save.</li><li>Send your new bot a message (or add it to a group), then click <b>Find my chat</b>.</li></ol>
         <label className="f"><span>Bot token</span><input type="password" id="tg_token" autoComplete="off" placeholder={T.has_token ? "Saved (encrypted) - paste a new one to replace" : "123456789:ABC…"} /></label>
-        <label className="f"><span>Chat ID</span><div className="row" style={{ gap: 6 }}><input type="text" id="tg_chat" defaultValue={T.chat} placeholder="found automatically" /><button className="btn sm" disabled={!T.has_token} onClick={() => send({ telegram_find: true })}>Find my chat</button></div></label>
+        <label className="f"><span>Chat ID</span><div className="row" style={{ gap: 6 }}><input type="text" id="tg_chat" defaultValue={T.chat} placeholder="found automatically" /><button className="btn sm" disabled={!T.has_token} onClick={tgFind}>Find my chat</button></div></label>
         <label className="toggle"><input type="checkbox" id="tg_on" defaultChecked={!!T.enabled} /><span><b>Send alerts to Telegram</b></span></label>
         <div className="row" style={{ gap: 6 }}><button className="btn sm primary" onClick={tgSave}>Save</button><button className="btn sm" disabled={!(T.has_token && T.chat)} onClick={() => send({ test: "telegram" }, false)}>Send test</button>
           {T.has_token && <button className="btn sm" onClick={() => confirm("Remove the Telegram bot token?") && send({ telegram_token: "" })}>Remove</button>}</div></div>
@@ -494,7 +496,8 @@ function GoogleDrive() {
     const from = x.computer === d.computer ? "" : ` (from the computer ${x.computer})`;
     if (!confirm(`Restore the backup from ${L.fmtTime(x.t)}${from} onto this server? Its config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.`)) return;
     const mods = x.mods && confirm(["This backup has the mods in it too. Put those mods back as well?", "", "OK = settings and mods, Cancel = only the settings."].join("\n"));
-    act("restore", { id: x.id, mods });
+    const alerts = confirm(ALERTS_ASK);
+    act("restore", { id: x.id, mods, alerts });
   };
   const useText = est.known ? `About ${L.fmtSize(est.total)} of your Google Drive: the last ${est.keep} nightly backups, ${L.fmtSize(est.per_night)} each. Older ones are deleted by themselves.`
     : `It keeps the last ${est.keep} nightly backups there. They're usually small (settings only) - the exact size shows after the first backup.`;
@@ -542,6 +545,9 @@ function GoogleDrive() {
   </div>);
 }
 
+// a backup's alert and email settings only come back when the owner says so (the file could be someone else's)
+const ALERTS_ASK = ["Also put back the alert and email settings from this backup?", "", "OK = yes, Cancel = keep your current ones."].join("\n");
+
 export function Backups() {
   const [d, again, v, err] = useLoad(["/api/backups", "/api/settings", "/api/resources"]);
   const [busy, setBusy] = useState("");
@@ -553,8 +559,9 @@ export function Backups() {
     const when = L.fmtTime(b.t);
     if (!confirm("Restore the backup from " + when + "? The server's config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.")) return;
     const mods = !!b.mods && confirm("This backup has the mods in it too. Put those mods back as well?\n\nOK = settings and mods, Cancel = only the settings.");
+    const alerts = confirm(ALERTS_ASK);
     setBusy(b.file); L.toast("Restoring…", 20000);
-    try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
+    try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods, alerts } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
     setBusy("");
   };
   const now = async () => { setBusy("now"); try { const r = await L.api("/api/backups/now", { json: { mods: chk("bk_mods") } }); L.toast(r.note); again(); } catch (e) { L.toast(e.message, 6000); } setBusy(""); };

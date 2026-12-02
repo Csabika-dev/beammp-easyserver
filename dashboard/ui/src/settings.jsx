@@ -144,7 +144,7 @@ function ExportImport() {
     if (!confirm("Import " + f.name + "? Your current server config and game records (events, credits, lap times) will be replaced by the ones in the file (mods in the file are added and virus-checked).")) return;
     setRes({ busy: true });
     const { CSRF, SERVER } = S();
-    const r = await fetch("/api/import", { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
+    const r = await fetch("/api/import" + (chk("imp_alerts") ? "?alerts=1" : ""), { method: "PUT", headers: { "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f });
     let j = {}; try { j = await r.json(); } catch (x) {}
     setRes(r.ok ? { ok: j } : { err: j });
   };
@@ -152,6 +152,7 @@ function ExportImport() {
     <p className="small muted">Export your server settings (and optionally all mods) into one file, then import it on another server. Keys and passwords are never exported.</p>
     <div className="row"><a className="btn" href={"/api/export?srv=" + srv} download>Export settings</a><a className="btn" href={"/api/export?mods=1&srv=" + srv} download>Export settings + mods</a>
       <span className="spacer" /><button className="btn" onClick={() => file.current.click()}>Import…</button><input ref={file} type="file" accept=".zip" hidden onChange={pick} /></div>
+    <label className="toggle"><input type="checkbox" id="imp_alerts" /><span><b>{"Also take the alert and email settings from the file"}</b><small>{"Off: your own notification and email settings stay. Only tick it for a file you made yourself."}</small></span></label>
     <div>{res && (res.busy ? <p className="muted">Importing…</p>
       : res.err ? <><div className="banner bad">{res.err.error || "Import failed"}</div>{(res.err.issues || []).map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">!</span><span>{i.message}</span></div>)}</>
         : <div className="banner info"><span>{`✓ Imported. ${res.ok.report.mods_added.length} mod(s) added${res.ok.report.mods_blocked.length ? ", " + res.ok.report.mods_blocked.length + " blocked by the virus check" : ""}. ${res.ok.note}`}</span></div>)}</div>

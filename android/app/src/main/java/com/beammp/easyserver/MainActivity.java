@@ -75,46 +75,104 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("server", MODE_PRIVATE);
-        boolean fromLink = readLink(getIntent());
+        Link link = readLink(getIntent());
         if (prefs.getString("url", "").isEmpty()) {
             showSetup(null);
         } else {
             showDashboard();
-            if (fromLink) toast("Connected to " + prefs.getString("url", ""));
         }
+        if (link != null) askLink(link);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (readLink(intent)) {
-            showDashboard();
-            toast("Connected to " + prefs.getString("url", ""));
-        }
+        Link link = readLink(intent);
+        if (link != null) askLink(link);
     }
 
-    /** easyserver://connect?url=https://192.168.1.20:30815/&fp=<sha256 hex>[&mac=..&bc=..][&wt=<topic>&ns=<ntfy server>] */
-    private boolean readLink(Intent intent) {
+    /** What a tapped easyserver://connect link asks for. Nothing of it is saved until the user agrees. */
+    private static final class Link {
+        String url, fp, mac, bc, wt, ns;
+    }
+
+    /** easyserver://connect?url=https://192.168.1.20:30815/&fp=<sha256 hex>[&mac=..&bc=..][&wt=<topic>&ns=<ntfy server>]
+     *  Only reads and checks the link; askLink() saves it after the user agreed. */
+    private Link readLink(Intent intent) {
         Uri data = intent == null ? null : intent.getData();
-        if (data == null || !"easyserver".equals(data.getScheme()) || !"connect".equals(data.getHost())) return false;
+        if (data == null || !"easyserver".equals(data.getScheme()) || !"connect".equals(data.getHost())) return null;
         String url = data.getQueryParameter("url");
         String fp = data.getQueryParameter("fp");
-        if (!validUrl(url)) {
+        if (!validUrl(url) || shownHost(url) == null) {
             toast("That QR code doesn't contain a dashboard address");
-            return false;
+            return null;
         }
-        save(url, fp);
+        // the dashboard's own QR code always carries its certificate fingerprint
+        String clean = fp == null ? "" : fp.replaceAll("[^0-9a-fA-F]", "").toLowerCase(Locale.ROOT);
+        if (clean.length() != 64) {
+            toast("That link has no certificate fingerprint. Scan the QR code in your dashboard again.");
+            return null;
+        }
+        Link l = new Link();
+        l.url = normUrl(url);
+        l.fp = clean;
         // how to wake the server computer up (optional)
         String mac = data.getQueryParameter("mac"), bc = data.getQueryParameter("bc");
         String wt = data.getQueryParameter("wt"), ns = data.getQueryParameter("ns");
-        SharedPreferences.Editor e = prefs.edit();
-        e.putString("mac", mac != null && mac.matches("([0-9a-f]{2}:){5}[0-9a-f]{2}") ? mac : "");
-        e.putString("bc", bc != null && bc.matches("(\\d{1,3}\\.){3}\\d{1,3}(,(\\d{1,3}\\.){3}\\d{1,3})*") ? bc : "");
+        l.mac = mac != null && mac.matches("([0-9a-f]{2}:){5}[0-9a-f]{2}") ? mac : "";
+        l.bc = bc != null && bc.matches("(\\d{1,3}\\.){3}\\d{1,3}(,(\\d{1,3}\\.){3}\\d{1,3})*") ? bc : "";
         boolean helper = wt != null && wt.matches("beammp-wake-[A-Za-z0-9]{20,40}")
                 && ns != null && ns.matches("https://[A-Za-z0-9.\\-]{1,253}(:\\d{1,5})?");
-        e.putString("wt", helper ? wt : "").putString("ns", helper ? ns : "").apply();
-        return true;
+        l.wt = helper ? wt : "";
+        l.ns = helper ? ns : "";
+        return l;
+    }
+
+    /** A link changes which server the app trusts (and the wake-up settings) only after the user agreed in this dialog. */
+    private void askLink(Link l) {
+        String oldUrl = prefs.getString("url", "");
+        if (l.url.equals(oldUrl) && l.fp.equals(prefs.getString("fp", ""))
+                && l.mac.equals(prefs.getString("mac", "")) && l.bc.equals(prefs.getString("bc", ""))
+                && l.wt.equals(prefs.getString("wt", "")) && l.ns.equals(prefs.getString("ns", ""))) {
+            return;     // the same QR code again: nothing would change
+        }
+        String msg = "Connect this app to " + shownHost(l.url) + "?\n\nCertificate: " + l.fp.substring(0, 16) + "…";
+        if (!oldUrl.isEmpty()) {
+            String old = shownHost(oldUrl);
+            msg += "\n\nThis replaces " + (old == null ? oldUrl : old) + ".";
+        }
+        msg += "\n\nOnly agree if you just scanned the QR code from your own dashboard.";
+        new AlertDialog.Builder(this)
+                .setTitle("New server")
+                .setMessage(msg)
+                .setPositiveButton("Connect", (d, w) -> {
+                    save(l.url, l.fp);
+                    prefs.edit().putString("mac", l.mac).putString("bc", l.bc)
+                            .putString("wt", l.wt).putString("ns", l.ns).apply();
+                    showDashboard();
+                    toast("Connected to " + prefs.getString("url", ""));
+                })
+                .setNegativeButton("Cancel", null)     // nothing changes: the screen behind stays as it was
+                .show();
+    }
+
+    /** host[:port] as the WebView will really use it (non-Latin names in their xn-- form), or null. */
+    private static String shownHost(String url) {
+        try {
+            Uri u = Uri.parse(url.trim());
+            String host = u.getHost();
+            if (host == null || host.isEmpty()) return null;
+            host = java.net.IDN.toASCII(host).toLowerCase(Locale.ROOT);
+            return u.getPort() == -1 ? host : host + ":" + u.getPort();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String normUrl(String url) {
+        url = url.trim();
+        return url.endsWith("/") ? url : url + "/";
     }
 
     private static boolean validUrl(String url) {
@@ -124,8 +182,7 @@ public class MainActivity extends Activity {
     }
 
     private void save(String url, String fp) {
-        url = url.trim();
-        if (!url.endsWith("/")) url = url + "/";
+        url = normUrl(url);
         String clean = fp == null ? "" : fp.replaceAll("[^0-9a-fA-F]", "").toLowerCase(Locale.ROOT);
         prefs.edit().putString("url", url).putString("fp", clean).apply();
     }

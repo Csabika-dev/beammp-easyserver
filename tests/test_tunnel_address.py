@@ -242,7 +242,7 @@ class Integration(Base):
         cfg = {"General": {"Port": inst.port(), "Private": True}}
         with mock.patch.object(D, "listening", return_value=(True, True)), \
                 mock.patch.object(D, "tcp_open", lambda h, p, timeout=3.0: tcp), \
-                mock.patch.object(D, "public_host", return_value=True):
+                mock.patch.object(D, "public_addr", return_value="203.0.113.5"):
             return D.network_check(cfg, RUNNING, deep)
 
     def test_network_check(self):
@@ -274,7 +274,7 @@ class Integration(Base):
         D.use_server("main")
         with mock.patch.object(D, "listening", return_value=(True, True)), \
                 mock.patch.object(D, "tcp_open", lambda h, p, timeout=3.0: opened.append(h) or True), \
-                mock.patch.object(D, "public_host", return_value=False):
+                mock.patch.object(D, "public_addr", return_value=None):
             D.network_check({"General": {"Port": 30814, "Private": True}}, RUNNING, False)
             self.assertFalse(D.relay_reach_ok("home.example.net"))
             self.assertFalse(D.relay_reach_ok("HOME.example.net"))
@@ -296,7 +296,7 @@ class Integration(Base):
                 mock.patch.object(D, "beammp_backend_ok", return_value=True), \
                 mock.patch.object(D, "listening", return_value=(True, True)), \
                 mock.patch.object(D, "tcp_open", lambda h, p, timeout=3.0: tcp), \
-                mock.patch.object(D, "public_host", return_value=True), \
+                mock.patch.object(D, "public_addr", return_value="203.0.113.5"), \
                 mock.patch.object(D, "server_list_lookup", return_value={"listed": False}), \
                 mock.patch.object(D.ServerManager, "status", lambda s: dict(RUNNING)):
             return {c["id"]: c for c in D.health_report()["checks"]}
@@ -621,7 +621,7 @@ class Review(Base):
                 mock.patch.object(D, "beammp_backend_ok", return_value=True), \
                 mock.patch.object(D, "listening", return_value=(True, True)), \
                 mock.patch.object(D, "tcp_open", return_value=True), \
-                mock.patch.object(D, "public_host", return_value=True), \
+                mock.patch.object(D, "public_addr", return_value="203.0.113.5"), \
                 mock.patch.object(D, "server_list_lookup", return_value={"listed": False}), \
                 mock.patch.object(D.ServerManager, "status", lambda s: dict(RUNNING)), \
                 mock.patch.object(D.APP.tunnel, "state", return_value="crashing"):
