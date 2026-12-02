@@ -4459,6 +4459,8 @@ BADGES = [
     ("koth_win", "King of the hill", "Win king of the hill"), ("hide_win", "Invisible", "Stay hidden in hide and seek"),
     ("champ_win", "Trophy winner", "Win a championship or tournament"),
     ("chal_10", "Go-getter", "Complete 10 challenges"), ("chal_50", "Never idle", "Complete 50 challenges"),
+    # track of the week (1.23)
+    ("totw_win", "Weekly winner", "Win the track of the week"), ("totw_5", "Track master", "Win the track of the week 5 times"),
 ]
 TRAP_RE = re.compile(r"^([\w\-]+)\t([^\t]+)\t([^\t]*)\t(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$")
 LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after the last look
@@ -5372,7 +5374,7 @@ def recap_channels():
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
-                  "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook")
+                  "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin")
 
 
 def player_profile(name):
@@ -5423,7 +5425,13 @@ def player_profile(name):
             for k in ("look", "id", "text", "price"):
                 if k in e:
                     item[k] = e[k]
-        if ev in ("lap", "racepos") and isinstance(e.get("ms"), int):
+        if ev == "totwwin":                       # a place in the track of the week (1.23): its class, place and credits
+            cls = e.get("cls")
+            if not (isinstance(cls, str) and (cls == "all" or (len(cls) <= 12 and _TOTW_BOARD_RE.fullmatch(cls)))):
+                continue
+            item.update(cls=cls, place=_eco_int(e.get("place"), 0, 3) or 0, reward=_eco_int(e.get("reward"), 0, 10 ** 9) or 0,
+                        week=e["week"] if isinstance(e.get("week"), str) and _CHAL_DATE_RE.fullmatch(e["week"]) else "")
+        if ev in ("lap", "racepos", "totwwin") and isinstance(e.get("ms"), int):
             item["time"] = fmt_lap(e["ms"])
         if ev == "lap" and isinstance(e.get("cls"), str) and CLASS_ID_RE.fullmatch(e["cls"]) and isinstance(e.get("crec"), bool):
             ccfg = ccfg or read_classes_cfg()   # the lap's class (1.20); "crec": a class record
@@ -5460,6 +5468,7 @@ def player_profile(name):
         "ban": ban, "history": hist[:100], "reports_by": reports_by, "laps": laps, "class_laps": class_laps, "records": rec,
         "notes": player_notes().get(lname, []), "games": game_counts_for(real), "champ": champ_place(lname),
         "money": money_profile(lname), "challenges": chal_profile(lname), "public": profile_public(lname),
+        "totw_wins": totw_wins(read_totw_past()).get(lname, [name, 0])[1],
     }
 
 
@@ -12031,33 +12040,35 @@ def _chal_int(x, lo, hi):
     return _eco_int(x, lo, hi)
 
 
-def _chal_slurp(path):
+def _chal_slurp(path, cap=None):
     """challenges.tsv (or its .tmp) as the plugin reads it: its text when complete, None when it isn't there, False
     when damaged. On Windows the plugin opens it in text mode: the C library turns CR LF into LF (the plugin's own
-    writes put CR LF on disk) and stops at a Ctrl-Z byte, so the 2 MB limit and the #end line are checked on that."""
-    raw = _money_bytes(path, 2 * CHAL_FILE_MAX + 2 if IS_WIN else CHAL_FILE_MAX)
+    writes put CR LF on disk) and stops at a Ctrl-Z byte, so the 2 MB limit and the #end line are checked on that.
+    cap: another file's limit instead of CHAL_FILE_MAX (1.23: the track of the week's files are read the same way)."""
+    cap = CHAL_FILE_MAX if cap is None else cap
+    raw = _money_bytes(path, 2 * cap + 2 if IS_WIN else cap)
     if raw is None or raw is False:
         return raw
     if IS_WIN:
         raw = raw.split(b"\x1a", 1)[0].replace(b"\r\n", b"\n")
     text = raw.decode("utf-8", "replace")
-    if len(raw) > CHAL_FILE_MAX or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
+    if len(raw) > cap or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
         return False
     return text
 
 
-def _chal_open(path):
+def _chal_open(path, cap=None):
     """Like _money_open (the file, or its complete .tmp while the plugin swaps the new one in), with _chal_slurp."""
     for _ in range(10):
-        text = _chal_slurp(path)
+        text = _chal_slurp(path, cap)
         if text is not None:
             return text
-        tmp = _chal_slurp(path + ".tmp")
+        tmp = _chal_slurp(path + ".tmp", cap)
         if tmp:
             return tmp
         if not os.path.exists(path + ".tmp"):
             # the .tmp may have just been renamed into place: look at the real file once more (1.21.1)
-            return _chal_slurp(path)
+            return _chal_slurp(path, cap)
         time.sleep(0.05)
     return None
 
@@ -12280,6 +12291,522 @@ def chal_set_aside(inst=None):
             pass
         try:
             os.replace(path, _money_path("challenges.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
+# ----------------------------------------------------------------------------- track of the week (1.23)
+# Off by default. Every Monday this dashboard picks one race track (only it knows which maps are installed) and
+# writes it to totw.txt with the owner's settings. The plugin (G.totw in main.lua) counts each player's best lap on
+# that track in totw.tsv and, when the week is over by its own clock, pays the winners and adds the week to
+# totwpast.tsv. Both .tsv files are the plugin's alone: this side only reads them (and "Start again" moves a damaged
+# totw.tsv aside). Discord: the start, Thursday evening's standings and the results, remembered in server meta
+# "totw_posted" ({"mid": week, "end": week}) so each is posted once. While it is off nothing here writes anything.
+TOTW_PRIZE_MAX = 1000                     # the most one place pays (the same ceiling as one challenge's reward)
+TOTW_PRIZES = (250, 100, 50)              # 1st, 2nd, 3rd by default
+TOTW_CFG_MAX = 16384                      # the plugin reads no more of totw.txt than this
+TOTW_FILE_MAX = 512 * 1024                # a bigger totw.tsv counts as damaged (as in the plugin)
+TOTW_PAST_MAX = 256 * 1024                # the same for totwpast.tsv
+TOTW_ROWS_MAX = 2000                      # rows of totw.tsv the plugin keeps
+TOTW_NEVER_MAX = 100                      # tracks marked "Never pick"
+TOTW_PAST_IDS = 52                        # earlier picks remembered for the rotation
+TOTW_DROP_MAX = 50                        # "drop" lines (players an admin took off the board)
+TOTW_MIN_M = 200                          # a track shorter than this along its points is never picked
+TOTW_REMIND = (0, 30, 60, 120)            # minutes between the chat reminders (0: none)
+TOTW_MAPS = ("prefer", "current", "any")
+TOTW_ID_RE = re.compile(r"[A-Za-z0-9\-]{1,32}")
+TOTW_N_MAX = 2 ** 31
+TOTW_START_GAP = 600                      # at most one Discord start post per server in this many seconds
+TOTW_RESULTS_DAYS = 14                    # the results of a week that ended longer ago than this are not posted
+_TOTW_LOCK = threading.RLock()            # totw.txt: one read-change-write at a time
+_TOTW_START_AT = {}                       # server id -> time of its last start post (a route has no monitor state)
+_TOTW_BOARD_RE = re.compile(r"[a-z][a-z0-9]*")
+_TOTW_MAP_RE = re.compile(r"[A-Za-z0-9_.\-]*")
+_TOTW_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_TOTW_PT_RE = re.compile(r"([-0-9.]+),([-0-9.]+),([-0-9.]+)")
+
+
+def _totw_cut(s, n):
+    """Lua's s:sub(1, n): the first n bytes (a character cut in two is left out)."""
+    return s.encode("utf-8")[:n].decode("utf-8", "ignore")
+
+
+def _totw_week_add(week, days):
+    """The week key days later (or earlier), "" for a bad key."""
+    import datetime
+    try:
+        return (datetime.date.fromisoformat(week) + datetime.timedelta(days=days)).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def totw_ends(week):
+    """Unix time of the Monday 00:00 (local time) that ends the week of this key; 0 for no key (G.totw.ends)."""
+    import datetime
+    try:
+        d = datetime.date.fromisoformat(week) + datetime.timedelta(days=7)
+    except (TypeError, ValueError):
+        return 0
+    return int(time.mktime((d.year, d.month, d.day, 0, 0, 0, 0, 0, -1)))
+
+
+def totw_defaults():
+    return {"on": False, "first": TOTW_PRIZES[0], "second": TOTW_PRIZES[1], "third": TOTW_PRIZES[2], "min": 3, "remind": 60,
+            "week": "", "track": "", "seq": 0, "drop": [], "maps": "prefer", "discord": True, "public": True, "pin": "",
+            "never": [], "past": []}
+
+
+def _totw_ids(v, cap, newest=False):
+    """A comma list of track ids, each once: the first cap ones, or (newest) the last cap ones with each id at its
+    last place (the "past" list is oldest first)."""
+    out = []
+    for x in str(v).split(","):
+        x = x.strip(_MONEY_WS)
+        if not TOTW_ID_RE.fullmatch(x):
+            continue
+        if x in out:
+            if not newest:
+                continue
+            out.remove(x)
+        out.append(x)
+    return out[-cap:] if newest else out[:cap]
+
+
+def read_totw_cfg(inst=None):
+    """totw.txt: {"on", "first", "second", "third", "min", "remind", "week", "track", "seq", "drop": [[week, name]],
+    "maps", "discord", "public", "pin", "never": [ids], "past": [ids, oldest first]}, clamped like the plugin
+    (G.totw.readCfg) for the keys it reads. No file: off, with the defaults."""
+    d = totw_defaults()
+    raw = _money_bytes(_money_path("totw.txt", inst), TOTW_CFG_MAX) or b""
+    if len(raw) >= TOTW_CFG_MAX:
+        raw = raw[:TOTW_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a line
+    drops, seen, ndrop = [], set(), 0
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII | re.S)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.lower() == "on"
+        elif k in ("first", "second", "third"):
+            n = _chal_int(v, 0, TOTW_PRIZE_MAX)
+            d[k] = TOTW_PRIZES[("first", "second", "third").index(k)] if n is None else n
+        elif k == "min":
+            n = _chal_int(v, 2, 20)
+            d["min"] = 3 if n is None else n
+        elif k == "remind":
+            n = _chal_int(v, 0, 1000)
+            d["remind"] = n if n in TOTW_REMIND else 60
+        elif k == "week":
+            d["week"] = v if _CHAL_DATE_RE.fullmatch(v) else ""
+        elif k in ("track", "pin"):
+            d[k] = v if TOTW_ID_RE.fullmatch(v) else ""
+        elif k == "seq":
+            d["seq"] = _chal_int(v, 1, 1000000) or 0
+        elif k == "drop":
+            dm = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2})\t(.+)", v, re.S)
+            nm = money_name(dm.group(2)) if dm else None
+            if nm and ndrop < TOTW_DROP_MAX:      # counted like the plugin: every line it takes, repeats too
+                ndrop += 1
+                if (dm.group(1), nm.lower()) not in seen:
+                    seen.add((dm.group(1), nm.lower()))
+                    drops.append([dm.group(1), nm])
+        elif k == "maps":
+            d["maps"] = v if v in TOTW_MAPS else "prefer"
+        elif k in ("discord", "public"):
+            d[k] = v.lower() != "off"
+        elif k == "never":
+            d["never"] = _totw_ids(v, TOTW_NEVER_MAX)
+        elif k == "past":
+            d["past"] = _totw_ids(v, TOTW_PAST_IDS, newest=True)
+    d["drop"] = drops
+    return d
+
+
+def _totw_drops(drops, inst=None):
+    """The "drop" lines worth keeping: this week's and last week's, and those of the board totw.tsv still holds (a
+    server stopped over Monday closes that week only at its next start, and a removed player must not be paid then).
+    Each (week, name) once, at most TOTW_DROP_MAX, in their order."""
+    keep_from = _totw_week_add(chal_keys()[1], -7)
+    board = read_totw(inst)[0]["week"]
+    out, seen = [], set()
+    for x in drops or []:
+        if not isinstance(x, (list, tuple)) or len(x) != 2:
+            continue
+        wk, nm = x
+        nm = money_name(nm) if isinstance(nm, str) else None
+        if not isinstance(wk, str) or not _CHAL_DATE_RE.fullmatch(wk) or nm is None or (wk < keep_from and wk != board):
+            continue
+        if (wk, nm.lower()) not in seen:
+            seen.add((wk, nm.lower()))
+            out.append([wk, nm])
+    return out[:TOTW_DROP_MAX]
+
+
+def write_totw_cfg(d, inst=None):
+    """totw.txt from settings shaped like read_totw_cfg's. The keys the plugin reads come first and the lists only
+    this dashboard reads (never, past) last, so the plugin's 16384-byte cut can only ever lose those."""
+    def num(v, dflt, lo, hi):
+        v = _money_int(v, lo, hi)
+        return dflt if v is None else v
+
+    def tid(v):
+        return v if isinstance(v, str) and TOTW_ID_RE.fullmatch(v) else ""
+
+    week = d.get("week") if isinstance(d.get("week"), str) and _CHAL_DATE_RE.fullmatch(d.get("week")) else ""
+    seq = num(d.get("seq"), 0, 1, 1000000)
+    lines = ["# Managed by the dashboard (Games -> Track of the week)", "on=%s" % ("on" if d.get("on") is True else "off"),
+             "first=%d" % num(d.get("first"), TOTW_PRIZES[0], 0, TOTW_PRIZE_MAX),
+             "second=%d" % num(d.get("second"), TOTW_PRIZES[1], 0, TOTW_PRIZE_MAX),
+             "third=%d" % num(d.get("third"), TOTW_PRIZES[2], 0, TOTW_PRIZE_MAX),
+             "min=%d" % num(d.get("min"), 3, 2, 20), "remind=%d" % (d.get("remind") if d.get("remind") in TOTW_REMIND else 60),
+             "week=%s" % week, "track=%s" % tid(d.get("track")), "seq=%s" % (seq or "")]
+    lines += ["drop=%s\t%s" % (wk, nm) for wk, nm in _totw_drops(d.get("drop"), inst)]
+    never = _totw_ids(",".join(x for x in d.get("never") or [] if isinstance(x, str)), TOTW_NEVER_MAX)
+    past = _totw_ids(",".join(x for x in d.get("past") or [] if isinstance(x, str)), TOTW_PAST_IDS, newest=True)
+    lines += ["maps=%s" % (d.get("maps") if d.get("maps") in TOTW_MAPS else "prefer"),
+              "discord=%s" % ("off" if d.get("discord") is False else "on"), "public=%s" % ("off" if d.get("public") is False else "on"),
+              "pin=%s" % tid(d.get("pin")), "never=%s" % ",".join(never), "past=%s" % ",".join(past)]
+    shared_write(_money_path("totw.txt", inst), "\n".join(lines) + "\n")
+
+
+def _totw_empty():
+    return {"week": "", "track": "", "seq": 0, "mode": "all", "tname": "", "map": "", "mid": False, "rows": []}
+
+
+def read_totw(inst=None):
+    """totw.tsv as the plugin loads it (G.totw.load): (state, damaged). state = {"week", "track", "seq", "mode",
+    "tname", "map", "mid", "rows": [{"cls", "name", "ms", "car", "t"}]}. A damaged file (too big, no #end line, a
+    bad #week line) gives an empty state and damaged True: the plugin pauses the feature then. Bad rows are skipped
+    and the first row of a board and name is kept, as in the plugin. No week running (an empty #week line): no rows."""
+    text = _chal_open(_money_path("totw.tsv", inst), TOTW_FILE_MAX)
+    if text is False:
+        return _totw_empty(), True
+    hdr, rows, have = None, [], set()
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t")
+        if p[0] == "#week":
+            if (p[1] if len(p) > 1 else "") == "":
+                hdr = None
+                continue
+            key = p[1] if _CHAL_DATE_RE.fullmatch(p[1]) else None
+            tid = p[2] if len(p) > 2 and TOTW_ID_RE.fullmatch(p[2]) else None
+            seq = _chal_int(p[3], 1, 1000000) if len(p) > 3 else None
+            mode = p[4] if len(p) > 4 and p[4] in ("class", "all") else None
+            if not (key and tid and seq and mode):
+                return _totw_empty(), True
+            hdr = {"week": key, "track": tid, "seq": seq, "mode": mode,
+                   "tname": _totw_cut(_TOTW_CTRL_RE.sub("", p[5] if len(p) > 5 else ""), 60),
+                   "map": p[6] if len(p) > 6 and _TOTW_MAP_RE.fullmatch(p[6]) else "", "mid": len(p) > 7 and p[7] == "1"}
+        elif not p[0].startswith("#"):
+            b, name = p[0], p[1] if len(p) > 1 else ""
+            ms = _chal_int(p[2], 0, TOTW_N_MAX) if len(p) > 2 else None
+            t = _chal_int(p[4], 0, 10 ** 11) if len(p) > 4 else None
+            if (len(b.encode("utf-8")) <= 12 and (b == "all" or _TOTW_BOARD_RE.fullmatch(b)) and money_name(name) == name
+                    and ms is not None and ms >= 3000 and t is not None and (b, name.lower()) not in have
+                    and len(rows) < TOTW_ROWS_MAX):
+                have.add((b, name.lower()))
+                rows.append({"cls": b, "name": name, "ms": ms, "car": _totw_cut(_TOTW_CTRL_RE.sub("", p[3] if len(p) > 3 else ""), 40),
+                             "t": t})
+    if not hdr:
+        return _totw_empty(), False
+    hdr["rows"] = rows
+    return hdr, False
+
+
+def read_totw_past(inst=None):
+    """totwpast.tsv as the plugin reads it (G.totw.readPast), newest week first: [{"week", "track", "name", "map",
+    "mode", "late", "boards": [{"cls", "drivers", "rows": [{"place", "name", "ms", "time", "car", "reward"}]}]}].
+    A board whose only row has place 0 had too few drivers for prizes ("rows" empty). Damaged or missing: []."""
+    text = _chal_open(_money_path("totwpast.tsv", inst), TOTW_PAST_MAX)
+    if not text:
+        return []
+    weeks, by = [], {}
+    for line in re.split(r"[\r\n]+", text):
+        p = line.split("\t")
+        key = p[1] if len(p) > 1 and _CHAL_DATE_RE.fullmatch(p[1]) else None
+        if p[0] == "W" and key and key not in by:
+            tid = p[2] if len(p) > 2 else ""
+            wk = {"week": key, "track": tid if re.fullmatch(r"[A-Za-z0-9\-]{0,32}", tid) else "",
+                  "name": _totw_cut(_TOTW_CTRL_RE.sub("", p[3] if len(p) > 3 else ""), 60),
+                  "map": p[4] if len(p) > 4 and _TOTW_MAP_RE.fullmatch(p[4]) else "",
+                  "mode": "class" if len(p) > 5 and p[5] == "class" else "all", "late": len(p) > 6 and p[6] == "1", "boards": []}
+            weeks.append(wk)
+            by[key] = wk
+        elif p[0] == "R" and key and key in by:
+            b, place, name = p[2] if len(p) > 2 else "", _chal_int(p[3], 0, 3) if len(p) > 3 else None, p[4] if len(p) > 4 else ""
+            if not ((b == "all" or (len(b.encode("utf-8")) <= 12 and _TOTW_BOARD_RE.fullmatch(b))) and place is not None
+                    and (name == "" or money_name(name) == name)):
+                continue
+            board = next((x for x in by[key]["boards"] if x["cls"] == b), None)
+            if board is None:
+                board = {"cls": b, "drivers": 0, "rows": []}
+                by[key]["boards"].append(board)
+            ms = (_chal_int(p[5], 0, TOTW_N_MAX) or 0) if len(p) > 5 else 0
+            board["drivers"] = max(board["drivers"], (_chal_int(p[8], 0, 100000) or 0) if len(p) > 8 else 0)
+            if place >= 1:
+                board["rows"].append({"place": place, "name": name, "ms": ms, "time": fmt_lap(ms),
+                                      "car": _totw_cut(_TOTW_CTRL_RE.sub("", p[6] if len(p) > 6 else ""), 40),
+                                      "reward": (_chal_int(p[7], 0, 10 ** 9) or 0) if len(p) > 7 else 0})
+    for wk in weeks:
+        for b in wk["boards"]:
+            b["rows"].sort(key=lambda r: r["place"])
+    weeks.sort(key=lambda w: w["week"], reverse=True)
+    return weeks
+
+
+def totw_wins(past):
+    """{lower-case name: [name, weekly wins]}: first places of weeks that weren't closed late (the plugin's own count
+    for the "Track master" badge)."""
+    out = {}
+    for wk in past:
+        if wk["late"]:
+            continue
+        for b in wk["boards"]:
+            for r in b["rows"]:
+                if r["place"] == 1 and r["name"]:
+                    out.setdefault(r["name"].lower(), [r["name"], 0])[1] += 1
+    return out
+
+
+def totw_track_len(pts_text, loop=False):
+    """Metres along a track's points (tracks.tsv's last column), and for a loop back to the start line: the same
+    sum as the plugin's G.totw.length. 0 for points that can't be read."""
+    pts = []
+    for x, y, z in _TOTW_PT_RE.findall(pts_text or ""):
+        try:
+            pts.append((float(x), float(y), float(z)))
+        except ValueError:
+            return 0.0
+    dist = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) ** 0.5
+    total = sum(dist(pts[i], pts[i - 1]) for i in range(1, len(pts)))
+    if loop and len(pts) >= 2:
+        total += dist(pts[0], pts[-1])
+    return total
+
+
+def totw_tracks(inst=None):
+    """Every track in tracks.tsv, each id once: [{"id", "name", "map" (short name, "" if none), "kind", "length" (m),
+    "ok"}]. ok: the plugin loads it (an id and kind it reads, two points or more) and its id can be in totw.txt."""
+    out, seen = [], set()
+    for line in shared_read(_money_path("tracks.tsv", inst), 512 * 1024).splitlines():
+        m = TRACK_RE.match(line)
+        if not m or m.group(1) in seen:
+            continue
+        tid, name, mp, kind, pts = m.groups()
+        seen.add(tid)
+        loop = kind != "sprint"
+        ok = bool(TOTW_ID_RE.fullmatch(tid) and re.fullmatch(r"[A-Za-z]+", kind) and len(_TOTW_PT_RE.findall(pts)) >= 2)
+        out.append({"id": tid, "name": name[:40], "map": map_name(mp) if mp else "", "kind": "loop" if loop else "sprint",
+                    "length": totw_track_len(pts, loop), "ok": ok})
+    return out
+
+
+def totw_installed():
+    """The maps this server can play: the built-in ones and those in enabled mods (as switch_map checks them)."""
+    return set(BUILTIN_MAPS) | set(enabled_mod_maps())
+
+
+def totw_candidates(cfg, tracks=None, avail=None, cur=None, exclude=(), rule=None):
+    """Tracks that can be picked now: on a map that is installed, not marked "Never pick", at least TOTW_MIN_M long,
+    and then the maps rule (cfg["maps"], or rule): "current" only the map the server is on, "prefer" those or every
+    installed map's when it has none, "any" every installed map. A track without a map is never picked."""
+    tracks = totw_tracks() if tracks is None else tracks
+    avail = totw_installed() if avail is None else set(avail)
+    never = set(cfg.get("never") or [])
+    ok = [t for t in tracks if t["ok"] and t["map"] and t["map"] in avail and t["id"] not in never
+          and t["id"] not in exclude and t["length"] >= TOTW_MIN_M]
+    rule = rule or cfg.get("maps")
+    if rule == "any":
+        return ok
+    cur = current_map() if cur is None else cur
+    here = [t for t in ok if t["map"] == cur]
+    return here if (here or rule == "current") else ok
+
+
+def totw_pin_ok(cfg, tid, tracks=None, avail=None):
+    """Can this track be pinned for next week: a candidate under "any" (known, installed, not never, long enough)."""
+    return any(t["id"] == tid for t in totw_candidates(cfg, tracks, avail, cur="", rule="any"))
+
+
+def totw_pick(cfg, week, exclude=(), tracks=None, avail=None, cur=None, pin=True):
+    """The track for this week (a dict of totw_tracks) or None. The pin first (when it is still a candidate under
+    "any"), then a track never picked, then the one picked longest ago (its place in cfg["past"]); ties are broken
+    by a fixed hash of week + id, so the same week and settings give the same pick."""
+    tracks = totw_tracks() if tracks is None else tracks
+    avail = totw_installed() if avail is None else avail
+    if pin and cfg.get("pin") and cfg["pin"] not in exclude:
+        p = next((t for t in totw_candidates(cfg, tracks, avail, "", exclude, "any") if t["id"] == cfg["pin"]), None)
+        if p:
+            return p
+    cands = totw_candidates(cfg, tracks, avail, cur, exclude)
+    if not cands:
+        return None
+    past = list(cfg.get("past") or [])
+
+    def order(t):
+        i = past.index(t["id"]) if t["id"] in past else -1
+        return (i >= 0, i, hashlib.sha1((week + t["id"]).encode("utf-8")).hexdigest())
+    return min(cands, key=order)
+
+
+def _totw_past_add(cfg, tid):
+    cfg["past"] = ([x for x in cfg.get("past") or [] if x != tid] + [tid])[-TOTW_PAST_IDS:]
+
+
+def totw_new_week(week, inst=None):
+    """This week's pick, made and written (the tick on Monday, and switching the feature on). Returns (cfg, track or
+    None) when it picked, None when the feature is off or this week has its pick. The pin is used up (or was no
+    longer valid), "past" gets the new pick, the "drop" lines are pruned."""
+    with _TOTW_LOCK:
+        cfg = read_totw_cfg(inst)
+        if not cfg["on"] or cfg["week"] == week:
+            return None
+        t = totw_pick(cfg, week, tracks=totw_tracks(inst), avail=totw_installed(), cur=current_map())
+        cfg.update(week=week, track=t["id"] if t else "", seq=1, pin="")
+        if t:
+            _totw_past_add(cfg, t["id"])
+        write_totw_cfg(cfg, inst)
+        return cfg, t
+
+
+def totw_classes_on():
+    """Would a week starting now have a board per car class (the plugin's lap.cls.on: lap times and classes on)."""
+    return bool(read_laps_cfg()["on"] and read_classes_cfg()["on"])
+
+
+def totw_rank(rows):
+    """One board's rows as the plugin ranks them: fastest first; the same time: who set it first, then the name."""
+    return sorted(rows, key=lambda r: (r["ms"], r["t"], r["name"].lower()))
+
+
+def totw_boards(state, ccfg, dropped=()):
+    """The boards of a totw.tsv state without the names an admin took off: [(board id, ranked rows)], "all" first,
+    then the classes in their order, then any other board by id."""
+    by = {}
+    for r in state["rows"]:
+        if r["name"].lower() not in dropped:
+            by.setdefault(r["cls"], []).append(r)
+    order = ["all"] + [c["id"] for c in ccfg["classes"]]
+    ids = [b for b in order if b in by] + sorted(b for b in by if b not in order)
+    return [(b, totw_rank(by[b])) for b in ids]
+
+
+def totw_board_name(cid, ccfg):
+    return "All cars" if cid == "all" else class_name(cid, ccfg)
+
+
+def totw_public(inst, slug_of):
+    """The public leaderboard's "Track of the week" section of one server (only while it is on and the owner left
+    "public" on): {"track", "map", "ends", "boards": [{"cls", "name", "rows": [{"place", "name", "time", "car",
+    "slug"}]}], "last": {"track", "map", "late", "boards": [... and "few": too few drivers for prizes]} or None}.
+    The top 3 of each board; places are counted over everyone, and a name without a public page (not in slug_of)
+    is left out while the others keep their place. A look-alike spelling never lends another player's page. None
+    when it is off or there is neither a week running nor last week's result."""
+    cfg = read_totw_cfg(inst)
+    if not (cfg["on"] and cfg["public"]):
+        return None
+    ccfg, this = read_classes_cfg(), chal_keys()[1]
+
+    def named(ranked):
+        return [{"place": p, "name": r["name"], "time": fmt_lap(r["ms"]), "car": r["car"], "slug": slug_of[r["name"].lower()]}
+                for p, r in ranked if r["name"] and r["name"].lower() in slug_of and not lookalike_name(r["name"])]
+    out = {"track": "", "map": "", "ends": 0, "boards": [], "last": None}
+    state, damaged = read_totw(inst)
+    if cfg["week"] == this and cfg["track"]:
+        if not damaged and (state["week"], state["track"], state["seq"]) == (cfg["week"], cfg["track"], cfg["seq"]):
+            dropped = {n.lower() for wk, n in cfg["drop"] if wk == this}
+            out.update(track=state["tname"], map=state["map"])
+            out["boards"] = [{"cls": b, "name": totw_board_name(b, ccfg), "rows": named(enumerate(rows[:3], 1))}
+                             for b, rows in totw_boards(state, ccfg, dropped)]
+        else:           # picked, but the game hasn't started the board yet
+            t = next((x for x in totw_tracks(inst) if x["id"] == cfg["track"]), None)
+            if t:
+                out.update(track=t["name"], map=t["map"])
+        if out["track"]:
+            out["ends"] = totw_ends(this)
+    wk = next((w for w in read_totw_past(inst) if w["week"] == _totw_week_add(this, -7)), None)
+    if wk:
+        out["last"] = {"track": wk["name"], "map": wk["map"], "late": wk["late"],
+                       "boards": [{"cls": b["cls"], "name": totw_board_name(b["cls"], ccfg), "few": not b["rows"],
+                                   "rows": named((r["place"], r) for r in b["rows"])} for b in wk["boards"]]}
+    if not out["track"] and not out["last"]:
+        return None
+    return out
+
+
+def totw_post(inst, cfg, title, text):
+    """A Discord post (through broadcast(), so also Telegram and the custom webhook) when the owner left Discord
+    posts on and the Discord channel is set up. With several servers it names the server. True when it went out."""
+    if not cfg["discord"] or not webhook_parts()[0]:
+        return False
+    if len(INSTANCES) > 1:
+        text = "**%s**\n%s" % (discord_escape(inst.name), text)
+    return bool(broadcast(title, text))
+
+
+def totw_start_post(inst, cfg, t):
+    """The start of a week's track (also after "Pick another track"), at most one per server in TOTW_START_GAP;
+    t None: "No track of the week" (the tick says it once a week)."""
+    if t is None:
+        return totw_post(inst, cfg, "🏁 No track of the week", "None of the server's race tracks is on a map it can play.")
+    if not cfg["discord"] or not webhook_parts()[0]:
+        return False
+    last = _TOTW_START_AT.get(inst.id, 0)
+    if 0 <= now() - last < TOTW_START_GAP:
+        return False
+    _TOTW_START_AT[inst.id] = now()
+    text = "Map: %s." % discord_escape(t["map"])
+    text += (" The best lap in each car class by Sunday night wins." if totw_classes_on() else " The best lap by Sunday night wins.")
+    if read_money_cfg(inst)["on"] and cfg["first"] > 0:
+        text += " 1st place gets %d credits." % cfg["first"]
+    text += "\nType /totw in the game to see the board."
+    return totw_post(inst, cfg, "🏁 Track of the week: %s" % discord_escape(t["name"]), text)
+
+
+def totw_halfway_text(state, cfg, ccfg):
+    """Thursday evening's standings: one line per board with its leader, or None when nobody has a lap yet."""
+    dropped = {n.lower() for wk, n in cfg["drop"] if wk == state["week"]}
+    lines = ["%s: **%s** %s" % (discord_escape(totw_board_name(b, ccfg)), discord_escape(rows[0]["name"]), fmt_lap(rows[0]["ms"]))
+             for b, rows in totw_boards(state, ccfg, dropped) if rows]
+    return "\n".join(lines) if lines else None
+
+
+def totw_results_text(wk, cfg, ccfg):
+    """The results post of a closed week (a week of read_totw_past), or None for a week nobody drove in."""
+    if not wk["boards"]:
+        return None
+    lines = []
+    for b in wk["boards"]:
+        label = discord_escape(totw_board_name(b["cls"], ccfg))
+        if not b["rows"]:
+            lines.append("%s: too few drivers for prizes (%d of %d)." % (label, b["drivers"], cfg["min"]))
+            continue
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        lines.append("%s: %s" % (label, " · ".join("%s **%s** %s" % (medals[r["place"]], discord_escape(r["name"]), r["time"])
+                                                      for r in b["rows"] if r["place"] in medals)))
+    if wk["late"]:
+        lines.insert(0, "The server was off when the week ended, so there are no prizes.")
+    return "\n".join(lines)
+
+
+def totw_set_aside(inst=None):
+    """"Start again": a damaged totw.tsv is moved aside (as totw.damaged.tsv, replacing an older one) and its .tmp
+    removed, so the plugin starts from zero. False when the file is not damaged, and then nothing is touched."""
+    with _TOTW_LOCK:
+        if not read_totw(inst)[1]:
+            return False
+        path = _money_path("totw.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("totw.damaged.tsv", inst))
         except FileNotFoundError:
             pass
         return True
@@ -13851,7 +14378,9 @@ PUBLIC_KEYS = (
     "First lap", "Lap regular", "Record breaker", "Race winner", "Champion", "Sheriff", "Getaway driver", "Speed demon",
     "Flat out", "100 km club", "Road tripper", "Night owl", "Season champion", "Untouchable", "Last one standing",
     "King of the hill", "Invisible", "Trophy winner", "Go-getter", "Never idle", "Fastest lap", "Speed trap",
-    "Fastest lap in a class",
+    "Fastest lap in a class", "Weekly winner", "Track master",
+    # the track of the week (1.23): the leaderboard's section and the line on a player's page
+    "Track of the week", "Ends {}", "Last week", "All cars", "Too few drivers for prizes.", "Track of the week wins: {}",
     # best lap times by car class (1.20): the section, its column and the built-in class names (CLASS_BUILTIN)
     "Best lap times by class", "Class", "Everyday cars", "Sports cars", "Supercars", "Muscle and classics",
     "Trucks and off-road", "Vans, buses and lorries", "Open (other cars)",
@@ -13859,7 +14388,7 @@ PUBLIC_KEYS = (
 PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
                   ("party", "Party game wins this season"))
 PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
-                     "champ_wins", "titles", "chal", "look", "class_laps")
+                     "champ_wins", "titles", "chal", "look", "totw", "class_laps")
 
 
 def profiles_cfg(inst=None):
@@ -13978,7 +14507,7 @@ def _finite(v, hi=1e9):
 def _profile_snapshot(inst, base=""):
     t_now = now()
     cfg = profiles_cfg(inst)
-    snap = {"t": t_now, "on": cfg["on"], "by_slug": {}, "board": None, "html": {}, "base": base}
+    snap = {"t": t_now, "on": cfg["on"], "by_slug": {}, "board": None, "totw": None, "html": {}, "base": base}
     if not cfg["on"]:
         return snap
     rows = read_profiles(inst)
@@ -14079,6 +14608,15 @@ def _profile_snapshot(inst, base=""):
                     title, colour = look_worn(x, mcfg, shown=True)
                     if title or colour:
                         looks[k] = {"title": title, "colour": colour}
+    # track of the week wins (1.23): first places of weeks that weren't closed late, while the owner shows the track
+    # of the week in public; a look-alike spelling never adds to another player's count
+    totw_n = {}
+    if read_totw_cfg(inst)["public"]:
+        for wk in read_totw_past(inst):
+            for b in ([] if wk["late"] else wk["boards"]):
+                for r in b["rows"]:
+                    if r["place"] == 1 and r["name"] and not lookalike_name(r["name"]):
+                        totw_n[r["name"].lower()] = totw_n.get(r["name"].lower(), 0) + 1
     for r in vis:
         k = r["name"].lower()
         b = (owners.get(k) or {}).get("badges") or {}
@@ -14098,7 +14636,7 @@ def _profile_snapshot(inst, base=""):
                       for m, d in sorted(drift.get(k, {}).items(), key=lambda kv: -kv[1]["score"])][:10],
             "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
             "titles": season_titles.get(k, [])[:24], "chal": chal_n.get(k, 0), "look": looks.get(k),
-            "class_laps": class_laps.get(k, [])[:10],
+            "class_laps": class_laps.get(k, [])[:10], "totw": totw_n.get(k, 0),
         }
         snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
     if cfg["board"]:
@@ -14121,6 +14659,7 @@ def _profile_snapshot(inst, base=""):
             board.append({"id": bid, "rows": [{"place": i + 1, "name": names.get(k, k), "n": n, "slug": slug_of[k]}
                                               for i, (k, n) in enumerate(top) if k in slug_of]})
         snap["board"] = board
+        snap["totw"] = totw_public(inst, slug_of)       # the track of the week (1.23): None while off or not public
     return snap
 
 
@@ -14381,7 +14920,8 @@ def render_player_page(card, inst, lang="en", base=""):
                                     ("Timed laps", "laps"), ("Party game wins", "party")) if g["all"][k] or g["season"][k]]
     km = card["km"] if card["km"] else None
     chal = card["chal"] if isinstance(card.get("chal"), int) and card["chal"] > 0 else 0
-    if rows or km or chal:
+    totw = card["totw"] if isinstance(card.get("totw"), int) and card["totw"] > 0 else 0
+    if rows or km or chal or totw:
         html_ = ""
         if rows or km:
             trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
@@ -14390,6 +14930,8 @@ def render_player_page(card, inst, lang="en", base=""):
             html_ = table(("", "This season", "All time"), trs)
         if chal:        # daily and weekly challenges (1.20), only once the player completed one
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Challenges completed: {}", chal))
+        if totw:        # track of the week wins (1.23)
+            html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Track of the week wins: {}", totw))
         parts.append(section("Games", html_))
     if card["champ"] or card["champ_wins"]:
         bits = []
@@ -14417,8 +14959,48 @@ def render_player_page(card, inst, lang="en", base=""):
     return _public_html(PROFILE_HTML, lang, title, "".join(meta), "".join(out), _public_foot(lang))
 
 
+def _totw_board_html(tw, T, keep):
+    """The "Track of the week" card of one server on /leaderboard (totw_public's section). Every name - players',
+    the track's (typed by an admin in the game), the map's, an own class's and the cars' - goes through pub_text;
+    only a built-in class's name and the page's own texts are translated."""
+    e = pub_text
+    builtin = dict(CLASS_BUILTIN)
+
+    def cls_name(b):
+        if b["cls"] == "all":
+            return T("All cars")
+        return T(builtin[b["cls"]]) if b["cls"] in builtin else "<bdi>%s</bdi>" % e(b["name"])
+
+    def track_line(name, mp):
+        return '<p style="margin:0"><b><bdi>%s</bdi></b>%s' % (
+            e(name), (' <span class="mute small">· %s: <bdi>%s</bdi></span>' % (T("Map"), e(mp))) if mp else "")
+
+    def board(b):
+        rows = "".join('<tr><td class="mute num">%d</td><td><a href="/player/%s%s"><bdi>%s</bdi></a></td><td class="num">%s</td><td>%s</td></tr>'
+                       % (r["place"], r["slug"], keep, e(r["name"]), e(r["time"]), e(r["car"]))
+                       for r in b["rows"] if PROFILE_SLUG_RE.fullmatch(r["slug"]))
+        if b.get("few"):
+            body = '<p class="mute small" style="margin:0">%s</p>' % T("Too few drivers for prizes.")
+        elif rows:
+            body = '<table><tr><th>%s</th><th></th><th>%s</th><th>%s</th></tr>%s</table>' % (T("Place"), T("Time"), T("Car"), rows)
+        else:
+            body = '<p class="mute small" style="margin:0">%s</p>' % T("Nothing here yet.")
+        return '<h3 style="font-size:14px;margin:12px 0 4px">%s</h3>%s' % (cls_name(b), body)
+    parts = []
+    if tw.get("track"):
+        ends = time.strftime("%Y-%m-%d", time.localtime(tw["ends"] - 1)) if tw.get("ends") else ""
+        parts.append(track_line(tw["track"], tw.get("map")) + ('<br><span class="mute small">%s</span>' % T("Ends {}", ends) if ends else "") + "</p>")
+        parts += [board(b) for b in tw.get("boards") or []]
+    last = tw.get("last")
+    if last:
+        parts.append('<h3 style="font-size:15px;margin:%s 0 4px">%s</h3>' % ("18px" if parts else "0", T("Last week")))
+        parts.append(track_line(last["track"], last.get("map")) + "</p>")
+        parts += [board(b) for b in last.get("boards") or []]
+    return '<section class="card"><h2>%s</h2>%s</section>' % (T("Track of the week"), "".join(parts))
+
+
 def render_board_page(boards, lang="en", pinned=False):
-    """boards: [{"server", "boards": [{"id", "rows": [{"place", "name", "n", "slug"}]}]}]. pinned: the visitor picked
+    """boards: [{"server", "boards": [{"id", "rows": [{"place", "name", "n", "slug"}]}], "totw": totw_public() or None}]. pinned: the visitor picked
     the language with ?lang=, so the links to the players' pages keep it."""
     e = pub_text
     T = lambda key, *a: e(pt(lang, key, *a))
@@ -14432,6 +15014,8 @@ def render_board_page(boards, lang="en", pinned=False):
                            % (r["place"], r["slug"], keep, e(r["name"]), r["n"]) for r in b["rows"] if PROFILE_SLUG_RE.fullmatch(r["slug"]))
             out.append('<section class="card"><h2>%s</h2>%s</section>' % (
                 T(titles[b["id"]]), ("<table>%s</table>" % rows) if rows else '<p class="mute" style="margin:0">%s</p>' % T("Nothing here yet.")))
+        if s.get("totw"):
+            out.append(_totw_board_html(s["totw"], T, keep))
     meta = '<meta property="og:type" content="website"><meta property="og:title" content="%s"><meta name="twitter:card" content="summary">' % T("Leaderboard")
     return _public_html(BOARD_HTML, lang, T("Leaderboard"), meta, "".join(out), _public_foot(lang))
 
@@ -17345,6 +17929,7 @@ _PG_EXACT = {
     "/api/extras": "config", "/api/joinalerts": "config", "/api/invite": "config", "/api/resources": "config",
     "/api/money": "config", "/api/money/op": "config", "/api/money/players": "players",
     "/api/challenges": "config", "/api/challenges/reset": "config",
+    "/api/totw": "config", "/api/totw/pick": "config", "/api/totw/remove": "config", "/api/totw/reset": "config",
     "/api/profiles": "players", "/api/profiles/hide": "players",
     "/api/events/signups": "players", "/api/events/signups/remove": "players",
     "/api/reserved": "players",
@@ -17849,6 +18434,11 @@ ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an u
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
 ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
 ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
+# track of the week (1.23)
+ACTION_LABELS["/api/totw"] = "Changed the track of the week"
+ACTION_LABELS["/api/totw/pick"] = "Track of the week: {action}"
+ACTION_LABELS["/api/totw/remove"] = "Took {name}'s laps off the track of the week"
+ACTION_LABELS["/api/totw/reset"] = "Started the track of the week again from zero"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -19577,6 +20167,56 @@ class App:
             cfg.update(champ=False, champ_started=0, champ_finish=0, champ_id="")
             write_games_cfg(cfg)
 
+    def _totw_tick(self, inst, S):
+        """The track of the week, every 10 s for every server (also while it is stopped): Monday's pick, Thursday
+        evening's standings and the results of a week the plugin closed. Off (or no plugin folder): nothing at all.
+        Posting is synchronous, like the weekly recap; the texts are built from the files before the call."""
+        if not os.path.isdir(inst.STATS_DIR):
+            return
+        cfg = read_totw_cfg(inst)
+        if not cfg["on"]:
+            return
+        week = chal_keys()[1]
+        if cfg["week"] != week:
+            got = totw_new_week(week, inst)
+            if got:
+                cfg = got[0]
+                totw_start_post(inst, cfg, got[1])
+        posted = inst.meta.get("totw_posted")
+        posted = dict(posted) if isinstance(posted, dict) else {}
+        lt = time.localtime()
+        if lt.tm_wday == 3 and lt.tm_hour >= 18 and posted.get("mid") != week:
+            posted["mid"] = week
+            set_server_meta(inst.id, totw_posted=dict(posted))    # once a week, even if posting fails
+            state, damaged = read_totw(inst)
+            if not damaged and state["week"] == week and state["track"] == cfg["track"]:
+                text = totw_halfway_text(state, cfg, read_classes_cfg())
+                if text:
+                    totw_post(inst, cfg, "🏁 Track of the week, halfway: %s" % discord_escape(state["tname"]), text)
+        # a week the plugin closed: from totwpast.tsv (at most once a minute, and only when the file changed)
+        t = now()
+        if not 0 <= t - S.get("totw_past_at", -1e9) < 60:
+            S["totw_past_at"] = t
+            try:
+                mt = os.path.getmtime(_money_path("totwpast.tsv", inst))
+            except OSError:
+                mt = None
+            if mt != S.get("totw_past_m", -1) or "end" not in posted:
+                past = read_totw_past(inst)
+                if past or mt is None:
+                    S["totw_past_m"] = mt    # read: look again when it changes (a file caught mid-swap: next minute)
+                newest = past[0]["week"] if past else ""
+                if not isinstance(posted.get("end"), str):
+                    posted["end"] = newest                       # switched on just now: nothing old is posted
+                    set_server_meta(inst.id, totw_posted=dict(posted))
+                elif newest > posted["end"]:
+                    posted["end"] = newest
+                    set_server_meta(inst.id, totw_posted=dict(posted))   # remembered first: never posted twice
+                    if totw_ends(newest) >= t - TOTW_RESULTS_DAYS * 86400:
+                        text = totw_results_text(past[0], cfg, read_classes_cfg())
+                        if text:
+                            totw_post(inst, cfg, "🏆 Track of the week results: %s" % discord_escape(past[0]["name"]), text)
+
     def _bridge_flag(self, inst, S):
         want = "on" if (self.settings.get("discord_bridge") and
                         (self.settings.get("discord_bridge_server") or "main") == inst.id and webhook_parts()[0]) else "off"
@@ -19638,6 +20278,10 @@ class App:
             self._champ_tick(inst)
         except Exception as e:
             log_throttled("championship %s: %s" % (inst.id, short_err(e)))
+        try:
+            self._totw_tick(inst, S)
+        except Exception as e:
+            log_throttled("track of the week %s: %s" % (inst.id, short_err(e)))
         try:
             if os.path.isdir(inst.STATS_DIR):
                 write_profiles_txt(inst)     # the link the plugin gives players follows the dashboard's address
@@ -20748,7 +21392,7 @@ class Handler(BaseHTTPRequestHandler):
             if cfg["on"] and cfg["board"]:
                 snap = public_profiles(inst)
                 if snap["board"] is not None:
-                    boards.append({"server": inst.name, "boards": snap["board"]})
+                    boards.append({"server": inst.name, "boards": snap["board"], "totw": snap.get("totw")})
         if not boards:
             return self.public_page(404, render_public_message(pt(lang, "This page does not exist."), lang))
         pinned = bool((q or {}).get("lang")) and pick_public_lang(None, q) == lang
@@ -22584,6 +23228,191 @@ class Handler(BaseHTTPRequestHandler):
         if not chal_set_aside():
             return self.fail(409, "The challenges file is fine - nothing to do.")
         return self.send(200, {"ok": True, "note": "Moved the damaged file aside - challenges start again from zero."})
+
+    # ---------- track of the week (Games -> Track of the week, 1.23)
+    def _totw_can_map(self):
+        """May this session switch the map (POST /api/map, moderators and up): the card's "Switch to this map"."""
+        s = getattr(self, "sess", None) or {}
+        u = s.get("user", "owner")
+        if u == "owner" or s.get("role") == "owner":
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES["moderator"]
+        return team_allows(find_user(u) or {}, I().id, "POST", "/api/map")[0]
+
+    def get_totw(self, q):
+        """Every dashboard account: the settings, this week's track and boards (names an admin took off left out),
+        what Monday would pick, the track list with why a track can't be picked, and the last 8 weeks."""
+        inst = I()
+        cfg = read_totw_cfg(inst)
+        state, damaged = read_totw(inst)
+        tracks, avail, cur = totw_tracks(inst), totw_installed(), current_map()
+        ccfg, laps_on = read_classes_cfg(), read_laps_cfg()["on"]
+        classes_on = bool(laps_on and ccfg["on"])
+        past = read_totw_past(inst)
+        this = chal_keys()[1]
+        byid = {t["id"]: t for t in tracks}
+        last = {}
+        for wk in past:                                    # newest first
+            last.setdefault(wk["track"], wk["week"])
+        if cfg["week"] and cfg["track"] and cfg["week"] > last.get(cfg["track"], ""):
+            last[cfg["track"]] = cfg["week"]
+        never = set(cfg["never"])
+        track_list = [{"id": t["id"], "name": t["name"], "map": t["map"], "installed": bool(t["map"]) and t["map"] in avail,
+                       "long_enough": t["length"] >= TOTW_MIN_M, "length": int(t["length"]), "never": t["id"] in never,
+                       "last_week": last.get(t["id"], "")} for t in tracks]
+        # the week: the board in totw.tsv when it is this pick's (or a week that is over: the server was stopped
+        # over Monday), else this week's pick that the game hasn't started yet
+        started = bool(state["week"]) and (state["week"], state["track"], state["seq"]) == (cfg["week"], cfg["track"], cfg["seq"])
+        boards = []
+        if state["week"] and (started or state["week"] != cfg["week"]):
+            key, mode, started = state["week"], state["mode"], True
+            known = byid.get(state["track"]) or {}
+            track = {"id": state["track"], "name": state["tname"] or known.get("name", state["track"]), "map": state["map"]}
+            dropped = {n.lower() for wk, n in cfg["drop"] if wk == key}
+            for b, rows in totw_boards(state, ccfg, dropped):
+                boards.append({"cls": b, "name": totw_board_name(b, ccfg), "drivers": len(rows),
+                               "rows": [{"place": i + 1, "name": r["name"], "time": fmt_lap(r["ms"]), "ms": r["ms"], "car": r["car"],
+                                         "t": r["t"]} for i, r in enumerate(rows[:10])]})
+        else:
+            key, mode, started = cfg["week"], "class" if classes_on else "all", False
+            known = byid.get(cfg["track"])
+            track = ({"id": cfg["track"], "name": known["name"] if known else cfg["track"], "map": known["map"] if known else ""}
+                     if cfg["week"] and cfg["track"] else None)
+        week = {"key": key, "current": bool(key) and key == this, "track": track, "started": started, "mode": mode,
+                "ends": totw_ends(key) if key else 0, "map_now": bool(track) and track["map"] == cur, "boards": boards}
+        nxt = totw_pick(cfg, _totw_week_add(this, 7), tracks=tracks, avail=avail, cur=cur)
+        boards_n = len([c for c in ccfg["classes"] if c["on"]]) if classes_on else 1
+        wins = sorted(totw_wins(past).values(), key=lambda x: (-x[1], x[0].lower()))[:10]
+        hist = []
+        for wk in past[:8]:
+            hist.append(dict(wk, boards=[dict(b, name=totw_board_name(b["cls"], ccfg)) for b in wk["boards"]]))
+        self.send(200, {
+            "on": cfg["on"],
+            "cfg": {k: cfg[k] for k in ("on", "first", "second", "third", "min", "maps", "remind", "discord", "public", "pin", "never")},
+            "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")), "laps_on": laps_on, "classes_on": classes_on,
+            "credits": read_money_cfg(inst)["on"], "damaged": damaged, "unsaved": save_errors(("totw.tsv", "totwpast.tsv"), inst),
+            "webhook": bool(webhook_parts()[0]), "current_map": cur, "can_map": self._totw_can_map(),
+            "tracks": track_list, "week": week,
+            "next": {"id": nxt["id"], "name": nxt["name"], "map": nxt["map"], "pinned": nxt["id"] == cfg["pin"]} if nxt else None,
+            "history": hist, "week_max": (cfg["first"] + cfg["second"] + cfg["third"]) * boards_n,
+            "wins_top": [{"name": n, "n": c} for n, c in wins]})
+
+    def post_totw(self, q):
+        """Admins: on/off, the three prizes, the fewest drivers, which maps, the reminders, Discord posts and the
+        public section. A key that isn't sent keeps its value. Switching it on picks this week's track at once."""
+        b = self.body_json()
+        inst = I()
+        with _TOTW_LOCK:
+            cfg = read_totw_cfg(inst)
+            for k in ("on", "discord", "public"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, lo, hi in (("first", 0, TOTW_PRIZE_MAX), ("second", 0, TOTW_PRIZE_MAX), ("third", 0, TOTW_PRIZE_MAX), ("min", 2, 20)):
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "maps" in b:
+                if not isinstance(b["maps"], str) or b["maps"] not in TOTW_MAPS:
+                    return self.fail(400, "Pick a value from the list")
+                cfg["maps"] = b["maps"]
+            if "remind" in b:
+                v = _money_int(b["remind"], 0, 1000)
+                if v not in TOTW_REMIND:
+                    return self.fail(400, "Pick a value from the list")
+                cfg["remind"] = v
+            write_totw_cfg(cfg, inst)
+            got = totw_new_week(chal_keys()[1], inst) if cfg["on"] else None
+        if got:
+            totw_start_post(inst, got[0], got[1])
+            if got[1]:
+                return self.send(200, {"ok": True, "note": "Saved. This week's track: %s." % got[1]["name"]})
+        return self.send(200, {"ok": True, "note": "Saved - the game picks it up within 10 seconds."})
+
+    def post_totw_pick(self, q):
+        """Admins: "again" (another track for this week; its laps so far are dropped), "next" + id (pin a track for
+        next week), "unpin", "never" / "allow" + id (the "Never pick" list)."""
+        b = self.body_json()
+        act = b.get("action")
+        if act not in ("again", "next", "unpin", "never", "allow"):
+            return self.fail(400, "Pick a value from the list")
+        inst = I()
+        post = None
+        with _TOTW_LOCK:
+            cfg = read_totw_cfg(inst)
+            if not cfg["on"]:
+                return self.fail(400, "Switch the track of the week on first.")
+            tracks = totw_tracks(inst)
+            byid = {t["id"]: t for t in tracks}
+            tid = b.get("id")
+            if act in ("next", "never", "allow") and not (isinstance(tid, str) and TOTW_ID_RE.fullmatch(tid)):
+                return self.fail(400, "Pick a track from the list")
+            name = byid[tid]["name"] if isinstance(tid, str) and tid in byid else tid
+            if act == "again":
+                week = chal_keys()[1]
+                same = cfg["week"] == week
+                t = totw_pick(cfg, week, exclude=(cfg["track"],) if same and cfg["track"] else (), tracks=tracks,
+                              avail=totw_installed(), cur=current_map(), pin=False)
+                if not t:
+                    return self.fail(400, "No other track can be picked.")
+                cfg.update(week=week, track=t["id"], seq=min(cfg["seq"] + 1, 1000000) if same else 1)
+                _totw_past_add(cfg, t["id"])
+                post, note = t, "Picked %s for this week." % t["name"]
+            elif act == "next":
+                if not totw_pin_ok(cfg, tid, tracks, totw_installed()):
+                    return self.fail(400, "Pick a track from the list")
+                cfg["pin"], note = tid, "%s is picked for next week." % name
+            elif act == "unpin":
+                cfg["pin"], note = "", "Next week's track is picked by the server again."
+            elif act == "never":
+                if tid not in byid:
+                    return self.fail(400, "Pick a track from the list")
+                if tid not in cfg["never"]:
+                    if len(cfg["never"]) >= TOTW_NEVER_MAX:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg["never"].append(tid)
+                if cfg["pin"] == tid:
+                    cfg["pin"] = ""
+                note = "%s won't be picked any more." % name
+            else:
+                if tid not in byid and tid not in cfg["never"]:
+                    return self.fail(400, "Pick a track from the list")
+                cfg["never"] = [x for x in cfg["never"] if x != tid]
+                note = "%s can be picked again." % name
+            write_totw_cfg(cfg, inst)
+        if post:
+            totw_start_post(inst, cfg, post)
+        return self.send(200, {"ok": True, "note": note})
+
+    def post_totw_remove(self, q):
+        """Admins: take a player's laps off the board the card shows (the week in totw.tsv, else this week). The
+        plugin removes them within 10 seconds, refuses that name's laps for the rest of that week and never pays it."""
+        b = self.body_json()
+        name = b.get("name")
+        if not isinstance(name, str) or money_name(name) != name:
+            return self.fail(400, "Type the player's name as the game shows it")
+        inst = I()
+        with _TOTW_LOCK:
+            cfg = read_totw_cfg(inst)
+            if not cfg["on"]:
+                return self.fail(400, "Switch the track of the week on first.")
+            week = read_totw(inst)[0]["week"] or chal_keys()[1]
+            drops = _totw_drops(cfg["drop"], inst)
+            if not any(wk == week and n.lower() == name.lower() for wk, n in drops):
+                if len(drops) >= TOTW_DROP_MAX:
+                    return self.fail(400, "Pick a value in the allowed range")
+                cfg["drop"] = drops + [[week, name]]
+                write_totw_cfg(cfg, inst)
+        return self.send(200, {"ok": True, "note": "Took %s's laps off this week's board. The game picks it up within 10 seconds." % name})
+
+    def post_totw_reset(self, q):
+        """Admins: "Start again" - a damaged totw.tsv is moved aside, so the game starts this week's board from zero."""
+        self.body_json()
+        if not totw_set_aside(I()):
+            return self.fail(409, "The file isn't damaged - nothing was changed.")
+        return self.send(200, {"ok": True, "note": "Started the track of the week again from zero."})
 
     # ---------- public player pages (Games -> Public player pages)
     def get_profiles(self, q):

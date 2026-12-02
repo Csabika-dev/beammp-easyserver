@@ -2185,6 +2185,9 @@ local function lapDone(pid, vid, t, ms, data, s)
       say(pid, "Guests' times only go on the All cars board.")
     end
   end
+  -- the track of the week (G.totw, further down): before the early return below, because a week's best is often
+  -- slower than the player's all-time best. With car classes off, cls and car are nil here.
+  if lap.onWeek then lap.onWeek(pid, vid, name, t, ms, cls, car, s) end
   local extra = cr and string.format(',"cls":"%s","crec":%s', cls, cr.rec and "true" or "false") or ""
   local rows = lap.best[t.id] or {}
   lap.best[t.id] = rows
@@ -2262,7 +2265,7 @@ function esLapTick(fromPlayer)
                   local tEnd = at(u)
                   lapDone(pid, vid, t, math.floor((tEnd - s.start) * 1000 + 0.5), vs[vid], s)
                   if t.kind == "loop" then
-                    s.start, s.idx, s.left = tEnd, 2, false
+                    s.start, s.idx, s.left, s.wall = tEnd, 2, false, os.time()   -- s.wall: the server's clock (track of the week)
                     -- the next lap's car: what lapDone saw at the finish, or worked out now
                     if not lap.cls.on then s.cls, s.car = nil, nil
                     elseif not s.cls then s.cls, s.car = lap.classOf(vs[vid]) end
@@ -2278,7 +2281,7 @@ function esLapTick(fromPlayer)
               for _, t in ipairs(tracks) do
                 local u = crossed(a, cur, t.pts[1], r)
                 if u then
-                  s.track, s.idx, s.start, s.left = t, 2, at(u), false
+                  s.track, s.idx, s.start, s.left, s.wall = t, 2, at(u), false, os.time()
                   if lap.cls.on then s.cls, s.car = lap.classOf(vs[vid]) else s.cls, s.car = nil, nil end
                   break
                 end
@@ -5025,7 +5028,8 @@ end
 -- driving and for games, and spend them on the cars the owner put a price on; a car without a price
 -- stays free. Everything is kept by the player's name, like every other stat here. Positions and race
 -- times come from the players' games, so this is a game rule, not a security wall: the daily limits
--- are what bound a modified game. Drift scores, speed traps, records and solo laps never pay.
+-- are what bound a modified game. Drift scores, speed traps, records and solo laps never pay - except the
+-- track of the week's weekly prizes, when the owner switches it on.
 --   money.txt      written by the dashboard: on=on|off, the rewards and daily limits (key=value),
 --                  admins_free=on|off and price=<model><TAB><credits> for each priced car
 --   wallet.tsv     written here only: #v, #ops (the last owner change applied), #day, then one row each:
@@ -6968,6 +6972,706 @@ function esMsgLeft(id)
     if math.abs(now - t) >= s.WAIT then s.at[l] = nil end    -- the 10-second waits that are over
   end
 end
+
+-- ------------------------------------------------------------------ track of the week
+-- Off until the owner switches it on (dashboard: Games -> Track of the week). Every Monday the dashboard picks
+-- one race track (only it knows which maps are installed) and writes it to totw.txt; this section counts each
+-- player's best lap on that track this week - one board per car class when classes were on at the start, else
+-- one "All cars" board - and at the end of the week (Monday 00:00, the plugin's own clock) pays the first three
+-- of each board in credits and gives the winners a badge. Solo laps never pay anywhere else.
+--   totw.txt      written by the dashboard: on=on|off, first/second/third=<credits>, min=<drivers>, remind=<min>,
+--                 week=<Monday>, track=<id>, seq=<n>, drop=<week><TAB><name> (an admin took that player off), and
+--                 lists only the dashboard reads (maps, discord, public, pin, never, past)
+--   totw.tsv      written here only: #v, #week week track seq class|all name map halfway(0|1) (or #week alone),
+--                 then board name ms car unix, then #end
+--   totwpast.tsv  written here only: #v, W week track name map mode late, R week board place name ms car paid
+--                 drivers, then #end. The last 104 weeks.
+-- A file without its #end line is damaged: totw.tsv then pauses the feature; a damaged totwpast.tsv only loses the
+-- history. Nothing in this section has a top-level local (Lua's limit); laps reach it through lap.onWeek.
+G.F.totwcfg = DIR .. "totw.txt"
+G.F.totw = DIR .. "totw.tsv"
+G.F.totwpast = DIR .. "totwpast.tsv"
+G.totw = {
+  c = { on = false, prize = { 250, 100, 50 }, min = 3, remind = 60, week = "", track = "", seq = 0, drop = {} }, cfgAt = -1000,
+  week = "", track = "", seq = 0, mode = "all", tname = "", tmap = "", mid = false,
+  rows = {}, nrows = 0,          -- board .. "\t" .. lower-case name -> { b =, name =, ms =, car =, t = }
+  ready = false, paused = false, dirty = false, full = false, savedAt = -1000, loadT = -1000, errSaid = false,
+  remT = -1000, rollT = -1000, leadT = -1000, stamp = {}, guestSaid = {}, dropSaid = {}, pastBad = false, gone = nil,
+  MAX = { cfg = 16384, bytes = 512 * 1024, past = 256 * 1024, rows = 2000, weeks = 104, id = 32, n = 2147483648, drop = 50 },
+  VMAX = 140,                    -- metres a second (504 km/h): a lap faster than this on average didn't happen
+  LATE = 8 * 86400,              -- a week closed later than this after its end pays no prizes
+  REMIND = { [0] = true, [30] = true, [60] = true, [120] = true },
+}
+G.BADGES[#G.BADGES + 1] = { "totw_win", "Weekly winner", "win the track of the week" }
+G.BADGES[#G.BADGES + 1] = { "totw_5", "Track master", "win the track of the week 5 times" }
+
+-- totw.txt, at most every 10 seconds. The keys read here come first in the file; a cut-off loses only the tail.
+function G.totw.readCfg(now)
+  local w = G.totw
+  if math.abs(now - w.cfgAt) < 10 then return end
+  w.cfgAt = now
+  local c = { on = false, prize = { 250, 100, 50 }, min = 3, remind = 60, week = "", track = "", seq = 0, drop = {} }
+  local text, ndrop = lap.capped(G.F.totwcfg, w.MAX.cfg), 0
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+    if k == "on" then c.on = v:lower() == "on"
+    elseif k == "first" then c.prize[1] = G.chal.int(v, 0, 1000) or 250
+    elseif k == "second" then c.prize[2] = G.chal.int(v, 0, 1000) or 100
+    elseif k == "third" then c.prize[3] = G.chal.int(v, 0, 1000) or 50
+    elseif k == "min" then c.min = G.chal.int(v, 2, 20) or 3
+    elseif k == "remind" then
+      local n = G.chal.int(v, 0, 1000)
+      c.remind = (n and w.REMIND[n]) and n or 60
+    elseif k == "week" then c.week = v:match("^%d%d%d%d%-%d%d%-%d%d$") or ""
+    elseif k == "track" then c.track = (#v <= w.MAX.id and v:match("^[%w%-]+$")) or ""
+    elseif k == "seq" then c.seq = G.chal.int(v, 1, 1000000) or 0
+    elseif k == "drop" then
+      local wk, nm = v:match("^(%d%d%d%d%-%d%d%-%d%d)\t(.+)$")
+      nm = nm and G.eco.name(nm)
+      if nm and ndrop < w.MAX.drop then
+        ndrop = ndrop + 1
+        c.drop[wk] = c.drop[wk] or {}
+        c.drop[wk][nm:lower()] = true
+      end
+    end
+  end
+  w.c = c
+  -- a player an admin took off: off the running board at once
+  local gone = w.week ~= "" and c.drop[w.week]
+  if gone then
+    for key, r in pairs(w.rows) do
+      if gone[r.name:lower()] then w.rows[key], w.nrows, w.dirty = nil, w.nrows - 1, true end
+    end
+  end
+  if w.paused and math.abs(now - w.loadT) >= 10 then G.totw.load() end   -- a damaged file that was fixed or removed
+  if w.paused and c.on and not w.errSaid then
+    w.errSaid = true
+    event("totwerror", ',"file":"totw.tsv"')
+    print("EasyServerStats: totw.tsv is damaged - the track of the week is paused until it is fixed or started again")
+  end
+end
+
+function G.totw.on()
+  local w = G.totw
+  w.readCfg(os.time())
+  return (w.c.on and w.ready and not w.paused) and true or false
+end
+
+-- the file's text when it is complete, false when it isn't there, nil when it is damaged (too big, no #end)
+function G.totw.slurp(path, cap)
+  local f = io.open(path, "r")
+  if not f then return false end
+  local text = f:read(cap + 1) or ""
+  f:close()
+  if #text > cap or not ("\n" .. text):match("\n#end[\r\n]*$") then return nil end
+  return text
+end
+
+-- At the start, and every 10 seconds while the file is damaged. Reads only: never writes a file or a log line.
+function G.totw.load()
+  local w = G.totw
+  w.loadT = os.time()
+  local text = G.totw.slurp(G.F.totw, w.MAX.bytes)
+  if text == false then
+    local tmp = G.totw.slurp(G.F.totw .. ".tmp", w.MAX.bytes)   -- the moment between removing the old file and the new one
+    if tmp then text = tmp end
+  end
+  local bad, hdr, rows, n = text == nil, nil, {}, 0
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    if p[1] == "#week" then
+      if (p[2] or "") == "" then hdr = { week = "" }
+      else
+        local key = p[2]:match("^%d%d%d%d%-%d%d%-%d%d$")
+        local tid = #(p[3] or "") <= w.MAX.id and (p[3] or ""):match("^[%w%-]+$")
+        local seq = G.chal.int(p[4], 1, 1000000)
+        local mode = (p[5] == "class" or p[5] == "all") and p[5] or nil
+        if not (key and tid and seq and mode) then bad = true
+        else
+          hdr = { week = key, track = tid, seq = seq, mode = mode, tname = (p[6] or ""):gsub("%c", ""):sub(1, 60),
+                  tmap = (p[7] or ""):match("^[%w_%.%-]*$") or "", mid = p[8] == "1" }
+        end
+      end
+    elseif p[1]:sub(1, 1) ~= "#" then
+      local b, name = p[1], p[2] or ""
+      local ms, t = G.chal.int(p[3], 0, w.MAX.n), G.chal.int(p[5], 0, 1e11)
+      local key = b .. "\t" .. name:lower()
+      if #b <= 12 and (b == "all" or b:match("^%l[%l%d]*$")) and G.eco.name(name) == name and ms and ms >= 3000 and t
+         and not rows[key] and n < w.MAX.rows then
+        rows[key] = { b = b, name = name, ms = ms, car = (p[4] or ""):gsub("[%c\t]", ""):sub(1, 40), t = t }
+        n = n + 1
+      end
+    end
+  end
+  if bad then
+    if not w.paused then w.errSaid = false end
+    w.paused, w.ready = true, false
+    return
+  end
+  hdr = hdr or { week = "" }
+  if hdr.week == "" then
+    w.week, w.track, w.seq, w.mode, w.tname, w.tmap, w.mid, rows, n = "", "", 0, "all", "", "", false, {}, 0
+  else
+    w.week, w.track, w.seq, w.mode, w.tname, w.tmap, w.mid = hdr.week, hdr.track, hdr.seq, hdr.mode, hdr.tname, hdr.tmap, hdr.mid
+  end
+  w.rows, w.nrows = rows, n
+  w.paused, w.ready, w.dirty, w.full, w.errSaid = false, true, false, false, false
+end
+
+-- one board, fastest first; the same time: who set it first, then the name
+function G.totw.ranked(b)
+  local list = {}
+  for _, r in pairs(G.totw.rows) do if r.b == b then list[#list + 1] = r end end
+  table.sort(list, function(x, y)
+    if x.ms ~= y.ms then return x.ms < y.ms end
+    if x.t ~= y.t then return x.t < y.t end
+    return x.name:lower() < y.name:lower()
+  end)
+  return list
+end
+
+-- the boards that have rows: "all", or the classes in the classes' order, then any others by id
+function G.totw.boards()
+  local seen, out = {}, {}
+  for _, r in pairs(G.totw.rows) do seen[r.b] = true end
+  for _, k in ipairs(lap.cls.list) do if seen[k.id] then out[#out + 1] = k.id seen[k.id] = nil end end
+  local rest = {}
+  for b in pairs(seen) do rest[#rest + 1] = b end
+  table.sort(rest)
+  for _, b in ipairs(rest) do out[#out + 1] = b end
+  return out
+end
+
+function G.totw.text()
+  local w = G.totw
+  local out = { "#v\t1" }
+  if w.week == "" then out[2] = "#week"
+  else
+    out[2] = table.concat({ "#week", w.week, w.track, tostring(w.seq), w.mode, (w.tname:gsub("[%c\t]", "")), w.tmap,
+                            w.mid and "1" or "0" }, "\t")
+  end
+  local list = {}
+  for _, r in pairs(w.rows) do list[#list + 1] = r end
+  table.sort(list, function(x, y)
+    if x.b ~= y.b then return x.b < y.b end
+    if x.ms ~= y.ms then return x.ms < y.ms end
+    if x.t ~= y.t then return x.t < y.t end
+    return x.name:lower() < y.name:lower()
+  end)
+  for _, r in ipairs(list) do
+    out[#out + 1] = string.format("%s\t%s\t%d\t%s\t%d", r.b, r.name, r.ms, (r.car:gsub("[%c\t]", "")), r.t)
+  end
+  out[#out + 1] = "#end"
+  return table.concat(out, "\n") .. "\n"
+end
+
+-- at most every 10 seconds when something changed; at once (force) on a new leader, a start and a close
+function G.totw.save(force)
+  local w = G.totw
+  if not w.c.on or w.paused or not w.ready or not w.dirty then return end
+  local now = os.time()
+  if not force and math.abs(now - w.savedAt) < 10 then return end
+  w.savedAt = now
+  if G.eco.put(G.F.totw, G.totw.text()) then w.dirty = false end
+end
+
+-- "/levels/utah/info.json" -> "utah"; anything else -> ""
+function G.totw.mapShort(raw)
+  return tostring(raw or ""):match("^/?levels/([%w_%.%-]+)/info%.json$") or ""
+end
+
+-- metres along the track's points (a loop: and back to the start line); the dashboard adds them up the same way
+function G.totw.length(t)
+  local sum, p = 0, t.pts
+  for i = 2, #p do sum = sum + math.sqrt((p[i][1] - p[i - 1][1]) ^ 2 + (p[i][2] - p[i - 1][2]) ^ 2 + (p[i][3] - p[i - 1][3]) ^ 2) end
+  if t.kind == "loop" and #p >= 2 then
+    sum = sum + math.sqrt((p[1][1] - p[#p][1]) ^ 2 + (p[1][2] - p[#p][2]) ^ 2 + (p[1][3] - p[#p][3]) ^ 2)
+  end
+  return sum
+end
+
+-- unix time of the Monday 00:00 that ends the week of this key (local time)
+function G.totw.ends(week)
+  local y, m, d = week:match("^(%d+)%-(%d+)%-(%d+)$")
+  if not y then return 0 end
+  return os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d) + 7, hour = 0 })
+end
+
+-- What a winner is paid: with dry, only worked out (sim keeps the balances of earlier dry runs in the same close,
+-- so the history and the payments agree to the credit); else paid into the wallet, connected or not. Outside
+-- the daily limits, counted with games. Returns the credits.
+function G.totw.grant(name, amount, dry, sim)
+  if not G.eco.on() or amount <= 0 then return 0 end
+  local e, l = G.eco, name:lower()
+  local r = e.w[l]
+  local bal = sim and sim.bal[l] or (r and r.bal)
+  if bal == nil then
+    if G.eco.name(name) ~= name or (sim and sim.nw or e.nw) >= e.MAX.wallets then return 0 end   -- what G.eco.wallet refuses
+    if dry then
+      local give = math.max(0, math.min(amount, e.MAX.bal - e.c.start))
+      if sim then sim.bal[l], sim.nw = e.c.start + give, sim.nw + 1 end
+      return give
+    end
+    r = G.eco.wallet(name, true)
+    if not r then return 0 end
+    bal = r.bal
+  end
+  local give = math.max(0, math.min(amount, e.MAX.bal - bal))
+  if dry then
+    if sim then sim.bal[l] = bal + give end
+    return give
+  end
+  if give <= 0 then return 0 end
+  r.bal, r.games, e.dirty = r.bal + give, r.games + give, true
+  local pid = G.pidOf(l)
+  if pid ~= nil then say(pid, string.format("+%d credits (%s)", give, "track of the week")) end
+  return give
+end
+
+-- totwpast.tsv: { { week =, track =, name =, map =, mode =, late =, rows = { { b =, place =, name =, ms =, car =, paid =, n = } } } }
+-- oldest first; nil when the file is damaged
+function G.totw.readPast()
+  local text = G.totw.slurp(G.F.totwpast, G.totw.MAX.past)
+  if text == false then text = G.totw.slurp(G.F.totwpast .. ".tmp", G.totw.MAX.past) or "" end
+  if text == nil then return nil end
+  local weeks, byKey = {}, {}
+  for line in text:gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    local key = (p[2] or ""):match("^%d%d%d%d%-%d%d%-%d%d$")
+    if p[1] == "W" and key and not byKey[key] then
+      local wk = { week = key, track = (#(p[3] or "") <= 32 and (p[3] or ""):match("^[%w%-]*$")) or "",
+                   name = (p[4] or ""):gsub("%c", ""):sub(1, 60), map = (p[5] or ""):match("^[%w_%.%-]*$") or "",
+                   mode = p[6] == "class" and "class" or "all", late = p[7] == "1", rows = {} }
+      weeks[#weeks + 1], byKey[key] = wk, wk
+    elseif p[1] == "R" and key and byKey[key] then
+      local b, place = p[3] or "", G.chal.int(p[4], 0, 3)
+      local name = p[5] or ""
+      if (b == "all" or (#b <= 12 and b:match("^%l[%l%d]*$"))) and place and (name == "" or G.eco.name(name) == name) then
+        local rows = byKey[key].rows
+        rows[#rows + 1] = { b = b, place = place, name = name, ms = G.chal.int(p[6], 0, G.totw.MAX.n) or 0,
+                            car = (p[7] or ""):gsub("[%c\t]", ""):sub(1, 40), paid = G.chal.int(p[8], 0, 1e9) or 0,
+                            n = G.chal.int(p[9], 0, 100000) or 0 }
+      end
+    end
+  end
+  table.sort(weeks, function(x, y) return x.week < y.week end)
+  return weeks
+end
+
+-- The last 104 weeks, and never more than the 256 KB the readers take (12 class boards with long names could
+-- pass it, and a file over the cap reads as damaged): the oldest weeks go first, the newest always stays.
+function G.totw.pastText(weeks)
+  local parts, lens, size = {}, {}, 0
+  for i = math.max(1, #weeks - G.totw.MAX.weeks + 1), #weeks do
+    local wk = weeks[i]
+    local out = { table.concat({ "W", wk.week, wk.track, (wk.name:gsub("[%c\t]", "")), wk.map, wk.mode, wk.late and "1" or "0" }, "\t") }
+    for _, r in ipairs(wk.rows) do
+      out[#out + 1] = string.format("R\t%s\t%s\t%d\t%s\t%d\t%s\t%d\t%d", wk.week, r.b, r.place, r.name, r.ms,
+        (r.car:gsub("[%c\t]", "")), r.paid, r.n)
+    end
+    parts[#parts + 1] = table.concat(out, "\n") .. "\n"
+    lens[#parts] = #parts[#parts] + #out          -- + a CR a line: Windows writes text files with CR LF
+    size = size + lens[#parts]
+  end
+  local from = 1
+  while from < #parts and size + 16 > G.totw.MAX.past do     -- 16: "#v\t1\n" and "#end\n", with room to spare
+    size, from = size - lens[from], from + 1
+  end
+  return "#v\t1\n" .. table.concat(parts, "", from) .. "#end\n"
+end
+
+-- The week is over (the plugin's own clock). The order makes sure a crash never pays twice: the history first,
+-- then the board cleared on disk, and only when that worked the credits.
+function G.totw.close(now)
+  local w = G.totw
+  w.cfgAt = -1000
+  w.readCfg(now)                                     -- the newest "drop" lines: a removed player is never paid
+  G.cfgNow()                                         -- badges on or off, now
+  local c, week = w.c, w.week
+  local dropped = c.drop[week] or {}
+  -- 1. the boards, without guests, banned players and players an admin took off
+  local boards = {}
+  for _, b in ipairs(G.totw.boards()) do
+    local list = {}
+    for _, r in ipairs(G.totw.ranked(b)) do
+      local l = r.name:lower()
+      if not (G.guestNow(l) or banFor(l) or dropped[l]) then list[#list + 1] = r end
+    end
+    boards[#boards + 1] = { b = b, list = list }
+  end
+  -- 2. a week the plugin closes long after it ended pays nothing
+  local late = now - G.totw.ends(week) > w.LATE
+  local function clear()
+    w.week, w.track, w.seq, w.mode, w.tname, w.tmap, w.mid = "", "", 0, "all", "", "", false
+    w.rows, w.nrows, w.full, w.dirty = {}, 0, false, true
+    local ok = G.eco.put(G.F.totw, G.totw.text())
+    if ok then w.dirty = false end
+    return ok
+  end
+  -- 3. already in the history (a crash after the history was written last time): nothing more
+  local past = G.totw.readPast()
+  w.pastBad = past == nil
+  if past then
+    for _, wk in ipairs(past) do
+      if wk.week == week then clear() return end
+    end
+  end
+  -- 4. what each place gets, worked out exactly; the history; the board cleared on disk
+  local credits, sim = G.eco.on(), { bal = {}, nw = G.eco.nw }
+  local wk = { week = week, track = w.track, name = w.tname, map = w.tmap, mode = w.mode, late = late, rows = {} }
+  local places = {}
+  for _, bd in ipairs(boards) do
+    local n = #bd.list
+    if n >= c.min then
+      for i = 1, math.min(3, n) do
+        local r = bd.list[i]
+        local paid = 0
+        if credits and not late and c.prize[i] > 0 then paid = G.totw.grant(r.name, c.prize[i], true, sim) end
+        local x = { b = bd.b, place = i, name = r.name, ms = r.ms, car = r.car, paid = paid, n = n }
+        wk.rows[#wk.rows + 1], places[#places + 1] = x, x
+      end
+    else
+      wk.rows[#wk.rows + 1] = { b = bd.b, place = 0, name = "", ms = 0, car = "", paid = 0, n = n }
+    end
+  end
+  if past then
+    past[#past + 1] = wk
+    G.eco.put(G.F.totwpast, G.totw.pastText(past))
+  end
+  local tname, mode = w.tname, w.mode
+  if not clear() then
+    -- totw.tsv still holds the board: paying now could pay again after a restart. Nothing is paid.
+    event("totwend", string.format(',"week":"%s","track":"%s","boards":%d,"paid":0,"late":%s', week, jsonEscape(tname),
+      #boards, late and "true" or "false"))
+    print("EasyServerStats: totw.tsv can't be saved - the track of the week's prizes were not paid")
+    return
+  end
+  -- 5. pay, badges, events, chat
+  local total = 0
+  for _, x in ipairs(places) do
+    local got = x.paid > 0 and G.totw.grant(x.name, x.paid) or 0
+    total = total + got
+    event("totwwin", string.format(',"name":"%s","week":"%s","track":"%s","cls":"%s","place":%d,"ms":%d,"reward":%d',
+      jsonEscape(x.name), week, jsonEscape(tname), x.b, x.place, x.ms, got))
+    if x.place == 1 and not late then             -- a stale board gives no prizes: no credits and no badge
+      G.give(x.name, "totw_win")
+      if past then
+        local wins, l = 0, x.name:lower()
+        for _, pw in ipairs(past) do
+          if not pw.late then
+            for _, r in ipairs(pw.rows) do if r.place == 1 and r.name:lower() == l then wins = wins + 1 end end
+          end
+        end
+        if wins >= 5 then G.give(x.name, "totw_5") end
+      end
+    end
+  end
+  event("totwend", string.format(',"week":"%s","track":"%s","boards":%d,"paid":%d,"late":%s', week, jsonEscape(tname),
+    #boards, total, late and "true" or "false"))
+  if next(players()) ~= nil then
+    say(-1, string.format("Track of the week is over: %s.", tname))
+    for _, bd in ipairs(boards) do
+      local r = bd.list[1]
+      if #bd.list < c.min then
+        if mode == "class" then say(-1, string.format("Track of the week: too few drivers in %s for prizes.", lap.clsName(bd.b)))
+        else say(-1, "Track of the week: too few drivers for prizes.") end
+      elseif mode == "class" then
+        say(-1, string.format("Track of the week winner in %s: %s (%s)", lap.clsName(bd.b), r.name, fmtLap(r.ms)))
+      else
+        say(-1, string.format("Track of the week winner: %s (%s)", r.name, fmtLap(r.ms)))
+      end
+    end
+  end
+  if total > 0 then G.eco.save(true) end
+end
+
+-- the start lines (#1-#3): to everyone (-1) or one player
+function G.totw.sayStart(id)
+  local w = G.totw
+  local m = w.tmap ~= "" and w.tmap or G.totw.mapShort(currentMap())
+  if w.mode == "class" then
+    say(id, string.format("Track of the week: %s on %s. The best lap in each car class by Sunday night wins. Type /totw for the board.", w.tname, m))
+  else
+    say(id, string.format("Track of the week: %s on %s. The best lap by Sunday night wins. Type /totw for the board.", w.tname, m))
+  end
+  G.totw.sayMap(id)
+end
+
+-- the week's map isn't the one the server is on: say so, and /vote when the map vote offers it
+function G.totw.sayMap(id)
+  local w = G.totw
+  if w.tmap == "" or G.totw.mapShort(currentMap()) == w.tmap then return end
+  say(id, string.format("Track of the week: it's on %s, not on the map we're on now.", w.tmap))
+  local on, maps = readVote()
+  if not on then return end
+  for _, m in ipairs(maps) do
+    if m:lower() == w.tmap:lower() or G.totw.mapShort(m) == w.tmap then
+      say(id, string.format("Track of the week: type /vote to ask for %s.", w.tmap))
+      return
+    end
+  end
+end
+
+-- the dashboard's pick for this week: start its board (a new pick in the same week drops the old board)
+function G.totw.start(now)
+  local w, c = G.totw, G.totw.c
+  readLapCfg(now)
+  local t
+  for _, x in ipairs(lap.tracks) do if x.id == c.track then t = x break end end
+  if not t then w.gone = c.track return end
+  w.gone = nil
+  if w.week == c.week then
+    event("totwskip", string.format(',"week":"%s","track":"%s"', w.week, jsonEscape(w.tname)))
+  end
+  w.week, w.track, w.seq = c.week, c.track, c.seq
+  w.mode = lap.cls.on and "class" or "all"
+  w.tname, w.tmap = (t.name:gsub("[%c\t]", "")), G.totw.mapShort(t.map)
+  w.rows, w.nrows, w.full, w.dirty = {}, 0, false, true
+  -- started after Thursday 18:00: there is no halfway left to tell
+  local back = (os.date("*t", now).wday + 5) % 7
+  w.mid = back > 3 or (back == 3 and os.date("*t", now).hour >= 18)
+  G.totw.save(true)
+  event("totwstart", string.format(',"week":"%s","track":"%s","map":"%s","mode":"%s"', w.week, jsonEscape(w.tname),
+    jsonEscape(w.tmap), w.mode))
+  w.remT = now
+  if next(players()) ~= nil then G.totw.sayStart(-1) end
+end
+
+-- a week that is over is closed; this week's pick is started
+function G.totw.roll()
+  local w = G.totw
+  if not G.totw.on() then return end
+  local now = os.time()
+  local key = G.chal.weekKey(now)
+  if w.week ~= "" and key > w.week then G.totw.close(now) end
+  local c = w.c
+  if c.week == key and c.track ~= "" and (w.week == "" or w.week == key)
+     and (c.week ~= w.week or c.track ~= w.track or c.seq ~= w.seq) then
+    G.totw.start(now)
+  end
+end
+
+-- the lap hook (lap.onWeek): a lap on this week's track, already settled by lapDone (class, car)
+function G.totw.onLap(pid, vid, name, t, ms, cls, car, s)
+  local w = G.totw
+  if not G.totw.on() or w.week == "" or type(t) ~= "table" or t.id ~= w.track then return end
+  local now = os.time()
+  if G.chal.weekKey(now) ~= w.week then return end      -- after Sunday midnight, while the close waits
+  if G.isGuest(pid) then
+    if not w.guestSaid[pid] then
+      w.guestSaid[pid] = true
+      say(pid, "Guests' laps don't count for the track of the week - log in with your BeamMP account.")
+    end
+    return
+  end
+  if G.eco.name(name) ~= name then return end
+  local l = name:lower()
+  if (w.c.drop[w.week] or {})[l] then
+    if not w.dropSaid[pid] then
+      w.dropSaid[pid] = true
+      say(pid, "Track of the week: an admin took your laps off this week's board.")
+    end
+    return
+  end
+  -- the car's clock against the server's (the race's "clock" rule), then a speed no car reaches
+  if type(s) ~= "table" or type(s.wall) ~= "number" then return end
+  local real = now - s.wall
+  if real >= 20 and ms < (real - 2) * 1000 * G.CLOCK_MIN then
+    say(pid, "Track of the week: that lap didn't count - your car's clock ran slow.")
+    return
+  end
+  local segs = (t.kind == "loop") and #t.pts or (#t.pts - 1)
+  local d = G.totw.length(t) - 2 * lap.radius * segs
+  if d > 0 and d / (ms / 1000) > w.VMAX then
+    say(pid, "Track of the week: that lap didn't count - it was faster than any car can go.")
+    return
+  end
+  local b = "all"
+  if w.mode == "class" then
+    if not cls or not lap.cls.on then return end
+    b = lap.cls.byId[cls] and cls or "open"
+  end
+  local key = b .. "\t" .. l
+  local mine = w.rows[key]
+  if mine and ms >= mine.ms then return end              -- slower: lapDone already told the player
+  if not mine then
+    if w.nrows >= w.MAX.rows then
+      if not w.full then w.full = true event("totwfull") end
+      return
+    end
+    w.nrows = w.nrows + 1
+  end
+  local lead = G.totw.ranked(b)[1]
+  local model = (type(car) == "string" and car ~= "") and car or carName(pid, vid)
+  w.rows[key] = { b = b, name = name, ms = ms, car = (tostring(model):gsub("[%c\t]", "")):sub(1, 40), t = now }
+  w.dirty = true
+  local pos = 0
+  for i, r in ipairs(G.totw.ranked(b)) do if r.name:lower() == l then pos = i break end end
+  if pos == 1 and not (lead and lead.name:lower() == l) and math.abs(now - w.leadT) >= 20 then
+    w.leadT = now
+    if w.mode == "class" then say(-1, string.format("Track of the week: %s leads %s with %s!", name, lap.clsName(b), fmtLap(ms)))
+    else say(-1, string.format("Track of the week: %s leads with %s!", name, fmtLap(ms))) end
+    G.totw.save(true)
+  elseif w.mode == "class" then
+    say(pid, string.format("Track of the week: your best in %s this week is %s, P%d.", lap.clsName(b), fmtLap(ms), pos))
+  else
+    say(pid, string.format("Track of the week: your best this week is %s, P%d.", fmtLap(ms), pos))
+  end
+end
+
+-- "1) Bob 1:02.345   2) Ann 1:03.001" (put together, not a chat template)
+function G.totw.rowsText(list, n, from)
+  local out = {}
+  for i = from or 1, math.min(n, #list) do out[#out + 1] = i .. ") " .. list[i].name .. " " .. fmtLap(list[i].ms) end
+  return table.concat(out, "   ")
+end
+
+-- the player's own place on a board when it wasn't shown
+function G.totw.sayMine(id, b, shown)
+  local w, me = G.totw, G.pname(id):lower()
+  for i, r in ipairs(G.totw.ranked(b)) do
+    if r.name:lower() == me then
+      if i > shown then
+        if w.mode == "class" then
+          say(id, string.format("Track of the week: your best in %s this week is %s, P%d.", lap.clsName(b), fmtLap(r.ms), i))
+        else
+          say(id, string.format("Track of the week: your best this week is %s, P%d.", fmtLap(r.ms), i))
+        end
+      end
+      return
+    end
+  end
+end
+
+-- /totw [class]
+function G.totw.cmd(id, cmd, arg)
+  if cmd ~= "totw" then return nil end
+  local w = G.totw
+  if not G.totw.on() then say(id, "Track of the week is turned off on this server.") return 1 end
+  local now = os.time()
+  if w.stamp[id] and math.abs(now - w.stamp[id]) < 2 then return 1 end
+  w.stamp[id] = now
+  G.totw.roll()
+  local key = G.chal.weekKey(now)
+  if w.week == "" then
+    if w.c.week == key and w.c.track == "" then
+      say(id, "Track of the week: there's no track this week - no race track is on a map this server can play.")
+    elseif w.c.week == key and w.gone == w.c.track then
+      say(id, "Track of the week: this week's track was deleted.")
+    else
+      say(id, "Track of the week: the new track is being picked - try again in a minute.")
+    end
+    return 1
+  end
+  local m = w.tmap ~= "" and w.tmap or G.totw.mapShort(currentMap())
+  local days = math.ceil((G.totw.ends(w.week) - now) / 86400)
+  if days <= 1 then say(id, string.format("Track of the week: %s on %s - ends tonight.", w.tname, m))
+  else say(id, string.format("Track of the week: %s on %s - ends in %d days.", w.tname, m, days)) end
+  G.totw.sayMap(id)
+  local boards = G.totw.boards()
+  if #boards == 0 then say(id, "Track of the week: no laps yet.") return 1 end
+  if w.mode == "all" then
+    say(id, G.totw.rowsText(G.totw.ranked("all"), 5))
+    G.totw.sayMine(id, "all", 5)
+    return 1
+  end
+  arg = tostring(arg or "")
+  if arg == "" then
+    for _, b in ipairs(boards) do say(id, string.format("Track of the week, %s: %s", lap.clsName(b), G.totw.rowsText(G.totw.ranked(b), 1))) end
+    for _, b in ipairs(boards) do G.totw.sayMine(id, b, 1) end
+    return 1
+  end
+  local want, hit = arg:lower(), nil
+  for _, b in ipairs(boards) do if b == want or lap.clsName(b):lower() == want then hit = b break end end
+  if not hit then
+    for _, k in ipairs(lap.cls.list) do if k.id == want or k.name:lower() == want then hit = k.id break end end
+  end
+  if not hit then
+    say(id, string.format("Track of the week: no class called %s.", (arg:gsub("%c", "")):sub(1, 20)))
+    return 1
+  end
+  local list = G.totw.ranked(hit)
+  if #list == 0 then say(id, "Track of the week: no laps yet.") return 1 end
+  say(id, string.format("Track of the week, %s: %s", lap.clsName(hit), G.totw.rowsText(list, 5)))
+  G.totw.sayMine(id, hit, 5)
+  return 1
+end
+
+-- the reminder every few minutes and, once a week, the halfway line after Thursday 18:00
+function G.totw.remind(now)
+  local w = G.totw
+  if w.week == "" or next(players()) == nil or G.chal.weekKey(now) ~= w.week then return end
+  if w.c.remind > 0 and math.abs(now - w.remT) >= w.c.remind * 60 then
+    w.remT = now
+    G.totw.sayStart(-1)
+  end
+  if w.mid then return end
+  local d = os.date("*t", now)
+  local back = (d.wday + 5) % 7                      -- days since Monday: Thursday is 3
+  if back < 3 or (back == 3 and d.hour < 18) then return end
+  w.mid, w.dirty = true, true
+  local boards = G.totw.boards()
+  if #boards == 0 then say(-1, "Track of the week, halfway: no laps yet - there's still time.") end
+  for _, b in ipairs(boards) do
+    local r = G.totw.ranked(b)[1]
+    if w.mode == "class" then
+      say(-1, string.format("Track of the week, halfway: %s leads %s with %s.", r.name, lap.clsName(b), fmtLap(r.ms)))
+    else
+      say(-1, string.format("Track of the week, halfway: %s leads with %s.", r.name, fmtLap(r.ms)))
+    end
+  end
+  G.totw.save(true)
+end
+
+function G.totw.left(pid)
+  local w = G.totw
+  w.stamp[pid], w.guestSaid[pid], w.dropSaid[pid] = nil, nil, nil
+end
+
+-- ---- hooked into the handlers above (the chat after mute, the bot check and the anti-spam)
+lap.onWeek = function(...)
+  local ok, err = pcall(G.totw.onLap, ...)
+  if not ok then print("EasyServerStats: track of the week failed: " .. tostring(err)) end
+end
+
+G.prev.totwChat = esExtraChat
+function esExtraChat(id, name, message, cmd, arg)
+  if cmd then
+    local r = G.totw.cmd(id, cmd:lower(), arg)
+    if r then return r end
+  end
+  return G.prev.totwChat(id, name, message, cmd, arg)
+end
+
+G.prev.totwSug = sug.list
+function sug.list(id)
+  local out = G.prev.totwSug(id)
+  if G.totw.on() then out[#out + 1] = { c = "totw", a = "", d = "Track of the week" } end
+  return out
+end
+
+G.prev.totwLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.totwLeft(id)
+  G.totw.left(id)
+end
+
+-- the timer: the week's end and the new pick every 2 seconds, the reminders, the file at most every 10 seconds
+G.prev.totwTick = esGameTick
+function esGameTick(fromPlayer)
+  G.prev.totwTick(fromPlayer)
+  if fromPlayer ~= nil then return end
+  local w, now = G.totw, os.time()
+  if not G.totw.on() then return end
+  if math.abs(now - w.rollT) >= 2 then
+    w.rollT = now
+    G.totw.roll()
+    G.totw.remind(now)
+  end
+  G.totw.save(false)
+end
+
+G.totw.load()
 
 -- ------------------------------------------------------------------ titles and name colours
 -- Something more to spend credits on: a title shown before the name in the chat ("[Drifter] Bob: hi") and

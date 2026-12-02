@@ -306,6 +306,13 @@ const chalHist = h => {
   return h.period === "w" ? `Completed a weekly challenge: ${title}` : `Completed a daily challenge: ${title}`;
 };
 
+// A place in the track of the week (the "totwwin" event; only paid places are logged, also with 0 credits when
+// credits are off): the track's name as the game saved it.
+const totwHist = h => {
+  if (h.place === 1) return h.reward > 0 ? `Won the track of the week on ${h.track} (+${h.reward} credits)` : `Won the track of the week on ${h.track}`;
+  return h.reward > 0 ? `Place ${h.place} in the track of the week on ${h.track} (+${h.reward} credits)` : `Place ${h.place} in the track of the week on ${h.track}`;
+};
+
 // "Today: 1 of 2 done · This week: 0 of 2 done", only when some current challenge has progress. A period with no
 // challenges (nothing picked: the games they need are off, or the server was off since midnight) is left out
 // rather than shown as "0 of 0 done"; each case is a whole sentence for the translators.
@@ -356,6 +363,7 @@ const evText = h => {
     case "trap": return `Speed trap record at ${h.trap}: ${Math.round(h.kmh || 0)} km/h`;
     case "buy": return `Bought ${h.jbm} for ${h.price} credits`;
     case "chal": return chalHist(h);
+    case "totwwin": return totwHist(h);
     case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
       : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;
     case "moneyop": {
@@ -441,7 +449,7 @@ function Profile({ name, close, onBan }) {
               {p.class_laps.map(l => <div key={l.track + "/" + l.cls}><span data-notr>{l.track}</span>{", "}<ClassName id={l.cls} name={l.class} />{": "}
                 <span className="mono">{l.time}</span>{` · P${l.pos} of ${l.of}`}</div>)}</div>}
             {p.records && <div className="muted">{`Top speed ${p.records.speed} km/h · ${p.records.dist} km driven`}</div>}</div></>}
-        {((p.games && (p.games.all || p.games.badges.length > 0)) || p.champ || p.challenges) && <><h3 className="ph">Games</h3>
+        {(p.totw_wins > 0 || (p.games && (p.games.all || p.games.badges.length > 0)) || p.champ || p.challenges) && <><h3 className="ph">Games</h3>
           <div className="small">{p.champ && <div>{`Championship: place ${p.champ.pos} of ${p.champ.of}, ${p.champ.points} points`}
             <span className="muted" data-notr>{" · " + p.champ.name}</span></div>}
             {p.games && p.games.all && <div>{[`${p.games.all.races === 1 ? "1 race" : p.games.all.races + " races"}, ${p.games.all.wins === 1 ? "1 win" : p.games.all.wins + " wins"}`,
@@ -449,7 +457,8 @@ function Profile({ name, close, onBan }) {
             `${p.games.all.laps === 1 ? "1 timed lap" : p.games.all.laps + " timed laps"}`].filter(Boolean).join(" · ")}</div>}
             {p.games && p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}
             {p.challenges && <div>{`Challenges: ${p.challenges.total} completed`}</div>}
-            {p.challenges && chalNow(p.challenges) && <div className="muted">{chalNow(p.challenges)}</div>}</div></>}
+            {p.challenges && chalNow(p.challenges) && <div className="muted">{chalNow(p.challenges)}</div>}
+            {p.totw_wins > 0 && <div>{`Track of the week wins: ${p.totw_wins}`}</div>}</div></>}
         {p.money && <><h3 className="ph">Money</h3>
           <div className="small"><div>{`${p.money.balance === 1 ? "1 credit" : `${p.money.balance.toLocaleString()} credits`}`}{" · "}
             {p.money.cars === 1 ? "1 car unlocked" : `${p.money.cars} cars unlocked`}</div>

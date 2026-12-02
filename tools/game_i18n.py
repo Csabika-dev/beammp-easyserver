@@ -39,7 +39,10 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "aqua", "red", "pink", "yellow", "white",
          # lap boards per car class: the built-in class names are filled into the chat lines
          "Everyday cars", "Sports cars", "Supercars", "Muscle and classics", "Trucks and off-road",
-         "Vans, buses and lorries", "Open (other cars)"]
+         "Vans, buses and lorries", "Open (other cars)",
+         # track of the week (1.23): the /help line, the credits line's "what", and the two badges
+         "Track of the week", "track of the week", "Weekly winner", "win the track of the week", "Track master",
+         "win the track of the week 5 times"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

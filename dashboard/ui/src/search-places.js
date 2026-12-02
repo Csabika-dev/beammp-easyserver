@@ -45,6 +45,7 @@ export const PLACES = [
   ["games", "Money and garage", "credits coins shop buy unlock cars economy"],
   ["games", "Titles and name colours", "title tag name colour color chat cosmetic"],
   ["games", "Daily and weekly challenges", "challenges daily weekly tasks goals quests missions /challenges"],
+  ["games", "Track of the week", "track of the week weekly lap time prize totw /totw rotation"],
   ["games", "Seasons", "season monthly reset winners /season"],
   ["games", "Public player pages", "profile link share leaderboard"],
   ["games", "Weekly recap", "recap weekly summary discord post"],

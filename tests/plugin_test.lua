@@ -613,7 +613,7 @@ end)
 test("badges for laps and records, and /badges", function()
   assert(read("badges.tsv"):find("Boss\tfirst_lap\t"), "no first lap badge")
   esOnChat(3, "Boss", "/badges")
-  assert(table.concat(to(3), " "):find("Your badges %(%d+/20%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
+  assert(table.concat(to(3), " "):find("Your badges %(%d+/" .. #esTestG.BADGES .. "%):.*First lap"), "/badges: " .. table.concat(to(3), " "))
   esOnChat(1, "Alice", "/badges bob")
   assert(table.concat(to(1), " "):find("Bob's badges"), "other player's badges")
 end)
@@ -4218,6 +4218,610 @@ end)
 os.time, players, MP.Settings, MP.Get = rt, keepPlayers, keepSettings, keepGet
 for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
 G.res.at = -100
+end
+
+-- ------------------------------------------------------------------ track of the week (1.23.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local L, G = esTestLap, esTestG
+local W, E = G.totw, G.eco
+local keep = { tracks = read("tracks.tsv"), laptimes = read("laptimes.tsv"), laps = read("laps.txt"), games = read("games.txt"),
+               money = read("money.txt"), vote = read("mapvote.txt") }
+local keepPos, keepVeh, keepPlayers, keepTime, keepMap, keepTotw = MP.GetPositionRaw, MP.GetPlayerVehicles, players, os.time, L.map, G.F.totw
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+os.time = function(t) if t then return realTime(t) end return clock end
+-- Every test runs in a week of its own, after every date the tests before it used: the clock only goes forward.
+local MON, NEXT, BASE = "", "", nil
+local function day(off, h, m)              -- the clock to this week's Monday + off days, at h:m
+  clock = realTime({ year = BASE.year, month = BASE.month, day = BASE.day + off, hour = h, min = m or 0, sec = 0 })
+end
+local function key(off) return os.date("%Y-%m-%d", realTime({ year = BASE.year, month = BASE.month, day = BASE.day + off, hour = 12 })) end
+local function newWeek()                   -- Monday 08:00 of a week that starts more than a day from now
+  local d = os.date("*t", clock + 8 * 86400)
+  BASE = { year = d.year, month = d.month, day = d.day - (d.wday + 5) % 7 }
+  MON, NEXT = key(0), key(7)
+  day(0, 8)
+end
+write("tracks.tsv", "ring1\tRing\t/levels/utah/info.json\tloop\t0.00,0.00,0.00;300.00,0.00,0.00;300.00,300.00,0.00\n" ..
+  "long1\tLong\t/levels/utah/info.json\tsprint\t0.00,0.00,0.00;5000.00,0.00,0.00\n")
+write("laptimes.tsv", "")
+write("laps.txt", "mode=on\nradius=10\n")
+write("games.txt", "badges=on\n") G.cfgNow()
+for _, f in ipairs({ "classes.txt", "classlaps.tsv", "totw.txt", "mapvote.txt" }) do os.remove(DIR .. f) end
+L.map = ""                                -- every track is on "this map" (the server's map isn't known here)
+local function reload() L.read = -1000 esLapTick() end
+reload()
+local function track(id) for _, t in ipairs(L.tracks) do if t.id == id then return t end end end
+local function cfg(text) write("totw.txt", text) W.cfgAt = -1e9 end
+local function on(extra) cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n" .. (extra or "")) end
+local function gone(f) os.remove(DIR .. f) os.remove(DIR .. f .. ".tmp") end
+local function reset()                    -- a new week, no files of the feature, a plugin that has just started
+  newWeek()
+  G.F.totw = keepTotw
+  gone("totw.tsv") gone("totwpast.tsv") gone("totw.txt")
+  W.cfgAt = -1e9
+  W.load()
+  W.stamp, W.guestSaid, W.dropSaid, W.rollT, W.remT, W.leadT, W.gone = {}, {}, {}, -1000, -1000, -1000, nil
+end
+local function roll() W.cfgAt = -1e9 W.roll() end
+-- a lap straight into the hook, as lapDone hands it over: the car's own time, the class, the car, the run
+local function hook(pid, ms, cls, carName, wall, tid)
+  L.onWeek(pid, 0, players[pid], track(tid or "ring1"), ms, cls, carName, { wall = wall or clock })
+end
+local function row(b, name) return W.rows[b .. "\t" .. name:lower()] end
+local function count(kind) return select(2, read("events.log"):gsub('"ev":"' .. kind .. '"', "")) end
+local function totwEvents() return select(2, read("events.log"):gsub('"ev":"totw', "")) end
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function said(id) return table.concat(to(id), " | ") end
+local function credits()                  -- credits on, no wallets yet
+  for _, f in ipairs({ "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp" }) do os.remove(DIR .. f) end
+  write("money.txt", "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\nbadge=0\n")
+  E.cfgAt = -1e9
+  E.load()
+  assert(E.on(), "credits didn't switch on")
+end
+local function bal(name) local r = E.w[name:lower()] return r and r.bal or 0 end
+-- totw.tsv with a running board of this test's week (mode, rows "board name ms car t"), read as at a start
+local function board(mode, rows)
+  local out = { "#v\t1", "#week\t" .. MON .. "\tring1\t1\t" .. mode .. "\tRing\tutah\t0" }
+  for _, r in ipairs(rows) do out[#out + 1] = r end
+  out[#out + 1] = "#end"
+  write("totw.tsv", table.concat(out, "\n") .. "\n")
+  W.load()
+end
+esOnChat(3, "Boss", "/unban Bob")            -- the chat filter tests above banned Bob for a word
+local THREE = { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100" }
+local CPOS, CTIM, CCAR, T0 = {}, {}, {}, 5000
+MP.GetPositionRaw = function(pid) local p = CPOS[pid] if not p then return nil end return { pos = { p[1], p[2], 0 }, tim = CTIM[pid] } end
+MP.GetPlayerVehicles = function(pid) if CCAR[pid] == nil then return {} end return { [0] = CCAR[pid] } end
+local ROUTE = { { -20, 0 }, { 20, 0 }, { 150, 0 }, { 290, 0 }, { 310, 0 }, { 300, 150 }, { 300, 290 }, { 300, 310 },
+                { 150, 150 }, { 60, 60 }, { 5, -5 }, { -30, -10 } }
+local function drive(pid, step)            -- one lap of Ring, step seconds of the car's clock between the points
+  T0 = T0 + 1000
+  CCAR[pid] = '{"jbm":"covet","vcf":{}}'
+  for i, p in ipairs(ROUTE) do
+    CPOS[pid], CTIM[pid] = p, T0 + i * step
+    esLapTick()
+  end
+  CPOS[pid] = nil
+  esLapTick()
+end
+
+test("track of the week off: laps on the picked track write nothing, /totw says so, nothing in /help", function()
+  reset()
+  cfg("on=off\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n")
+  local before = totwEvents()
+  tick(20)
+  hook(1, 60000)
+  drive(1, 2.5)
+  tick(20)
+  eq(exists("totw.tsv"), false, "totw.tsv written while off")
+  eq(exists("totwpast.tsv"), false, "totwpast.tsv written while off")
+  eq(totwEvents(), before, "a totw event while off")
+  eq(read("totw.txt"), "on=off\nweek=" .. MON .. "\ntrack=ring1\nseq=1\n", "totw.txt changed")
+  local t, r = cmd(1, "/totw")
+  eq(r, 1) eq(t, "Track of the week is turned off on this server.")
+  cmd(1, "/help")
+  assert(not said(1):find("/totw", 1, true), "/totw in /help while off")
+  W.dirty = true W.save(true)
+  eq(exists("totw.tsv"), false, "saved while off")
+  W.dirty = false
+  reset()
+  eq(cmd(1, "/totw"), "Track of the week is turned off on this server.", "no totw.txt at all")
+  eq(W.nrows, 0)
+end)
+
+test("track of the week on: the start, the board, and a lap slower than the all-time best still counts", function()
+  reset()
+  day(2, 10)
+  write("mapvote.txt", "mode=on\nitaly\nutah\n")
+  write("laptimes.tsv", "ring1\tAlice\t5000\tcovet\t1\n") reload()
+  on()
+  chats = {}
+  local before = count("totwstart")
+  tick()
+  eq(W.week, MON) eq(W.track, "ring1") eq(W.mode, "all") eq(W.tname, "Ring") eq(W.tmap, "utah") eq(W.mid, false)
+  eq(count("totwstart"), before + 1)
+  assert(lastEvent("totwstart"):find('"week":"' .. MON .. '","track":"Ring","map":"utah","mode":"all"', 1, true), lastEvent("totwstart"))
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap by Sunday night wins. Type /totw for the board.")
+  eq(to(-1)[2], "Track of the week: it's on utah, not on the map we're on now.")
+  eq(to(-1)[3], "Track of the week: type /vote to ask for utah.")
+  eq(read("totw.tsv"), "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\n#end\n")
+  chats = {}
+  drive(1, 2.5)                               -- about 24 s: far slower than her all-time 5 s
+  assert(said(1):find("your best is 5.000", 1, true), "lapDone's own line: " .. said(1))
+  local r = row("all", "Alice")
+  assert(r, "the lap isn't on the week's board")
+  assert(r.ms > 5000, "ms " .. r.ms)
+  eq(r.car, "covet") eq(r.t, clock)
+  assert(said(-1):find("Track of the week: Alice leads with ", 1, true), "leader line: " .. said(-1))
+  assert(read("totw.tsv"):find("\nall\tAlice\t" .. r.ms .. "\tcovet\t" .. clock .. "\n#end\n", 1, true), "saved at once: " .. read("totw.tsv"))
+  chats = {}
+  drive(1, 2.6)                               -- slower than her week's best: nothing from the track of the week
+  assert(not said(1):find("Track of the week", 1, true), said(1))
+  eq(#to(-1), 0, said(-1))
+  chats = {}
+  drive(1, 2.4)                               -- her week's best got better: the private line only (she leads already)
+  assert(said(1):find("Track of the week: your best this week is [%d%.:]+, P1%."), said(1))
+  eq(#to(-1), 0, said(-1))
+  local t = cmd(2, "/totw")
+  assert(t:find("^Track of the week: Ring on utah %- ends in 5 days%."), t)
+  assert(t:find("1) Alice ", 1, true), t)
+  cmd(1, "/help")
+  assert(said(1):find("/totw", 1, true), "no /totw in /help: " .. said(1))
+  day(6, 12)
+  t = cmd(2, "/totw")
+  assert(t:find("^Track of the week: Ring on utah %- ends tonight%."), t)
+  write("laptimes.tsv", "") reload()
+  os.remove(DIR .. "mapvote.txt")
+end)
+
+test("track of the week: only this week's track, this week's key and a running week count", function()
+  reset() on() tick()
+  hook(1, 60000, nil, nil, nil, "long1")       -- another track
+  eq(W.nrows, 0, "another track counted")
+  cfg("on=on\nweek=" .. NEXT .. "\ntrack=long1\nseq=1\n")   -- a key that isn't this week's: no new board
+  roll()
+  eq(W.week, MON) eq(W.track, "ring1")
+  hook(2, 60000)
+  eq(row("all", "Bob").ms, 60000)
+  day(7, 0, 0) clock = clock - 1             -- Sunday 23:59:59: still counts
+  hook(3, 61000)
+  assert(row("all", "Boss"), "Sunday night")
+  clock = clock + 2                          -- Monday: the week is over and not closed yet (no tick in between)
+  local n = W.nrows
+  hook(1, 59000)
+  eq(W.nrows, n, "a lap after the week ended") eq(W.week, MON)
+  reset()
+  cfg("on=on\nweek=" .. MON .. "\ntrack=nosuch\nseq=1\n")
+  roll()
+  eq(W.week, "", "started on a track that isn't there")
+  eq(cmd(1, "/totw"), "Track of the week: this week's track was deleted.")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=\nseq=1\n")
+  eq(cmd(1, "/totw"), "Track of the week: there's no track this week - no race track is on a map this server can play.")
+  cfg("on=on\nweek=2000-01-03\ntrack=ring1\nseq=1\n")
+  eq(cmd(1, "/totw"), "Track of the week: the new track is being picked - try again in a minute.")
+end)
+
+test("track of the week: guests and players an admin took off get nothing, each told once", function()
+  reset() on() tick()
+  MP.IsPlayerGuest = function(pid) return pid == 2 end
+  chats = {}
+  hook(2, 60000)
+  hook(2, 59000)
+  eq(W.nrows, 0, "a guest's lap counted")
+  eq(said(2), "Guests' laps don't count for the track of the week - log in with your BeamMP account.")
+  MP.IsPlayerGuest = nil
+  hook(1, 60000) hook(3, 61000)
+  eq(W.nrows, 2)
+  on("drop=" .. MON .. "\tboss\n")           -- lower case in the file: names are compared lower-case
+  clock = clock + 11
+  tick()
+  eq(row("all", "Boss"), nil, "the dropped player's row is still there")
+  eq(W.nrows, 1)
+  assert(not read("totw.tsv"):find("Boss", 1, true), "still in the file: " .. read("totw.tsv"))
+  chats = {}
+  hook(3, 50000) hook(3, 49000)
+  eq(row("all", "Boss"), nil, "a dropped player's lap counted")
+  eq(said(3), "Track of the week: an admin took your laps off this week's board.")
+  on("drop=2000-01-03\tAlice\n")             -- a line of another week: not this board
+  clock = clock + 11 tick()
+  assert(row("all", "Alice"), "a line of another week removed Alice")
+end)
+
+test("track of the week: a slow car's clock, a speed no car reaches and a lap from before the update don't count", function()
+  reset() on() tick()
+  chats = {}
+  hook(1, 20000, nil, nil, clock - 60)        -- 60 s on the server's clock, 20 s on the car's
+  eq(row("all", "Alice"), nil)
+  eq(said(1), "Track of the week: that lap didn't count - your car's clock ran slow.")
+  hook(1, 50000, nil, nil, clock - 60)        -- 50 of 60 s: fine
+  eq(row("all", "Alice").ms, 50000)
+  chats = {}
+  cfg("on=on\nweek=" .. MON .. "\ntrack=long1\nseq=1\n") roll()
+  eq(W.track, "long1")
+  hook(2, 3500, nil, nil, nil, "long1")       -- 5 km in 3.5 s
+  eq(row("all", "Bob"), nil)
+  eq(said(2), "Track of the week: that lap didn't count - it was faster than any car can go.")
+  hook(2, 60000, nil, nil, nil, "long1")      -- 300 km/h: fine
+  eq(row("all", "Bob").ms, 60000)
+  L.onWeek(3, 0, "Boss", track("long1"), 70000, nil, nil, {})    -- no s.wall: the lap started before the update
+  L.onWeek(3, 0, "Boss", track("long1"), 70000, nil, nil, nil)
+  eq(row("all", "Boss"), nil, "a lap without the server's start time")
+  -- the sums: a loop has one leg more (back to the start line)
+  eq(math.floor(W.length(track("ring1"))), 1024)
+  eq(W.length(track("long1")), 5000)
+  -- Ring's shortest line is 1024 - 2 x 10 m x 3 legs = 964 m: 6.8 s is 141.8 m/s (refused), 7 s is 137.8 m/s
+  cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=2\n") roll()
+  hook(1, 6800) eq(row("all", "Alice"), nil, "141 m/s")
+  hook(1, 7000) eq(row("all", "Alice").ms, 7000)
+end)
+
+test("track of the week with car classes: a board per class; classes off mid-week: no count", function()
+  reset()
+  write("classes.txt", "mode=on\nrev=9001\nclass=street\ton\tEveryday cars\nclass=sport\ton\tSports cars\nclass=open\ton\tOpen (other cars)\n" ..
+    "car=covet\tstreet\ncar=sunburst2\tsport\n")
+  reload()
+  eq(L.cls.on, true)
+  on() chats = {} tick()
+  eq(W.mode, "class")
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap in each car class by Sunday night wins. Type /totw for the board.")
+  chats = {}
+  CCAR[3] = '{"jbm":"covet","vcf":{}}'
+  hook(1, 60000, "street", "covet")
+  hook(2, 61000, "sport", "sunburst2")
+  hook(3, 62000, "gone", "")                   -- a class that was removed: Open; no car name from the game: the car now
+  hook(2, 59000, "street", "covet")
+  eq(row("street", "Alice").ms, 60000) eq(row("sport", "Bob").ms, 61000) eq(row("open", "Boss").car, "covet")
+  eq(row("street", "Bob").ms, 59000)
+  assert(said(-1):find("Track of the week: Alice leads Everyday cars with 1:00.000!", 1, true), said(-1))
+  assert(said(2):find("Track of the week: your best in Sports cars this week is 1:01.000, P1.", 1, true), "inside 20 s: " .. said(2))
+  W.save(true)
+  assert(read("totw.tsv"):find("\nopen\tBoss\t62000\tcovet\t", 1, true), read("totw.tsv"))
+  hook(1, 60000, nil, "covet")                 -- a lap that has no class (it began before classes were on)
+  eq(W.nrows, 4)
+  local t = cmd(1, "/totw")
+  assert(t:find("Track of the week, Everyday cars: 1) Bob 59.000", 1, true), t)
+  assert(t:find("Track of the week, Sports cars: 1) Bob 1:01.000", 1, true), t)
+  assert(t:find("Track of the week, Open (other cars): 1) Boss 1:02.000", 1, true), t)
+  assert(t:find("Track of the week: your best in Everyday cars this week is 1:00.000, P2.", 1, true), t)
+  t = cmd(1, "/totw sports cars")
+  assert(t:find("Track of the week, Sports cars: 1%) Bob 1:01%.000$"), t)
+  t = cmd(1, "/totw STREET")
+  assert(t:find("Track of the week, Everyday cars: 1%) Bob 59%.000   2%) Alice 1:00%.000$"), t)
+  t = cmd(1, "/totw " .. string.rep("x", 40))
+  assert(t:find("Track of the week: no class called " .. string.rep("x", 20) .. ".", 1, true), t)
+  write("classes.txt", "mode=off\nrev=9002\n") reload()
+  eq(L.cls.on, false)
+  hook(1, 50000, nil, nil)                     -- classes off: lapDone hands over no class
+  eq(row("street", "Alice").ms, 60000, "counted with classes off")
+  eq(W.nrows, 4)
+  os.remove(DIR .. "classes.txt") reload()
+end)
+
+test("track of the week: a new pick in the same week drops the board", function()
+  reset() on() tick()
+  hook(1, 60000)
+  local before = count("totwskip")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=ring1\nseq=2\n")
+  roll()
+  eq(count("totwskip"), before + 1)
+  assert(lastEvent("totwskip"):find('"week":"' .. MON .. '","track":"Ring"', 1, true), lastEvent("totwskip"))
+  eq(W.nrows, 0, "the old board stayed") eq(W.seq, 2)
+  roll()
+  eq(count("totwskip"), before + 1, "dropped twice")
+  cfg("on=on\nweek=" .. MON .. "\ntrack=long1\nseq=3\n") roll()
+  eq(W.track, "long1") eq(count("totwskip"), before + 2)
+end)
+
+test("track of the week: the week's end pays 250/100/50 once, an offline winner too, ties go to the earlier lap", function()
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tZed\t61000\tpickup\t50",
+                 "all\tAnn\t63000\tetk800\t100" })
+  on()
+  day(7, 0, 5)                               -- the next Monday, 00:05
+  local wins, ends = count("totwwin"), count("totwend")
+  chats = {}
+  tick()
+  eq(bal("Alice"), 250) eq(bal("Zed"), 100, "the offline winner (and the earlier of two equal times)") eq(bal("Bob"), 50)
+  eq(bal("Ann"), 0)
+  eq(E.w.zed.games, 100, "counted with games") eq(E.w.zed.dgames, 0, "inside the daily limit")
+  eq(count("totwwin"), wins + 3) eq(count("totwend"), ends + 1)
+  assert(lastEvent("totwend"):find('"week":"' .. MON .. '","track":"Ring","boards":1,"paid":400,"late":false', 1, true), lastEvent("totwend"))
+  assert(read("events.log"):find('"ev":"totwwin","name":"Zed","week":"' .. MON .. '","track":"Ring","cls":"all","place":2,"ms":61000,"reward":100', 1, true))
+  local past = read("totwpast.tsv")
+  eq(past, "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n" ..
+    "R\t" .. MON .. "\tall\t1\tAlice\t60000\tcovet\t250\t4\n" ..
+    "R\t" .. MON .. "\tall\t2\tZed\t61000\tpickup\t100\t4\n" ..
+    "R\t" .. MON .. "\tall\t3\tBob\t61000\tcovet\t50\t4\n#end\n")
+  assert(read("badges.tsv"):find("Alice\ttotw_win\t", 1, true), "no Weekly winner badge")
+  assert(read("wallet.tsv"):find("\nZed\t100\t", 1, true), "the payment isn't saved: " .. read("wallet.tsv"))
+  eq(read("totw.tsv"), "#v\t1\n#week\n#end\n")
+  assert(said(-1):find("Track of the week is over: Ring.", 1, true), said(-1))
+  assert(said(-1):find("Track of the week winner: Alice (1:00.000)", 1, true), said(-1))
+  assert(said(1):find("+250 credits (track of the week)", 1, true), said(1))
+  -- the history and the wallets agree: what an R row says was paid
+  for line in past:gmatch("R\t[^\n]+") do
+    local p = E.split(line)
+    eq(bal(p[5]), tonumber(p[8]), p[5])
+  end
+  tick(20) roll()
+  eq(count("totwwin"), wins + 3, "paid twice") eq(bal("Alice"), 250)
+  -- a restart with the same board on disk (a crash after the history was written): nothing more
+  board("all", THREE)
+  eq(W.week, MON)
+  roll()
+  eq(bal("Alice"), 250, "paid again after a crash") eq(count("totwwin"), wins + 3)
+  eq(read("totw.tsv"), "#v\t1\n#week\n#end\n", "the board wasn't cleared")
+  eq(select(2, read("totwpast.tsv"):gsub("\nW\t", "")), 1, "a second W row")
+end)
+
+test("track of the week: too few drivers, a late close, a removed player and credits off", function()
+  reset() credits()
+  board("class", { "street\tAlice\t60000\tcovet\t100", "street\tBob\t61000\tcovet\t100", "sport\tBoss\t60000\tx\t1",
+                   "sport\tAnn\t61000\tx\t2", "sport\tZed\t62000\tx\t3", "sport\tCid\t63000\tx\t4" })
+  on("drop=" .. MON .. "\tAnn\n")
+  day(7, 0, 5) chats = {}
+  tick()
+  eq(bal("Alice"), 0, "a board of 2 with min 3 paid") eq(bal("Bob"), 0)
+  eq(bal("Ann"), 0, "a removed player was paid")
+  eq(bal("Boss"), 250) eq(bal("Zed"), 100) eq(bal("Cid"), 50)
+  local past = read("totwpast.tsv")
+  assert(past:find("\nR\t" .. MON .. "\tstreet\t0\t\t0\t\t0\t2\n", 1, true), past)
+  assert(past:find("\nR\t" .. MON .. "\tsport\t2\tZed\t62000\tx\t100\t3\n", 1, true), past)
+  assert(said(-1):find("Track of the week: too few drivers in Everyday cars for prizes.", 1, true), said(-1))
+  assert(said(-1):find("Track of the week winner in Sports cars: Boss (1:00.000)", 1, true), said(-1))
+  -- a week closed more than 8 days after it ended: the history, no prizes
+  reset() credits()
+  board("all", { "all\tLou\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100" })
+  on()
+  day(7 + 9, 10)
+  local wins = count("totwwin")
+  tick()
+  eq(bal("Lou"), 0, "a late week paid") eq(bal("Bob"), 0) eq(count("totwwin"), wins + 3)
+  eq(G.badges.lou, nil, "a badge for a stale week")
+  assert(lastEvent("totwend"):find('"paid":0,"late":true', 1, true), lastEvent("totwend"))
+  assert(read("totwpast.tsv"):find("\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t1\n", 1, true), read("totwpast.tsv"))
+  -- 7 days late still pays (the owner's 8 days)
+  reset() credits()
+  board("all", THREE)
+  on()
+  day(7 + 7, 10)
+  tick()
+  eq(bal("Alice"), 250, "7 days after the end")
+  -- a server stopped over Monday: last week's drop line still takes the player off at the late start
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tBoss\t62000\tcovet\t100",
+                 "all\tZed\t63000\tcovet\t100" })
+  cfg("on=on\nweek=" .. NEXT .. "\ntrack=ring1\nseq=1\ndrop=" .. MON .. "\talice\n")
+  day(9, 10)
+  tick()
+  eq(bal("Alice"), 0, "dropped last week, paid at the close") eq(bal("Bob"), 250) eq(bal("Zed"), 50)
+  eq(W.week, NEXT, "the new week didn't start after the close")
+  -- a banned player and a guest at the end: no place, the next one moves up
+  reset() credits()
+  board("all", { "all\tAlice\t60000\tcovet\t100", "all\tMallory\t60500\tcovet\t100", "all\tBob\t61000\tcovet\t100",
+                 "all\tBoss\t62000\tcovet\t100", "all\tZed\t63000\tcovet\t100" })
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\n")
+  MP.IsPlayerGuest = function(pid) return pid == 1 end
+  on() day(7, 1) tick()
+  MP.IsPlayerGuest = nil
+  os.remove(DIR .. "bans.txt")
+  eq(bal("Alice"), 0, "a guest was paid") eq(bal("Mallory"), 0, "a banned player was paid")
+  eq(bal("Bob"), 250) eq(bal("Boss"), 100) eq(bal("Zed"), 50)
+  assert(read("totwpast.tsv"):find("\tall\t3\tZed\t63000\tcovet\t50\t3\n", 1, true), read("totwpast.tsv"))
+  -- credits off: the places and the badge, no credits (0 in the history)
+  reset()
+  write("money.txt", "on=off\n") E.cfgAt = -1e9
+  board("all", THREE)
+  on() day(7, 1) tick()
+  assert(read("totwpast.tsv"):find("\tall\t1\tAlice\t60000\tcovet\t0\t3\n", 1, true), read("totwpast.tsv"))
+  assert(lastEvent("totwend"):find('"paid":0,"late":false', 1, true), lastEvent("totwend"))
+end)
+
+test("track of the week: totw.tsv that can't be saved at the close pays nothing; a restart never pays twice", function()
+  reset() credits()
+  board("all", THREE)
+  on()
+  G.F.totw = DIR .. "no-such-folder/totw.tsv"         -- like a folder in its place: every write fails
+  day(7, 0, 5)
+  local wins = count("totwwin")
+  local shown = print print = function() end
+  tick()
+  print = shown
+  eq(bal("Alice"), 0, "paid although the board couldn't be cleared") eq(count("totwwin"), wins)
+  assert(lastEvent("totwend"):find('"paid":0', 1, true), lastEvent("totwend"))
+  assert(read("totwpast.tsv"):find("\nW\t" .. MON, 1, true), "the history")
+  -- the restart: the board is still on disk, the history has the week: nothing is paid
+  G.F.totw = keepTotw
+  W.load() eq(W.week, MON)
+  roll()
+  eq(bal("Alice"), 0) eq(count("totwwin"), wins) eq(W.week, "")
+  -- with a damaged history as well: the board is paid once (it never was), then cleared
+  board("all", THREE)
+  write("totwpast.tsv", "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n")        -- no #end
+  roll()
+  eq(bal("Alice"), 250) eq(W.pastBad, true)
+  roll()
+  W.load() roll()
+  eq(bal("Alice"), 250, "paid twice")
+  eq(read("totwpast.tsv"), "#v\t1\nW\t" .. MON .. "\tring1\tRing\tutah\tall\t0\n", "a damaged history was written")
+end)
+
+test("track of the week: 5 first places give Track master", function()
+  reset() credits()
+  local rows = {}
+  for i = 4, 1, -1 do
+    local wk = key(-7 * i)
+    rows[#rows + 1] = "W\t" .. wk .. "\tring1\tRing\tutah\tall\t0\nR\t" .. wk .. "\tall\t1\tBoss\t6000" .. i .. "\tx\t250\t3\n"
+  end
+  write("totwpast.tsv", "#v\t1\n" .. table.concat(rows) .. "#end\n")
+  board("all", { "all\tBoss\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tAlice\t62000\tcovet\t100" })
+  on() day(7, 1) tick()
+  assert(read("badges.tsv"):find("Boss\ttotw_5\t", 1, true), "no Track master")
+  local w = 0
+  for _ in read("totwpast.tsv"):gmatch("\nW\t") do w = w + 1 end
+  eq(w, 5)
+end)
+
+test("track of the week: a damaged totw.tsv pauses it, told once and only while on; fixed: on again", function()
+  reset()
+  local bad = "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\nall\tAlice\t60000\tcovet\t1\n"   -- no #end
+  write("totw.tsv", bad)
+  cfg("on=off\n")
+  W.load()
+  eq(W.paused, true)
+  local before = count("totwerror")
+  for _ = 1, 30 do clock = clock + 1 tick(4) end
+  eq(count("totwerror"), before, "told while off")
+  on()
+  for _ = 1, 25 do clock = clock + 1 tick(4) end
+  eq(count("totwerror"), before + 1, "told once")
+  eq(read("totw.tsv"), bad, "a damaged file was written")
+  eq(W.on(), false)
+  hook(2, 60000)
+  eq(row("all", "Bob"), nil, "counted while paused")
+  eq(cmd(1, "/totw"), "Track of the week is turned off on this server.")
+  write("totw.tsv", bad .. "#end\n")
+  for _ = 1, 11 do clock = clock + 1 tick(4) end
+  eq(W.paused, false) eq(W.on(), true) eq(row("all", "Alice").ms, 60000)
+  eq(count("totwerror"), before + 1)
+  write("totw.tsv", "#v\t1\n#week\n" .. string.rep("all\tX\t5000\tc\t1\n", 40000) .. "#end\n")      -- over 512 KB
+  W.load() eq(W.paused, true, "over 512 KB")
+  reset()
+  write("totw.tsv", "#v\t1\n#week\t" .. MON .. "\tring1\t0x10\tall\tRing\tutah\t0\n#end\n")   -- a hex number
+  W.load() eq(W.paused, true, "a broken #week line")
+  -- hostile rows: skipped one by one, the first of two kept
+  write("totw.tsv", "#v\t1\n#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0\n" ..
+    "all\tAlice\t1e999\tc\t1\nall\t#Bob\t60000\tc\t1\nall\t Ann\t60000\tc\t1\nBAD\tZed\t60000\tc\t1\nall\tCid\t2000\tc\t1\n" ..
+    "all\tDee\t0x5000\tc\t1\nall\tEve\t70000\tc\t1\nall\teve\t60000\tc\t1\n#end\n")
+  W.load()
+  eq(W.paused, false) eq(W.nrows, 2)
+  eq(row("all", "Eve").ms, 70000, "the first row is kept")
+  eq(row("all", "Alice").ms, 2147483648, "1e999 is clamped")
+  reset()
+end)
+
+test("track of the week: totw.txt is read with a cap, numbers are clamped, at most 50 drop lines", function()
+  reset()
+  cfg("on=on\nfirst=1e999\nsecond=0x50\nthird=-5\nmin=1\nremind=45\nweek=" .. MON .. "\ntrack=" .. string.rep("a", 33) .. "\nseq=nan\n" ..
+      "drop=" .. MON .. "\tBob\n" .. string.rep("never=" .. string.rep("b", 100) .. "\n", 400))
+  W.readCfg(clock)
+  eq(W.c.on, true) eq(W.c.prize[1], 1000) eq(W.c.prize[2], 100) eq(W.c.prize[3], 0) eq(W.c.min, 2)
+  eq(W.c.remind, 60) eq(W.c.track, "") eq(W.c.seq, 0) eq(W.c.drop[MON].bob, true)
+  local lines = {}
+  for i = 1, 60 do lines[#lines + 1] = "drop=" .. MON .. "\tP" .. i end
+  cfg("on=on\nremind=0\n" .. table.concat(lines, "\n") .. "\n")
+  W.readCfg(clock)
+  eq(W.c.remind, 0)
+  eq(W.c.drop[MON].p50, true) eq(W.c.drop[MON].p51, nil, "more than 50 drop lines")
+  reset()
+end)
+
+test("track of the week: 2000 rows at most, totwfull once", function()
+  reset() on() tick()
+  local out = { "#v\t1", "#week\t" .. MON .. "\tring1\t1\tall\tRing\tutah\t0" }
+  for i = 1, 2000 do out[#out + 1] = "all\tP" .. i .. "\t" .. (70000 + i) .. "\tc\t1" end
+  out[#out + 1] = "#end"
+  write("totw.tsv", table.concat(out, "\n") .. "\n")
+  W.load() eq(W.nrows, 2000)
+  local before = count("totwfull")
+  hook(1, 60000) hook(2, 60000)
+  eq(row("all", "Alice"), nil) eq(count("totwfull"), before + 1)
+  hook(3, 60000)
+  eq(count("totwfull"), before + 1, "told twice")
+  reset()
+end)
+
+test("track of the week: Thursday 18:00 once a week (also after a restart), the reminder every few minutes", function()
+  reset()
+  on("remind=30\n")
+  day(1, 9) tick()                          -- Tuesday: the start
+  eq(W.week, MON)
+  hook(1, 60000)
+  chats = {}
+  clock = clock + 29 * 60 tick() tick()
+  eq(#to(-1), 0, "reminded too early: " .. said(-1))
+  clock = clock + 61 tick()
+  eq(to(-1)[1], "Track of the week: Ring on utah. The best lap by Sunday night wins. Type /totw for the board.")
+  day(3, 17, 59) chats = {} tick()
+  assert(not said(-1):find("halfway", 1, true), "halfway before 18:00")
+  day(3, 18, 0) chats = {} tick()
+  eq(said(-1), "Track of the week, halfway: Alice leads with 1:00.000.")
+  assert(read("totw.tsv"):find("\tutah\t1\n", 1, true), "the halfway flag isn't saved")
+  W.load()
+  eq(W.mid, true)
+  clock = clock + 5 chats = {} tick()
+  assert(not said(-1):find("halfway", 1, true), "said again after a restart")
+  -- remind=0: no reminder; no laps yet at halfway
+  reset() on("remind=0\n") day(1, 9) tick()
+  chats = {}
+  day(4, 10) tick()
+  eq(said(-1), "Track of the week, halfway: no laps yet - there's still time.")
+  clock = clock + 7200 chats = {} tick()
+  eq(#to(-1), 0, "reminded with remind=0")
+  -- nobody online: not said (and not used up)
+  reset() on() day(1, 9)
+  local keepP = players
+  players = {}
+  tick()
+  day(3, 19) tick()
+  players = keepP
+  eq(W.mid, false, "halfway said to nobody")
+  -- a week that starts on Friday has no halfway line left
+  reset() on() day(4, 10) tick()
+  eq(W.week, MON) eq(W.mid, true)
+  reset()
+end)
+
+test("track of the week: the badges and the numbers the dashboard relies on", function()
+  local found = {}
+  for _, b in ipairs(G.BADGES) do found[b[1]] = b[2] end
+  eq(found.totw_win, "Weekly winner") eq(found.totw_5, "Track master")
+  eq(W.MAX.cfg, 16384) eq(W.MAX.rows, 2000) eq(W.MAX.bytes, 512 * 1024) eq(W.MAX.past, 256 * 1024) eq(W.LATE, 8 * 86400)
+  eq(W.mapShort("/levels/italy/info.json"), "italy") eq(W.mapShort("italy"), "") eq(W.mapShort(nil), "")
+end)
+
+test("track of the week: the history never grows past the 256 KB its readers take", function()
+  reset() credits()
+  -- 104 weeks of 12 class boards, 3 places each, 60-character names and 40-character cars: about 600 KB unchecked
+  local weeks, long = {}, string.rep("n", 58)
+  for i = 104, 1, -1 do
+    local wk = { week = key(-7 * i), track = "ring1", name = "Ring", map = "utah", mode = "class", late = false, rows = {} }
+    for b = 1, 12 do
+      for p = 1, 3 do
+        wk.rows[#wk.rows + 1] = { b = "c" .. string.rep("x", 10) .. string.char(96 + b), place = p, name = "P" .. p .. long,
+                                  ms = 60000 + p, car = string.rep("c", 40), paid = 250, n = 3 }
+      end
+    end
+    weeks[#weeks + 1] = wk
+  end
+  local text = W.pastText(weeks)
+  local lines = select(2, text:gsub("\n", ""))
+  assert(#text + lines <= W.MAX.past, "too big: " .. #text .. " bytes and " .. lines .. " lines")
+  assert(text:find("\nW\t" .. key(-7) .. "\t", 1, true), "the newest week was dropped")
+  assert(not text:find("\nW\t" .. key(-7 * 104) .. "\t", 1, true), "the oldest week stayed")
+  write("totwpast.tsv", text)
+  local past = W.readPast()
+  assert(past, "the history reads as damaged")
+  -- a close on top of the full history: the new week is written, the file stays readable, Boss is paid once
+  board("all", { "all\tBoss\t60000\tcovet\t100", "all\tBob\t61000\tcovet\t100", "all\tAlice\t62000\tcovet\t100" })
+  on() day(7, 1) tick()
+  eq(bal("Boss"), 250)
+  local after = W.readPast()
+  assert(after, "damaged after the close")
+  eq(after[#after].week, MON) eq(W.pastBad, false)
+  board("all", THREE) roll()
+  eq(bal("Boss"), 250, "paid twice") eq(bal("Alice"), 50, "paid twice")
+end)
+
+reset()
+gone("totw.txt")
+MP.GetPositionRaw, MP.GetPlayerVehicles, players, os.time, L.map = keepPos, keepVeh, keepPlayers, keepTime, keepMap
+write("tracks.tsv", keep.tracks) write("laptimes.tsv", keep.laptimes) write("laps.txt", keep.laps) write("games.txt", keep.games)
+write("money.txt", keep.money)
+if keep.vote ~= "" then write("mapvote.txt", keep.vote) end
+E.cfgAt = -1e9 G.cfgNow() L.read = -1000
 end
 
 _print(string.format("%d passed, %d failed", passed, failed))
