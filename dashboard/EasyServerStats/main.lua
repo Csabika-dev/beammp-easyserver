@@ -4995,6 +4995,52 @@ local function readDiscordGate(t)
     elseif k == "name" and v ~= "" then dgate.names[v:lower()] = true end
   end
 end
+-- 1.23: the link codes come from the dashboard (linkcodes.txt, a pool made with Python's secrets module and
+-- refilled), never from math.random: its stream follows the server's start second, so a player could work out
+-- another player's code from two of his own. Each pool code goes to one name. Lines: pool= free, live= handed
+-- out and not used yet, t= when the dashboard wrote the file (older than 15 minutes: it isn't running).
+dgate.pool, dgate.live, dgate.given, dgate.stamp, dgate.pat = {}, {}, {}, 0, -100
+G.dgate = dgate
+function dgate.readPool(t)
+  if math.abs(t - dgate.pat) < 10 then return end
+  dgate.pat = t
+  local text = lap.capped(DIR .. "linkcodes.txt", lap.CAP.list)
+  dgate.pool, dgate.live, dgate.stamp = {}, {}, 0
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
+    local k, v = trim(line):match("^(%a+)=(.*)$")
+    if k == "t" then dgate.stamp = tonumber(v) or 0
+    elseif (k == "pool" or k == "live") and #v == 6 and v:gsub("[" .. CODE_CHARS .. "]", "") == "" then
+      if k == "pool" then dgate.pool[#dgate.pool + 1] = v end
+      dgate.live[v] = true
+    end
+  end
+  -- a code the dashboard took out (used, or 30 minutes old) never comes back: no need to remember it
+  for c in pairs(dgate.given) do if not dgate.live[c] then dgate.given[c] = nil end end
+end
+-- The code for a name ("Discord members only", /discord and /event link): one per name, kept 25 minutes (the
+-- dashboard accepts it for 30) while the dashboard still lists it. nil while there is no code to give: the
+-- dashboard isn't running, or every code is handed out (it refills the pool within seconds).
+function dgate.code(name, t)
+  local l = name:lower()
+  dgate.readPool(t)
+  local c = dgate.codes[l]
+  if c and t - c.t <= 1500 and dgate.live[c.code] then return c.code end
+  -- codes the dashboard no longer accepts (30 minutes) go, so the table doesn't keep every name ever seen
+  for k, v in pairs(dgate.codes) do
+    if math.abs(t - v.t) > 1800 then dgate.codes[k] = nil end
+  end
+  if math.abs(t - dgate.stamp) > 900 then return nil end
+  for _, p in ipairs(dgate.pool) do
+    if not dgate.given[p] then
+      dgate.given[p] = t
+      dgate.codes[l] = { code = p, t = t }
+      event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), p))
+      return p
+    end
+  end
+  return nil
+end
 local authBeforeDiscord = esOnAuth
 function esOnAuth(name, role, isGuest, identifiers)
   local why = authBeforeDiscord(name, role, isGuest, identifiers)
@@ -5011,17 +5057,11 @@ function esOnAuth(name, role, isGuest, identifiers)
   if dgate.names[lname] or isAdmin(lname) then return end
   local on, listed = readAllowList()
   if listed[lname] then return end
-  local c = dgate.codes[lname]
-  if not c or t - c.t > 1500 then                   -- the dashboard accepts a code for 30 minutes
-    local s = {}
-    for i = 1, 6 do local n = math.random(1, #CODE_CHARS) s[i] = CODE_CHARS:sub(n, n) end
-    c = { code = table.concat(s), t = t }
-    dgate.codes[lname] = c
-    event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), c.code))
-  end
+  local code = dgate.code(name, t)
   event("denied", string.format(',"name":"%s","guest":false,"why":"discord"', jsonEscape(name)))
-  return "This server is for members of its Discord" .. (dgate.invite ~= "" and (" (" .. dgate.invite .. ")") or "") ..
-    ". In the Discord, type  /link " .. c.code .. "  then join again."
+  local head = "This server is for members of its Discord" .. (dgate.invite ~= "" and (" (" .. dgate.invite .. ")") or "")
+  if not code then return head .. ". Try again in a minute to get your link code." end
+  return head .. ". In the Discord, type  /link " .. code .. "  then join again."
 end
 
 -- ------------------------------------------------------------------ credits and garage
@@ -6837,7 +6877,7 @@ function G.su.link(id)
   if not G.su.c.link then say(id, "Linking with Discord isn't set up on this server.") return 1 end
   local l, t = name:lower(), os.time()
   if G.su.c.linked[l] then say(id, "Your Discord is already linked. You'll get a ping for the events you sign up for.") return 1 end
-  say(id, string.format("In our Discord, type /link %s within 25 minutes.", G.dr.code(name, t)))
+  G.dr.say(id, name, t)
   return 1
 end
 
@@ -7682,23 +7722,17 @@ G.totw.load()
 -- While they are off, /discord is passed on untouched, exactly as before (another plugin may use the word).
 G.dr = { stamp = {} }
 
--- The code for a name: the same codes as "Discord members only" and /event link (one per name; a new one
--- after 25 minutes, since the dashboard accepts a code for 30).
+-- The code for a name: the same codes as "Discord members only" and /event link (dgate.code: one per name
+-- from the dashboard's pool; a new one after 25 minutes, since the dashboard accepts a code for 30). nil while
+-- there is none to give; G.dr.say then tells the player to try again in a minute.
 function G.dr.code(name, t)
-  local l = name:lower()
-  local c = dgate.codes[l]
-  if not c or t - c.t > 1500 then
-    -- codes the dashboard no longer accepts (30 minutes) go, so the table doesn't keep every name ever seen
-    for k, v in pairs(dgate.codes) do
-      if math.abs(t - v.t) > 1800 then dgate.codes[k] = nil end
-    end
-    local s = {}
-    for i = 1, 6 do local n = math.random(1, #CODE_CHARS) s[i] = CODE_CHARS:sub(n, n) end
-    c = { code = table.concat(s), t = t }
-    dgate.codes[l] = c
-    event("linkcode", string.format(',"name":"%s","code":"%s"', jsonEscape(name), c.code))
-  end
-  return c.code
+  return dgate.code(name, t)
+end
+
+function G.dr.say(id, name, t)
+  local code = G.dr.code(name, t)
+  if not code then say(id, "Linking isn't ready right now. Try again in a minute.") return end
+  say(id, string.format("In our Discord, type /link %s within 25 minutes.", code))
 end
 
 function G.dr.cmd(id, name, message, cmd, arg)
@@ -7711,7 +7745,7 @@ function G.dr.cmd(id, name, message, cmd, arg)
   if G.isGuest(id) then say(id, "Log in with a BeamMP account to link your Discord.") return 1 end
   local pname = G.pname(id)
   if pname == "" then return 1 end
-  say(id, string.format("In our Discord, type /link %s within 25 minutes.", s.code(pname, t)))
+  s.say(id, pname, t)
   return 1
 end
 

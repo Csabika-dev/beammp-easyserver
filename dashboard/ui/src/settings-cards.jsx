@@ -73,6 +73,7 @@ export function Phone() {
     </div>
     <h3 style={{ margin: "16px 0 4px" }}>Push notifications on the phone</h3>
     <p className="small muted">Get crashes, security alerts, joins and everything else you picked under "Notify me about" as real phone notifications - through the free <b>ntfy</b> app (Android and iPhone), even when the dashboard isn't open.</p>
+    {nt.home_links && <p className="small muted">While Hide my IP or the tunnel is on, the dashboard links in alerts use your home network address, so they open only at home.</p>}
     <Toggle id="nt_on" on={nt.enabled} title="Send notifications to my phone">Off by default</Toggle>
     {nt.has_topic && <><div className="row" style={{ alignItems: "flex-start", gap: 14, margin: "8px 0", flexWrap: "wrap" }}><QR q={nt.qr} px={150} />
       <ol className="small" style={{ margin: 0, flex: 1, minWidth: 220 }}><li>Install <b>ntfy</b> from the Play Store / App Store.</li>

@@ -1245,7 +1245,9 @@ def toml_parse(text):
         try:
             val = _parse_value(raw)
         except ValueError as e:
-            issues.append({"level": "error", "line": n, "field": key, "message": "%s: %s" % (key, e)})
+            # never the value of an AuthKey line: the message can hold 40 characters of it - a whole key
+            why = "can't read the value (text needs \"quotes\")" if key.lower() == "authkey" else e
+            issues.append({"level": "error", "line": n, "field": key, "message": "%s: %s" % (key, why)})
             continue
         sec = data.setdefault(section, {})
         if key in sec:
@@ -1683,7 +1685,7 @@ class SecurityAlerts:
 
     def _send(self, a, first):
         on = bool(self.s.get("security_alerts"))
-        link = dashboard_url(a.get("server")) + "#ack=" + a["id"]
+        link = dashboard_url(a.get("server"), notify=True) + "#ack=" + a["id"]
         if first:
             title = "⚠️ Security alert: " + a["title"]
             msg = a["message"]
@@ -1730,12 +1732,19 @@ class SecurityAlerts:
         return n
 
 
-def dashboard_url(server_id=None):
+def home_ip_hidden():
+    """The owner hides the home address: "Hide my IP" or the tunnel is on. Links that go out in alerts (ntfy,
+    Discord, Telegram, e-mail, webhook) then use the home network address, never the public IP."""
+    return relay_on() or tunnel_active()
+
+
+def dashboard_url(server_id=None, notify=False):
+    """The dashboard's address. notify=True: for a link sent out in an alert (see home_ip_hidden)."""
     if not APP:
         return ""
     st = APP.settings
     proto = "https" if st.get("https") else "http"
-    host = (public_ip() if st.get("remote_enabled") else None) or lan_ip()
+    host = (public_ip() if st.get("remote_enabled") and not (notify and home_ip_hidden()) else None) or lan_ip()
     return "%s://%s:%s/%s" % (proto, host, st.get("port"), ("?srv=%s" % server_id) if server_id and server_id != "main" else "")
 
 
@@ -1774,7 +1783,7 @@ class Notifier:
         notes = []
         if (self.s.get("ntfy_enabled") or everywhere) and self.sec.has("NTFY_TOPIC"):
             try:
-                ntfy_send(item["title"], item["message"], item["level"], dashboard_url(item.get("server")))
+                ntfy_send(item["title"], item["message"], item["level"], dashboard_url(item.get("server"), notify=True))
                 item["delivery"].append("phone")
             except Exception as e:
                 sys.stderr.write("ntfy: %s\n" % short_err(e))
@@ -1962,6 +1971,7 @@ def write_dgate(inst, links=None, rewards=None):
         lines += ["name=" + k for k, v in sorted(links.items()) if dgate_allowed(v, cfg)]
     os.makedirs(inst.STATS_DIR, exist_ok=True)
     shared_write(os.path.join(inst.STATS_DIR, "discord.txt"), "\n".join(lines) + "\n")
+    linkpool_tick(inst)                  # the link codes: at once when the gate goes on, a used one goes away
 
 
 def write_dgate_all(links=None):
@@ -1976,6 +1986,86 @@ def write_dgate_all(links=None):
             except OSError as e:
                 sys.stderr.write("discord.txt %s: %s\n" % (inst.id, short_err(e)))
     write_reserved_all(links)            # the team and Discord-role names of reserved places come from the links too
+
+
+# ----------------------------------------------------------------------------- link codes (1.23)
+# The /link codes come from here (Python's secrets module), never from the plugin's math.random: its stream follows
+# the server's start second, so a player could work out someone else's code from two of his own. Each server gets a
+# pool in linkcodes.txt (in Resources/Server, which players' games never download). The plugin gives each pool code
+# to one name and logs it (linkcode event); the dashboard takes a code only if it is in that server's pool, and only
+# once. A code handed out goes 30 minutes later, as before. Lines: pool= not handed out yet, live= handed out and not
+# used, t= when the file was written (the plugin hands out nothing from a file older than 15 minutes).
+LINKPOOL_FILE = os.path.join(DATA_DIR, "discord_linkpool.json")
+LINKPOOL_TXT = "linkcodes.txt"
+LINKPOOL_N = 50
+LINKPOOL_AGE = 1800
+LINKPOOL_REWRITE = 300
+LINKPOOL_LOCK = threading.Lock()
+LINK_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def linkpool_state():
+    """{server id: {code: 0 while in the pool, else the unix time the plugin handed it out}}"""
+    d = read_json(LINKPOOL_FILE, {})
+    out = {}
+    for sid, codes in (d.items() if isinstance(d, dict) else ()):
+        if isinstance(codes, dict):
+            out[str(sid)] = {c: v for c, v in codes.items() if isinstance(c, str) and DLINK_CODE.fullmatch(c)
+                             and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+    return out
+
+
+def linkpool_tick(inst, handed=None):
+    """Marks the codes the plugin handed out ({code: event time}), drops the ones older than 30 minutes, refills the
+    pool and writes linkcodes.txt when it changed (and every 5 minutes, so the plugin can tell the dashboard runs).
+    Only for a server where a code can be used: "Discord members only" on, or the Discord bot set up."""
+    if not os.path.isdir(inst.STATS_DIR) or not (dgate_cfg(inst)["on"] or signup_link_on()):
+        return False
+    t = now()
+    with LINKPOOL_LOCK:
+        st = linkpool_state()
+        mine = st.setdefault(inst.id, {})
+        changed = False
+        for c, et in (handed or {}).items():
+            if mine.get(c) == 0 and isinstance(et, int) and not isinstance(et, bool):
+                mine[c], changed = max(1, et), True
+        for c in [c for c, v in mine.items() if v and t - v > LINKPOOL_AGE]:
+            del mine[c]
+            changed = True
+        taken = {c for codes in st.values() for c in codes}
+        while sum(1 for v in mine.values() if not v) < LINKPOOL_N:
+            c = "".join(secrets.choice(LINK_CODE_CHARS) for _ in range(6))
+            if c not in taken:
+                taken.add(c)
+                mine[c], changed = 0, True
+        if changed:
+            write_json(LINKPOOL_FILE, st)
+        # pool lines stay in the order the codes were made (random), never sorted by code: the plugin hands them out
+        # from the top, and a sorted list would tell a player that the next player's code comes after his own
+        body = "".join("%s=%s\n" % ("live" if v else "pool", c) for c, v in sorted(mine.items(), key=lambda x: x[1]))
+        path = os.path.join(inst.STATS_DIR, LINKPOOL_TXT)
+        try:
+            with open_shared(path, "r") as f:
+                old = f.read(256 * 1024)
+            age = time.time() - os.path.getmtime(path)
+        except (OSError, ValueError):
+            old, age = "", LINKPOOL_REWRITE
+        if old.split("\n", 2)[-1] != body or not 0 <= age < LINKPOOL_REWRITE:
+            shared_write(path, "# Managed by the BeamMP EasyServer dashboard: Discord link codes. Keep it private.\n"
+                               "t=%d\n%s" % (t, body))
+    return True
+
+
+def linkpool_take(code):
+    """Uses a code up: True if it was still in a pool (it is then gone from every pool), else False."""
+    with LINKPOOL_LOCK:
+        st = linkpool_state()
+        hit = [sid for sid, codes in st.items() if code in codes]
+        for sid in hit:
+            del st[sid][code]
+        if hit:
+            write_json(LINKPOOL_FILE, st)
+    return bool(hit)
 
 
 # ----------------------------------------------------------------------------- reserved places (1.23)
@@ -2173,22 +2263,32 @@ def dlink_new_code_how():
 
 
 def dlink_find_code(code, max_age=1800):
-    """The BeamMP name the game plugin gave this code to, in the last 30 minutes (any server)."""
+    """The BeamMP name the game plugin gave this code to, in the last 30 minutes (any server). 1.23: only a code from
+    that server's pool that wasn't used yet counts (linkpool_tick), and a code given to two names (a plugin restart
+    before the dashboard saw the first) counts for neither."""
     with LOCK:
         insts = list(INSTANCES.values())
     since = now() - max_age
+    pool = linkpool_state()
+    names = set()
     for inst in insts:
+        if code not in pool.get(inst.id, {}):
+            continue
         use_server(inst.id)
-        for e in reversed(read_events(since)):
+        for e in read_events(since):
             if e.get("ev") == "linkcode" and str(e.get("code") or "") == code and e.get("name"):
-                raw = str(e.get("name") or "")
-                n = clean_player_name(raw)
-                # a name that only looks like another one (" Kevin", "Kevin!", "Kevin" with the Kelvin sign) would be
-                # stored under that player's key and take over their link - and with event sign-up, their pings
-                if n != raw or n == "?" or lookalike_name(n):
-                    continue
-                return n
-    return None
+                names.add(str(e.get("name") or ""))
+    if len(names) != 1:
+        if names:
+            linkpool_take(code)        # given to two names: it goes, so the plugin hands both of them a new one
+        return None
+    raw = names.pop()
+    n = clean_player_name(raw)
+    # a name that only looks like another one (" Kevin", "Kevin!", "Kevin" with the Kelvin sign) would be
+    # stored under that player's key and take over their link - and with event sign-up, their pings
+    if n != raw or n == "?" or lookalike_name(n):
+        return None
+    return n
 
 
 def lookalike_name(n):
@@ -2229,12 +2329,12 @@ def recent_denied(days=7):
 
 
 def approve_url(inst):
-    """Link to the dashboard page that adds a refused player to the allow-list."""
+    """Link to the dashboard page that adds a refused player to the allow-list (only sent out in alerts)."""
     if not APP:
         return ""
     st = APP.settings
     proto = "https" if st.get("https") else "http"
-    host = (public_ip() if st.get("remote_enabled") else None) or lan_ip()
+    host = (public_ip() if st.get("remote_enabled") and not home_ip_hidden() else None) or lan_ip()
     return "%s://%s:%s/?srv=%s#approve=" % (proto, host, st.get("port"), inst.id)
 
 
@@ -6870,6 +6970,26 @@ def redact_key(text):
     return _AUTHKEY_LINE.sub(r'\1""', text or "")
 
 
+def _authkey_value(m):
+    """The key in one _AUTHKEY_LINE match, without its quotes ("" = no key)."""
+    v = m.group(0)[len(m.group(1)):].strip()
+    for q in ('"""', "'''", '"', "'"):
+        if len(v) >= 2 * len(q) and v.startswith(q) and v.endswith(q):
+            return v[len(q):-len(q)].strip()
+    return v
+
+
+def keep_authkey_line(text, cur):
+    """text with the AuthKey line of cur (the file as it is now) put back, whatever its quoting. A page that only
+    saw the key blanked (redact_key) can then neither lose nor change a key pasted into the file by hand."""
+    m = next((x for x in _AUTHKEY_LINE.finditer(cur or "") if _authkey_value(x)), None)
+    if not m:
+        return text
+    if not _AUTHKEY_LINE.search(text):
+        text = toml_set(text, "General", "AuthKey", "")
+    return _AUTHKEY_LINE.sub(lambda _x: m.group(0), text, count=1)
+
+
 def config_versions(inst):
     d = _hist_dir(inst)
     out = []
@@ -6890,7 +7010,7 @@ def flat_config(text):
     for sec, vals in data.items():
         if isinstance(vals, dict):
             for k, v in vals.items():
-                if k != "AuthKey":
+                if k.lower() != "authkey":
                     out["%s.%s" % (sec, k)] = v
     return out
 
@@ -7990,13 +8110,27 @@ _REDACT = [
     (_AUTHKEY_LINE, r'\1"[hidden]"'),
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I), "[key]"),
     (re.compile(r"beammp-(?:wake-)?[A-Za-z0-9_\-]{16,}"), "[topic]"),
+    # what a server or plugin may print to Server.log: the heartbeat body (uuid=<key>), the key after the word
+    # AuthKey in any message (only a value with a digit, so "AuthKey rejected" stays readable), a Telegram bot
+    # token, and name=value / name: value secrets
+    (re.compile(r"(?i)\b(uuid=)[A-Za-z0-9-]{8,}"), r"\1[hidden]"),
+    (re.compile(r"(?i)(auth[ _-]?key\W{1,4})(?=[A-Za-z-]*\d)[A-Za-z0-9-]{8,}"), r"\1[hidden]"),
+    (re.compile(r"\b\d{6,12}:[A-Za-z0-9_\-]{30,}"), "[token]"),
+    (re.compile(r"(?i)\b((?:access_|auth_|bot_|api_?)?(?:token|secret|password|passwd|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?)"
+                r"[^\s\"'&,;]{6,}"), r"\1[hidden]"),
 ]
 _IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
 
 
-def redact(text):
+def redact_secrets(text):
+    """Keys and tokens hidden (the _REDACT list); addresses stay. For every log line the dashboard shows."""
     for rx, rep in _REDACT:
         text = rx.sub(rep, text)
+    return text
+
+
+def redact(text):
+    text = redact_secrets(text)
 
     def ip(m):
         try:
@@ -8410,11 +8544,12 @@ def tail_log(lines=300):
     out = data.splitlines()[-lines:]
     hints, seen = [], set()
     for line in out:
-        x = explain_line(line)
+        x = explain_line(line)          # read as written; only what is shown is redacted
         if x and x["id"] not in seen and not x["id"].startswith("unknown") and x["level"] != "info":
             seen.add(x["id"])
-            hints.append({"title": x["title"], "text": x["what"] + " " + x["fix"], "line": line[-300:]})
-    return out, hints
+            hints.append({"title": x["title"], "text": x["what"] + " " + x["fix"], "line": redact_secrets(line)[-300:]})
+    # every role reads the log: a key or token the server or a plugin printed is hidden (one pass over the text)
+    return redact_secrets("\n".join(out)).split("\n") if out else out, hints
 
 
 # ----------------------------------------------------------------------------- QR code (for two-step setup)
@@ -8651,6 +8786,19 @@ def ip_is_lan(ip):
         return a.is_private or a.is_loopback or a.is_link_local
     except ValueError:
         return False
+
+
+# Wrong logins from the server computer itself (every 127.x address together) in 10 minutes before logins from it
+# pause. A person mistyping never gets near it (one address is locked after 5 anyway); a program trying passwords does.
+LOOPBACK_FAIL_CAP = 30
+# Every password login answers after this many seconds, right or wrong, known name or not: the time tells nothing.
+LOGIN_PACE = 0.4
+
+
+# One password login is checked at a time, and the brake (is_locked) is looked at again right before it. Without
+# this, logins sent side by side - many connections opened, held and let go together - were all let through before
+# the first wrong one was counted, so a burst could be several times what the brake allows.
+_LOGIN_CHECK = threading.Lock()
 
 
 def fail_key(ip):
@@ -9931,6 +10079,7 @@ GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signu
 # the dashboard rebuilds from this computer's own data (Discord links, the chosen chat language)
 GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
+GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
 GAMES_MAX = 64 * 1024 ** 2
 # 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
 # garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
@@ -9973,7 +10122,7 @@ def build_export(path, include_mods, include_games=True):
     1.22: with the game data (games/) and EXPORT_DATA by default."""
     app = APP
     text = app.read_config_text()
-    text = toml_set(text, "General", "AuthKey", "") if "AuthKey" in text else text
+    text = redact_key(text)        # every spelling and quoting of the AuthKey line, not only AuthKey = "..."
     mods = list_mods()
     meta = {"format": "beammp-easyserver-export", "version": 1, "easy_version": EASY_VERSION,
             "exported_at": now(), "server_name": server_name(),
@@ -11882,11 +12031,17 @@ def modb_update_finish(batch, jobs, here):
 NTFY_TOPIC_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 
 
+def ntfy_server():
+    """The saved ntfy server. Only the owner can change it (post_ntfy): it is where every alert goes. The owner may
+    pick one in the home network (ntfy is often self-hosted), like the mail server."""
+    return (APP.settings.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+
+
 def ntfy_send(title, message, level="info", click=None):
     s, topic = APP.settings, APP.secrets.get("NTFY_TOPIC")
     if not topic:
         raise ValueError("no ntfy topic")
-    server = (s.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+    server = ntfy_server()
     prio = {"error": "5", "warning": "4", "success": "3", "info": "3"}.get(level, "3")
     tags = {"error": "rotating_light", "warning": "warning", "success": "white_check_mark", "info": "racing_car"}.get(level, "racing_car")
     hdr = {"Title": title.encode("utf-8")[:250].decode("latin-1"), "Priority": prio, "Tags": tags,
@@ -15174,7 +15329,7 @@ def plugin_errors(inst=None):
         m = re.search(r"Resources[\\/]+Server[\\/]+([A-Za-z0-9_.\-]+)", line)
         if m:
             c, _ = out.get(m.group(1), (0, ""))
-            out[m.group(1)] = (c + 1, line.strip()[:300])
+            out[m.group(1)] = (c + 1, redact_secrets(line.strip())[:300])
     return out
 
 
@@ -15365,7 +15520,7 @@ def modwarn_scan_log(inst, mods, store, force=False):
                 changed = True
             continue
         e["hits"] = (e["hits"] + [{"m": key, "t": t, "r": rid}])[-MODWARN_HITS_MAX:]
-        e["line"] = _MODWARN_DROP_RE.sub(" ", line).strip()[:MODWARN_LINE_MAX]
+        e["line"] = redact_secrets(_MODWARN_DROP_RE.sub(" ", line).strip())[:MODWARN_LINE_MAX]
         changed = True
     mem["pos"] = pos + off
     return changed
@@ -15757,8 +15912,10 @@ def explain_log(text, budget=4.0):
         ts = m.group(1) if m else ""
         g["first"] = g["first"] or ts
         g["last"] = ts or g["last"]
-        g["example"] = line[-300:]
+        g["example"] = line
         g["line_no"] = i + 1
+    for g in groups.values():
+        g["example"] = redact_secrets(g["example"])[-300:]      # a key or token in the log is never shown
     order = {"error": 0, "warning": 1, "info": 2}
     return sorted(groups.values(), key=lambda g: (order.get(g["level"], 3), -g["count"]))
 
@@ -16264,10 +16421,12 @@ def profiles_cfg(inst=None):
             "hidden": [h[:64].lower() for h in hidden if isinstance(h, str) and h][:PROFILE_HIDDEN_MAX]}
 
 
-def public_base_url():
+def public_base_url(inst=None):
     """Where the pages open from the internet ("https://host:port"), or "" while remote access is off: then
-    the pages only open at home and the plugin gives players no link."""
-    if not APP or not APP.settings.get("remote_enabled"):
+    the pages only open at home and the plugin gives players no link. Also "" while players join this server
+    through "Hide my IP" or the tunnel: that address is the home IP (or a DuckDNS name for it), which players
+    must never be handed."""
+    if not APP or not APP.settings.get("remote_enabled") or via_relay(inst or I()):
         return ""
     host = duck_host() or public_ip() or ""
     if not host:
@@ -16283,7 +16442,7 @@ def write_profiles_txt(inst=None):
     changes (the monitor checks it every pass), and not created for a server that never had the pages on."""
     inst = inst or I()
     cfg = profiles_cfg(inst)
-    url = public_base_url() if cfg["on"] else ""
+    url = public_base_url(inst) if cfg["on"] else ""
     text = ("# Managed by the BeamMP EasyServer dashboard (Games -> Public player pages).\nmode=%s\nurl=%s\n"
             % ("on" if cfg["on"] else "off", url))
     path = os.path.join(inst.STATS_DIR, "profiles.txt")
@@ -16349,7 +16508,7 @@ def public_profiles(inst):
     if c and 0 <= now() - c["t"] < PROFILE_TTL:
         return c
     # before the lock: finding the public address can mean asking the internet (up to 12 s, once an hour)
-    base = public_base_url() if profiles_cfg(inst)["on"] else ""
+    base = public_base_url(inst) if profiles_cfg(inst)["on"] else ""
     with _PROFILE_LOCK:
         c = _PROFILE_CACHE.get(inst.id)
         if c and 0 <= now() - c["t"] < PROFILE_TTL:
@@ -17383,7 +17542,7 @@ def ntfy_wake_post(text, topic_suffix=""):
     s, topic = APP.settings, APP.secrets.get("WAKE_TOPIC")
     if not topic:
         raise ValueError("no wake helper set up")
-    server = (s.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+    server = ntfy_server()
     req = urllib.request.Request("%s/%s%s" % (server, topic, topic_suffix), data=text.encode(), method="POST",
                                  headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION, "Cache": "no"})
     with urllib.request.urlopen(req, timeout=15) as r:
@@ -17392,7 +17551,7 @@ def ntfy_wake_post(text, topic_suffix=""):
 
 def ntfy_wake_replies(since="30s"):
     s, topic = APP.settings, APP.secrets.get("WAKE_TOPIC")
-    server = (s.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
+    server = ntfy_server()
     req = urllib.request.Request("%s/%s-r/json?poll=1&since=%s" % (server, topic, since),
                                  headers={"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION})
     out = []
@@ -20022,6 +20181,13 @@ class DiscordBot:
                 # take the other player's link (and with event sign-up, their pings) away from them
                 return ("❌ **%s** can't be linked: it looks like a name that is already linked. Ask the server's team."
                         % discord_escape(name))
+            if old and old.get("uid") != uid:
+                # 1.23: a code never moves a name away from the Discord account that holds it (a guessed or
+                # passed-on code would otherwise take that player's link, reward roles and pings)
+                return ("❌ **%s** is already linked to another Discord account. That account can /unlink first, "
+                        "or ask the server's team." % discord_escape(name))
+            if not linkpool_take(code):        # each code works once
+                return "❌ That code isn't known (or is older than 30 minutes). Get a new one in the game."
             for k in [k for k, v in links.items() if v.get("uid") == uid and k != name.lower()]:
                 links.pop(k)                                   # one BeamMP name per Discord account
             links[name.lower()] = {"name": name, "uid": uid, "user": clean_player_name(user), "t": now(),
@@ -20973,6 +21139,10 @@ OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
              "/api/tunnel", "/api/tunnel/test"}
+# GET /api/settings is open to every role; these values (the owner's e-mail addresses and mail server, Google
+# account, Telegram chat, DuckDNS name, relay address) go only to who may change the settings (POST /api/settings)
+PRIVATE_SETTINGS = ("smtp_user", "smtp_from", "smtp_to", "smtp_host", "smtp_lan", "gdrive_account", "gdrive_client_id",
+                    "telegram_chat", "duckdns_domain", "relay_host", "relay_lan")
 
 
 def license_seen(user):
@@ -21033,6 +21203,17 @@ def check_password(pw, stored):
         return hmac.compare_digest(dk.hex(), want)
     except (ValueError, AttributeError):
         return False
+
+
+_DUMMY_HASH = []
+
+
+def _dummy_hash():
+    """A stored-password look-alike (same slow kind) to check a login against when the name is no account, so a
+    wrong name takes as long as a wrong password. Made once, from a random password nobody knows."""
+    if not _DUMMY_HASH:
+        _DUMMY_HASH.append(hash_password(secrets.token_urlsafe(24)))
+    return _DUMMY_HASH[0]
 
 
 def _users_sig(users):
@@ -21258,11 +21439,21 @@ def user_totp_ok(u, code):
     step = now() // 30
     for c in (step - 1, step, step + 1):
         if hmac.compare_digest(totp_code(secret, c), code):
-            with LOCK:
-                k = u["name"].lower()
-                if c <= _USER_TOTP_LAST.get(k, 0):
-                    return False
-                _USER_TOTP_LAST[k] = c
+            k = u["name"].lower()
+            with _TEAM_LOCK:
+                # the last used time step is also kept in the account (users.json), so a used code doesn't
+                # work again after a restart; only the step is stored, never the code
+                users = load_users()
+                me = next((x for x in users if x["name"].lower() == k), None)
+                saved = me.get("totp_last") if me else 0
+                saved = saved if isinstance(saved, int) and not isinstance(saved, bool) else 0
+                with LOCK:
+                    if c <= max(_USER_TOTP_LAST.get(k, 0), saved):
+                        return False
+                    _USER_TOTP_LAST[k] = c
+                if me is not None:
+                    me["totp_last"] = c
+                    save_users(users)
             return True
     return False
 
@@ -21525,17 +21716,53 @@ def _dev_hash(tok):
     return hashlib.sha256(str(tok).encode()).hexdigest()
 
 
-def remember_device(user, ip, ua):
+def _device_stamp(user):
+    """What a remembered device was made under: the account's password and whether it had two-step login (1.23.0).
+    A device only works while both are still the same - so a password set again outside the dashboard (the
+    reset-login tools) or two-step login turned on or off ends it, even if nobody forgot it in Settings. Only a
+    keyed hash is stored, never the password. "" = can't be told (no accounts key, or the account is gone)."""
+    base = APP.secrets.get("USERS_KEY") if APP else ""
+    if not base:
+        return ""
+    if str(user).lower() == "owner":
+        pw, two = APP.secrets.get("MODS_PASSWORD") or "", APP.secrets.has("TOTP_SECRET")
+    else:
+        u = find_user(user)
+        if not u:
+            return ""
+        pw, two = str(u.get("pw") or ""), bool(u.get("totp"))
+    key = hmac.new(base.encode(), b"remembered-device-stamp", hashlib.sha256).digest()
+    return hmac.new(key, ("%s\0%s\0%d" % (str(user).lower(), pw, two)).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _account_has_2fa(user):
+    if str(user).lower() == "owner":
+        return APP.secrets.has("TOTP_SECRET")
+    u = find_user(user)
+    return bool(u and u.get("totp"))
+
+
+def remember_device(user, ip, ua, sess_tok=None):
+    """A new remembered device. sess_tok: the session this login made - it ends too when the device is forgotten."""
     tok = secrets.token_urlsafe(32)
     t = now()
+    if not APP.secrets.has("USERS_KEY"):
+        APP.secrets.set("USERS_KEY", secrets.token_hex(32))
+    stamp = _device_stamp(user)
+    dev_id = secrets.token_hex(6)
     with _DEV_LOCK:
         devs = load_devices()
         mine = sorted([d for d in devs if d.get("user", "owner").lower() == user.lower()], key=lambda d: d["last"])
         drop = {id(d) for d in mine[:max(0, len(mine) - DEVICES_PER_USER + 1)]}
         devs = [d for d in devs if id(d) not in drop]
-        devs.append({"id": secrets.token_hex(6), "hash": _dev_hash(tok), "user": user, "name": device_label(ua)[:60],
-                     "created": t, "last": t, "ip": str(ip)[:45]})
+        devs.append({"id": dev_id, "hash": _dev_hash(tok), "user": user, "name": device_label(ua)[:60],
+                     "created": t, "last": t, "ip": str(ip)[:45], "stamp": stamp})
         save_devices(devs)
+    if sess_tok:
+        with LOCK:
+            s = APP.sessions.get(sess_tok)
+            if s is not None:
+                s["device"] = dev_id
     return tok
 
 
@@ -21544,6 +21771,7 @@ def device_login(tok, ip):
     if not tok or not re.fullmatch(r"[\w-]{20,100}", tok):
         return None
     h = _dev_hash(tok)
+    stale = None
     with _DEV_LOCK:
         devs = load_devices()
         d = next((x for x in devs if hmac.compare_digest(x["hash"], h)), None)
@@ -21557,22 +21785,47 @@ def device_login(tok, ip):
             if not u or u.get("disabled") or (not local and not (user_remote_ok(u) and u.get("totp"))):
                 return None
             user, role = u["name"], u["role"]
-        t = now()
-        if t - d["last"] > 3600 or d.get("ip") != ip:     # don't rewrite the file on every page load
-            d["last"], d["ip"] = t, str(ip)[:45]
-            save_devices(devs)
-        return {"user": user, "role": role, "device": d["id"]}
+        # the password or two-step login changed since this device was remembered: it is done (and dropped)
+        want, have = _device_stamp(user), str(d.get("stamp") or "")
+        dirty = False
+        if not have and want and not _account_has_2fa(user):
+            d["stamp"] = have = want          # remembered before 1.23.0 by an account without two-step login
+            dirty = True
+        if not want or not have or not hmac.compare_digest(want, have):
+            save_devices([x for x in devs if x is not d])
+            stale = d["id"]
+        else:
+            t = now()
+            if dirty or t - d["last"] > 3600 or d.get("ip") != ip:     # don't rewrite the file on every page load
+                d["last"], d["ip"] = t, str(ip)[:45]
+                save_devices(devs)
+    if stale:
+        _end_device_sessions({stale})
+        return None
+    return {"user": user, "role": role, "device": d["id"]}
 
 
-def forget_devices(user=None, dev_id=None):
-    """Forget one device (dev_id), every device of one account (user) or all of them (neither)."""
+def _end_device_sessions(ids, keep=None):
+    """Log out the sessions that remembered devices (ids) started, except the session keep."""
+    if not ids or not APP:
+        return
+    with LOCK:
+        APP.sessions = {k: v for k, v in APP.sessions.items() if k == keep or v.get("device") not in ids}
+
+
+def forget_devices(user=None, dev_id=None, keep=None):
+    """Forget one device (dev_id), every device of one account (user) or all of them (neither). The sessions
+    those devices started end too (a stolen cookie that already got a session stops at once), except keep:
+    the session of the person doing it."""
     with _DEV_LOCK:
         devs = load_devices()
-        keep = [d for d in devs if not ((dev_id is None or d["id"] == dev_id) and
-                                        (user is None or d.get("user", "owner").lower() == user.lower()))]
-        if len(keep) != len(devs):
-            save_devices(keep)
-        return len(devs) - len(keep)
+        keep_devs = [d for d in devs if not ((dev_id is None or d["id"] == dev_id) and
+                                             (user is None or d.get("user", "owner").lower() == user.lower()))]
+        if len(keep_devs) != len(devs):
+            save_devices(keep_devs)
+        gone = {d["id"] for d in devs} - {d["id"] for d in keep_devs}
+    _end_device_sessions(gone, keep)
+    return len(gone)
 
 
 # ----------------------------------------------------------------------------- activity log
@@ -21649,6 +21902,56 @@ def activity(who, action, via="dashboard", ip="", server=None, ok=True):
             pass
 
 
+# "who" of a failed login with a name that is no account: what was typed there is never written down (it may be a
+# password typed into the wrong box)
+UNKNOWN_LOGIN_NAME = "(unknown name)"
+
+
+def scrub_failed_login_names():
+    """Once (1.23.0): older versions wrote whatever was typed into the Name box of a failed login into the activity
+    log. Those rows whose name is no account get UNKNOWN_LOGIN_NAME instead. Each file is written to a new file
+    first and only then put in place: if anything goes wrong, the old file stays as it was (and it is tried again
+    at the next start). Returns True when done."""
+    try:
+        d = read_json(USERS_FILE, {})
+        names = {"owner"} | {str(x.get("name", "")).lower() for x in (d.get("users") if isinstance(d, dict) else None) or []
+                             if isinstance(x, dict)}
+    except Exception:                           # noqa: BLE001
+        return False
+    ok = True
+    with _ACT_LOCK:
+        for path in (ACTIVITY_FILE + ".1", ACTIVITY_FILE):
+            if not os.path.exists(path):
+                continue
+            tmp = path + ".scrub"
+            try:
+                changed = False
+                with open(path, encoding="utf-8", newline="") as f, open(tmp, "w", encoding="utf-8", newline="") as out:
+                    for line in f:
+                        try:
+                            r = json.loads(line)
+                        except ValueError:
+                            r = None
+                        if isinstance(r, dict) and r.get("action") == "Failed login" \
+                                and str(r.get("who", "")).lower() not in names and r.get("who") != UNKNOWN_LOGIN_NAME:
+                            r["who"] = UNKNOWN_LOGIN_NAME
+                            line = json.dumps(r, ensure_ascii=False) + "\n"
+                            changed = True
+                        out.write(line)
+                if changed:
+                    os.replace(tmp, path)
+                else:
+                    os.remove(tmp)
+            except Exception as e:              # noqa: BLE001
+                ok = False
+                sys.stderr.write("activity log clean-up: %s\n" % short_err(e))
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+    return ok
+
+
 def read_activity(limit=300, who="", via=""):
     rows = []
     for name in (ACTIVITY_FILE + ".1", ACTIVITY_FILE):
@@ -21698,7 +22001,9 @@ class App:
         self.fails = {}
         self.locked = {}
         self.global_fails = []
-        self.totp_last = 0
+        self.lan_fails = []
+        self.loopback_fails = []       # wrong logins from this computer itself, all 127.x addresses together
+        self.totp_last = 0             # (read from state.json below)
         self.flood_applied = None      # (on, ports) last sent to the root helper
         self.flood_dropped = None
         self.flood_next = 0
@@ -21725,6 +22030,8 @@ class App:
                               "The damaged file was kept as %s." % kept, "warning")
         self.updates = self.state.get("updates", {})
         modb_hour_load(self.state.get("modb_hour"))     # the hourly cap survives a restart
+        tl = self.state.get("totp_last")                # the last two-step code's time step (see totp_used)
+        self.totp_last = tl if isinstance(tl, int) and not isinstance(tl, bool) and 0 <= tl < 10 ** 12 else 0
         self.easy_next = 0             # EasyServer updating itself: the next look (once a minute)
         self.easy_rel_next = 0
         self.easy_empty_since = None   # nobody has been online on any server since
@@ -21737,6 +22044,14 @@ class App:
             migrate_cleanup()          # what an import left behind (no timer: also on every /api/migrate call)
         except Exception as e:         # noqa: BLE001
             sys.stderr.write("import cleanup: %s\n" % short_err(e))
+
+    def scrub_activity_once(self):
+        """Typed login names in older activity logs (scrub_failed_login_names), once per install."""
+        if self.state.get("activity_names_scrubbed"):
+            return
+        if scrub_failed_login_names():
+            self.state["activity_names_scrubbed"] = 1
+            self.save_state()
 
     def login_reset(self):
         """Docker: the supervisor set the owner password again from the panel (EASY_RESET_LOGIN=1) and removed
@@ -21752,8 +22067,10 @@ class App:
         """The brake for a remembered-device login. Docker: only this address's own lock, not the global
         'internet logins paused' one - every visitor counts as internet there, so strangers guessing passwords
         would otherwise keep the owner out. A device token can't be guessed, so this doesn't help a guesser."""
-        if not CONTAINER:
+        if not CONTAINER and not at_server(ip):
             return self.is_locked(ip)
+        # (also at the server computer itself: a program there guessing passwords pauses password logins from this
+        # computer, but must not keep the owner's own remembered browser out)
         with LOCK:
             return self.locked.get(fail_key(ip), 0) > now()
 
@@ -22652,7 +22969,7 @@ class App:
                                   "To stop this happening: in your router, set a DHCP reservation (also called a static "
                                   "lease) for this computer. Search for \"<your router model> DHCP reservation\". "
                                   "If you forward the game port, point the forward at %s too."
-                                  % (old_l, new, dashboard_url(), new), "warning")
+                                  % (old_l, new, dashboard_url(notify=True), new), "warning")
             if old_l not in ips:
                 self.state["addr_lan"], changed = lan_ip(), True
         pip = public_ip()
@@ -23511,6 +23828,14 @@ class App:
         except Exception as e:
             log_throttled("discord.txt %s: %s" % (inst.id, short_err(e)))
         try:
+            if "lp_handed" not in S:          # the first pass: the codes handed out while the dashboard was off
+                S["lp_handed"] = {e["code"]: e["t"] for e in read_events(now() - LINKPOOL_AGE)
+                                  if e.get("ev") == "linkcode" and isinstance(e.get("code"), str)}
+            handed, S["lp_handed"] = S["lp_handed"], {}
+            linkpool_tick(inst, handed)
+        except Exception as e:
+            log_throttled("link codes %s: %s" % (inst.id, short_err(e)))
+        try:
             self._rotation_tick(inst, S)
         except Exception as e:
             log_throttled("map rotation %s: %s" % (inst.id, short_err(e)))
@@ -23621,6 +23946,8 @@ class App:
                             modmsgs.append("%s kicked %s%s" % (by, n, (" - " + reason) if reason else ""))
                         elif isinstance(e.get("minutes"), int):
                             modmsgs.append("%s muted %s for %d min" % (by, n, e["minutes"]))
+                    elif e.get("ev") == "linkcode" and isinstance(e.get("code"), str):
+                        S.setdefault("lp_handed", {})[e["code"]] = e["t"]    # linkpool_tick takes it out of the pool
                     elif e.get("ev") == "botkick":
                         bots += 1
                     elif e.get("ev") == "refused" and e.get("why") in ("banned", "guest", "name", "per_ip"):
@@ -24079,7 +24406,17 @@ class App:
             if self.locked.get(key, 0) > t:
                 return True
             if at_server(ip):
-                return False            # someone sitting at the server itself
+                # someone sitting at the server itself is not slowed down - but every 127.x address is this same
+                # computer, so a program here can't get around the brake by changing its address: all of them
+                # together get LOOPBACK_FAIL_CAP wrong logins in 10 minutes, then a pause that ends by itself
+                self.loopback_fails = [x for x in self.loopback_fails if x > t - 600]
+                if len(self.loopback_fails) >= LOOPBACK_FAIL_CAP:
+                    self.alerts.raise_("login-local", "Password guessing on this computer",
+                                       "More than %d wrong logins from this computer itself in 10 minutes - logins "
+                                       "from this computer are paused for a while. A program or another user account "
+                                       "on this computer may be guessing your password." % LOOPBACK_FAIL_CAP)
+                    return True
+                return False
             if not ip_is_lan(ip):
                 self.global_fails = [x for x in self.global_fails if x > t - 600]
                 if len(self.global_fails) >= 30:
@@ -24109,7 +24446,9 @@ class App:
             self.fails[key] = f
             if not ip_is_lan(ip):
                 self.global_fails.append(t)
-            elif not at_server(ip):
+            elif at_server(ip):
+                self.loopback_fails = [x for x in self.loopback_fails if x > t - 600] + [t]
+            else:
                 self.lan_fails = getattr(self, "lan_fails", []) + [t]
             if len(f) >= 5:
                 self.locked[key] = t + 900
@@ -24136,9 +24475,19 @@ class App:
                 with LOCK:
                     if c <= self.totp_last:
                         return False   # code already used
-                    self.totp_last = c
-                return True
+                return self.totp_used(c)
         return False
+
+    def totp_used(self, c):
+        """The owner's two-step code for time step c was used: no code of that step or an older one works again.
+        The step is kept in state.json (not the code, not the secret), so a restart doesn't make it work again."""
+        with LOCK:
+            if c <= self.totp_last:
+                return False
+            self.totp_last = c
+            self.state["totp_last"] = c
+        self.save_state()
+        return True
 
     def new_session(self, ip, user="owner", role="owner"):
         tok = secrets.token_urlsafe(32)
@@ -24728,51 +25077,100 @@ class Handler(BaseHTTPRequestHandler):
         """Set-Cookie for a fresh login: the session, plus a remembered-device cookie when asked for."""
         if not remember:
             return [self.cookie_header(tok)]
-        dev = remember_device(user, self.ip, self.headers.get("User-Agent"))
+        dev = remember_device(user, self.ip, self.headers.get("User-Agent"), sess_tok=tok)
         return [self.cookie_header(tok), self.cookie_header(dev, name=DEVICE_COOKIE, max_age=DEVICE_DAYS * 86400)]
+
+    def renew_devices(self, user):
+        """Two-step login was turned on or off for this account: its remembered devices end (they were made under
+        the old rule), and so do the sessions they started - except this one. If this browser was one of them,
+        it is remembered again. Returns the extra headers for the answer, or None."""
+        mine = self.cookie("es_session")
+        cur = self.cookie(DEVICE_COOKIE)
+        had = False
+        if cur:
+            h = _dev_hash(cur)
+            with _DEV_LOCK:
+                had = any(hmac.compare_digest(d["hash"], h) and d.get("user", "owner").lower() == user.lower()
+                          for d in load_devices())
+        forget_devices(user, keep=mine)
+        if not had:
+            return None
+        dev = remember_device(user, self.ip, self.headers.get("User-Agent"), sess_tok=mine)
+        return {"Set-Cookie": self.cookie_header(dev, name=DEVICE_COOKIE, max_age=DEVICE_DAYS * 86400)}
+
+    def login_pace(self, t0):
+        """Wait until LOGIN_PACE seconds after t0 (when the login began): a right and a wrong password, a known
+        and an unknown name all answer after the same time, so timing a login tells nothing (1.23.0)."""
+        left = t0 + LOGIN_PACE - time.monotonic()
+        if left > 0:
+            time.sleep(left)
 
     def api_login(self, q):
         app = APP
+        t0 = time.monotonic()
         if app.is_locked(self.ip):
             return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
+        # Only the dashboard's own page may log in. Another website open in the same browser could otherwise send
+        # password guesses here (it can't read the answer, but it could time it, and a right guess would log the
+        # browser in). Its request carries a foreign Origin, and a JSON body needs a check first that is refused.
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlparse(origin).netloc != self.headers.get("Host", ""):
+            return self.fail(403, "Security check failed - reload the page")
+        # (the type itself must be JSON: "text/plain; x=application/json" is still a type a page may send unchecked)
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            return self.fail(415, "Security check failed - reload the page")
         b = self.body_json(4096)
         pw = str(b.get("password", ""))
         uname = str(b.get("user") or "").strip()
         if uname and uname.lower() != "owner":
-            return self.login_user(uname, pw)
-        good = app.secrets.get("MODS_PASSWORD")
-        ok_pw = bool(good) and hmac.compare_digest(pw.encode(), good.encode())
-        has_totp = app.secrets.has("TOTP_SECRET")
-        # the code is only checked (and used up) when the password is right, but
-        # the answer is the same either way - so it never tells a guesser that
-        # the password part was correct
-        ok_code = (not has_totp) or (ok_pw and app.verify_totp(str(b.get("code", ""))))
+            return self.login_user(uname, pw, t0)
+        with _LOGIN_CHECK:
+            if app.is_locked(self.ip):        # (again: see _LOGIN_CHECK)
+                return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
+            good = app.secrets.get("MODS_PASSWORD")
+            ok_pw = bool(good) and hmac.compare_digest(pw.encode(), good.encode())
+            has_totp = app.secrets.has("TOTP_SECRET")
+            # the code is only checked (and used up) when the password is right, but
+            # the answer is the same either way - so it never tells a guesser that
+            # the password part was correct
+            ok_code = (not has_totp) or (ok_pw and app.verify_totp(str(b.get("code", ""))))
+            if not (ok_pw and ok_code):
+                app.login_failed(self.ip)
         if not (ok_pw and ok_code):
-            time.sleep(0.7)
-            app.login_failed(self.ip)
             activity("owner", "Failed login", "dashboard", self.ip, "main", ok=False)
+            self.login_pace(t0)
             return self.fail(401, "Wrong password or two-step code" if has_totp else "Wrong password",
                              need_code=has_totp)
         tok = app.new_session(self.ip)
         activity("owner", "Logged in", "dashboard", self.ip, "main")
-        self.send(200, {"ok": True}, extra={"Set-Cookie": self.login_cookies(tok, "owner", b.get("remember") is True)})
+        cookies = self.login_cookies(tok, "owner", b.get("remember") is True)
+        self.login_pace(t0)
+        self.send(200, {"ok": True}, extra={"Set-Cookie": cookies})
 
-    def login_user(self, uname, pw):
+    def login_user(self, uname, pw, t0=None):
         """Extra accounts. From the home network with their password (and their two-step code if they set
         one up). From the internet only when the owner allowed it for this account AND it has two-step login."""
         app = APP
+        t0 = time.monotonic() if t0 is None else t0
         local = not ip_is_remote(self.ip)
         u = find_user(uname)
-        ok_pw = bool(u) and not u.get("disabled") and check_password(pw, u.get("pw", ""))
-        # the code is only checked when the password is right; the answer is the same either way
-        ok = ok_pw and (not u.get("totp") or user_totp_ok(u, (self._json or {}).get("code")))
+        with _LOGIN_CHECK:
+            if app.is_locked(self.ip):        # (again: see _LOGIN_CHECK)
+                return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
+            # the password is checked the same slow way for a name that doesn't exist (or a turned-off account)
+            ok_pw = check_password(pw, u.get("pw", "") if u else _dummy_hash()) and bool(u) and not u.get("disabled")
+            # the code is only checked when the password is right; the answer is the same either way
+            ok = ok_pw and (not u.get("totp") or user_totp_ok(u, (self._json or {}).get("code")))
+            if not ok:
+                app.login_failed(self.ip)
         if not ok:
-            time.sleep(0.7)
-            app.login_failed(self.ip)
-            activity(uname[:24], "Failed login", "dashboard", self.ip, "main", ok=False)
+            # only a real account's name goes into the log: what was typed into the Name box may be a password
+            activity(u["name"] if u else UNKNOWN_LOGIN_NAME, "Failed login", "dashboard", self.ip, "main", ok=False)
+            self.login_pace(t0)
             return self.fail(401, "Wrong name, password or two-step code", need_code=True)
         if not local and not (user_remote_ok(u) and u.get("totp")):
             activity(u["name"], "Login refused (from the internet)", "dashboard", self.ip, "main", ok=False)
+            self.login_pace(t0)
             if CONTAINER:
                 return self.fail(403, CONTAINER_NO_2FA)
             return self.fail(403, "This account can only log in from the home network. The owner can allow internet "
@@ -24785,7 +25183,9 @@ class Handler(BaseHTTPRequestHandler):
         tok = app.new_session(self.ip, u["name"], u["role"])
         activity(u["name"], "Logged in" + ("" if local else " (from the internet)"), "dashboard", self.ip, "main")
         b = self._json or {}
-        self.send(200, {"ok": True}, extra={"Set-Cookie": self.login_cookies(tok, u["name"], b.get("remember") is True)})
+        cookies = self.login_cookies(tok, u["name"], b.get("remember") is True)
+        self.login_pace(t0)
+        self.send(200, {"ok": True}, extra={"Set-Cookie": cookies})
 
     def post_logout(self, q):
         with LOCK:
@@ -24797,6 +25197,7 @@ class Handler(BaseHTTPRequestHandler):
                 keep = [d for d in devs if not hmac.compare_digest(d["hash"], _dev_hash(dev))]
                 if len(keep) != len(devs):
                     save_devices(keep)
+            _end_device_sessions({d["id"] for d in devs} - {d["id"] for d in keep})
         self.send(200, {"ok": True}, extra={"Set-Cookie": [self.cookie_header("", clear=True),
                                                            self.cookie_header("", clear=True, name=DEVICE_COOKIE)]})
 
@@ -24815,10 +25216,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body_json()
         me = self.sess.get("user", "owner")
         owner = self.sess.get("role") == "owner"
+        mine = self.cookie("es_session")        # the person clicking stays logged in for now
         if b.get("action") == "forget":
-            n = forget_devices(None if owner else me, str(b.get("id") or "")[:20])
+            n = forget_devices(None if owner else me, str(b.get("id") or "")[:20], keep=mine)
         elif b.get("action") == "forget_all":
-            n = forget_devices(None if owner else me)
+            n = forget_devices(None if owner else me, keep=mine)
         else:
             raise ValueError("unknown action")
         self.send(200, {"ok": True, "forgotten": n})
@@ -25352,6 +25754,8 @@ class Handler(BaseHTTPRequestHandler):
     def get_config(self, q):
         app = APP
         text = app.read_config_text()
+        if self.sess.get("role", "owner") != "owner":
+            text = redact_key(text)          # a key pasted into the file by hand is the owner's only (like /api/authkey)
         data, issues = validate_config(text, app.settings.get("port"), I().has_authkey())
         fields = []
         for sec, key, typ, label, help_, opt in CONFIG_SCHEMA:
@@ -25373,10 +25777,12 @@ class Handler(BaseHTTPRequestHandler):
     def post_config_save(self, q):
         app = APP
         b = self.body_json()
+        owner = self.sess.get("role", "owner") == "owner"
+        cur = app.read_config_text()
         if "raw" in b:
             text = str(b["raw"])
         else:
-            text = app.read_config_text()
+            text = cur if owner else redact_key(cur)
             schema = {(s, k): (t, o) for s, k, t, _l, _h, o in CONFIG_SCHEMA}
             for item in b.get("fields", []):
                 sk = (item.get("section"), item.get("key"))
@@ -25403,14 +25809,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Config is too large")
         if CONTAINER and (toml_parse(text)[0].get("General") or {}).get("Port") != container_game_port():
             return self.fail(400, "The port is set by your hosting panel.")
+        if not owner and any(_authkey_value(m) for m in _AUTHKEY_LINE.finditer(text)):
+            # like /api/authkey: only the owner sets the key (a key here would replace the owner's stored one)
+            return self.fail(403, "Only the owner can change the AuthKey.")
         _, issues = validate_config(text, app.settings.get("port"), I().has_authkey())
         errors = [i for i in issues if i["level"] == "error"]
         if errors:
             return self.send(400, {"ok": False, "error": "Fix the errors first", "issues": issues})
-        old_port = (toml_parse(app.read_config_text())[0].get("General") or {}).get("Port")
-        text = app.move_plaintext_authkey(text)
+        old_port = (toml_parse(cur)[0].get("General") or {}).get("Port")
+        if owner:
+            try:
+                text = app.move_plaintext_authkey(text)
+            except ValueError as e:
+                return self.fail(400, str(e))
+        else:
+            text = keep_authkey_line(text, cur)     # the key someone pasted into the file stays as it was
         app.write_config_text(text)
-        data, issues = validate_config(text, app.settings.get("port"), I().has_authkey())
+        data, issues = validate_config(text if owner else redact_key(text), app.settings.get("port"), I().has_authkey())
         new_port = (toml_parse(text)[0].get("General") or {}).get("Port")
         network = ""
         if isinstance(new_port, int) and new_port != old_port and not CONTAINER:
@@ -26828,13 +27243,14 @@ class Handler(BaseHTTPRequestHandler):
         cfg = profiles_cfg(inst)
         rows = read_profiles(inst)
         hidden = set(cfg["hidden"])
-        base = public_base_url()
+        base = public_base_url(inst)
         shown = set(public_profiles(inst)["by_slug"]) if cfg["on"] else set()
         players = sorted(({"name": r["name"], "slug": r["slug"], "t": r["t"], "hidden": k in hidden, "visible": r["slug"] in shown}
                           for k, r in rows.items() if r["on"]), key=lambda x: (-x["t"], x["name"].lower()))
         lan = "%s://%s:%s" % ("https" if APP.settings.get("https") else "http", lan_ip(), APP.settings.get("port"))
         self.send(200, {"on": cfg["on"], "board": cfg["board"], "time": cfg["time"], "hidden": cfg["hidden"],
                         "remote": bool(base), "base": base or lan, "players": players[:PROFILE_CARDS], "total": len(players),
+                        "ip_hidden": bool(APP.settings.get("remote_enabled")) and via_relay(inst),
                         "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
 
     def post_profiles(self, q):
@@ -27021,7 +27437,14 @@ class Handler(BaseHTTPRequestHandler):
         if q.get("deep") == "1":
             nat_probe()
         data, _, _ = toml_parse(APP.read_config_text())
-        self.send(200, network_check(data, APP.server.status(), q.get("deep") == "1"))
+        d = network_check(data, APP.server.status(), q.get("deep") == "1")
+        if not self._may_do("POST", "/api/settings"):
+            # the home public IP (and the router's own address) only for who sets up the network (like /api/settings)
+            d["ip_hidden"] = bool(d.get("public_ip"))
+            d["public_ip"] = None
+            for ip in (public_ip(), nat_now()[1]):
+                d = self._scrub_home_ip(d, ip)
+        self.send(200, d)
 
     # ---------- "Join without port forwarding" (tunnel through playit.gg). Owner-only writes (OWNER_WRITE), admins
     # read (ADMIN_GET), refused in Docker (CONTAINER_OFF). The key is never sent back, logged or kept in settings.
@@ -27164,6 +27587,8 @@ class Handler(BaseHTTPRequestHandler):
         st = app.upnp_state
         if q.get("check") == "1" or st is None:
             st = app.upnp_apply(fresh=True) if app.settings.get("upnp_on") and not relay_on() else self._upnp_probe()
+        if isinstance(st, dict) and st.get("external_ip") and not self._may_do("POST", "/api/settings"):
+            st = dict(st, external_ip=None)      # the router's internet address is the home IP (like /api/network)
         self.send(200, {"on": bool(app.settings.get("upnp_on")), "relay": upnp_all_relayed(), "tunnel": upnp_all_relayed() and not relay_on(), "state": st,
                         "nat": nat_now()[0],                 # never the router's address itself (spec 6)
                         "mode": app.settings.get("upnp_mode") or "always", "open_until": int(app.settings.get("upnp_open_until") or 0),
@@ -27873,11 +28298,8 @@ class Handler(BaseHTTPRequestHandler):
         v = {x["id"]: x for x in config_versions(I())}.get(str(self.body_json().get("v", "")))
         if not v:
             return self.fail(400, "That version doesn't exist any more")
-        cur = APP.read_config_text()
-        key = re.search(r'(?m)^\s*AuthKey\s*=\s*"([^"]*)"', cur)
-        text = v["text"]
-        if key and key.group(1):
-            text = toml_set(text, "General", "AuthKey", key.group(1))
+        # saved versions hold no key: the one in the file now stays, whatever its quoting
+        text = keep_authkey_line(redact_key(v["text"]), APP.read_config_text())
         try:
             toml_parse(text)
         except Exception:
@@ -29107,6 +29529,7 @@ class Handler(BaseHTTPRequestHandler):
         server = (s.get("ntfy_server") or "https://ntfy.sh").rstrip("/")
         host = re.sub(r"^https?://", "", server)
         self.send(200, {"enabled": bool(s.get("ntfy_enabled")), "server": server, "has_topic": bool(topic),
+                        "home_links": bool(s.get("remote_enabled")) and home_ip_hidden(),     # see dashboard_url(notify)
                         "subscribe": ("%s/%s" % (server, topic)) if topic else None,
                         "app_link": ("ntfy://%s/%s" % (host, topic)) if topic else None,
                         "qr": qr_svg_path("%s/%s" % (server, topic)) if topic else None})
@@ -29115,13 +29538,19 @@ class Handler(BaseHTTPRequestHandler):
         app = APP
         b = self.body_json()
         upd = {}
-        if b.get("new_topic") or (b.get("enabled") and not app.secrets.has("NTFY_TOPIC")):
-            app.secrets.set("NTFY_TOPIC", "beammp-" + secrets.token_urlsafe(18).replace("-", "x").replace("_", "y"))
         if "server" in b:
             srv = str(b["server"] or "").strip().rstrip("/") or "https://ntfy.sh"
             if not re.fullmatch(r"https://[A-Za-z0-9.\-]{1,253}(:\d{1,5})?", srv):
                 return self.fail(400, "The ntfy server must be an https:// address, like https://ntfy.sh")
+            if srv != (app.settings.get("ntfy_server") or "https://ntfy.sh").rstrip("/"):
+                # where every alert goes (security alerts included): the owner's choice only. Anyone else could
+                # send the alerts to a host of their own, or use the test and its error text to look around the
+                # home network. (The owner may use a server at home: ntfy is often self-hosted.)
+                if self.sess.get("role", "owner") != "owner":
+                    return self.fail(403, "Only the owner can change the ntfy server.")
             upd["ntfy_server"] = srv
+        if b.get("new_topic") or (b.get("enabled") and not app.secrets.has("NTFY_TOPIC")):
+            app.secrets.set("NTFY_TOPIC", "beammp-" + secrets.token_urlsafe(18).replace("-", "x").replace("_", "y"))
         if "enabled" in b:
             upd["ntfy_enabled"] = bool(b["enabled"])
         if upd:
@@ -29129,7 +29558,7 @@ class Handler(BaseHTTPRequestHandler):
         if b.get("test"):
             try:
                 ntfy_send("Test notification", "Your BeamMP dashboard can send notifications to this phone.", "success",
-                          dashboard_url())
+                          dashboard_url(notify=True))
             except Exception as e:
                 return self.fail(400, "Couldn't send it: %s" % short_err(e))
         self.send(200, {"ok": True})
@@ -29664,7 +30093,7 @@ class Handler(BaseHTTPRequestHandler):
             if x["name"].lower() == u["name"].lower():
                 x["pw"] = hash_password(pw)
         save_users(users)
-        forget_devices(u["name"])
+        forget_devices(u["name"], keep=self.cookie("es_session"))
         self.send(200, {"ok": True})
 
     def post_me_2fa_begin(self, q):
@@ -29686,7 +30115,7 @@ class Handler(BaseHTTPRequestHandler):
                 x["totp"] = _seal(secret)
         save_users(users)
         self.sess_real.pop("pending_totp", None)
-        self.send(200, {"ok": True})
+        self.send(200, {"ok": True}, extra=self.renew_devices(u["name"]))
 
     def post_me_2fa_disable(self, q):
         u = self._me()
@@ -29703,7 +30132,7 @@ class Handler(BaseHTTPRequestHandler):
             if x["name"].lower() == u["name"].lower():
                 x.pop("totp", None)
         save_users(users)
-        self.send(200, {"ok": True})
+        self.send(200, {"ok": True}, extra=self.renew_devices(u["name"]))
 
     def get_activity(self, q):
         try:
@@ -29723,11 +30152,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def _may_get(self, path):
         """May this account read path (role and per-server access)? From self.sess, like _packs_can_add."""
-        s = self.sess or {}
+        return self._may_do("GET", path)
+
+    def _may_do(self, method, path):
+        """May this account use method+path (role, custom role ticks and per-server access)?"""
+        s = getattr(self, "sess", None) or {}
         u = s.get("user", "owner")
         if u == "owner" or s.get("role") == "owner":
-            return ROLES.get(s.get("role", "owner"), 0) >= ROLES[required_role("GET", path)]
-        return team_allows(find_user(u) or {}, I().id, "GET", path)[0]
+            return ROLES.get(s.get("role", "owner"), 0) >= ROLES[required_role(method, path)]
+        return team_allows(find_user(u) or {}, I().id, method, path)[0]
+
+    def _scrub_home_ip(self, d, pip):
+        """d with the home public IP replaced in every text, for accounts that may not change the network settings
+        (_may_do POST /api/settings). Lists and dicts are walked; only strings change."""
+        if not pip:
+            return d
+        if isinstance(d, str):
+            return re.sub(r"(?<![\w.:])%s(?!\w|\.\d)" % re.escape(pip), "(hidden)", d)
+        if isinstance(d, list):
+            return [self._scrub_home_ip(x, pip) for x in d]
+        if isinstance(d, dict):
+            return {k: self._scrub_home_ip(v, pip) for k, v in d.items()}
+        return d
 
     def get_health_report(self, q):
         body = diagnostic_report().encode("utf-8")
@@ -30303,6 +30749,10 @@ class Handler(BaseHTTPRequestHandler):
         for k in [k for k in s if k.startswith("tunnel_")]:
             del s[k]
         s["tunnel_active"] = tunnel_active()
+        if not self._may_do("POST", "/api/settings"):
+            # the owner's addresses and accounts: only for who may change these settings (the Settings page)
+            for k in PRIVATE_SETTINGS:
+                s.pop(k, None)
         s.update({
             "has_discord": app.secrets.has("DISCORD_WEBHOOK"), "has_smtp_password": app.secrets.has("SMTP_PASSWORD"),
             "has_vt": app.secrets.has("VT_API_KEY"), "totp": app.secrets.has("TOTP_SECRET"),
@@ -30378,7 +30828,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             mine = self.cookie("es_session")
             app.sessions = {k: v for k, v in app.sessions.items() if k == mine}
-        forget_devices()                # a new password logs out every remembered device
+        forget_devices(keep=mine)       # a new password logs out every remembered device
         self.send(200, {"ok": True}, extra={"Set-Cookie": self.cookie_header("", clear=True, name=DEVICE_COOKIE)})
 
     # ---------- two-step login
@@ -30402,24 +30852,21 @@ class Handler(BaseHTTPRequestHandler):
         step = now() // 30
         if not any(hmac.compare_digest(totp_code(secret, c), code) for c in (step - 1, step, step + 1)):
             return self.fail(400, "That code is wrong - check the time on your phone and try again")
-        first = bool(CONTAINER) and not APP.secrets.has("TOTP_SECRET")
+        first = not APP.secrets.has("TOTP_SECRET")
         APP.secrets.set("TOTP_SECRET", secret)
-        with LOCK:
-            APP.totp_last = step + 1
+        APP.totp_used(step + 1)
         self.sess.pop("pending_totp", None)
         extra = None
         if first:
-            # Docker: until now a password alone was enough to log in (first start, or after EASY_RESET_LOGIN=1).
-            # Owner sessions and remembered devices made in that time would keep full access without ever
-            # giving a code: only this session stays. (Extra accounts logged in with their own two-step code.)
+            # Until now a password alone was enough to log in (on every platform; in Docker: the first start, or
+            # after EASY_RESET_LOGIN=1). Owner sessions and remembered devices made in that time would keep full
+            # access without ever giving a code - from the internet too, once that is turned on: only this session
+            # stays. (Extra accounts logged in with their own two-step code.) This browser, if it was remembered,
+            # gets a new device.
             mine = self.cookie("es_session")
             with LOCK:
                 APP.sessions = {k: v for k, v in APP.sessions.items() if k == mine or v.get("user", "owner") != "owner"}
-            had = device_login(self.cookie(DEVICE_COOKIE), self.ip) if self.cookie(DEVICE_COOKIE) else None
-            forget_devices("owner")
-            if had and had["user"] == "owner":   # this browser ticked "Remember this device": it gets a new one
-                dev = remember_device("owner", self.ip, self.headers.get("User-Agent"))
-                extra = {"Set-Cookie": self.cookie_header(dev, name=DEVICE_COOKIE, max_age=DEVICE_DAYS * 86400)}
+            extra = self.renew_devices("owner")
         self.send(200, {"ok": True}, extra=extra)
 
     def post_2fa_disable(self, q):
@@ -30437,7 +30884,8 @@ class Handler(BaseHTTPRequestHandler):
             app.login_failed(self.ip)
             return self.fail(400, "Wrong password")
         app.secrets.set("TOTP_SECRET", "")
-        self.send(200, {"ok": True})
+        # remembered owner devices were made under two-step login: they end (this browser is remembered again)
+        self.send(200, {"ok": True}, extra=self.renew_devices("owner"))
 
     # ---------- remote access + HTTPS
     def post_remote(self, q):
@@ -31750,7 +32198,10 @@ def migrate_cleanup():
                 if not link and base == MIGRATE_DIR:
                     if n == "inbox" and stat.S_ISDIR(st.st_mode):
                         continue
-                    if reg and MIGRATE_UPLOAD_RE.fullmatch(n) and n == live and (working or age < MIGRATE_UPLOAD_AGE):
+                    # only while a job still needs it: working, or a preview waiting for "Import" (a finished or
+                    # failed job's zip, or one from before a restart, has no use and holds a plain AuthKey)
+                    if reg and MIGRATE_UPLOAD_RE.fullmatch(n) and n == live and (
+                            working or (job.get("state") == "preview" and age < MIGRATE_UPLOAD_AGE)):
                         continue
                     if reg and n in MIGRATE_UPLOADS:
                         continue
@@ -32318,8 +32769,13 @@ def migrate_apply(job, opts):
                 src.close()
             except Exception:   # noqa: BLE001
                 pass
-        if final.get("state") == "cancelled":
+        # the zip holds the other server's AuthKey in plain text: it goes as soon as the job ends (a successful one
+        # already dropped it in step 12). Failed: both the upload and an inbox zip ("sudo beammp import" again)
+        state = (final or {}).get("state")
+        if state == "cancelled":
             _migrate_drop_staging(job, inbox=job.get("_cancel_inbox"))
+        elif state != "done":
+            _migrate_drop_staging(job, inbox=True)
         for t in list(job.get("_tmp") or []):
             try:
                 _migrate_rm(t, os.lstat(t))
@@ -32573,6 +33029,10 @@ def main():
     global APP
     load_servers()
     APP = App()
+    try:
+        APP.scrub_activity_once()               # typed login names in older activity logs (1.23.0), once
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write("activity log clean-up: %s\n" % short_err(e))
     if not IS_WIN:
         os.umask(0o002)
     container_settings()

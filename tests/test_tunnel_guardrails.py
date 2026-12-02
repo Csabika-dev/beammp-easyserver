@@ -44,7 +44,7 @@ class TunnelSwitch:
 
 
 def clear_lockouts():
-    D.APP.fails, D.APP.locked, D.APP.global_fails, D.APP.lan_fails = {}, {}, [], []
+    D.APP.fails, D.APP.locked, D.APP.global_fails, D.APP.lan_fails, D.APP.loopback_fails = {}, {}, [], [], []
 
 
 class LoopbackTrust(unittest.TestCase):

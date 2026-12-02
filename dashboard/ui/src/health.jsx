@@ -318,7 +318,8 @@ function NetworkCheck({ tick }) {
     <div className="grid g3" style={{ marginBottom: 16 }}>
       {d.lan_ip && <Stat label="Home network address" v={<Ip>{d.lan_ip + ":" + d.port}</Ip>} note="For friends on your Wi-Fi" />}
       {d.relay ? <Stat label="Internet address (relay)" v={<Ip>{d.relay}</Ip>} note="Your home address is hidden" />
-        : <Stat label="Internet address" v={d.public_ip ? <Ip>{d.public_ip + ":" + d.port}</Ip> : "unknown"} note="For friends anywhere else" />}
+        : <Stat label="Internet address" v={d.public_ip ? <Ip>{d.public_ip + ":" + d.port}</Ip> : d.ip_hidden ? "Hidden" : "unknown"}
+          note={d.ip_hidden ? "Only accounts that may change the settings see it" : "For friends anywhere else"} />}
       <Stat label="Port" v={d.port} mono={false} note={d.relay ? "No router port forward needed" : L.state().SESSION.container ? "Ports are handled by your hosting panel or Docker." : "Forward TCP + UDP on your router"} />
     </div>
     <div className="card tight">{d.checks.map((c, i) => <Check key={i} state={c.state}><b>{c.name}</b><div className="small muted"><Blur text={c.detail} /></div></Check>)}</div>

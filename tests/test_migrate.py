@@ -171,7 +171,7 @@ class MigrateLogic(_Base):
         for line in ("AuthKey = %s" % KEY, 'AuthKey = "%s' % KEY, 'AuthKey = "%s\x0c"' % KEY):   # (review) + a control character
             cfg = '[General]\nName = "Old"\n%s\nPort = 30814\n' % line
             if '"' not in line:
-                self.assertIn("TESTKEY", json.dumps(D.toml_parse(cfg)[2]))      # what the plain parser would have shown
+                self.assertNotIn("TESTKEY", json.dumps(D.toml_parse(cfg)[2]))   # 1.23.0: not even the plain parser shows it
             pv, priv = self.preview({"ServerConfig.toml": cfg})
             no_key(self, pv, priv)
             self.assertIs(pv["authkey"], False)

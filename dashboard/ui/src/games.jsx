@@ -1306,7 +1306,8 @@ function PublicPages() {
         <span><b>{"Public leaderboard page"}</b><small>{"One page with the top players and links to their pages."}</small></span></label>
       <label className="toggle"><input type="checkbox" id="pp_time" checked={d.time} disabled={busy} onChange={e => set("time", e.target.checked)} />
         <span><b>{"Show time played"}</b></span></label></>}
-    {!d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
+    {d.ip_hidden ? <Warn>{"While Hide my IP or the tunnel is on, players get no link in the chat and the links here work only at home, because the pages' internet address is your home IP."}</Warn>
+      : !d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
     {d.on && d.board && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "nowrap" }}>
       <input type="text" id="pp_link" readOnly value={board} onFocus={e => e.target.select()} className="mono" style={{ flex: 1, minWidth: 0 }} aria-label="Public leaderboard page" />
       <button className="btn sm primary" onClick={() => copy(board)}>{"Copy link"}</button>

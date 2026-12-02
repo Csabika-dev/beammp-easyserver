@@ -235,7 +235,7 @@ class Snapshot(Base):
         self.on()
         seen = []
 
-        def base():
+        def base(inst=None):
             seen.append(D._PROFILE_LOCK.locked())
             return "https://a.example:1"
         with mock.patch.object(D, "public_base_url", base):
@@ -779,7 +779,7 @@ class Page(unittest.TestCase):
         self.assertIn('send("/api/profiles/hide", { name: p.name, state: hidden ? "hidden" : "shown" })', card)
         # the links: what get_profiles sends, a slug only in a path
         for t in ('d.base + "/player/" + p.slug', 'href={"/player/" + p.slug}', 'd.base + "/leaderboard"', "{p.visible && ",
-                  "{!d.remote && <Warn>", "d.players.map(", "d.total === 1"):
+                  ": !d.remote && <Warn>", "{d.ip_hidden ? <Warn>", "d.players.map(", "d.total === 1"):
             self.assertIn(t, card)
         self.assertNotIn("dangerouslySetInnerHTML", card)
         # after the results card and the overlay, before the recap; for those who may see players

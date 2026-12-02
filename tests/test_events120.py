@@ -791,6 +791,7 @@ class SignupBase(Base):
 
 class Linking(SignupBase):
     def code(self, name, code):
+        harness.pool_code(code)
         with open(self.path("events.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": D.now(), "ev": "linkcode", "name": name, "code": code}) + "\n")
 
@@ -801,11 +802,11 @@ class Linking(SignupBase):
 
     def test_find_code_refuses_names_that_only_look_like_another(self):
         for name, code in ((" Kevin", "SPKV22"), ("Kevin", "KELV33"), ("Kevin!", "BANG44"), ("[TAG]Bob", "TAGB55"),
-                           ("?", "QQQQ66"), ("Kevin", "GOOD77"), ("Bálint", "BALT88")):
+                           ("?", "QQQQ66"), ("Kevin", "GKVN77"), ("Bálint", "BALT88")):
             self.code(name, code)
         for code in ("SPKV22", "KELV33", "BANG44", "TAGB55", "QQQQ66"):
             self.assertIsNone(D.dlink_find_code(code), code)
-        self.assertEqual(D.dlink_find_code("GOOD77"), "Kevin")
+        self.assertEqual(D.dlink_find_code("GKVN77"), "Kevin")
         self.assertEqual(D.dlink_find_code("BALT88"), "Bálint")
 
     def test_link_and_unlink_are_there_while_sign_up_is_on(self):
@@ -834,6 +835,7 @@ class ReviewWP2(SignupBase):
     """Found in the review of work package 2."""
 
     def code(self, name, code):
+        harness.pool_code(code)
         with open(self.path("events.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": D.now(), "ev": "linkcode", "name": name, "code": code}) + "\n")
 
@@ -844,8 +846,8 @@ class ReviewWP2(SignupBase):
         for n in ("Åsa", "Ωmega", "Bálint", "İlker", "ΝΙΚΟΣ", "Straße",
                   "Женя", "Kevin"):
             self.assertFalse(D.lookalike_name(n), ascii(n))
-        self.code("Åsa", "ANGS11")
-        self.assertIsNone(D.dlink_find_code("ANGS11"))
+        self.code("Åsa", "ANGS22")
+        self.assertIsNone(D.dlink_find_code("ANGS22"))
 
     def test_a_link_is_never_taken_by_a_name_with_the_same_python_key(self):
         real, other = "οδος", "ΟΔΟΣ"      # "οδος" and "ΟΔΟΣ": one lower()
@@ -1308,6 +1310,7 @@ has(cmd(2, "/event who 1"), "Zed (Discord)")
 
 -- /event link: one code, kept; already linked; linking not set up
 cfg()
+write("linkcodes.txt", "t=" .. clock .. "\npool=EVLK23\npool=EVLK45\n")
 out = cmd(1, "/event link")
 local code = out:match("In our Discord, type /link (%w%w%w%w%w%w) within 25 minutes%.")
 assert(code, out)

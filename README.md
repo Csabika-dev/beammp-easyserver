@@ -286,7 +286,7 @@ Extra servers (run another container instead), UPnP, the firewall and flood prot
 - Tick **Remember this device** when you log in on your own computer: if someone keeps guessing your password, logins pause, but remembered devices still get in.
 - Forgot the password or lost the two-step phone: set `EASY_RESET_LOGIN=1` and start the container again. Docker Compose: add the line `EASY_RESET_LOGIN=1` to `.env` (and a new `EASY_OWNER_PASSWORD` if you forgot the old one), then run `docker compose up -d`. Pterodactyl: set **Reset dashboard login** to `1` and restart the server. Then log in with `EASY_OWNER_PASSWORD`, set up two-step login again, and set it back to `0` the same way. Every remembered device is logged out. It works once per switch-on; restarting again with it still on does not reset again.
 - Team accounts (**Settings → Users**) are made with an invite link, and every account needs two-step login: they set it up when they open the link. If someone loses their phone, delete the account and invite them again.
-- In Docker the game server and the dashboard run as the same user. Only install server plugins you trust: a plugin could read the dashboard's saved keys.
+- In Docker, server plugins run as the same user as the dashboard, so a plugin can read the dashboard's saved keys and your login (password and two-step secret). Only install server plugins you trust. Panel users who can change this server's files can add a plugin, so they can read them too.
 - Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl).
 - Anyone who can change files of this server in the panel, or see its Startup settings, can take over its dashboard. Only give that access to people you trust.
 
@@ -825,11 +825,11 @@ To turn on VirusTotal, make a free account at [virustotal.com](https://www.virus
 
 ## 🔐 Your keys are encrypted
 
-Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token**, your **ntfy topics** and the **mod page password** are never stored in plain text, and never in `ServerConfig.toml`.
+Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token**, your **ntfy topics** and your **dashboard password** are never stored in plain text, and never in `ServerConfig.toml`. They are encrypted, not hashed, so the dashboard password can be shown again (`beammp dashboard` on Linux).
 
-- **Windows:** encrypted with Windows' own DPAPI, tied to your Windows account. The file is useless on any other PC or account.
+- **Windows:** encrypted with Windows' own DPAPI, tied to your Windows account. The file is useless on any other PC or account, but programs running under your Windows account can unlock it.
 - **Linux:** AES-256 encrypted (`/var/lib/beammp-easyserver/secrets.enc`). The unlock key is a separate root-only file in `/etc/beammp-easyserver`.
-- When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up.
+- When the server starts, the key is decrypted **in memory only**. On Linux the server gets its config from RAM (`/run`). On Windows it gets a temporary copy in your private AppData folder, and the key is wiped from that copy a few seconds after start-up (if the window is closed during those seconds, at the next start).
 - The server and the mod page run as a separate, unprivileged `beammp` user on Linux, which can't read the keys.
 - The **playit.gg secret key** (Join without port forwarding) is never exported, backed up or shown again. Windows: encrypted with DPAPI like the other keys; while the tunnel runs, playit.gg's program reads a copy in the dashboard's data folder, which is deleted when it stops. Linux and Mac: a root-only file in `/etc/beammp-easyserver/tunnel`, which only the locked-down tunnel account gets when it starts.
 - Except in the Docker version: see [Docker and Pterodactyl](#docker-and-pterodactyl).

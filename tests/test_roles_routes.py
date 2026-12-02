@@ -509,6 +509,7 @@ class Linking(Routes):
         self.ev = []
 
     def give_code(self, name, code):
+        harness.pool_code(code)
         self.ev.append({"t": self.t, "ev": "linkcode", "name": name, "code": code})
 
     def test_link_replies_and_wakes(self):
@@ -521,17 +522,23 @@ class Linking(Routes):
         self.assertFalse(self.bot.rw_wake.is_set())
         self.turn_on()
         self.bot.rw_wake.clear()
+        # 1.23: a code works once (each later link here gets the code back in the pool, as a new one would be)
+        self.assertIn("isn't known", self.bot.do_link(UID["Erin"], "erin_dc", [], "ABC234"))
+        self.give_code("Erin", "ABC234")
         msg = self.bot.do_link(UID["Erin"], "erin_dc", [], "ABC234")
         self.assertEqual(msg, "✅ Linked **Erin** to your Discord. Your reward roles come within a few minutes.")
         self.assertTrue(self.bot.rw_wake.is_set())
+        self.give_code("Erin", "ABC234")
         with mock.patch.dict(self.inst.meta, {"event_signup": {"on": True}}):
             msg = self.bot.do_link(UID["Erin"], "erin_dc", [], "ABC234")
         self.assertEqual(msg, "✅ Linked **Erin** to your Discord. You'll get a ping for the events you sign up for. "
                               "Reward roles come within a few minutes.")
+        self.give_code("Erin", "ABC234")
         with mock.patch.dict(self.inst.meta, {"discord_gate": {"on": True, "role": ""}}):
             msg = self.bot.do_link(UID["Erin"], "erin_dc", [], "ABC234")
             self.assertEqual(msg, "✅ Linked **Erin** to your Discord. Join the server again - you're in. "
                                   "Reward roles come within a few minutes.")
+        self.give_code("Erin", "ABC234")
         with mock.patch.dict(self.inst.meta, {"discord_gate": {"on": True, "role": R3}}):
             msg = self.bot.do_link(UID["Erin"], "erin_dc", [], "ABC234")
             self.assertTrue(msg.startswith("🔗 Linked **Erin**") and msg.endswith(" Reward roles come within a few minutes."), msg)

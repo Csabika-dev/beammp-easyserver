@@ -25,6 +25,7 @@ class DiscordMembersOnly(unittest.TestCase):
 
     def code(self, name, code):
         os.makedirs(self.inst.STATS_DIR, exist_ok=True)
+        harness.pool_code(code)
         with open(os.path.join(self.inst.STATS_DIR, "events.log"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": D.now(), "ev": "linkcode", "name": name, "code": code}) + "\n")
 

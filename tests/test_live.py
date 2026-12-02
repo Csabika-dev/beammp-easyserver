@@ -386,7 +386,7 @@ class Live(unittest.TestCase):
 
 def harness_reset_lockouts():
     """Forget wrong-password counters so later tests can log in again."""
-    for name in ("fails", "locked", "global_fails", "lan_fails"):
+    for name in ("fails", "locked", "global_fails", "lan_fails", "loopback_fails"):
         v = getattr(D.APP, name, None)
         if hasattr(v, "clear"):
             v.clear()

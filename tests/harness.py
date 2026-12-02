@@ -189,3 +189,12 @@ def routes():
             if name.startswith(m + "_"):
                 out.append((m.upper(), "/api/" + name[len(m) + 1:].replace("_", "/")))
     return out
+
+
+def pool_code(code, sid="main"):
+    """Puts a /link code in that server's pool, as the dashboard does (1.23: only pool codes are taken)."""
+    assert D.DLINK_CODE.fullmatch(code), "%s is no code the dashboard makes (no I, O, 0 or 1)" % code
+    with D.LINKPOOL_LOCK:
+        st = D.linkpool_state()
+        st.setdefault(sid, {})[code] = 0
+        D.write_json(D.LINKPOOL_FILE, st)

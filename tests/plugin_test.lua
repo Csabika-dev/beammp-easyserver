@@ -2192,11 +2192,13 @@ test("Discord members only: a code to link, then in", function()
   local t0, c = os.time, 9000
   os.time = function() return c end
   write("discord.txt", "on=on\ninvite=https://discord.gg/abc\nname=carl\n")
+  write("linkcodes.txt", "t=" .. c .. "\npool=K7QM4Z\npool=PQRS23\n")
+  esTestG.dgate.pat = -1e9
   eq(esOnAuth("Carl", "", false, {}), nil, "linked player refused")
   eq(esOnAuth("Boss", "", false, {}), nil, "admin refused")
   local why = esOnAuth("Alice", "", false, {})
   local code = why and why:match("/link (%w+)")
-  assert(code and #code == 6 and why:find("discord.gg/abc", 1, true), tostring(why))
+  assert(code == "K7QM4Z" and why:find("discord.gg/abc", 1, true), tostring(why))
   assert(read("events.log"):find('"ev":"linkcode","name":"Alice","code":"' .. code .. '"', 1, true), "code not sent to the dashboard")
   c = c + 60
   eq(esOnAuth("Alice", "", false, {}):match("/link (%w+)"), code, "a new code every try")
@@ -2211,7 +2213,52 @@ test("Discord members only: a code to link, then in", function()
   write("discord.txt", "on=off\n")
   c = c + 11
   eq(esOnAuth("Mallory", "", false, {}), nil, "off but still refusing")
+  os.remove(DIR .. "linkcodes.txt")
   os.time = t0
+end)
+
+test("1.23 link codes come from the dashboard's pool, each to one name, never from math.random", function()
+  local G, t0, c, rnd = esTestG, os.time, 20000, math.random
+  os.time = function() return c end
+  local ok, err = pcall(function()
+    G.dgate.codes, G.dgate.given = {}, {}
+    math.random = function() error("math.random used for a link code") end
+    write("discord.txt", "on=on\ninvite=\nname=carl\n")
+    local function auth(n) c = c + 11 G.dgate.pat = -1e9 return esOnAuth(n, "", false, {}) end
+    local function codes() return select(2, read("events.log"):gsub('"ev":"linkcode"', "")) end
+    -- no pool (the dashboard never ran): no code, no event, a plain "try again"
+    os.remove(DIR .. "linkcodes.txt")
+    local before = codes()
+    eq(auth("Ann"), "This server is for members of its Discord. Try again in a minute to get your link code.")
+    eq(codes(), before, "a code without a pool")
+    -- a pool the dashboard wrote more than 15 minutes ago: it isn't running
+    write("linkcodes.txt", "t=" .. (c - 1000) .. "\npool=AAAA22\n")
+    assert(auth("Ann"):find("Try again in a minute", 1, true))
+    eq(codes(), before, "a code from an old pool")
+    -- fresh: each pool code goes to one name; a bad line is never handed out
+    write("linkcodes.txt", "t=" .. c .. "\npool=abcd22\npool=AAAA2\npool=AAAA22\npool=BBBB33\n")
+    eq(auth("Ann"):match("/link (%w+)"), "AAAA22")
+    eq(auth("Ann"):match("/link (%w+)"), "AAAA22", "the same name, a new code")
+    eq(auth("Ben"):match("/link (%w+)"), "BBBB33", "Ann's code given again")
+    -- the file is read again (the dashboard hasn't moved AAAA22 to live= yet): still not given twice
+    assert(auth("Cy"):find("Try again in a minute", 1, true), "a pool code given twice")
+    -- the dashboard took Ann's code out (she used it, or it is too old): she gets a new one, never the old
+    write("linkcodes.txt", "t=" .. c .. "\nlive=BBBB33\npool=CCCC44\n")
+    eq(auth("Ann"):match("/link (%w+)"), "CCCC44", "a used code handed out again")
+    eq(auth("Ben"):match("/link (%w+)"), "BBBB33", "a live code dropped")
+    -- /discord with role rewards: the same pool and the same plain line when it is empty
+    write("discord.txt", "on=off\ninvite=\nlink=on\n")
+    G.dr.stamp, chats = {}, {}
+    c = c + 11
+    G.dgate.pat = -1e9
+    esOnChat(1, "Alice", "/discord")
+    eq(to(1)[1], "Linking isn't ready right now. Try again in a minute.")
+  end)
+  math.random = rnd
+  os.time = t0
+  os.remove(DIR .. "discord.txt")
+  os.remove(DIR .. "linkcodes.txt")
+  assert(ok, err)
 end)
 
 test("/help lists /profile only while public pages are on", function()
@@ -4870,6 +4917,8 @@ test("1.23 role rewards: /discord gives the link code while link=on", function()
   os.time = function() return c end
   local ok, err = pcall(function()
     write("discord.txt", "on=off\ninvite=\nlink=on\n")
+    write("linkcodes.txt", "t=" .. c .. "\npool=ABCD23\npool=EFGH45\n")
+    G.dgate.pat, G.dgate.codes = -1e9, {}
     G.dr.stamp = {}
     chats = {}
     eq(esOnChat(1, "Alice", "/discord"), 1)
@@ -4915,6 +4964,7 @@ test("1.23 role rewards: /discord gives the link code while link=on", function()
   os.time = t0
   MP.IsPlayerGuest = nil
   os.remove(DIR .. "discord.txt")
+  os.remove(DIR .. "linkcodes.txt")
   assert(ok, err)
 end)
 

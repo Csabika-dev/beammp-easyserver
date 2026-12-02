@@ -729,6 +729,138 @@ class InstallerSource(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "", r.stdout + r.stderr)
 
 
+START = os.path.join(ROOT, "windows", "start-server.ps1")
+FAKE_COMMON = """function Invoke-EsSweep([string]$Dir, [string]$Base = '') { return 0 }
+function Get-EsSecret([string]$Dir, [string]$Name) { return 'TEST-KEY-not-real-1234' }
+"""
+
+
+@unittest.skipUnless(WIN, "Windows only")
+class StartScriptKey(unittest.TestCase):
+    """start-server.ps1 puts the decrypted AuthKey into a temporary config in %LOCALAPPDATA%. It must be wiped
+    again whichever way the script ends, and a key left there by a start that crashed is wiped at the next start.
+    Runs the real script in a throw-away folder, with a made-up key and the key store replaced by a fake."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="es-startkey-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.base = os.path.join(self.tmp, "srv")
+        os.makedirs(os.path.join(self.base, "EasyServer"))
+        os.makedirs(os.path.join(self.base, "servers", "t1"))
+        shutil.copy(START, os.path.join(self.base, "EasyServer", "start-server.ps1"))
+        with open(os.path.join(self.base, "EasyServer", "easyserver-common.ps1"), "w", encoding="ascii") as f:
+            f.write(FAKE_COMMON)
+        with open(os.path.join(self.base, "servers", "t1", "ServerConfig.toml"), "w", encoding="ascii") as f:
+            f.write('[General]\nName = "Test"\nAuthKey = ""\nPort = 30899\n')
+        self.local = os.path.join(self.tmp, "local")
+        self.run_cfg = os.path.join(self.local, "BeamMP-EasyServer", "ServerConfig.run.t1.toml")
+
+    def exe(self, data):
+        with open(os.path.join(self.base, "BeamMP-Server.exe"), "wb") as f:
+            f.write(data)
+
+    def start(self):
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env["LOCALAPPDATA"] = self.local
+        return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                               os.path.join(self.base, "EasyServer", "start-server.ps1"), "-Auto", "-Server", "t1"],
+                              capture_output=True, text=True, timeout=120, env=env)
+
+    def run_file(self):
+        with open(self.run_cfg, encoding="utf-8") as f:
+            return f.read()
+
+    def leftover(self, line='AuthKey = "OLD-KEY-not-real-5678"', eol="\n"):
+        os.makedirs(os.path.dirname(self.run_cfg), exist_ok=True)
+        with open(self.run_cfg, "w", encoding="ascii", newline="") as f:
+            f.write(eol.join(['[General]', 'Name = "Test"', line, 'Port = 30899', '']))
+
+    def test_a_leftover_key_is_wiped_however_it_is_written(self):
+        # the server rewrites its config when it starts: whatever quoting it (or a later version) uses, the key goes
+        for line, eol in (("AuthKey = 'OLD-KEY-not-real-5678'", "\n"), ("AuthKey = OLD-KEY-not-real-5678", "\r\n"),
+                          ('AuthKey="OLD-KEY-not-real-5678"', "\n"), ('AuthKey = """OLD-KEY-not-real-5678"""', "\n"),
+                          ('  AuthKey   =   "OLD-KEY-not-real-5678"   # my key', "\r\n")):
+            self.leftover(line, eol)
+            self.start()
+            text = self.run_file()
+            self.assertNotIn("OLD-KEY", text, line)
+            self.assertRegex(text, r'(?m)^\s*AuthKey\s*= "" # wiped', line)
+            self.assertIn("Port = 30899", text)
+            self.assertIn('Name = "Test"', text)
+
+    def test_a_config_without_a_key_is_left_alone(self):
+        for line in ('AuthKey = ""', "AuthKey = ''", 'AuthKey = "" # wiped by BeamMP EasyServer - key is kept encrypted',
+                     "AuthKey =", '# AuthKey = "OLD-KEY-not-real-5678"'):
+            self.leftover(line, "\r\n")
+            with open(self.run_cfg, "rb") as f:
+                before = f.read()
+            self.start()
+            with open(self.run_cfg, "rb") as f:
+                self.assertEqual(f.read(), before, line)
+
+    def test_key_is_wiped_when_the_server_cannot_be_started(self):
+        self.exe(b"not a program")      # like an exe that antivirus broke: Start-Process throws
+        r = self.start()
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = self.run_file()
+        self.assertNotIn("TEST-KEY", text)
+        self.assertRegex(text, r'(?m)^AuthKey = "" # wiped')
+        self.assertFalse(os.path.exists(os.path.join(self.local, "BeamMP-EasyServer", "starting.t1")))
+
+    def test_key_is_wiped_after_a_normal_start(self):
+        # a real Windows program that exits at once (it does not understand --config) stands in for the server
+        with open(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "where.exe"), "rb") as f:
+            self.exe(f.read())
+        r = self.start()
+        self.assertIn("The server stopped", r.stdout, r.stdout + r.stderr)
+        self.assertNotIn("TEST-KEY", self.run_file())
+
+    def test_the_server_gets_the_key_and_then_it_is_wiped(self):
+        """The start when everything is fine: a stand-in server (built here from a few lines of C#) keeps a copy of
+        the config it was started with, rewrites the config like BeamMP does, and runs on for a moment."""
+        src = os.path.join(self.tmp, "fake.cs")
+        with open(src, "w", encoding="ascii") as f:
+            f.write('using System; using System.IO;\n'
+                    'class P { static int Main(string[] a) { foreach (var x in a) if (x.StartsWith("--config=")) {\n'
+                    '  var p = x.Substring(9).Trim((char)34);\n'
+                    '  File.Copy(p, Path.Combine(Path.GetDirectoryName(p), "seen.txt"), true);\n'
+                    '  File.WriteAllText(p, File.ReadAllText(p) + "# rewritten by the server" + (char)10); }\n'
+                    '  System.Threading.Thread.Sleep(4000); return 0; } }\n')
+        exe = os.path.join(self.base, "BeamMP-Server.exe")
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "Add-Type -TypeDefinition ([IO.File]::ReadAllText('%s')) -OutputAssembly '%s' "
+                            "-OutputType ConsoleApplication" % (src, exe)], capture_output=True, text=True, timeout=120)
+        if r.returncode != 0 or not os.path.exists(exe):
+            self.skipTest("can't build the stand-in server here: " + (r.stderr or r.stdout)[:200])
+        r = self.start()
+        self.assertIn("The server stopped", r.stdout, r.stdout + r.stderr)
+        with open(os.path.join(self.local, "BeamMP-EasyServer", "seen.txt"), encoding="utf-8") as f:
+            self.assertIn('AuthKey = "TEST-KEY-not-real-1234"', f.read(), "the server must be started with the key")
+        text = self.run_file()
+        self.assertNotIn("TEST-KEY", text)
+        self.assertRegex(text, r'(?m)^AuthKey = "" # wiped')
+        self.assertIn("# rewritten by the server", text, "wiped after the server wrote its config, not before")
+        self.assertFalse(os.path.exists(os.path.join(self.local, "BeamMP-EasyServer", "starting.t1")))
+
+    def test_a_key_left_by_an_earlier_crash_is_wiped_when_the_exe_is_missing(self):
+        self.leftover()
+        self.start()
+        text = self.run_file()
+        self.assertNotIn("OLD-KEY", text)
+        self.assertIn('Port = 30899', text)
+
+    def test_a_key_left_by_an_earlier_crash_is_wiped_when_the_server_is_gone(self):
+        self.exe(b"not a program")
+        os.remove(os.path.join(self.base, "servers", "t1", "ServerConfig.toml"))
+        self.leftover()
+        self.start()
+        self.assertNotIn("OLD-KEY", self.run_file())
+
+    def test_wipe_runs_in_a_finally_block(self):
+        src = read(START)
+        self.assertRegex(src, r"(?s)try \{\s*\[IO\.File\]::WriteAllText\(\$runCfg.*Start-Process.*\} finally \{\s*if \(\$hasKey\) \{ Clear-EsRunKey \$runCfg \}")
+
+
 # The three rules of the Windows mod check as they were before they were made linear-time
 # (PowerShell's -match: upper/lower case does not matter). The new ones must find exactly the same.
 OLD_LUA_RULES = {

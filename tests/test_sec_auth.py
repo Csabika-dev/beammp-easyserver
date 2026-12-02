@@ -113,6 +113,8 @@ class HomeNetwork(unittest.TestCase):
 
     def test_remembered_device_from_carrier_nat_is_not_home(self):
         harness.owner()
+        if not D.APP.secrets.has("USERS_KEY"):      # (a real device list is signed with it; 1.23.0 also stamps devices)
+            D.APP.secrets.set("USERS_KEY", "k" * 64)
         user = {"name": "devhome", "role": "viewer", "pw": "x"}
         dev = {"id": "d1", "hash": D._dev_hash("t" * 30), "user": "devhome", "last": D.now(), "ip": "192.168.1.5"}
         with mock.patch.object(D, "load_devices", lambda: [dict(dev)]), mock.patch.object(D, "save_devices", lambda d: None), \
@@ -143,7 +145,7 @@ class Live(unittest.TestCase):
 
     def setUp(self):
         with D.LOCK:                            # other tests' wrong passwords must not lock this address
-            D.APP.fails, D.APP.locked, D.APP.global_fails, D.APP.lan_fails = {}, {}, [], []
+            D.APP.fails, D.APP.locked, D.APP.global_fails, D.APP.lan_fails, D.APP.loopback_fails = {}, {}, [], [], []
 
     tearDown = setUp
 
