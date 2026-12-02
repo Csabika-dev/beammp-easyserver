@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.22.1 - Tidy-up
+
+Small fixes left over from the testing round. Nothing new to learn.
+
+- **Activity log in your language**: the lines of the Activity log ("Changed the server settings", "Uploaded a mod" and about 85 more) were English in every language. They are translated now.
+- **Health in your language**: the "Mod configuration" line lists each problem as its own sentence, so it is translated and file names keep their capital letters. The names of the virus checks are translated too.
+- **A damaged championship file is kept**: ending a championship, or adding or correcting a player, no longer wipes a championship file that can't be read. It is set aside and the dashboard says so.
+- **Events**: an event with a damaged value still shows on Config → Events, so you can see and fix or delete it, instead of vanishing and being deleted on the next save. One damaged event no longer stops the other events, the map rotation or the upkeep.
+- **Huge files no longer stall the game**: the game plugin now reads its older files (games, laps, tracks, lap times, seasons, badges) with a size limit, as it does for the newer ones.
+- **Chat**: `/daily` and `/weekly` say that challenges are turned off, instead of saying nothing. `/buy title` and `/buy colour` answer with the name as you typed it.
+- **Quieter log**: the same warning is written at most once an hour.
+
 ## 1.22.0 - Mod updates your way, broken-mod warnings, map packs
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

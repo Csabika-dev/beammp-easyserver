@@ -1767,6 +1767,18 @@ lap.CLS_NAMES = { street = "Everyday cars", sport = "Sports cars", super = "Supe
                   offroad = "Trucks and off-road", heavy = "Vans, buses and lorries", open = "Open (other cars)" }
 lap.CLS_RESERVED = { all = true, help = true, class = true, classes = true, mine = true }
 
+-- a file's text read with a cap, cut after its last whole line when the cap is reached; nil when it isn't there.
+-- A hand-made 50 MB file then costs a few milliseconds instead of stalling the game tick for a second.
+function lap.capped(path, max)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local text = f:read(max) or ""
+  f:close()
+  if #text >= max then text = text:match("^(.*)\n") or "" end
+  return text
+end
+lap.CAP = { cfg = 64 * 1024, rows = 4 * 1024 * 1024, list = 1024 * 1024 }
+
 local function currentMap()
   if lap.map == nil then
     local ok, m = pcall(function() return MP.Get(MP.Settings.Map) end)
@@ -1777,9 +1789,9 @@ end
 
 local function readTracks()
   local list = {}
-  local f = io.open(TRACKS, "r")
-  if f then
-    for line in f:lines() do
+  local text = lap.capped(TRACKS, lap.CAP.list)
+  if text then
+    for line in text:gmatch("[^\n]+") do
       local id, name, map, kind, pts = line:match("^([%w%-]+)\t([^\t]+)\t([^\t]*)\t(%a+)\t([%d%.,;%-]+)$")
       if id then
         local t = { id = id, name = name, map = map, kind = kind == "sprint" and "sprint" or "loop", pts = {} }
@@ -1789,7 +1801,6 @@ local function readTracks()
         if #t.pts >= 2 then list[#list + 1] = t end
       end
     end
-    f:close()
   end
   lap.tracks = list
 end
@@ -1809,16 +1820,15 @@ end
 
 local function readBest()
   lap.best = {}
-  local f = io.open(LAPTIMES, "r")
-  if not f then return end
-  for line in f:lines() do
+  local text = lap.capped(LAPTIMES, lap.CAP.rows)
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
     local id, name, ms, car, t = line:match("^([%w%-]+)\t([^\t]+)\t(%d+)\t([^\t]*)\t(%d+)$")
     if id then
       lap.best[id] = lap.best[id] or {}
       lap.best[id][name:lower()] = { name = name, ms = tonumber(ms), car = car, t = tonumber(t) }
     end
   end
-  f:close()
 end
 
 local function writeBest()
@@ -1838,14 +1848,13 @@ local function readLapCfg(now)
   if now - lap.read < 10 then return end
   lap.read = now
   local on, radius = false, 15
-  local f = io.open(LAPCFG, "r")
-  if f then
-    for line in f:lines() do
+  local text = lap.capped(LAPCFG, lap.CAP.cfg)
+  if text then
+    for line in text:gmatch("[^\n]+") do
       local k, v = line:match("^(%w+)=(.-)%s*$")
       if k == "mode" then on = v == "on"
       elseif k == "radius" then radius = math.max(5, math.min(60, tonumber(v) or 15)) end
     end
-    f:close()
   end
   lap.on, lap.radius = on, radius
   readTracks()      -- the dashboard can rename or delete tracks
@@ -2630,9 +2639,9 @@ function G.readCfg(now)
               -- a games.txt from before tournaments has none of these: a league that every race with 2 drivers counts for
               champ_id = "", champ_format = "league", champ_total = 0, champ_games = { race = true }, champ_min = 2,
               champ_count = "all", champ_guests = true, champ_state = "running", champ_finish = 0 }
-  local f = io.open(G.F.cfg, "r")
-  if f then
-    for line in f:lines() do
+  local text = lap.capped(G.F.cfg, lap.CAP.cfg)
+  if text then
+    for line in text:gmatch("[^\n]+") do
       local k, v = line:match("^([%w_]+)=(.-)%s*$")
       if k == "race" or k == "cnr" or k == "traps" or k == "badges" or k == "seasons" or k == "drift" then c[k] = v == "on"
       elseif k == "race_who" or k == "cnr_who" then c[k] = v == "admins" and "admins" or "everyone"
@@ -2658,7 +2667,6 @@ function G.readCfg(now)
       elseif k == "cnr_catch" then c[k] = math.max(4, math.min(30, tonumber(v) or 10))
       elseif k == "cnr_hold" then c[k] = math.max(1, math.min(10, tonumber(v) or 3)) end
     end
-    f:close()
   end
   if c.champ_format ~= "cup" then c.champ_state = "running" end   -- only a tournament has a sign-up; a league always scores
   G.cfg = c
@@ -2674,9 +2682,9 @@ end
 -- ------------------------------------------------------------------ counts and badges
 function G.readStats(file)
   local out = {}
-  local f = io.open(file, "r")
-  if not f then return out end
-  for line in f:lines() do
+  local text = lap.capped(file, lap.CAP.rows)
+  if not text then return out end
+  for line in text:gmatch("[^\n]+") do
     local p = {}
     for x in (line .. "\t"):gmatch("([^\t]*)\t") do p[#p + 1] = x end
     if p[1] and p[1] ~= "" then
@@ -2685,7 +2693,6 @@ function G.readStats(file)
       out[p[1]:lower()] = r
     end
   end
-  f:close()
   return out
 end
 
@@ -2724,16 +2731,15 @@ end
 
 function G.readBadges()
   G.badges = {}
-  local f = io.open(G.F.badges, "r")
-  if not f then return end
-  for line in f:lines() do
+  local text = lap.capped(G.F.badges, lap.CAP.rows)
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
     local name, id, t = line:match("^([^\t]+)\t([%w_]+)\t(%d+)$")
     if name then
       G.badges[name:lower()] = G.badges[name:lower()] or {}
       G.badges[name:lower()][id] = tonumber(t)
     end
   end
-  f:close()
 end
 
 function G.badge(id)
@@ -3810,7 +3816,7 @@ end
 function G.readSeason()
   local f = io.open(G.F.season, "r")
   if not f then return nil end
-  local s = f:read("l")
+  local s = f:read(64)      -- "2026-12": never a whole hand-made 50 MB line
   f:close()
   return s and s:match("^(%d%d%d%d%-%d%d)") or nil
 end
@@ -3900,16 +3906,15 @@ function G.seasonCmd(id)
   local days = math.max(0, math.ceil((nextMonth - os.time()) / 86400))
   say(id, "Season " .. os.date("%Y-%m") .. " - " .. days .. " day" .. (days == 1 and "" or "s") .. " left. Then lap times, speed traps and win counts start again from zero, and the winners get a badge.")
   local last, out = nil, {}
-  local f = io.open(G.F.seasons, "r")
-  if f then
-    for line in f:lines() do
+  local text = lap.capped(G.F.seasons, lap.CAP.list)
+  if text then
+    for line in text:gmatch("[^\n]+") do
       local s, cat, what, name, v = line:match("^([^\t]+)\t([^\t]+)\t([^\t]*)\t([^\t]+)\t([^\t]+)$")
       if s then
         if s ~= last then last, out = s, {} end
         out[#out + 1] = (what ~= "" and what or ({ wins = "race wins", busts = "busts", escapes = "escapes" })[cat] or cat) .. ": " .. name
       end
     end
-    f:close()
   end
   if last then say(id, "Season " .. last .. " winners - " .. table.concat(out, ", ")) end
   return 1
@@ -4407,15 +4412,14 @@ function G.readCfg(now)
   if G.cfgRead == before then return end
   local c = G.cfg
   c.tag, c.derby, c.koth, c.hide, c.party_who, c.party_minutes = true, true, true, true, "everyone", 5
-  local f = io.open(G.F.cfg, "r")
-  if not f then return end
-  for line in f:lines() do
+  local text = lap.capped(G.F.cfg, lap.CAP.cfg)
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
     local k, v = line:match("^([%w_]+)=(.-)%s*$")
     if G.PARTY[k] then c[k] = v == "on"
     elseif k == "party_who" then c[k] = v == "admins" and "admins" or "everyone"
     elseif k == "party_minutes" then c[k] = math.max(3, math.min(30, math.floor(tonumber(v) or 5))) end
   end
-  f:close()
 end
 
 -- what's on right now, as words for "... is on - one game at a time."
@@ -4974,17 +4978,16 @@ local CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 local function readDiscordGate(t)
   if math.abs(t - dgate.at) < 10 then return end
   dgate.at = t
-  local f = io.open(DIR .. "discord.txt", "r")
+  local text = lap.capped(DIR .. "discord.txt", lap.CAP.list)
   dgate.on, dgate.invite, dgate.names = false, "", {}
-  if not f then return end
-  for line in f:lines() do
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
     line = trim(line)
     local k, v = line:match("^(%a+)=(.*)$")
     if k == "on" then dgate.on = v == "on"
     elseif k == "invite" then dgate.invite = v
     elseif k == "name" and v ~= "" then dgate.names[v:lower()] = true end
   end
-  f:close()
 end
 local authBeforeDiscord = esOnAuth
 function esOnAuth(name, role, isGuest, identifiers)
@@ -5666,7 +5669,8 @@ function G.eco.cmd(id, cmd, arg)
   local name = G.pname(id)
   if name == "" then return 1 end
   local l, guest = name:lower(), G.isGuest(id)
-  local q = trim((tostring(arg or ""):gsub("%c", ""))):lower():sub(1, 40)
+  local oq = trim((tostring(arg or ""):gsub("%c", ""))):sub(1, 40)     -- as typed: the answers echo it
+  local q = oq:lower()
   -- titles and name colours (section below) before the cars: guests may look at the list, like at the cars
   if cmd == "shop" and (q == "titles" or q == "colours" or q == "colors") then
     return G.looks.shop(id, l, q == "titles" and "title" or "colour")
@@ -5677,7 +5681,8 @@ function G.eco.cmd(id, cmd, arg)
     if not G.looks.on() then say(id, "Titles and name colours are turned off on this server.") return 1 end
     if guest then say(id, "Guests can't have titles or name colours - log in with your BeamMP account.") return 1 end
     if lq == "" then return G.looks.shop(id, l, kind) end
-    return G.looks.buy(id, name, kind, lq, now)
+    -- the name as the player typed it: the title and colour lookups ignore case, "No title called" echoes it
+    return G.looks.buy(id, name, kind, oq:match("^%S+%s*(.-)$") or lq, now)
   end
   local function noGuests() say(id, "Guests can't earn credits or buy cars - log in with your BeamMP account.") return 1 end
   if money then
@@ -6090,6 +6095,7 @@ function G.chal.readCfg(now)
   local c = { on = false, daily = 2, weekly = 2, count = "all", item = {} }
   local f = io.open(G.F.chalcfg, "r")
   if f then
+    c.file = true                      -- the owner has set up challenges here: /daily and /weekly are ours
     local text = f:read(ch.MAX.cfg) or ""
     f:close()
     if #text >= ch.MAX.cfg then text = text:match("^(.*)\n[^\n]*$") or "" end   -- cut off: the last line may be half a line
@@ -6566,8 +6572,10 @@ function G.chal.cmd(id, cmd, arg)
   local full = cmd == "challenges" or cmd == "challenge"
   if not (full or cmd == "daily" or cmd == "weekly") then return nil end
   if not G.chal.on() then
-    if full then say(id, "Challenges are turned off on this server.") return 1 end
-    return nil                       -- another plugin may have its own /daily or /weekly
+    -- 1.22.1: /daily and /weekly say so too once challenges.txt is there (the owner has used the Challenges card).
+    -- With no challenges.txt they stay free: another plugin may have its own /daily or /weekly.
+    if full or ch.c.file then say(id, "Challenges are turned off on this server.") return 1 end
+    return nil
   end
   local now = os.time()
   if ch.stamp[id] and math.abs(now - ch.stamp[id]) < 2 then return 1 end

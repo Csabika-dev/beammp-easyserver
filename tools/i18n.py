@@ -159,6 +159,33 @@ for m in re.finditer(r'(\b' + CODE_ATTR + r'=)?"((?:[^"\\\n]|\\.)*)"', jsx):
     if re.fullmatch(r"[#.\[\w\-=\]\s:>\"*,()/]+", lit) and not re.search(r"^[A-Z][a-z]", lit) and not re.search(r"[a-z] [a-z]", lit):
         continue
     add(lit, "jsx")
+
+
+def activity_labels():
+    """The activity log's labels (ACTION_LABELS in dashboard.py, read, not imported) as the Logs -> Activity log
+    shows them. The log stores them in English; each row is translated on the page like any other text, with
+    "{}" for a filled-in value ({action}, {name} ...). A value the log never fills in (not in SAFE_FIELDS) is
+    left out, as describe_action leaves it out."""
+    import ast
+    with open(os.path.join(ROOT, "dashboard", "dashboard.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    labels, safe = [], ()
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for t in node.targets:
+            if getattr(t, "id", "") == "ACTION_LABELS":
+                labels += list(ast.literal_eval(node.value).values())
+            elif getattr(t, "id", "") == "SAFE_FIELDS":
+                safe = ast.literal_eval(node.value)
+            elif isinstance(t, ast.Subscript) and getattr(t.value, "id", "") == "ACTION_LABELS":
+                labels.append(ast.literal_eval(node.value))
+    fill = lambda m: "{}" if m.group(1) in safe else ""
+    return [re.sub(r"\s+", " ", re.sub(r"\{(\w+)\}", fill, x)).strip(" :") for x in labels]
+
+
+for _t in activity_labels():
+    add(_t, "activity")
 ENGLISH = sorted(keys)
 
 

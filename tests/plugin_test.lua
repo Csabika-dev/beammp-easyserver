@@ -2348,6 +2348,18 @@ test("a damaged challenges.tsv while off: nothing logged, the file left alone; s
   chal("on=off\n")
 end)
 
+test("1.22.1: challenges off with challenges.txt there: /daily and /weekly say so; with no challenges.txt they stay free", function()
+  chal("on=off\n")
+  local t, r = cmd(1, "/daily")
+  eq(r, 1, "/daily silent while off") eq(t, "Challenges are turned off on this server.")
+  t, r = cmd(1, "/weekly")
+  eq(r, 1, "/weekly silent while off") eq(t, "Challenges are turned off on this server.")
+  os.remove(DIR .. "challenges.txt") C.cfgAt = -1e9
+  t, r = cmd(1, "/daily")
+  eq(r, nil, "/daily taken with no challenges.txt") eq(t, "")
+  chal("on=off\n")
+end)
+
 test("switched on: the first tick picks 2 for today and 2 for this week and writes them down", function()
   at(4, 10, 0, 0)
   os.remove(DIR .. "challenges.tsv")
@@ -2985,6 +2997,9 @@ test("/buy title and /buy colour: the price first, the same again buys; the item
   assert(lastEvent("buylook"):find('"name":"Alice","look":"title","id":"drifter","text":"Drifter","price":500}', 1, true), lastEvent("buylook"))
   eq(cmd(1, "/buy title drifter"), "You already own [Drifter].")
   eq(cmd(1, "/buy title champion"), "No title called \"champion\" is for sale. Type /shop titles to see the list.", "price 0 is never free")
+  -- 1.22.1: the answer echoes the name as it was typed
+  eq(cmd(1, "/buy title Grand Champion"), "No title called \"Grand Champion\" is for sale. Type /shop titles to see the list.")
+  eq(cmd(1, "/buy colour Plaid"), "No colour called \"Plaid\" is for sale. Type /shop colours to see the list.")
   eq(cmd(1, "/buy title r"), "Which one? Racer, Rally")
   E.w.alice.bal = 50
   eq(cmd(1, "/buy title racer"), "[Racer] costs 300 credits - you only have 50.")
@@ -3879,6 +3894,42 @@ write("tracks.tsv", keep.tracks) write("laptimes.tsv", keep.laptimes) write("lap
 for _, f in ipairs({ "classes.txt", "classlaps.tsv" }) do os.remove(DIR .. f) end
 L.read = -1000
 end
+
+-- ------------------------------------------------------------------ 1.22.1: size caps on the older readers
+test("1.22.1: games.txt, laps, tracks, lap times, stats, badges, seasons and discord.txt are read with a cap", function()
+  local L, G = esTestLap, esTestG
+  eq(L.capped(DIR .. "no-such-file.txt", 100), nil)
+  write("cap.txt", "a=1\nb=2\n")
+  eq(L.capped(DIR .. "cap.txt", 100), "a=1\nb=2\n", "a small file is read whole")
+  write("cap.txt", "a=1\n" .. string.rep("x", 300 * 1024))
+  eq(L.capped(DIR .. "cap.txt", 64 * 1024), "a=1", "cut after the last whole line")
+  write("cap.txt", string.rep("\0", 6 * 1024 * 1024))
+  local t0 = os.clock()
+  eq(L.capped(DIR .. "cap.txt", L.CAP.rows), "", "a huge file with no line break is nothing")
+  eq(next(G.readStats(DIR .. "cap.txt")), nil, "rows from zero bytes")
+  assert(os.clock() - t0 < 0.5, "6 MB took " .. (os.clock() - t0) .. " s")
+  os.remove(DIR .. "cap.txt")
+  -- games.txt: the settings before a hand-made huge tail still count, and reading it is quick
+  local keepGames, keepCfg = read("games.txt"), G.F.cfg
+  write("games.txt", "race=off\ncnr=off\n" .. string.rep("z", 3 * 1024 * 1024))
+  t0 = os.clock()
+  G.cfgNow()
+  assert(os.clock() - t0 < 0.5, "games.txt took " .. (os.clock() - t0) .. " s")
+  eq(G.cfg.race, false, "race=off before the tail") eq(G.cfg.cnr, false)
+  write("games.txt", keepGames) G.cfgNow()
+  -- season.txt: one short line, never a whole huge one
+  local keepSeason = read("season.txt")
+  write("season.txt", "2026-11" .. string.rep("9", 2 * 1024 * 1024))
+  eq(G.readSeason(), "2026-11")
+  if keepSeason ~= "" then write("season.txt", keepSeason) else os.remove(DIR .. "season.txt") end
+  -- badges.tsv: rows past the cap are not read
+  local keepBadges = read("badges.tsv")
+  write("badges.tsv", "Zed\tfirst_lap\t5\n" .. string.rep("\0", L.CAP.rows + 10))
+  G.readBadges()
+  eq(G.badges.zed and G.badges.zed.first_lap, 5, "the row before the cap")
+  write("badges.tsv", keepBadges) G.readBadges()
+  eq(L.CAP.cfg, 64 * 1024) eq(L.CAP.rows, 4 * 1024 * 1024) eq(L.CAP.list, 1024 * 1024)
+end)
 
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
