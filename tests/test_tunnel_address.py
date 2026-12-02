@@ -192,6 +192,8 @@ class Integration(Base):
         self.assertIn("IP `abc.gl.at.ply.gg` port `12345`", j["text"])
         self.assertTrue(j["relay"])
         self.assertNotIn("198.51.100.7", j["text"])
+        self.assertNotIn("server list", j["text"], "the list entry holds the home address, whose port is closed")
+        self.assertFalse(D.join_info(D.INSTANCES["main"])["listed"], "a tunneled server isn't joined through the list")
         D.APP.settings.update({"statuspage_address": True})
         self.assertEqual(D.join_info(D.INSTANCES["main"])["address"], {"host": "abc.gl.at.ply.gg", "port": 12345})
         self.assertEqual(D.join_info(self.B)["address"], {"host": "198.51.100.7", "port": 30819})

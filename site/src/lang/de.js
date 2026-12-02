@@ -84,7 +84,7 @@ export default {
       { short: "Dashboard", title: "Dashboard öffnen",
         text: ["Öffne auf dem Server-Computer **http://localhost:30815** und wähle ein Passwort. Vom Handy oder einem anderen PC zu Hause nimmst du **http://<Server-IP>:30815**."] },
       { short: "Freunde", title: "Freunde reinlassen",
-        text: ["Klicke auf der Seite **Zustand** auf **Port automatisch öffnen**. Die meisten Router machen das mit. Wenn deiner nicht mitmacht, leite Port 30814 (TCP und UDP) selbst weiter - die Zustand-Seite sagt dir, wann es klappt.",
+        text: ["Klicke auf der Seite **Zustand** auf **Port automatisch öffnen**. Die meisten Router machen das mit. Wenn deiner nicht mitmacht, leite Port 30814 (TCP und UDP) selbst weiter - die Zustand-Seite sagt dir, wann es klappt. Du kannst gar keine Ports weiterleiten? Nutze **Beitreten ohne Portweiterleitung** auf der Zustand-Seite: ein Tunnel über playit.gg, wofür du deren Bezahlplan brauchst.",
           "Dann auf **Einladung kopieren** klicken und in Discord einfügen. [Schritt-für-Schritt-Anleitungen]({GH}#-guides)"] },
     ],
     osLabel: "Dein System",
@@ -142,6 +142,11 @@ export default {
       ["Nächtliche Backups", "Wiederherstellen oder auf einen neuen Computer umziehen, mit einer Datei."],
       ["IP verstecken", "Ein optionales Relay und Flutschutz gegen DDoS."],
       ["Log-Erklärer", "Serverfehler in verständlichen Worten, mit dem, was zu tun ist."],
+      ["Server-Stile", "Drift-Abend, Rennliga, Cruisen und Rollenspiel oder Derby: Ein Klick richtet Spiele, Credits, Chatnachrichten und ein wöchentliches Event ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."],
+      ["Lieferaufträge", "Spieler bringen Fracht zwischen Orten, die du markierst, und verdienen Credits nach Entfernung."],
+      ["Strecke der Woche", "Jeden Montag wird eine deiner Rennstrecken ausgewählt. Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen."],
+      ["Reservierte Plätze", "Zusätzliche Plätze über Max. Spieler für dich, deine Admins und ausgewählte Freunde, damit sie auch bei vollem Server reinkommen. Niemand wird gekickt."],
+      ["Discord-Rollenbelohnungen", "Der Discord-Bot gibt dem letzten Champion, den Saisonsiegern, Abzeichen-Besitzern oder den besten Spielern eine Rolle und nimmt sie später wieder weg."],
     ],
 
     secTitle: "Sicherheit",
@@ -193,6 +198,7 @@ export default {
     onlineRows: [
       ["Geführte Einrichtung", ["Füge deinen AuthKey ein, und der Installer prüft, ob er gültig ist. Er lässt den Server mit deinem PC starten und startet ihn nach einem Absturz neu."]],
       ["Den Port öffnen", ["Ein Klick bittet deinen Router, Port 30814 zu öffnen. Wenn dein Router das nicht erlaubt, erklärt die Hilfe-Seite, wie es von Hand geht."]],
+      ["Beitreten ohne Portweiterleitung", ["Du kannst gar keine Ports öffnen, zum Beispiel weil sich dein Anbieter eine Adresse zwischen vielen Haushalten teilt (CGNAT)? Schalte einen Tunnel über playit.gg ein, eine eigene Firma: Deine Freunde bekommen eine eigene Adresse und müssen nichts installieren. Standardmäßig aus. Der Spielverkehr läuft über playit.gg, die die IP-Adressen deiner Spieler sehen, und BeamMP braucht deren Bezahlplan (den Preis findest du auf ihrer Website)."]],
       ["„Warum kommt mein Freund nicht rein?“", ["Die Zustand-Seite prüft deinen AuthKey, den Port, die Firewall und ob dein Server in der BeamMP-Liste auftaucht, und sagt dir, was davon nicht stimmt."]],
       ["Alte Laptops willkommen", ["Das Preset „Schwacher Computer“ erlaubt weniger Spieler und Autos und räumt verlassene Autos schnell weg, so reicht ein alter Laptop für einen kleinen Server."]],
     ],
@@ -204,7 +210,12 @@ export default {
     runningRows: [
       ["Starten, stoppen, Karte wechseln", ["Wechsle die Karte aus einer Liste, statt ServerConfig.toml zu bearbeiten. Funktioniert in jedem Browser, auch auf dem Handy."]],
       ["Spieler und Banns", ["Kicken, stummschalten und bannen im Dashboard, in Discord oder per Chatbefehl. Dazu gibt es eine Einladungsliste und den Wartungsmodus."]],
+      ["Reservierte Plätze", ["Halte ein paar zusätzliche Plätze über Max. Spieler frei, für dich, deine Admins und ausgewählte Freunde (**Konfiguration → Reservierte Plätze**). Ist der Server voll, kommen sie trotzdem rein, und alle anderen sehen, dass er voll ist. Wer schon spielt, wird nicht gekickt. Standardmäßig aus."]],
       ["Mods", ["Zieh ein Zip auf die Seite oder wähle eins aus dem BeamNG-Repository. Jede Mod wird auf Viren geprüft, bevor Spieler sie herunterladen.", "Teile deine ganze Mod-Liste mit einem kurzen Code, und der Server eines Freundes installiert dieselben Mods."]],
+      ["Server-Stile", ["Wähle **Drift-Abend**, **Rennliga**, **Cruisen und Rollenspiel** oder **Derby** unter **Konfiguration → Server-Stile**. Ein Klick richtet Spiele, Rundentafeln, Credits, Fahrzeugregeln, Chatnachrichten und ein wöchentliches Event ein.", "Du siehst jede Änderung vorher, kannst abwählen, was du nicht willst, und sie 24 Stunden lang rückgängig machen. Es wird nichts heruntergeladen, außer du öffnest ein Modpack und wählst die Mods selbst aus."]],
+      ["Lieferaufträge", ["Spieler bringen Fracht zwischen Orten, die du markierst, und bekommen Credits nach Entfernung (**Spiele → Lieferaufträge**). Admins markieren im Spiel mit `/job place` einen Ort, und Spieler nehmen mit `/job take` einen Auftrag an. Standardmäßig aus.", "Die Positionen kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel eine Lieferung vortäuschen. Das Tageslimit für Spiel-Credits hält das klein."]],
+      ["Strecke der Woche", ["Jeden Montag wählt der Server eine deiner Rennstrecken aus (**Spiele → Strecke der Woche**). Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen, mit einem Sieger pro Autoklasse, wenn Autoklassen an sind. Standardmäßig aus.", "Du brauchst eingeschaltete Rundenzeiten und mindestens eine Rennstrecke. Rundenzeiten kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel trotzdem eine vortäuschen."]],
+      ["Discord-Rollenbelohnungen", ["Der Discord-Bot gibt Spielern, die es verdient haben, eine Rolle in deinem Discord: dem letzten Champion, den Siegern der letzten Saison, allen mit einem Abzeichen oder den besten Spielern einer Bestenliste. Er nimmt die Rolle wieder weg, wenn der Grund endet.", "Nur der Besitzer kann das einrichten (**Einstellungen → Discord-Rollenbelohnungen**). Der Bot braucht die Berechtigung Rollen verwalten, und nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen. In Discord ändert sich nichts, bis du die Vorschau ansiehst und es einschaltest."]],
       ["Backups und Benachrichtigungen", ["Sichere deine Konfiguration und stelle sie wieder her. Bekomme eine Nachricht in Discord, per E-Mail, Telegram oder aufs Handy, wenn der Server abstürzt."]],
     ],
     closing: "Herunterladen, starten und den Schritten folgen. Die meisten sind nach etwa fünf Minuten online. Wenn du hängen bleibst, helfen die Hilfe-Seite und die Community.",
@@ -254,6 +265,9 @@ export default {
           "**Linux:** führe auf dem Server-Computer `sudo beammp import /path/to/your/old/server` aus, öffne dann **Server → Einen BeamMP-Server importieren** und klicke auf **Öffnen**. (Oder hänge beim Installieren `--import /path/to/it` an.)",
           "**Mac:** klicke im Finder mit der rechten Maustaste auf den Serverordner → **Komprimieren** und lade die .zip dann unter **Server → Einen BeamMP-Server importieren** hoch."] },
         "Er kommt in deinen Hauptserver, wenn der noch leer ist, sonst wird er ein neuer Server; beim Import in einen bestehenden Server wird von diesem zuerst eine Sicherung angelegt. Importierte Plugins kommen ausgeschaltet an: schalte sie unter **Mods → Server-Plugins** ein. Stoppe deinen alten Server, bevor du den neuen startest, sonst streiten sich die beiden um den Port und den AuthKey."]],
+      ["server-style", "start", "Wie richte ich schnell einen Drift-, Renn-, Roleplay- oder Derby-Server ein?", [
+        "Nutze **Konfiguration → Server-Stile**. Wähle **Drift-Abend**, **Rennliga**, **Cruisen und Rollenspiel** oder **Derby** und klicke auf **Vorschau**. Du siehst jede Änderung vorher: Spiele, Rundentafeln, Credits, Fahrzeugregeln, Chatnachrichten und ein wöchentliches Event. Wähle ab, was du nicht willst, und wende die Änderungen dann an.",
+        "Mit **Rückgängig** auf derselben Karte kannst du es 24 Stunden lang zurücknehmen. Die Chatzeilen sind auf Englisch; du kannst sie danach ändern. Es wird nichts heruntergeladen: Die Karte schlägt Modpacks vor, und du öffnest ein Modpack und wählst die Mods selbst aus."]],
 
       ["not-in-server-list", "join", "Mein Server erscheint nicht in der BeamMP-Serverliste", [
         { ol: ["**Konfiguration → AuthKey** muss ausgefüllt sein.",
@@ -266,10 +280,16 @@ export default {
         { ol: ["Gib dem Server-Computer im Router eine feste Adresse (oft *DHCP-Reservierung* oder *statische Zuweisung* genannt).",
           "**Leite Port 30814, TCP und UDP**, an diesen Computer weiter. Such nach „*dein Routermodell* Portweiterleitung“, um das genaue Menü zu finden.",
           "Im Dashboard: **Zustand → Vollständige Prüfung**. „Aus dem Internet erreichbar“ sollte grün sein."] },
-        "Immer noch rot? Manche Anbieter teilen sich eine Adresse zwischen vielen Haushalten (CGNAT), dann kann Portweiterleitung nicht funktionieren. Die Zustand-Seite sagt dir, wenn das der Fall ist: Frag deinen Anbieter nach einer öffentlichen IPv4-Adresse oder nutze ein Relay (**Einstellungen → IP verstecken**)."], true],
+        "Immer noch rot? Manche Anbieter teilen sich eine Adresse zwischen vielen Haushalten (CGNAT), dann kann Portweiterleitung nicht funktionieren. Die Zustand-Seite sagt dir, wenn das der Fall ist: Frag deinen Anbieter nach einer öffentlichen IPv4-Adresse, schalte einen Tunnel ein (**Zustand → Beitreten ohne Portweiterleitung**) oder nutze dein eigenes Relay (**Einstellungen → IP verstecken**)."], true],
+      ["port-or-tunnel", "join", "Portweiterleitung oder Tunnel: was soll ich nehmen?", [
+        "Fang mit der **Portweiterleitung** an, wenn du die Einstellungen deines Routers ändern kannst. Sie ist kostenlos und direkt: **Zustand → Automatische Portweiterleitung** öffnet den Spielport bei den meisten Routern mit einem Klick, und nur den Spielport, nie das Dashboard. Spieler verbinden sich mit deiner Heimadresse und können sie sehen; ein öffentlicher Server zeigt sie in der BeamMP-Liste.",
+        "Nimm den **Tunnel** (**Zustand → Beitreten ohne Portweiterleitung**), wenn Portweiterleitung nicht funktionieren kann, zum Beispiel wenn sich dein Anbieter eine Adresse zwischen vielen Haushalten teilt (CGNAT). Er braucht playit Premium, einen Bezahlplan von playit.gg, einer eigenen Firma. Sie sehen die IP-Adresse jedes Spielers und den ganzen Spielverkehr, und ihr Programm läuft auf deinem Computer. Alle Spieler kommen von einer Adresse, deshalb können Limits pro Verbindung und der Schutz „nur BeamMP“ sie nicht unterscheiden; Banns gelten nach Namen. Rechne mit etwas mehr Lag. Du kannst ihn jederzeit ausschalten und zur Portweiterleitung zurückgehen."]],
       ["one-player-cant-join", "join", "Ein bestimmter Spieler kommt nicht rein", [
         "**Zustand → Jemand kann nicht beitreten?** → seinen BeamMP-Namen eingeben → **Prüfen**. Es liest seinen letzten Versuch und sagt, warum er gescheitert ist: gebannt, nicht auf der Einladungsliste, Wartung, Gäste gesperrt, Anti-Bot-Code, zu viele Spieler von einer Verbindung, Server voll und so weiter, samt Lösung.",
         "Abgelehnte Spieler stehen auch unter **Konfiguration → Wer beitreten darf → Kürzlich abgelehnt** mit einem **+ erlauben**-Knopf."]],
+      ["server-full", "join", "Mein Server ist voll und meine Admins oder Freunde kommen nicht rein", [
+        "Schalte **Konfiguration → Reservierte Plätze** ein. Es hält ein paar zusätzliche Plätze über Max. Spieler für die Leute frei, die du auswählst: deine Admins im Spiel, dein Dashboard-Team, ausgewählte Freunde und Spieler, die ihren BeamMP-Namen in deinem Discord verknüpft haben und eine Rolle haben, die du bestimmst. Ist der Server voll, kommen nur sie noch rein. Wer schon spielt, wird nicht gekickt, und es wirkt sofort, ohne Neustart.",
+        "Solange ein reservierter Platz belegt ist, zeigt die Serverliste mehr Spieler als das Maximum (zum Beispiel 17/16). Reservierte Plätze bringen niemanden an Banns, Wartungsmodus, Einladungsliste oder „Nur Discord-Mitglieder“ vorbei, und Gäste bekommen nie einen. Prüfe bei einem gemieteten Server zuerst das Spielerlimit deines Anbieters."]],
       ["password", "join", "Wie setze ich ein Passwort auf meinen Server / mache ihn nur für Freunde?", [
         "BeamMP hat kein Beitrittspasswort, deshalb nutzt EasyServer eine **Einladungsliste**:",
         { ol: ["**Konfiguration → Wer beitreten darf**: Liste einschalten und die BeamMP-Namen deiner Freunde eintragen, einen pro Zeile.",
@@ -278,7 +298,8 @@ export default {
       ["ip-changes", "join", "Meine IP-Adresse zu Hause ändert sich ständig", [
         "Richte einen kostenlosen festen Namen ein: **Einstellungen → Feste Adresse (DuckDNS)**. Freunde verbinden sich dann mit `deinname.duckdns.org`, und das funktioniert weiter, wenn sich die Adresse ändert. Öffentliche Server brauchen das nicht: Die Serverliste hat immer die aktuelle Adresse."]],
       ["hide-ip", "join", "Können Spieler meine IP sehen? Was ist mit DDoS?", [
-        "Spieler verbinden sich mit deinem Server, also ja, sie können die Adresse herausfinden - wie bei jedem selbst gehosteten Spielserver. Wenn dich das stört, schickt **Einstellungen → IP verstecken** die Spieler über ein Relay, und der Flutschutz ist Teil der Presets **Am sichersten** und **Öffentlich aber sicher**. Siehe [Schütze deine IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (Englisch)."]],
+        "Spieler verbinden sich mit deinem Server, also ja, sie können die Adresse herausfinden - wie bei jedem selbst gehosteten Spielserver. Wenn dich das stört, schickt **Einstellungen → IP verstecken** die Spieler über ein Relay, und der Flutschutz ist Teil der Presets **Am sichersten** und **Öffentlich aber sicher**. Siehe [Schütze deine IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (Englisch).",
+        "Der Tunnel (**Zustand → Beitreten ohne Portweiterleitung**) gibt den Spielern ebenfalls eine andere Adresse. Aber der Eintrag eines öffentlichen Servers in der BeamMP-Liste zeigt weiterhin deine Heimadresse, also mach den Server privat, wenn du den Tunnel zum Verstecken nutzt."]],
 
       ["add-mods", "mods", "Wie füge ich Mods hinzu?", [
         { ol: ["Öffne **Mods** im Dashboard und zieh die Mod-**.zip**-Dateien auf die Seite.",
@@ -327,6 +348,13 @@ export default {
         { ul: ["Neue Befehle können eine Minute brauchen. Starte Discord neu (Strg+R am PC).",
           "Prüfe, ob unter **Einstellungen → Discord-Bot** der Discord-Server, auf dem der Bot antwortet, deiner ist.",
           "`/start`, `/stop`, `/restart` und `/whitelist` erscheinen nur für Leute mit **Server verwalten** oder für die Discord-Nutzer, die du erlaubt hast."] }]],
+      ["discord-roles", "discord", "Kann der Discord-Bot Gewinnern eine Rolle geben?", [
+        "Ja, mit den **Discord-Rollenbelohnungen**. Nur der Besitzer kann sie einrichten.",
+        { ol: ["Richte zuerst den Discord-Bot ein (siehe oben).",
+          "Gib in Discord der Rolle des Bots die Berechtigung **Rollen verwalten** und zieh sie über die Rollen, die er vergeben soll. Die Karte zeigt die Schritte.",
+          "**Einstellungen → Discord-Rollenbelohnungen → Belohnung hinzufügen**: Wähle, was die Rolle bringt (der letzte Champion, die Sieger der letzten Saison, alle mit einem Abzeichen oder die besten Spieler einer Bestenliste) und die Rolle, dann **Speichern**.",
+          "**Vorschau** zeigt, wer welche Rolle bekommt. Sieht es richtig aus, klicke auf **Einschalten**."] },
+        "Nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen: Sie geben im Spiel `/discord` ein und dann in deinem Discord `/link` mit dem Code. Der Bot nimmt eine Rolle weg, wenn der Grund endet. Er erstellt oder löscht nie Rollen, lehnt Rollen mit Moderator-Rechten ab und nimmt nur Rollen zurück, die er selbst vergeben hat."]],
       ["alerts", "discord", "Kann ich eine Benachrichtigung bekommen, wenn der Server abstürzt oder jemand beitritt?", [
         "Ja, auf dem Handy (kostenlose **ntfy**-App, **Einstellungen → Handy-App**), in Discord, Telegram, Slack und anderen Apps oder per E-Mail. Was du hörst, wählst du unter **Benachrichtige mich über**. **Konfiguration → Beitritts-Benachrichtigungen** meldet, wenn ausgewählte Spieler beitreten."]],
 
@@ -353,6 +381,15 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.23": [
+      ["Beitreten ohne Portweiterleitung", "Wenn dein Router keinen Port öffnen kann, gibt ein optionaler Tunnel über playit.gg (ein Bezahlplan von playit.gg) deinem Server eine eigene Adresse. Die Karte zeigt ihn neben der Portweiterleitung, damit du wählen kannst."],
+      ["Server-Stile", "Ein Klick richtet einen ganzen Server zum Driften, Rennen, Cruisen oder für Derby ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."],
+      ["Lieferaufträge", "Spieler bringen Fracht von einem Ort zum anderen und bekommen Credits. Du markierst die Orte, und die Bezahlung richtet sich nach der Entfernung."],
+      ["Strecke der Woche", "Jeden Montag wählt der Server eine deiner Rennstrecken. Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen."],
+      ["Discord-Rollenbelohnungen", "Der Bot gibt Champions, Saisonsiegern und den Besten der Bestenlisten eine Discord-Rolle und nimmt sie wieder weg, wenn der Grund endet."],
+      ["Reservierte Plätze", "Halte ein paar Plätze für dich und deine Freunde frei, wenn der Server voll ist. Wer schon spielt, wird nicht gekickt."],
+      ["Sicherheitskorrekturen", "Zwei Sicherheitstests haben Probleme gefunden, die meisten davon auch in älteren Versionen. Sie sind in dieser Version behoben, also bitte aktualisieren."],
+    ],
     "1.22": [
       ["Mod-Updates nach deinem Wunsch", "Der Mod-Updater hat jetzt eine eigene Karte. Wähle, ob Updates nur angezeigt werden, installiert werden, wenn niemand spielt, oder immer sofort installiert werden, sobald sie gefunden sind."],
       ["Warnungen vor kaputten Mods", "Die Mods-Seite sagt dir, wenn ein Mod kaputt aussieht, und warum. Mit einem Klick schaltest du das ab."],
@@ -483,7 +520,7 @@ export default {
       ["software", "Die EasyServer-Software auf deinem Computer", [
         "EasyServer speichert seine Daten in einem eigenen Ordner auf dem Computer, auf dem es läuft (zum Beispiel `C:\\BeamMP-Server\\EasyServer\\data` unter Windows oder `/opt/beammp-server/.easyserver` unter Linux). Dazu gehören:",
         { ul: [
-          "**Spieleraktivität**: Namen von Spielern, die beigetreten sind oder den Server verlassen haben, Kicks, Banns, Stummschaltungen samt Grund, Rennen, Rundenzeiten, Drift-Punkte, Abzeichen, Kartenabstimmungen und Meldungen. Das Ereignisprotokoll wird gekürzt, wenn es 20 MB erreicht; Rekorde und Bestenlisten bleiben, bis du sie zurücksetzt.",
+          "**Spieleraktivität**: Namen von Spielern, die beigetreten sind oder den Server verlassen haben, Kicks, Banns, Stummschaltungen samt Grund, Rennen, Rundenzeiten, Drift-Punkte, Lieferungen, Runden der Strecke der Woche, Abzeichen, Kartenabstimmungen und Meldungen. Das Ereignisprotokoll wird gekürzt, wenn es 20 MB erreicht; Rekorde und Bestenlisten bleiben, bis du sie zurücksetzt.",
           "**Credits und Autos** (nur wenn der Besitzer Geld und Garage einschaltet): Die Credits und freigeschalteten Autos jedes Spielers werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert, und der Besitzer kann die Daten eines Spielers löschen oder alle zurücksetzen.",
           "**Herausforderungen, Titel und Rundenzeiten je Klasse** (nur wenn der Besitzer sie einschaltet): Der Herausforderungsfortschritt und die Summen jedes Spielers, die Chat-Titel und Namensfarben, die er besitzt und trägt, und seine besten Rundenzeiten je Autoklasse werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert. Der Besitzer kann sie entfernen oder alle zurücksetzen.",
           "**Chatverlauf**: standardmäßig eingeschaltet, damit du moderieren kannst. Er wird bei 5 MB gekürzt und kann im Dashboard geleert oder in der Konfiguration ausgeschaltet werden.",
@@ -500,12 +537,14 @@ export default {
         { ul: [
           "**Discord** (Webhooks, Bot, Chat-Brücke, Beitrittsmeldungen, Event-Ankündigungen, Wochenrückblicke): sendet die Nachrichten, die du auswählst, an deinen Discord-Server. Sie können Spielernamen, Chat, Statistiken, Bann-Gründe und, wenn du es einschaltest, die Serveradresse enthalten.",
           "**Nur Discord-Mitglieder**: Wenn ein Spieler seinen BeamMP-Namen mit `/link` verknüpft, speichert das Dashboard seine Discord-Benutzer-ID, seinen Benutzernamen und seine Rollen neben diesem Namen und prüft alle 15 Minuten, ob er noch in deinem Discord ist. Spieler können die Verknüpfung mit `/unlink` entfernen; du kannst sie auf der Konfigurationsseite entfernen.",
+          "**Discord-Rollenbelohnungen**: Der Bot gibt Spielern, die sie verdient haben, Rollen in deinem Discord und nimmt sie später wieder weg. Das Dashboard führt eine Liste, welche Belohnungsrolle er welchem Discord-Konto gegeben hat (Discord-Benutzer-IDs und BeamMP-Namen), nur auf deinem Computer. Nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen.",
           "**Event-Anmeldung und Erinnerungen** (nur wenn der Besitzer die Anmeldung für Events einschaltet): Ein Spieler, der `/event join` eingibt, bleibt mit seinem Spielernamen bis 12 Stunden nach dem Event auf der Liste dieses Events; ein Name, den das Team des Servers von einer Liste nimmt, wird für dieses Event gemerkt, damit er nicht wieder hinzugefügt werden kann. Eine Erinnerung in Discord nutzt dieselbe Verknüpfung wie oben (`/event link` im Spiel, dann `/link` in Discord). Wenn der Besitzer Events zusätzlich in der Events-Liste von Discord zeigt und die Leute erinnert, die dort auf Interessiert geklickt haben, werden deren Discord-Benutzer-IDs nur im Arbeitsspeicher des Dashboards gehalten und nie auf die Festplatte geschrieben.",
           "**Benachrichtigungen** per E-Mail (dein eigener Mailserver), Telegram, ntfy oder einen eigenen Webhook: der Text der Benachrichtigung, der Spielernamen enthalten kann.",
           "**Google-Drive-Kopien**: Nächtliche Backups gehen in einen Ordner in deinem eigenen Google Drive. EasyServer verlangt nur Zugriff auf die Dateien, die es selbst erstellt (die Berechtigung `drive.file`), liest die E-Mail-Adresse deines Google-Kontos, um anzuzeigen, welches Konto verbunden ist, und nutzt diesen Zugriff nur, um seine Backups zu speichern, aufzulisten und wiederherzustellen. Es liest deine anderen Dateien nicht, gibt Google-Daten an niemanden weiter und nutzt sie nicht für Werbung. Die Verwendung von Informationen aus Google-APIs durch EasyServer folgt der [Nutzerdatenrichtlinie der Google-API-Dienste](https://developers.google.com/terms/api-services-user-data-policy), einschließlich der Anforderungen zur eingeschränkten Nutzung (Limited Use). Du kannst die Verbindung jederzeit im Dashboard oder in deinem Google-Konto trennen.",
           "**VirusTotal-Mod-Prüfung** (dein eigener Schlüssel): sendet einen Fingerabdruck jeder Mod-Datei und lädt Dateien hoch, die VirusTotal noch nicht kennt. VirusTotal teilt hochgeladene Dateien mit Sicherheitsforschern.",
           "**DuckDNS**: dein gewählter Domainname und deine öffentliche IP-Adresse, damit der Name weiter auf deinen Server zeigt.",
           "**Portweiterleitung (UPnP)**: spricht nur mit deinem eigenen Router.",
+          "**Beitreten ohne Portweiterleitung** (ein Tunnel über playit.gg): Das Dashboard lädt das Programm von playit.gg von GitHub herunter und führt es auf deinem Computer aus. Der ganze Spielverkehr läuft dann über playit.gg, eine eigene Firma: Sie sehen die IP-Adressen deiner Spieler und wann sie sich verbinden, und könnten lesen, was gesendet wird. Dein playit.gg-Passwort gibst du nur auf playit.gg ein. Der geheime Schlüssel des Programms bleibt auf deinem Computer (unter Windows verschlüsselt, unter Linux und Mac in einer Datei, die nur das System lesen kann) und wird nie exportiert oder gesichert.",
           "**Öffentliche Statusseite**: zeigt der Öffentlichkeit, was du auswählst: Serverstatus, Karte, Mods, Events und Bestenlisten. Namen der Online-Spieler, eine Karte mit den Positionen der Autos und deine Beitrittsadresse werden nur gezeigt, wenn du sie einschaltest.",
           "**Öffentliche Spielerseiten**: Die Seite eines Spielers mit seinen Statistiken, Abzeichen und Bestzeiten wird erst gezeigt, nachdem dieser Spieler im Spiel `/profile on` eingegeben hat (`/profile off` nimmt sie wieder weg), und der Besitzer oder ein Moderator kann jede Seite ausblenden. Die Seiten zeigen nie Adressen, Discord-Namen, Banns oder Chat.",
           "**Raspberry-Pi-Einrichtung**: lädt das Systemabbild von raspberrypi.com herunter. Die WLAN-Daten, die du eingibst, werden nur auf die SD-Karte für den Pi geschrieben.",

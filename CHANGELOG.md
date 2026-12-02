@@ -1,5 +1,154 @@
 # Changelog
 
+## 1.23.0 - Join without port forwarding, server styles, delivery jobs, track of the week, Discord role rewards, reserved places
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Join without port forwarding: If your router can't open a port, an optional tunnel through playit.gg (a paid plan of theirs) gives your server an address of its own. The card puts it side by side with port forwarding, so you choose.
+Server styles: One click sets up a whole server for drifting, racing, cruising or derby. You see every change first and can undo it for 24 hours.
+Delivery jobs: Players carry cargo from one place to another for credits. You mark the places and the pay comes from the distance.
+Track of the week: Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge.
+Discord role rewards: The bot gives a Discord role to champions, season winners and leaderboard leaders, and takes it back when the reason ends.
+Reserved places: Keep a few places free for you and your friends when the server is full. Nobody who is playing is kicked.
+Security fixes: Two security tests found problems, most of them also in older versions. They are fixed in this version, so please update.
+-->
+
+Six new things. None of them changes anything until you turn it on (or, for server styles, until you apply one). This version also has many security fixes: see **Security fixes** below.
+
+**What you need to do:** press Update (Docker: pull the new image). The game plugin and the helper mod are updated with it, so players download the helper mod once more. If you use the Android app, install the new one too. Read **After updating** at the end of the security fixes.
+
+- **Join without port forwarding** (Health → Join without port forwarding): if your router can't forward ports, or your internet provider shares one address between many homes (CGNAT), a tunnel gives your server an internet address of its own. Friends join it like any other address and install nothing.
+  - **Port forwarding or tunnel? You choose.** The card shows both ways side by side: what each costs, what players can see, who can see your traffic, and what runs on your computer. If you can change your router's settings, port forwarding is still the first choice: it is free and direct. The Automatic port forwarding card links to the comparison.
+  - It is **off by default**. Nothing is downloaded, written or started until the owner turns it on, and only the owner can. Admins see the card but can't change it.
+  - The tunnel is run by playit.gg, a company that isn't part of EasyServer. BeamMP needs TCP and UDP, which playit.gg only offers with playit Premium, a paid plan (see their website for the price). EasyServer gets no money from it. All game traffic goes through playit.gg: they see every player's IP address and all game traffic. EasyServer itself runs no tunnel or relay.
+  - What you do: turn it on and tick the box that says you've read what playit.gg does. Make a playit.gg account yourself on their website (the dashboard never sees that password), copy the agent's secret key and paste it into the card. For each server, make a tunnel on playit.gg to that server's game port only, then paste the address playit.gg shows. Press Test now to see that it answers.
+  - The dashboard downloads the playit.gg program from GitHub in one pinned version (2.0.2, not a newer one) and checks before every start that the file is exactly the one EasyServer was tested with. It runs only while a server with a tunnel address is running, and stops 5 minutes after the last one stops. The secret key is stored encrypted and never shown again.
+  - Invites, the status page, the Discord replies and the Health and Connection checks show the tunnel address for servers that have one. A public server's entry in the BeamMP list still shows your home address, so make tunneled servers private. Invites and the status page don't send players to the list for a server with a tunnel address. A server without a tunnel address keeps working exactly as before.
+  - On Linux and the Mac's Linux VM the program runs in a locked-down account that can't read your server or dashboard files. A firewall rule lets it reach only your game ports on this computer and no device with a private address on your home network (devices with a public address of their own, and name lookups, can still be reached). If another tool removes that rule, the dashboard puts it back or stops the program. On Windows it runs with your account's rights, like any program you install, and only the dashboard itself is protected; the card says so. A tunnel pointed at the dashboard by mistake is refused.
+  - All players arrive from one address through the tunnel, so "Max players from one internet connection" and the BeamMP-only guard can't tell them apart. Bans and the join check work by name and keep working.
+  - While the switch is on, logins from the server computer itself (127.0.0.1) get no special treatment, because the playit.gg program arrives from there too. On Windows, Reset-Dashboard-Login turns the switch off, so you can set a new password at the server computer.
+  - Not available in Docker (the README shows how to run playit.gg's own container next to ours; in Docker nothing limits where that container can connect), on hosting panels, or on computers playit.gg has no program for.
+  - Turn off keeps the program, key and addresses. Remove the playit.gg program deletes the program and the key.
+  - Backups and exports contain neither the key nor the tunnel addresses: on another computer, turn it on and paste both again.
+  - Not tried with a real playit.gg account yet. If something doesn't work, turn it off: your server goes back to your home address at once.
+- **CGNAT and double-router detection**: the Automatic port forwarding card, Health and the Connection doctor now tell you when your router's internet address shows that port forwarding can't work (your provider shares addresses, or two routers in a row), with a link to the tunnel.
+- **Server styles** (Config, first card): one click sets up a whole server for a kind of play. Four styles come with EasyServer: **Drift night**, **Race league**, **Cruise and roleplay** and **Derby**. A style turns on the right games, lap times and car classes, credits and challenges, vehicle rules, chat tags, countdowns, anti-spam, a welcome message and announcements, and adds a weekly event (for example a Saturday race night) with a timed reminder in the game chat.
+  - **You see everything first.** Press Preview and every change is listed with a tick box. Nothing is written until you press Apply, and only the lines you tick are applied.
+  - **Your own settings are safe.** If you already changed something yourself (your welcome message, your vehicle rules, a car price, a championship that is on or paused, an event with the same name), that line starts unticked or is greyed out with the reason. A style only adds; it never deletes your messages, events or tags.
+  - **Undo for 24 hours.** The newest style can be undone: settings go back, and the event, messages and tags it added are removed. Things you changed afterwards stay as they are. Mods you added and credits players earned are kept. The undo is not in backups or exports.
+  - **No restart, no new rules for who can join.** Applying a style works within 10 seconds, does not restart the server and does not change who can join. Its weekly event does switch to its own map and back, so the server restarts at the start and end of the event if it plays another map. The preview says so.
+  - **Suggested packs.** Each style points to ready-made car and map packs from the BeamNG repository. Nothing is downloaded: press "Open this pack" and tick the mods you want yourself.
+  - Only admins (or accounts with the Server config right; the event also needs the Maps and events right) can use it. The chat lines are in English; you can edit them after applying. The old Server templates card is still there.
+- **Delivery jobs** (Games → Delivery jobs, off by default): a new game mode. A player drives to a delivery place, types `/job take`, and gets some cargo for another place with a time limit. When they arrive in the same car, they get credits for the straight-line distance between the two places (25 credits per km by default, at least 10, at most 200). One job at a time.
+  - **You must mark the places first.** There are no built-in places for the stock maps. Admins make a place in the game with `/job place <name>` where their car is, or you add one on the card where a player's car is. A map needs at least 2 places, at least 40 m apart (twice the "Arrived within" distance, 20 m by default). The card warns you when a map has fewer than 2.
+  - **Chat commands**: `/job` (nearest place or your job), `/job take [place]`, `/job cancel`, `/job places`. Admins also have `/job place <name>` and `/job unplace <name>`. If another plugin already uses `/job`, switch on "Only use /delivery" on the card.
+  - **Settings on the card**: credits per km, least and most pay, the shortest delivery (300 m by default), minutes allowed per km (2 by default), and how close counts as "at the place".
+  - **The pay counts toward the daily limit for games** (shared with races and party games). With credits off, deliveries still count for challenges, the badge and the totals. With no daily limit for games, the card warns you.
+  - **A job ends with no pay** when the time runs out, the player cancels, leaves, changes car, loses the car, teleports or resets to home, or joins a game. Guests can't take jobs.
+  - **Positions come from the players' own games**, so a modified game can fake a delivery. The server checks the time, the distance driven and the daily limit, which keeps that small. Deliveries that didn't count are listed for moderators on the card.
+  - With the helper mod, a job shows the time left, the distance and a DROP-OFF column at the destination. Places show as pins on the live map.
+  - Two new challenges ("Make 2 deliveries" daily, "Make 10 deliveries" weekly, picked only while delivery jobs are on), the new badge **Courier** at 25 deliveries, and "Deliveries made" on player pages.
+  - The settings, the places and the delivery counts are in backups and exports.
+- **Track of the week** (Games → Track of the week, off by default): every Monday your server picks one of your race tracks. The best lap on it by Sunday night wins credits and a badge. With car classes on, each class has its own winner. Players type `/totw` to see the board.
+  - **What you must do:** switch it on, and make sure lap times are on. You need at least one race track (admins make them in the game with `/track new` and a name). The server picks the tracks by itself.
+  - **How the track is picked:** only tracks on a map that is installed, at least 200 m long, and not on your "Never pick" list. By default, tracks on the map the server is on come first ("Which maps" changes that). A track is not repeated until all others have had their turn. You can choose next week's track or pick another one for this week.
+  - **Prizes:** 1st 250, 2nd 100, 3rd 50 credits (you can change each, 0 to 1000), paid outside the daily limits, also to winners who are offline. The badges are "Weekly winner" and, after 5 wins, "Track master". A board pays only with at least 3 drivers (you can set 2 to 20). With credits off, winners still get the badges.
+  - **Fair play:** guests never take part. Laps where the car's clock ran slow, or that are faster than any car can go, do not count. A modified game can still fake a time, so you can take a player's laps off the board with "Remove".
+  - **Solo laps pay credits here.** This is the one exception to "solo laps never pay", and the Money card says so.
+  - **Chat and Discord:** players get the start, new leaders, a Thursday halfway line, a reminder (every hour by default; never, or every 30 minutes or 2 hours) and the results. If the Discord channel is set up, the start, the Thursday standings and the results are posted there too (you can switch that off).
+  - **If the map is not the one running:** the chat says so, and the card has a "Switch to this map" button. Nothing switches the map by itself.
+  - This week's track and leaders and last week's winners are on the public leaderboard; only players with a public page are named.
+  - If the server is off over Monday, the old week is closed when it starts again; a week closed more than 8 days late pays no prizes. If the game can't save its file at the end of a week, nothing is paid, so a week is never paid twice.
+  - The settings, this week's board and the past weeks are in backups and exports.
+- **Discord role rewards** (Settings → Discord role rewards, owner only, off by default, needs the Discord bot): the bot gives a role in your Discord to the players who earned it, and takes it back when the reason ends.
+  - Pick up to 20 rewards. Each one is for one server and one existing Discord role: the winner of the last championship or tournament, the winners of last month's season (every category or one), everyone with a badge, or the top 1 to 10 of "Most played (last 30 days)" or "Championship standings (now)".
+  - Only players who linked their Discord get roles. In the game they type `/discord` and get a code, then type `/link CODE` in your Discord. This works on every server, even without "Discord members only" or event sign-up.
+  - **What you must do in Discord** (the card shows the steps): give the bot's role the "Manage Roles" permission and drag it above every role you want to hand out. Then press **Check again**. The dashboard cannot do this for you.
+  - **Safe by design**: the bot never creates, edits or deletes a role. It never gives @everyone, roles that Discord or another app manages, roles above its own, the roles used by "Discord members only" or Reserved places, or roles with permissions beyond chatting, voice and the like. It only takes back roles it gave itself.
+  - **Slow on purpose**: at most 10 role changes a minute (you can pick 1 to 30). Leaderboards are counted again every 6 hours. A role is taken back only when two recounts agree, and a results file that is missing or can't be believed keeps the roles as they are for at least three recounts. A reward that would give a role to more than 300 players gives it to nobody.
+  - **Preview first**: Preview shows exactly who would get and lose which role, and how long it takes. Turn on only works on a preview you just looked at.
+  - **Turn off** with "Turn off and take back roles" or "Turn off and keep roles".
+  - Privacy: the dashboard keeps a list of which role it gave to which Discord account, on this computer only. The Discord audit log shows "BeamMP EasyServer role reward: ...".
+  - Moving to another computer: the rewards and the list of given roles are not in backups or exports, so set the rewards up again there. Roles given before stay in Discord.
+- **Reserved places** (Config → Reserved places, off by default): when your server is full, the people you choose can still get in. Everyone else sees that the server is full. Nobody who is already playing is ever kicked.
+  - The places sit on top of Max players (1 to 5 extra places, 2 by default). With Max players 10 and 2 reserved places, a listed person can still join as player 11 or 12. The server list then shows for example 11/10, which is the real number. No restart needed.
+  - **Who gets a place:** your in-game admins, dashboard admins and moderators who linked their Discord and their BeamMP name, friends you type in (one BeamMP name per line, up to 200), and everybody with a Discord role you pick (needs the Discord bot).
+  - Guests never get a reserved place. A reserved place does not get anyone past bans, maintenance, the name filter, anti-bot, the invite list or "Discord members only".
+  - A normal player on a full server gets a clear "The server is full" text. A reserved player gets in, and a private chat line says they joined on a reserved place.
+  - "Someone can't join?" and Health now explain a full server and reserved places by name, and the Overview card shows "+2 reserved".
+  - The settings are in backups and exports.
+  - Not tried on every BeamMP-Server version yet: if yours is too old, Health tells you to update it. If your hosting plan limits the number of players, check its rules first.
+- **Website help**: a new entry, "Port forwarding or a tunnel: which should I use?".
+- Note for going back to 1.22: a challenges file that picked a delivery challenge is called damaged by the older plugin. This only matters when you downgrade.
+
+### Security fixes
+
+Two security tests looked at this version: one at keys and passwords, one at everything a player, a team member, a file or another website can send to the dashboard. Most of the problems they found were also in earlier versions. They are fixed now, and updating is all you need to do for most of them; the few other steps are under **After updating** below.
+
+Two known limits are written down but not changed yet:
+- **Docker:** server plugins run as the same user as the dashboard, so a plugin can read the dashboard's saved keys and your login. Only install server plugins you trust.
+- **The owner password is stored encrypted, not hashed**, so it can be shown again (`beammp dashboard` on Linux). Use a password you don't use anywhere else.
+
+**Login**
+- The brake on wrong passwords now also holds when many logins are sent at the same moment. Before, such a burst could get more guesses checked than the limit allows.
+- Wrong logins from the server computer itself now count together across every local address: after 30 in 10 minutes, logins from that computer pause for a while. A remembered browser there still gets in.
+- Other websites open in your browser can no longer send logins to your dashboard, lock you out, end "Stay logged in", write into the activity log or set the first password.
+- A two-step login code that was already used no longer works again after the dashboard restarts, for the owner and for team accounts.
+- Remembered devices stop working when the password is set again with the reset-login tools, or when two-step login is turned on or off. Turning on two-step login now logs out the owner's other sessions on every system, not only in Docker.
+- Forgetting a remembered device (or Forget all, or logging out) now also ends the session that device had already opened.
+- Every login now takes the same short time, whether the password is right or wrong.
+- A failed login with a name that is no account now shows as "(unknown name)" in the activity log, instead of what was typed (it could be a password typed into the wrong box).
+- Names ending in ".box" no longer count as home-network names.
+
+**What team members can see**
+- Only the owner sees an AuthKey that was pasted into ServerConfig.toml by hand: not on the Config page, in an error message, in a comparison or in an export for anyone else. Only the owner can set or change the AuthKey on the Config page; when an admin saves the config, a pasted key stays as it was.
+- A custom role with "Server config" can no longer use presets to switch off who can join or flood protection, switch the map without the "Maps & events" right, or change the AuthKey or the resource folder.
+- Your e-mail addresses, Google account, Telegram chat, DuckDNS name and relay address are shown only to accounts that may change the dashboard settings. The Health page and the port forwarding status no longer show your internet address to other accounts.
+- Keys and tokens that the server or a plugin writes into Server.log are now hidden in the log viewer, the log explanations, the join doctor and the diagnostic report.
+- Only the owner can change the ntfy server (where phone alerts go).
+
+**Imports and backups**
+- Import and restore now take only what an export holds. Alert and email settings come back only when you tick that box (or say yes when restoring a backup), and your AuthKey and resource folder always stay yours.
+- An uploaded import zip, which holds the old server's AuthKey, is now deleted as soon as the import ends, also when it fails. On Linux this means: after a failed import, run `sudo beammp import` again before you try once more.
+- An import can no longer use upper-case file names to replace the game plugin's own files on Windows and the Mac.
+- Restoring an older config version now keeps a pasted AuthKey however it is quoted.
+
+**Players and chat**
+- Vehicle rules can't be got around with a specially made spawn. While a rule is on, a car the server can't read is refused and shows in the refused list.
+- Muted and unverified players can no longer use game and lap commands to flood the chat.
+- `/votekick` and `/report` reasons now go through the chat filter.
+- `/ban`, `/mute`, `/countdown` and the race commands take only whole numbers in their range, and say so plainly.
+- Odd characters in names and chat can no longer hide bans, admins or chat lines from the game plugin or the dashboard.
+- Player chat in the server log is never shown as a plugin error, a log hint or the server version.
+- While Hide my IP or the tunnel is on, players no longer get a player-page link that holds your home IP.
+- Event lines dated in the future no longer stop the dashboard from handling game events.
+
+**Phone app**
+- The Android app now asks before a tapped link changes which server it connects to, and refuses a link without a certificate fingerprint.
+
+**Windows and Linux scripts**
+- Windows: the AuthKey is now wiped from the server's temporary config also when the server can't start or you press Ctrl+C during start-up. A key left there by an earlier crash is wiped at the next start.
+- Windows: a file dropped on Add-Mods.bat with "&" in its name is added as a mod and never runs as a command. Add-Mods only takes plain map names from a mod zip.
+- Windows: Reset-Dashboard-Login now also turns off Join without port forwarding and stops the playit.gg program, so the new password can be set at the server computer.
+- Linux: `beammp addmod` and the other root commands no longer load Python files from the folder you are in.
+- Linux: a few quick requests can no longer stop the root helper for good, and the dashboard shares one answer instead of starting a root job for every page load.
+- One paired computer with a damaged status file no longer breaks the "All computers" list.
+
+**Discord and alerts**
+- Discord link codes (`/link`) now come from the dashboard's own secure random numbers instead of the game plugin, so players can no longer work out someone else's code, and each code works only once. If the dashboard isn't running, players are asked to try again in a minute.
+- `/link` no longer moves a BeamMP name away from the Discord account that already has it: that account has to `/unlink` first, or your team removes the link.
+- Telegram "Find my chat" now shows whose chat it found and saves it only after you say yes.
+- Tests of the mail server, the custom webhook and the relay now connect to the address that was checked, so a name can't be pointed into your home network afterwards.
+- Player text in Slack-style webhooks and Discord names in alerts can no longer ping @channel or hide a link.
+- While Hide my IP or the tunnel is on, the dashboard links in alerts use your home network address, so they open only at home.
+- The mod list and join alerts stay fast with hostile mod titles and mentions, and the dashboard loads only a limited number of beamng.com pages in a few minutes.
+
+**After updating**
+- **Phone app:** install the new Android app when it is offered (from the latest release).
+- **Remembered devices:** accounts with two-step login have to log in once more with the code on each remembered device.
+- **Dashboard name:** if you opened the dashboard with a name ending in ".box" (for example `mypc.fritz.box`), open it by its address or its plain name (`mypc`) instead.
+- **ntfy server:** nearly every setup uses ntfy.sh and needs nothing. If someone set another ntfy server before this update, it stays. The phone alerts card in Settings shows the address your phone subscribes to, so you can see there which server is used.
+- **Activity log:** old failed-login lines that showed what was typed as the name are cleaned once, by themselves, when the new dashboard starts. You don't need to do anything.
+
 ## 1.22.1 - Tidy-up
 
 Small fixes left over from the testing round. Nothing new to learn.

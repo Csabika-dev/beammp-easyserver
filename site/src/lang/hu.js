@@ -84,7 +84,7 @@ export default {
       { short: "Vezérlőpult", title: "Nyisd meg a vezérlőpultot",
         text: ["A szervergépen nyisd meg a **http://localhost:30815** címet, és válassz jelszót. Telefonról vagy egy másik otthoni gépről a **http://<szerver-ip>:30815** címet használd."] },
       { short: "Barátok", title: "Engedd be a barátaidat",
-        text: ["Az **Állapot** oldalon kattints a **Port megnyitása automatikusan** gombra. A legtöbb router elfogadja. Ha a tiéd nem, továbbítsd te a 30814-es portot (TCP és UDP), és az Állapot oldal szól, ha működik.",
+        text: ["Az **Állapot** oldalon kattints a **Port megnyitása automatikusan** gombra. A legtöbb router elfogadja. Ha a tiéd nem, továbbítsd te a 30814-es portot (TCP és UDP), és az Állapot oldal szól, ha működik. Egyáltalán nem tudsz portot továbbítani? Használd az Állapot oldalon a **Csatlakozás porttovábbítás nélkül** funkciót: ez egy alagút a playit.gg-n át, amihez az ő fizetős csomagjuk kell.",
           "Utána kattints a **Meghívó másolása** gombra, és illeszd be Discordon. [Lépésről lépésre útmutatók]({GH}#-guides) (angolul)"] },
     ],
     osLabel: "A rendszered",
@@ -142,6 +142,11 @@ export default {
       ["Éjszakai mentések", "Visszaállítás vagy költözés új gépre egyetlen fájllal."],
       ["IP-cím elrejtése", "Opcionális továbbító és elárasztás elleni védelem DDoS ellen."],
       ["Naplómagyarázó", "Szerverhibák érthető nyelven, azzal együtt, mit kell tenni."],
+      ["Szerverstílusok", "Drift-est, Versenyliga, Cirkálás és szerepjáték vagy Derbi: egy kattintás beállítja a játékokat, a krediteket, a chatüzeneteket és egy heti eseményt. Előbb látod az összes változtatást, és 24 óráig visszavonhatod."],
+      ["Szállítási munkák", "A játékosok árut visznek az általad megjelölt helyek között, és távolság szerint kreditet kapnak."],
+      ["A hét pályája", "Minden hétfőn kiválasztunk egy versenypályát. A vasárnap éjszakáig elért legjobb kör krediteket és jelvényt nyer."],
+      ["Fenntartott helyek", "Extra helyek a Max. játékos fölött neked, az adminjaidnak és a kiválasztott barátoknak, hogy akkor is beférjenek, ha a szerver tele van. Senkit nem rúg ki."],
+      ["Discord-szerepjutalmak", "A Discord bot rangot ad az utolsó bajnoknak, a szezon győzteseinek, a jelvénytulajdonosoknak vagy a legjobb játékosoknak, és később visszaveszi."],
     ],
 
     secTitle: "Biztonság",
@@ -193,6 +198,7 @@ export default {
     onlineRows: [
       ["Vezetett telepítés", ["Illeszd be az AuthKeyt, és a telepítő ellenőrzi, hogy érvényes-e. Beállítja, hogy a szerver a géppel együtt induljon, és összeomlás után újraindítja."]],
       ["A port megnyitása", ["Egy kattintás megkéri a routert, hogy nyissa meg a 30814-es portot. Ha a routered ezt nem engedi, a Súgó oldal elmagyarázza, hogyan csináld kézzel."]],
+      ["Csatlakozás porttovábbítás nélkül", ["Nem tudsz portot nyitni, például mert a szolgáltatód egy címen osztja meg sok háztartást (CGNAT)? Kapcsolj be egy alagutat a playit.gg-n át, ami egy különálló cég: a barátaid saját címet kapnak, és semmit nem kell telepíteniük. Alapból ki van kapcsolva. A játékforgalom a playit.gg-n megy át, ők látják a játékosaid IP-címét, és a BeamMP-hez az ő fizetős csomagjuk kell (az árat lásd a weboldalukon)."]],
       ["„Miért nem tud csatlakozni a barátom?”", ["Az Állapot oldal ellenőrzi az AuthKeyt, a portot, a tűzfalat, és hogy fent van-e a szervered a BeamMP listán, és megmondja, melyik a rossz."]],
       ["Régi laptopok is jók", ["A Gyenge gép előbeállítás kevesebb játékost és autót enged, és gyorsan eltakarítja az elhagyott autókat, így egy régi laptop is elvisz egy kis szervert."]],
     ],
@@ -204,7 +210,12 @@ export default {
     runningRows: [
       ["Indítás, leállítás, pályaváltás", ["Listából válthatsz pályát a ServerConfig.toml szerkesztése helyett. Bármilyen böngészőben működik, telefonon is."]],
       ["Játékosok és kitiltások", ["Kirúgás, némítás és kitiltás a vezérlőpultból, Discordból vagy chatparanccsal. Van meghívólista és karbantartási mód is."]],
+      ["Fenntartott helyek", ["Tarts fenn néhány extra helyet a Max. játékos fölött neked, az adminjaidnak és a kiválasztott barátoknak (**Konfiguráció → Fenntartott helyek**). Ha a szerver tele van, ők akkor is be tudnak lépni, mindenki más pedig látja, hogy tele van. Aki már játszik, azt senki nem rúgja ki. Alapból ki van kapcsolva."]],
       ["Modok", ["Húzz egy zipet az oldalra, vagy válassz egyet a BeamNG tárolóból. Mindegyiket átnézi a vírusellenőrző, mielőtt a játékosok letöltenék.", "Oszd meg az egész modlistádat egy rövid kóddal, és egy barátod szervere ugyanazokat telepítheti."]],
+      ["Szerverstílusok", ["Válaszd a **Drift-est**, **Versenyliga**, **Cirkálás és szerepjáték** vagy **Derbi** stílust a **Konfiguráció → Szerverstílusok** alatt. Egy kattintás beállítja a játékokat, a köridő-táblákat, a krediteket, a járműszabályokat, a chatüzeneteket és egy heti eseményt.", "Előbb látod az összes változtatást, kipipálhatod, amit nem kérsz, és 24 óráig visszavonhatod. Semmi nem töltődik le, hacsak nem nyitsz meg egy modcsomagot, és te magad nem jelölöd ki a modokat."]],
+      ["Szállítási munkák", ["A játékosok árut visznek az általad megjelölt helyek között, és távolság szerint kreditet kapnak (**Játékok → Szállítási munkák**). Az adminok a játékban a `/job place` paranccsal jelölnek meg egy helyet, a játékosok pedig a `/job take` paranccsal vállalnak munkát. Alapból ki van kapcsolva.", "A pozíciók a játékosok saját játékából jönnek, ezért egy módosított játékkal hamisítani lehet egy szállítást. A játékok napi kreditkorlátja ezt kicsin tartja."]],
+      ["A hét pályája", ["Minden hétfőn a szerver kiválaszt egyet a versenypályáid közül (**Játékok → A hét pályája**). A vasárnap éjszakáig elért legjobb kör krediteket és jelvényt nyer, autókategóriánként egy győztessel, ha az autókategóriák be vannak kapcsolva. Alapból ki van kapcsolva.", "Be kell kapcsolni a köridőket, és kell legalább egy versenypálya. A köridők a játékosok saját játékából jönnek, ezért egy módosított játékkal még mindig lehet hamisítani egyet."]],
+      ["Discord-szerepjutalmak", ["A Discord bot rangot ad a Discordodon azoknak a játékosoknak, akik kiérdemelték: az utolsó bajnoknak, a múlt szezon győzteseinek, mindenkinek, akinek van jelvénye, vagy egy ranglista legjobb játékosainak. Visszaveszi a rangot, ha az ok megszűnik.", "Csak a tulajdonos állíthatja be (**Beállítások → Discord-szerepjutalmak**). A botnak kell a Rangok kezelése jogosultság, és csak azok a játékosok kapnak rangot, akik összekötötték a Discordjukat. A Discordon semmi nem változik, amíg meg nem nézed az előnézetet, és be nem kapcsolod."]],
       ["Mentések és értesítések", ["Mentsd és állítsd vissza a konfigurációt. Kapj üzenetet Discordon, e-mailben, Telegramon vagy telefonon, ha a szerver összeomlik."]],
     ],
     closing: "Töltsd le, indítsd el, és kövesd a lépéseket. A legtöbben kb. öt perc alatt online vannak. Ha elakadsz, a Súgó oldal és a közösség segít.",
@@ -255,6 +266,9 @@ export default {
           "**Linux:** a szervergépen futtasd a `sudo beammp import /path/to/your/old/server` parancsot, majd nyisd meg a **Szerverek → BeamMP szerver importálása** részt, és nyomd meg a **Megnyitás** gombot. (Vagy telepítéskor add hozzá: `--import /path/to/it`.)",
           "**Mac:** a Finderben kattints jobb gombbal a szervermappára → **Tömörítés**, majd töltsd fel a .zipet a **Szerverek → BeamMP szerver importálása** résznél."] },
         "A fő szerveredbe kerül, ha az még üres, különben új szerver lesz belőle; ha meglévő szerverbe importálsz, előbb biztonsági mentés készül róla. Az importált pluginok kikapcsolva érkeznek: a **Modok → Szerverpluginok** alatt kapcsolhatod be őket. Állítsd le a régi szervered, mielőtt elindítod az újat, különben a kettő összeveszik a porton és az AuthKeyen."]],
+      ["server-style", "start", "Hogyan állítok be gyorsan drift-, verseny-, szerepjáték- vagy derbyszervert?", [
+        "Használd a **Konfiguráció → Szerverstílusok** részt. Válaszd a **Drift-est**, **Versenyliga**, **Cirkálás és szerepjáték** vagy **Derbi** stílust, és nyomd meg az **Előnézet** gombot. Előbb látod az összes változtatást: a játékokat, a köridő-táblákat, a krediteket, a járműszabályokat, a chatüzeneteket és egy heti eseményt. Pipáld ki, amit nem kérsz, aztán alkalmazd a változtatásokat.",
+        "24 óráig visszavonhatod az ugyanazon a kártyán lévő **Visszavonás** gombbal. A chatsorok angolul vannak; utólag szerkesztheted őket. Semmi nem töltődik le: a kártya modcsomagokat javasol, te pedig megnyitsz egy csomagot, és magad jelölöd ki a modokat."]],
 
       ["not-in-server-list", "join", "A szerverem nem jelenik meg a BeamMP szerverlistán", [
         { ol: ["A **Konfiguráció → AuthKey** legyen kitöltve.",
@@ -267,10 +281,16 @@ export default {
         { ol: ["A routerben adj fix címet a szervergépnek (gyakran *DHCP-foglalás* vagy *statikus IP* a neve).",
           "**Továbbítsd a 30814-es portot, TCP-t és UDP-t**, erre a gépre. Keress rá: „*a routered típusa* porttovábbítás”, hogy megtaláld a pontos menüt.",
           "A vezérlőpultban: **Állapot → Teljes ellenőrzés**. Az „Elérhető az internetről” legyen zöld."] },
-        "Még mindig piros? Egyes szolgáltatók egy címen osztoznak sok háztartás között (CGNAT), ilyenkor a porttovábbítás nem működhet. Az Állapot oldal szól, ha ez a helyzet: kérj publikus IPv4 címet a szolgáltatódtól, vagy használj továbbítót (**Beállítások → IP-cím elrejtése**)."], true],
+        "Még mindig piros? Egyes szolgáltatók egy címen osztoznak sok háztartás között (CGNAT), ilyenkor a porttovábbítás nem működhet. Az Állapot oldal szól, ha ez a helyzet: kérj publikus IPv4 címet a szolgáltatódtól, kapcsolj be egy alagutat (**Állapot → Csatlakozás porttovábbítás nélkül**), vagy használj saját továbbítót (**Beállítások → IP-cím elrejtése**)."], true],
+      ["port-or-tunnel", "join", "Porttovábbítás vagy alagút: melyiket használjam?", [
+        "Kezdd a **porttovábbítással**, ha át tudod állítani a routered beállításait. Ingyenes és közvetlen: az **Állapot → Automatikus porttovábbítás** a legtöbb routeren egy kattintással megnyitja a játék portját, és csak a játék portját, sosem a vezérlőpultét. A játékosok az otthoni címedre csatlakoznak, és látják azt; egy nyilvános szerver ezt kiírja a BeamMP listán.",
+        "Az **alagutat** (**Állapot → Csatlakozás porttovábbítás nélkül**) akkor használd, ha a porttovábbítás nem működhet, például ha a szolgáltatód egy címen osztja meg sok háztartást (CGNAT). Kell hozzá a playit Premium, ami a playit.gg fizetős csomagja, és ők egy különálló cég. Ők látják minden játékos IP-címét és az összes játékforgalmat, és a programjuk a te gépeden fut. Minden játékos egyetlen címről érkezik, ezért a kapcsolatonkénti korlátok és a csak BeamMP-védelem nem tudja megkülönböztetni őket; a kitiltás név szerint működik. Számíts egy kicsit nagyobb laggra. Bármikor kikapcsolhatod, és visszatérhetsz a porttovábbításhoz."]],
       ["one-player-cant-join", "join", "Egy bizonyos játékos nem tud csatlakozni", [
         "**Állapot → Valaki nem tud csatlakozni?** → írd be a BeamMP nevét → **Ellenőrzés**. Kiolvassa az utolsó próbálkozását, és megmondja, miért nem sikerült: kitiltva, nincs a meghívólistán, karbantartás, vendégek tiltva, antibot kód, túl sok játékos egy kapcsolatról, tele a szerver stb., a megoldással együtt.",
         "Az elutasított játékosok a **Konfiguráció → Ki csatlakozhat → Nemrég elutasítva** résznél is megjelennek egy **+ engedélyezés** gombbal."]],
+      ["server-full", "join", "Tele van a szerverem, és az adminjaim vagy barátaim nem tudnak belépni", [
+        "Kapcsold be a **Konfiguráció → Fenntartott helyek** funkciót. Néhány extra helyet tart fenn a Max. játékos fölött az általad választott embereknek: a játékbeli adminjaidnak, a vezérlőpult-csapatodnak, kiválasztott barátoknak, és azoknak a játékosoknak, akik összekötötték a BeamMP nevüket a Discordodon, és megvan náluk egy általad választott rang. Ha a szerver tele van, csak ők tudnak még belépni. Aki már játszik, azt senki nem rúgja ki, és azonnal működik, újraindítás nélkül.",
+        "Amíg egy fenntartott hely használatban van, a szerverlista a maximumnál több játékost mutat (például 17/16). A fenntartott helyek nem visznek át a kitiltásokon, a karbantartáson, a meghívólistán és a Csak Discord-tagok szabályon, és vendég sosem kap ilyet. Bérelt szervernél előbb nézd meg a tárhelyszolgáltatód játékoskorlátját."]],
       ["password", "join", "Hogyan teszek jelszót a szerverre / hogyan lesz csak a barátoké?", [
         "A BeamMP-ben nincs csatlakozási jelszó, ezért az EasyServer **meghívólistát** használ helyette:",
         { ol: ["**Konfiguráció → Ki csatlakozhat**: kapcsold be a listát, és írd be a barátaid BeamMP nevét, soronként egyet.",
@@ -279,7 +299,8 @@ export default {
       ["ip-changes", "join", "Folyton változik az otthoni IP-címem", [
         "Állíts be egy ingyenes fix nevet: **Beállítások → Fix cím (DuckDNS)**. A barátaid ezután a `nevem.duckdns.org` címre csatlakoznak, és ez akkor is működik, ha a cím változik. Nyilvános szervereknek erre nincs szükségük: a szerverlistán mindig az aktuális cím van."]],
       ["hide-ip", "join", "Látják a játékosok az otthoni IP-címemet? Mi a helyzet a DDoS-sal?", [
-        "A játékosok a szerveredhez csatlakoznak, szóval igen, ki tudják deríteni a címet, mint bármelyik otthon futtatott játékszervernél. Ha ez zavar, a **Beállítások → IP-cím elrejtése** egy továbbítón keresztül vezeti a játékosokat, az elárasztás elleni védelem pedig benne van a **Legbiztonságosabb** és a **Nyilvános, de biztonságos** előbeállításban. Lásd: [Védd az IP-címed]({GH}/blob/main/PROTECT-YOUR-IP.md) (angolul)."]],
+        "A játékosok a szerveredhez csatlakoznak, szóval igen, ki tudják deríteni a címet, mint bármelyik otthon futtatott játékszervernél. Ha ez zavar, a **Beállítások → IP-cím elrejtése** egy továbbítón keresztül vezeti a játékosokat, az elárasztás elleni védelem pedig benne van a **Legbiztonságosabb** és a **Nyilvános, de biztonságos** előbeállításban. Lásd: [Védd az IP-címed]({GH}/blob/main/PROTECT-YOUR-IP.md) (angolul).",
+        "Az alagút (**Állapot → Csatlakozás porttovábbítás nélkül**) a játékosoknak is egy másik címet ad. De egy nyilvános szerver bejegyzése a BeamMP listán továbbra is az otthoni címedet mutatja, ezért tedd privátra a szervert, ha az alagúttal akarod elrejteni."]],
 
       ["add-mods", "mods", "Hogyan adok hozzá modokat?", [
         { ol: ["Nyisd meg a vezérlőpultban a **Modok** oldalt, és húzd rá a mod **.zip** fájlokat.",
@@ -328,6 +349,13 @@ export default {
         { ul: ["Az új parancsok megjelenése eltarthat egy percig. Indítsd újra a Discordot (PC-n Ctrl+R).",
           "Ellenőrizd, hogy a **Beállítások → Discord bot** résznél a te Discord szervered van-e beállítva, ahol a bot válaszol.",
           "A `/start`, `/stop`, `/restart` és `/whitelist` csak a **Szerver kezelése** joggal rendelkezőknek vagy az általad engedélyezett Discord felhasználóknak jelenik meg."] }]],
+      ["discord-roles", "discord", "Adhat a Discord bot rangot a győzteseknek?", [
+        "Igen, a **Discord-szerepjutalmakkal**. Csak a tulajdonos állíthatja be.",
+        { ol: ["Előbb állítsd be a Discord botot (lásd fent).",
+          "A Discordon add a bot rangjának a **Rangok kezelése** jogosultságot, és húzd azok fölé a rangok fölé, amelyeket adni akarsz. A kártya megmutatja a lépéseket.",
+          "**Beállítások → Discord-szerepjutalmak → Jutalom hozzáadása**: válaszd ki, mi érdemel rangot (az utolsó bajnok, a múlt szezon győztesei, mindenki, akinek van jelvénye, vagy egy ranglista legjobb játékosai), és a rangot, aztán **Mentés**.",
+          "Az **Előnézet** megmutatja, ki melyik rangot kapja. Ha jónak látszik, nyomd meg a **Bekapcsolás** gombot."] },
+        "Csak azok a játékosok kapnak rangot, akik összekötötték a Discordjukat: beírják a játékban, hogy `/discord`, aztán a kóddal a Discordodon a `/link` parancsot. A bot visszaveszi a rangot, ha az ok megszűnik. Soha nem hoz létre és nem töröl rangokat, elutasítja a moderátori jogú rangokat, és csak azokat a rangokat veszi vissza, amelyeket maga adott."]],
       ["alerts", "discord", "Kaphatok értesítést, ha összeomlik a szerver vagy valaki csatlakozik?", [
         "Igen, telefonon (ingyenes **ntfy** app, **Beállítások → Telefonos app**), Discordon, Telegramon, Slacken és más appokban, vagy e-mailben. Azt, hogy miről kapsz hírt, az **Értesíts, ha** résznél választhatod ki. A **Konfiguráció → Csatlakozási értesítések** jelez, ha kiválasztott játékosok csatlakoznak."]],
 
@@ -407,6 +435,15 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.23": [
+      ["Csatlakozás porttovábbítás nélkül", "Ha a routered nem tud portot nyitni, egy választható alagút a playit.gg-n át (az ő fizetős csomagjuk) saját címet ad a szerverednek. A kártya a porttovábbítás mellett mutatja, így te döntesz."],
+      ["Szerverstílusok", "Egy kattintással beállítasz egy egész szervert driftre, versenyre, cirkálásra vagy derbire. Minden változást előre látsz, és 24 óráig visszavonhatod."],
+      ["Szállítási munkák", "A játékosok rakományt visznek egyik helyről a másikra, és kreditet kapnak érte. A helyeket te jelölöd ki, a fizetés a távolságtól függ."],
+      ["A hét pályája", "A szerver minden hétfőn kiválasztja az egyik versenypályádat. A vasárnap éjjelig leggyorsabb kör kreditet és kitűzőt nyer."],
+      ["Discord-szerepjutalmak", "A bot Discord-szerepet ad a bajnokoknak, a szezon győzteseinek és a ranglisták élén állóknak, és visszaveszi, ha az ok megszűnik."],
+      ["Fenntartott helyek", "Tarts szabadon néhány helyet magadnak és a barátaidnak, amikor a szerver tele van. Senkit nem rúg ki, aki már játszik."],
+      ["Biztonsági javítások", "Két biztonsági teszt hibákat talált, a legtöbbet a régebbi verziókban is. Ebben a verzióban javítva vannak, ezért kérjük, frissíts."],
+    ],
     "1.22": [
       ["Modfrissítések a te módodon", "A modfrissítőnek saját kártyája van. Te döntöd el, hogy a frissítések csak megjelenjenek, telepítődjenek, amikor senki sem játszik, vagy mindig települjenek, amint megtalálja őket."],
       ["Figyelmeztetés a hibás modokra", "A Modok oldal jelzi, ha egy mod hibásnak tűnik, és azt is, miért. Egy kattintással kikapcsolhatod."],
@@ -484,7 +521,7 @@ export default {
       ["software", "Az EasyServer szoftver a számítógépeden", [
         "Az EasyServer az adatait a saját mappájában tartja azon a számítógépen, amelyik futtatja (például `C:\\BeamMP-Server\\EasyServer\\data` Windowson vagy `/opt/beammp-server/.easyserver` Linuxon). Ide tartozik:",
         { ul: [
-          "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, jelvények, pályaszavazatok és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
+          "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, szállítások, a hét pályájának körei, jelvények, pályaszavazatok és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
           "**Kreditek és autók** (csak ha a tulajdonos bekapcsolja a Pénz és garázs funkciót): minden játékos kreditjeit és feloldott autóit játékosnév szerint a tulajdonos saját szerverén tároljuk, és a tulajdonos törölheti egy játékos adatait, vagy nullázhat mindenkit.",
           "**Kihívások, címek és kategóriánkénti köridők** (csak ha a tulajdonos bekapcsolja őket): minden játékos kihívásainak állása és összesítései, a birtokolt és viselt chatcímei és névszínei, valamint autókategóriánkénti legjobb köridői játékosnév szerint a tulajdonos saját szerverén vannak tárolva. A tulajdonos eltávolíthatja őket, vagy nullázhat mindenkit.",
           "**Chatelőzmények**: alapból be vannak kapcsolva, hogy moderálhass. 5 MB-nál megvágódnak, és a vezérlőpultban törölhetők vagy a konfigurációban kikapcsolhatók.",
@@ -501,12 +538,14 @@ export default {
         { ul: [
           "**Discord** (webhookok, bot, chathíd, belépési értesítések, eseményhirdetések, heti összefoglalók): a kiválasztott üzeneteket küldi a Discord szerveredre. Ezek tartalmazhatnak játékosneveket, chatet, statisztikákat, kitiltási okokat és, ha bekapcsolod, a szerver címét.",
           "**Csak Discord-tagok**: amikor egy játékos a `/link` paranccsal összeköti a BeamMP nevét, a vezérlőpult a név mellett megőrzi a Discord felhasználói azonosítóját, felhasználónevét és rangjait, és 15 percenként ellenőrzi, hogy még a Discordodon van-e. A játékosok a `/unlink` paranccsal törölhetik az összekötést; te a Konfiguráció oldalon törölheted.",
+          "**Discord-szerepjutalmak**: a bot rangokat ad a Discordodon azoknak a játékosoknak, akik kiérdemelték, és később visszaveszi őket. A vezérlőpult listát vezet arról, hogy melyik jutalomrangot melyik Discord-fióknak adta (Discord felhasználói azonosítók és BeamMP nevek), csak a te gépeden. Csak azok a játékosok kapnak rangot, akik összekötötték a Discordjukat.",
           "**Eseményjelentkezés és értesítések** (csak ha a tulajdonos bekapcsolja az események jelentkezését): az a játékos, aki beírja, hogy `/event join`, játékosnév szerint rajta marad az esemény listáján az esemény utáni 12 óráig; azt a nevet, amelyet a szerver csapata levesz egy listáról, megjegyzi az adott eseményhez, hogy ne lehessen újra felvenni. A Discordos értesítés ugyanazt az összekötést használja, mint fent (`/event link` a játékban, aztán `/link` a Discordon). Ha a tulajdonos az eseményeket a Discord Események listájában is megmutatja, és értesíti azokat, akik ott az Érdekel gombra kattintottak, azok Discord felhasználói azonosítói csak a vezérlőpult memóriájában vannak, és soha nem kerülnek lemezre.",
           "**Értesítések** e-mailben (a saját levelezőszervereden), Telegramon, ntfyn vagy egyéni webhookon: az értesítés szövege, amely tartalmazhat játékosneveket.",
           "**Google Drive-másolatok**: az éjszakai mentések a saját Google Drive-od egyik mappájába kerülnek. Az EasyServer csak a saját maga létrehozta fájlokhoz kér hozzáférést (a `drive.file` jogosultság), beolvassa a Google-fiókod e-mail-címét, hogy megmutassa, melyik fiók van összekötve, és ezt a hozzáférést csak a mentései mentésére, listázására és visszaállítására használja. Nem olvassa a többi fájlodat, nem oszt meg Google-adatot senkivel, és nem használja hirdetésekre. Az EasyServer a Google API-któl kapott információk használatában követi a [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy) szabályzatot, beleértve a Limited Use követelményeket. Bármikor lecsatlakozhatsz a vezérlőpultban vagy a Google-fiókodban.",
           "**VirusTotal modellenőrzés** (a saját kulcsoddal): elküldi minden modfájl ujjlenyomatát, és feltölti azokat a fájlokat, amelyeket a VirusTotal még nem látott. A VirusTotal megosztja a feltöltött fájlokat biztonsági kutatókkal.",
           "**DuckDNS**: a választott domainneved és a nyilvános IP-címed, hogy a név továbbra is a szerveredre mutasson.",
           "**Porttovábbítás (UPnP)**: csak a saját routeroddal beszél.",
+          "**Csatlakozás porttovábbítás nélkül** (alagút a playit.gg-n át): a vezérlőpult letölti a playit.gg programját a GitHubról, és a gépeden futtatja. Ezután az egész játékforgalom a playit.gg-n megy át, ami egy különálló cég: ők látják a játékosaid IP-címét és azt, hogy mikor csatlakoznak, és elolvashatnák, amit küldenek. A playit.gg jelszavadat csak a playit.gg oldalán írod be. A program titkos kulcsa a te gépeden marad (Windowson titkosítva, Linuxon és Macen egy olyan fájlban, amit csak a rendszer olvashat), és soha nem exportálódik és nem kerül mentésbe.",
           "**Nyilvános állapotoldal**: azt mutatja a nyilvánosságnak, amit te választasz: a szerver állapotát, a pályát, a modokat, az eseményeket és a ranglistákat. Az online játékosok nevei, a térkép az autók helyével és a csatlakozási címed csak akkor jelennek meg, ha bekapcsolod őket.",
           "**Nyilvános játékosoldalak**: egy játékos oldala a statisztikáival, jelvényeivel és legjobb idejeivel csak azután jelenik meg, hogy az a játékos beírja a játékban, hogy `/profile on` (a `/profile off` leveszi), és a tulajdonos vagy egy moderátor bármelyik oldalt elrejtheti. Az oldalak soha nem mutatnak címeket, Discord-neveket, kitiltásokat vagy chatet.",
           "**Raspberry Pi telepítés**: letölti a rendszerképet a raspberrypi.com-ról. A megadott Wi-Fi-adatok csak a Pi SD-kártyájára íródnak.",

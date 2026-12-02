@@ -29,6 +29,7 @@ Both features are **off by default**. Turn them on in the dashboard under **Sett
 - the dashboard, Discord join alerts and the network check give players the **relay address**, never your home IP
 - **Test the relay** checks that the relay really reaches your server and shows roughly how long the detour takes
 - the **Network** page warns you if your home address can still be reached directly (router port forward still on) or shows up in the public server list
+- the player-page links players get don't hold your home IP, and the dashboard links in your alerts use your home network address, so they open only at home (the same while Join without port forwarding is on)
 
 When you turn it on:
 
@@ -64,9 +65,9 @@ Keep in mind:
 [playit.gg](https://playit.gg) is built for game servers and gives players a public address that hides your real IP. It also works when your router can't forward ports at all (CGNAT).
 
 - BeamMP needs **both TCP and UDP** on port 30814, and playit.gg only offers that with **playit Premium, a paid plan** - see their website for the price. You pay playit.gg, not EasyServer.
-- **Easiest:** **Health → Join without port forwarding** (off by default; only the owner can switch it on). The dashboard downloads one fixed, checked version of playit.gg's program, runs it while a server runs, and gives friends the tunnel address in invites, the status page and Discord. You make the account and the tunnel on playit.gg's website and paste the agent's secret key and the address into the card. Step by step and what we can't promise: [README → Join without port forwarding](README.md#join-without-port-forwarding).
+- **Easiest:** **Health → Join without port forwarding** (off by default; only the owner can switch it on). You don't need a relay in Hide your IP then. The dashboard downloads one fixed, checked version of playit.gg's program, runs it while a server runs, and gives friends the tunnel address in invites, the status page and Discord. You make the account and the tunnel on playit.gg's website and paste the agent's secret key and the address into the card. Step by step and what we can't promise: [README → Join without port forwarding](README.md#join-without-port-forwarding).
 - Make the tunnel to the **game port** (local port 30814) only - never to the dashboard's port (30815).
-- Already run playit.gg's own app? That works too: put the address and port it gives you into **Settings → Hide your IP**.
+- Already run playit.gg's own app? That works too: put the address and port it gives you into **Settings → Hide your IP**. Tunnel the game port only: EasyServer can't see an app it didn't install, so it can't stop a tunnel to the dashboard's port there.
 - See playit's own BeamNG/BeamMP guide: https://playit.gg/support/playit-beamng-beammp-server/
 
 ### Option 2 - a VPN with port forwarding

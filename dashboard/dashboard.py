@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.22.1"
+EASY_VERSION = "1.23.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -16442,7 +16442,8 @@ def join_info(inst):
         host, port, via_relay = game_address(inst)
         if host and (via_relay or duck_host() or public_ip()):
             addr = {"host": host, "port": port}
-    return {"name": name, "listed": not g.get("Private") and inst.has_authkey(), "address": addr}
+    # a tunneled server isn't joined through the list: its entry there holds the home address, whose port is closed
+    return {"name": name, "listed": not g.get("Private") and inst.has_authkey() and not tunnel_addr(inst), "address": addr}
 
 
 DISCORD_INVITE_RE = re.compile(r"https://(discord\.gg|discord\.com/invite)/[A-Za-z0-9-]{2,32}")
@@ -28080,7 +28081,7 @@ class Handler(BaseHTTPRequestHandler):
         lines = ["**Join my BeamNG.drive multiplayer server: %s**" % name, ""]
         if internet:
             lines.append("In BeamMP: **Direct Connect** -> IP `%s` port `%s`" % (host, port))
-        if public:
+        if public and not tunnel_addr():     # the list entry holds the home address, which a tunneled server doesn't open
             lines.append("Or search **%s** in the BeamMP server list." % name)
         lines.append("Map: %s - %s/%s players online" % (map_name(g.get("Map")) or "?", online, g.get("MaxPlayers", "?")))
         mods = sum(1 for m in list_mods() if m["enabled"])

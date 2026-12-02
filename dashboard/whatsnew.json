@@ -1,115 +1,175 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.22",
+ "version": "1.23",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.22",
+   "title": "New in 1.23",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Mod updates your way",
-     "The mod updater has its own card now. Choose whether updates only show up, install when nobody is playing, or always install as soon as they are found."
+     "Join without port forwarding",
+     "If your router can't open a port, an optional tunnel through playit.gg (a paid plan of theirs) gives your server an address of its own. The card puts it side by side with port forwarding, so you choose."
     ],
     [
-     "Broken-mod warnings",
-     "The Mods page tells you when a mod looks broken, and why. One click turns it off."
+     "Server styles",
+     "One click sets up a whole server for drifting, racing, cruising or derby. You see every change first and can undo it for 24 hours."
     ],
     [
-     "Map packs",
-     "Ready-made lists of maps from the official BeamNG repository, next to the car packs: race tracks, open roads, drift, off-road and stunt maps."
+     "Delivery jobs",
+     "Players carry cargo from one place to another for credits. You mark the places and the pay comes from the distance."
     ],
     [
-     "Backups with everything",
-     "Exports and nightly backups now include credits, garages, challenges, events and all the other things added since 1.18."
+     "Track of the week",
+     "Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge."
+    ],
+    [
+     "Discord role rewards",
+     "The bot gives a Discord role to champions, season winners and leaderboard leaders, and takes it back when the reason ends."
+    ],
+    [
+     "Reserved places",
+     "Keep a few places free for you and your friends when the server is full. Nobody who is playing is kicked."
+    ],
+    [
+     "Security fixes",
+     "Two security tests found problems, most of them also in older versions. They are fixed in this version, so please update."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.22",
+   "title": "Neu in 1.23",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Mod-Updates nach deinem Wunsch",
-     "Der Mod-Updater hat jetzt eine eigene Karte. Wähle, ob Updates nur angezeigt werden, installiert werden, wenn niemand spielt, oder immer sofort installiert werden, sobald sie gefunden sind."
+     "Beitreten ohne Portweiterleitung",
+     "Wenn dein Router keinen Port öffnen kann, gibt ein optionaler Tunnel über playit.gg (ein Bezahlplan von playit.gg) deinem Server eine eigene Adresse. Die Karte zeigt ihn neben der Portweiterleitung, damit du wählen kannst."
     ],
     [
-     "Warnungen vor kaputten Mods",
-     "Die Mods-Seite sagt dir, wenn ein Mod kaputt aussieht, und warum. Mit einem Klick schaltest du das ab."
+     "Server-Stile",
+     "Ein Klick richtet einen ganzen Server zum Driften, Rennen, Cruisen oder für Derby ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."
     ],
     [
-     "Karten-Modpakete",
-     "Fertige Listen mit Karten aus dem offiziellen BeamNG-Repository, neben den Auto-Modpaketen: Rennstrecken, offene Straßen, Drift-, Offroad- und Stunt-Karten."
+     "Lieferaufträge",
+     "Spieler bringen Fracht von einem Ort zum anderen und bekommen Credits. Du markierst die Orte, und die Bezahlung richtet sich nach der Entfernung."
     ],
     [
-     "Sicherungen mit allem",
-     "Exporte und nächtliche Sicherungen enthalten jetzt auch Credits, Garagen, Herausforderungen, Events und alles andere, was seit 1.18 dazugekommen ist."
+     "Strecke der Woche",
+     "Jeden Montag wählt der Server eine deiner Rennstrecken. Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen."
+    ],
+    [
+     "Discord-Rollenbelohnungen",
+     "Der Bot gibt Champions, Saisonsiegern und den Besten der Bestenlisten eine Discord-Rolle und nimmt sie wieder weg, wenn der Grund endet."
+    ],
+    [
+     "Reservierte Plätze",
+     "Halte ein paar Plätze für dich und deine Freunde frei, wenn der Server voll ist. Wer schon spielt, wird nicht gekickt."
+    ],
+    [
+     "Sicherheitskorrekturen",
+     "Zwei Sicherheitstests haben Probleme gefunden, die meisten davon auch in älteren Versionen. Sie sind in dieser Version behoben, also bitte aktualisieren."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.22",
+   "title": "Novedades de 1.23",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Actualizaciones de mods a tu manera",
-     "El actualizador de mods tiene ahora su propia tarjeta. Elige si las actualizaciones solo se muestran, si se instalan cuando no hay nadie jugando o si se instalan siempre en cuanto aparecen."
+     "Entrar sin reenviar puertos",
+     "Si tu router no puede abrir un puerto, un túnel opcional a través de playit.gg (un plan de pago de playit.gg) da a tu servidor una dirección propia. La tarjeta lo muestra junto al reenvío de puertos, para que elijas tú."
     ],
     [
-     "Avisos de mods rotos",
-     "La página de Mods te avisa cuando un mod parece estar roto y por qué. Con un clic lo desactivas."
+     "Estilos de servidor",
+     "Un clic prepara un servidor entero para drift, carreras, paseo o derbi. Ves cada cambio antes y puedes deshacerlo durante 24 horas."
     ],
     [
-     "Paquetes de mapas",
-     "Listas de mapas preparadas del repositorio oficial de BeamNG, junto a los paquetes de coches: circuitos de carreras, carreteras abiertas, derrapes, todoterreno y mapas de acrobacias."
+     "Encargos de reparto",
+     "Los jugadores llevan carga de un lugar a otro y ganan créditos. Tú marcas los lugares y el pago depende de la distancia."
     ],
     [
-     "Copias de seguridad con todo",
-     "Las exportaciones y las copias nocturnas ahora incluyen créditos, garajes, retos, eventos y todo lo demás que se añadió desde la 1.18."
+     "Circuito de la semana",
+     "Cada lunes el servidor elige uno de tus circuitos. La mejor vuelta hasta el domingo por la noche gana créditos y una insignia."
+    ],
+    [
+     "Recompensas de roles de Discord",
+     "El bot da un rol de Discord a los campeones, a los ganadores de temporada y a los primeros de las clasificaciones, y se lo quita cuando termina el motivo."
+    ],
+    [
+     "Plazas reservadas",
+     "Guarda unas plazas libres para ti y tus amigos cuando el servidor está lleno. No se expulsa a nadie que esté jugando."
+    ],
+    [
+     "Correcciones de seguridad",
+     "Dos pruebas de seguridad encontraron problemas, la mayoría también en versiones anteriores. Están corregidos en esta versión, así que actualiza, por favor."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.22 újdonságai",
+   "title": "Az 1.23 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Modfrissítések a te módodon",
-     "A modfrissítőnek saját kártyája van. Te döntöd el, hogy a frissítések csak megjelenjenek, telepítődjenek, amikor senki sem játszik, vagy mindig települjenek, amint megtalálja őket."
+     "Csatlakozás porttovábbítás nélkül",
+     "Ha a routered nem tud portot nyitni, egy választható alagút a playit.gg-n át (az ő fizetős csomagjuk) saját címet ad a szerverednek. A kártya a porttovábbítás mellett mutatja, így te döntesz."
     ],
     [
-     "Figyelmeztetés a hibás modokra",
-     "A Modok oldal jelzi, ha egy mod hibásnak tűnik, és azt is, miért. Egy kattintással kikapcsolhatod."
+     "Szerverstílusok",
+     "Egy kattintással beállítasz egy egész szervert driftre, versenyre, cirkálásra vagy derbire. Minden változást előre látsz, és 24 óráig visszavonhatod."
     ],
     [
-     "Pályacsomagok",
-     "Kész pályalisták a hivatalos BeamNG repositoryból, az autócsomagok mellett: versenypályák, nyílt utak, drift, terep és kaszkadőr pályák."
+     "Szállítási munkák",
+     "A játékosok rakományt visznek egyik helyről a másikra, és kreditet kapnak érte. A helyeket te jelölöd ki, a fizetés a távolságtól függ."
     ],
     [
-     "Mentések mindennel",
-     "Az exportok és az éjszakai mentések már a krediteket, garázsokat, kihívásokat, eseményeket és minden mást tartalmaznak, ami 1.18 óta került be."
+     "A hét pályája",
+     "A szerver minden hétfőn kiválasztja az egyik versenypályádat. A vasárnap éjjelig leggyorsabb kör kreditet és kitűzőt nyer."
+    ],
+    [
+     "Discord-szerepjutalmak",
+     "A bot Discord-szerepet ad a bajnokoknak, a szezon győzteseinek és a ranglisták élén állóknak, és visszaveszi, ha az ok megszűnik."
+    ],
+    [
+     "Fenntartott helyek",
+     "Tarts szabadon néhány helyet magadnak és a barátaidnak, amikor a szerver tele van. Senkit nem rúg ki, aki már játszik."
+    ],
+    [
+     "Biztonsági javítások",
+     "Két biztonsági teszt hibákat talált, a legtöbbet a régebbi verziókban is. Ebben a verzióban javítva vannak, ezért kérjük, frissíts."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.22",
+   "title": "Nowości w 1.23",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Aktualizacje modów po twojemu",
-     "Aktualizator modów ma teraz własną kartę. Wybierz, czy aktualizacje mają się tylko pokazywać, instalować, gdy nikt nie gra, czy zawsze instalować się od razu po znalezieniu."
+     "Dołącz bez przekierowania portów",
+     "Jeśli twój router nie może otworzyć portu, opcjonalny tunel przez playit.gg (ich płatny plan) daje twojemu serwerowi własny adres. Karta pokazuje go obok przekierowania portów, więc to ty wybierasz."
     ],
     [
-     "Ostrzeżenia o zepsutych modach",
-     "Strona Mody mówi ci, gdy mod wygląda na zepsuty, i dlaczego. Jedno kliknięcie wyłącza ostrzeżenie."
+     "Style serwera",
+     "Jedno kliknięcie ustawia cały serwer do driftu, wyścigów, przejażdżek albo derby. Każdą zmianę widzisz wcześniej i możesz ją cofnąć przez 24 godziny."
     ],
     [
-     "Paczki map",
-     "Gotowe listy map z oficjalnego repozytorium BeamNG, obok paczek aut: tory wyścigowe, otwarte drogi, drift, off-road i mapy do kaskaderki."
+     "Zlecenia dostaw",
+     "Gracze wiozą ładunek z jednego miejsca do drugiego i dostają za to kredyty. Ty oznaczasz miejsca, a zapłata zależy od odległości."
     ],
     [
-     "Kopie zapasowe ze wszystkim",
-     "Eksporty i nocne kopie zapasowe obejmują teraz kredyty, garaże, wyzwania, wydarzenia i wszystko inne, co dodano od wersji 1.18."
+     "Trasa tygodnia",
+     "W każdy poniedziałek serwer wybiera jedną z twoich tras wyścigowych. Najlepsze okrążenie do niedzieli w nocy wygrywa kredyty i odznakę."
+    ],
+    [
+     "Nagrody w rolach Discord",
+     "Bot daje rolę na Discordzie mistrzom, zwycięzcom sezonu i liderom rankingów, a zabiera ją, gdy powód się kończy."
+    ],
+    [
+     "Zarezerwowane miejsca",
+     "Zachowaj kilka wolnych miejsc dla siebie i znajomych, gdy serwer jest pełny. Nikt, kto już gra, nie jest wyrzucany."
+    ],
+    [
+     "Poprawki bezpieczeństwa",
+     "Dwa testy bezpieczeństwa znalazły problemy, większość także w starszych wersjach. W tej wersji są poprawione, więc zaktualizuj."
     ]
    ]
   }

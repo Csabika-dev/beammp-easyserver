@@ -86,7 +86,7 @@ export default {
       { short: "Dashboard", title: "Open the dashboard",
         text: ["On the server computer, go to **http://localhost:30815** and choose a password. From your phone or another PC at home, use **http://<server-ip>:30815**."] },
       { short: "Friends", title: "Let friends in",
-        text: ["On the Health page, click **Open port automatically**. Most routers accept it. If yours doesn't, forward port 30814 (TCP and UDP) yourself, and the Health page tells you when it works.",
+        text: ["On the Health page, click **Open port automatically**. Most routers accept it. If yours doesn't, forward port 30814 (TCP and UDP) yourself, and the Health page tells you when it works. Can't forward ports at all? Use **Join without port forwarding** on the Health page: a tunnel through playit.gg, which needs their paid plan.",
           "Then click **Copy invite** and paste it in Discord. [Step-by-step guides]({GH}#-guides)"] },
     ],
     osLabel: "Your system",
@@ -144,6 +144,11 @@ export default {
       ["Nightly backups", "Restore, or move to a new computer, with one file."],
       ["Hide your IP", "An optional relay and flood protection against DDoS."],
       ["Log explainer", "Server errors in plain English, with what to do about them."],
+      ["Server styles", "Drift night, Race league, Cruise and roleplay or Derby: one click sets up games, credits, chat messages and a weekly event. You see every change first and can undo it for 24 hours."],
+      ["Delivery jobs", "Players carry cargo between places you mark and earn credits by distance."],
+      ["Track of the week", "Every Monday one of your race tracks is picked. The best lap by Sunday night wins credits and a badge."],
+      ["Reserved places", "Extra places above Max players for you, your admins and chosen friends, so they get in when the server is full. Nobody is kicked."],
+      ["Discord role rewards", "The Discord bot gives a role to the last champion, season winners, badge owners or top players, and takes it back later."],
     ],
 
     secTitle: "Security",
@@ -207,7 +212,12 @@ export default {
     runningRows: [
       ["Start, stop, change map", ["Change the map from a list instead of editing ServerConfig.toml. Works in any browser, including on your phone."]],
       ["Players and bans", ["Kick, mute and ban from the dashboard, from Discord or with a chat command. There's also an invite-only list and maintenance mode."]],
+      ["Reserved places", ["Keep a few extra places above Max players for you, your admins and chosen friends (**Config → Reserved places**). When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is kicked. Off by default."]],
       ["Mods", ["Drag a zip onto the page or pick one from the BeamNG repository. Each one is virus-scanned before players download it.", "Share your whole mod list with a short code, and a friend's server can install the same set."]],
+      ["Server styles", ["Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** under **Config → Server styles**. One click sets up games, lap boards, credits, vehicle rules, chat messages and a weekly event.", "You see every change first, untick what you don't want, and can undo it for 24 hours. Nothing is downloaded unless you open a mod pack and tick mods yourself."]],
+      ["Delivery jobs", ["Players carry cargo between places you mark and get credits by distance (**Games → Delivery jobs**). Admins mark a place in the game with `/job place`, and players take a job with `/job take`. Off by default.", "Positions come from the players' own games, so a modified game can fake a delivery. The daily credit limit for games keeps that small."]],
+      ["Track of the week", ["Every Monday the server picks one of your race tracks (**Games → Track of the week**). The best lap by Sunday night wins credits and a badge, with one winner per car class when car classes are on. Off by default.", "You need lap times on and at least one race track. Lap times come from the players' own games, so a modified game can still fake one."]],
+      ["Discord role rewards", ["The Discord bot gives a role in your Discord to players who earned it: the last champion, last season's winners, everyone with a badge, or the top players of a leaderboard. It takes the role back when the reason ends.", "Only the owner can set it up (**Settings → Discord role rewards**). The bot needs the Manage Roles permission, and only players who linked their Discord get roles. Nothing changes in Discord until you look at the preview and turn it on."]],
       ["Backups and alerts", ["Back up and restore your config. Get a message on Discord, email, Telegram or your phone when the server crashes."]],
     ],
     closing: "Download it, run it and follow the steps. Most people are online in about five minutes. If you get stuck, the Help page and the community can help.",
@@ -258,6 +268,9 @@ export default {
           "**Linux:** on the server computer run `sudo beammp import /path/to/your/old/server`, then open **Servers → Import a BeamMP server** and press **Open**. (Or add `--import /path/to/it` when you install.)",
           "**Mac:** in Finder, right-click the server folder → **Compress**, then upload the .zip under **Servers → Import a BeamMP server**."] },
         "It goes into your main server when that one is still empty, otherwise it becomes a new server; importing into an existing server makes a backup of it first. Imported plugins arrive turned off: turn them on under **Mods → Server plugins**. Stop your old server before you start the new one, or the two fight over the port and the AuthKey."]],
+      ["server-style", "start", "How do I set up a drift, race, roleplay or derby server quickly?", [
+        "Use **Config → Server styles**. Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** and press **Preview**. You see every change first: games, lap boards, credits, vehicle rules, chat messages and a weekly event. Untick what you don't want, then apply the changes.",
+        "You can undo it for 24 hours with **Undo** on the same card. The chat lines are in English; you can edit them afterwards. Nothing is downloaded: the card suggests mod packs, and you open a pack and tick the mods yourself."]],
 
       ["not-in-server-list", "join", "My server doesn't show up in the BeamMP server list", [
         { ol: ["**Config → AuthKey** must be filled in.",
@@ -277,6 +290,9 @@ export default {
       ["one-player-cant-join", "join", "One specific player can't join", [
         "**Health → Someone can't join?** → type their BeamMP name → **Check**. It reads their last attempt and says why it failed: banned, not on the invite list, maintenance, guests blocked, anti-bot code, too many players from one connection, server full, and so on, with the fix.",
         "Refused players also show up under **Config → Who can join → Recently refused** with a **+ allow** button."]],
+      ["server-full", "join", "My server is full and my admins or friends can't get in", [
+        "Turn on **Config → Reserved places**. It keeps a few extra places above Max players for the people you choose: your in-game admins, your dashboard team, chosen friends, and players who linked their BeamMP name in your Discord and have a role you pick. When the server is full, only they can still join. Nobody who is already playing is kicked, and it works right away, no restart.",
+        "While a reserved place is used, the server list shows more players than the maximum (for example 17/16). Reserved places don't get anyone past bans, maintenance, the invite list or Discord members only, and guests never get one. On a rented server, check your host's player limit first."]],
       ["password", "join", "How do I put a password on my server / make it friends-only?", [
         "BeamMP has no join password, so EasyServer uses an **invite list** instead:",
         { ol: ["**Config → Who can join**: turn on the list and type your friends' BeamMP usernames, one per line.",
@@ -285,7 +301,8 @@ export default {
       ["ip-changes", "join", "My home IP address keeps changing", [
         "Set up a free fixed name: **Settings → Fixed address (DuckDNS)**. Friends then connect to `yourname.duckdns.org`, and it keeps working when the address changes. Public servers don't need this: the server list always has the current address."]],
       ["hide-ip", "join", "Can players see my home IP? What about DDoS?", [
-        "Players connect to your server, so yes, they can find the address, like with any self-hosted game server. If that worries you, **Settings → Hide your IP** sends players through a relay, and flood protection is part of the **Most secure** and **Public but safe** presets. See [Protect your IP]({GH}/blob/main/PROTECT-YOUR-IP.md)."]],
+        "Players connect to your server, so yes, they can find the address, like with any self-hosted game server. If that worries you, **Settings → Hide your IP** sends players through a relay, and flood protection is part of the **Most secure** and **Public but safe** presets. See [Protect your IP]({GH}/blob/main/PROTECT-YOUR-IP.md).",
+        "The tunnel (**Health → Join without port forwarding**) also gives players another address. But a public server's entry in the BeamMP list still shows your home address, so make the server private if you use the tunnel to hide it."]],
 
       ["add-mods", "mods", "How do I add mods?", [
         { ol: ["Open **Mods** in the dashboard and drag the mod **.zip** files onto the page.",
@@ -334,6 +351,13 @@ export default {
         { ul: ["New commands can take a minute. Restart Discord (Ctrl+R on PC).",
           "Check **Settings → Discord bot → Discord server the bot answers in** is set to your server.",
           "`/start`, `/stop`, `/restart` and `/whitelist` only appear for people with **Manage Server**, or the Discord users you allowed."] }]],
+      ["discord-roles", "discord", "Can the Discord bot give a role to winners?", [
+        "Yes, with **Discord role rewards**. Only the owner can set it up.",
+        { ol: ["Set up the Discord bot first (see above).",
+          "In Discord, give the bot's role the **Manage Roles** permission and drag it above the roles you want to give. The card shows the steps.",
+          "**Settings → Discord role rewards → Add a reward**: pick what earns the role (the last champion, last season's winners, everyone with a badge, or the top players of a leaderboard) and the role, then **Save**.",
+          "**Preview** shows who gets which role. If it looks right, press **Turn on**."] },
+        "Only players who linked their Discord get roles: they type `/discord` in the game, then `/link` with the code in your Discord. The bot takes a role back when the reason ends. It never creates or deletes roles, refuses roles with moderator permissions, and only takes back roles it gave itself."]],
       ["alerts", "discord", "Can I get a notification when the server crashes or someone joins?", [
         "Yes, on your phone (free **ntfy** app, **Settings → Phone app**), in Discord, Telegram, Slack and other apps, or by email. Choose what you hear about under **Notify me about**. **Config → Join alerts** posts when chosen players join."]],
 
@@ -441,7 +465,7 @@ export default {
       ["software", "The EasyServer software on your computer", [
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
-          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, badges, map votes and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
           "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
           "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
@@ -458,12 +482,14 @@ export default {
         { ul: [
           "**Discord** (webhooks, bot, chat bridge, join alerts, event ads, weekly recaps): sends the messages you choose to your Discord server. They can include player names, chat, stats, ban reasons and, if you enable it, the server address.",
           "**Discord members only**: when a player links their BeamMP name with `/link`, the dashboard keeps their Discord user ID, username and roles next to that name, and checks every 15 minutes whether they're still in your Discord. Players can remove the link with `/unlink`; you can remove it on the Config page.",
+          "**Discord role rewards**: the bot gives roles in your Discord to players who earned them and takes them back later. The dashboard keeps a list of which reward role it gave to which Discord account (Discord user IDs and BeamMP names), on your computer only. Only players who linked their Discord get roles.",
           "**Event sign-up and pings** (only if the owner turns on sign-up for events): a player who types `/event join` is kept on that event's list by their player name until 12 hours after the event; a name the server's team takes off a list is remembered for that event so it can't be added again. A ping in Discord uses the same link as above (`/event link` in the game, then `/link` in Discord). If the owner also shows events in Discord's Events list and pings the people who clicked Interested there, their Discord user IDs are held only in the dashboard's memory and are never saved to disk.",
           "**Notifications** by email (your own mail server), Telegram, ntfy or a custom webhook: the notification text, which can include player names.",
           "**Google Drive copies**: nightly backups go to a folder in your own Google Drive. EasyServer asks only for access to the files it creates itself (the `drive.file` permission), reads your Google account email to show which account is connected, and uses this access only to save, list and restore its backups. It doesn't read your other files, share Google data with anyone, or use it for ads. EasyServer's use of information received from Google APIs follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Disconnect any time in the dashboard or in your Google account.",
           "**VirusTotal mod check** (your own key): sends a fingerprint of each mod file and uploads files VirusTotal hasn't seen before. VirusTotal shares uploaded files with security researchers.",
           "**DuckDNS**: your chosen domain name and your public IP address, so the name keeps pointing at your server.",
           "**Port forwarding (UPnP)**: talks only to your own router.",
+          "**Join without port forwarding** (a tunnel through playit.gg): the dashboard downloads playit.gg's program from GitHub and runs it on your computer. All game traffic then goes through playit.gg, a separate company: they see your players' IP addresses and when they connect, and could read what is sent. Your playit.gg password is only typed on playit.gg. The program's secret key stays on your computer (encrypted on Windows, in a file only the system can read on Linux and Mac) and is never exported or backed up.",
           "**Public status page**: shows the public what you pick: server status, map, mods, events and leaderboards. Online player names, a map with where the cars are, and your join address are only shown if you turn them on.",
           "**Public player pages**: a player's page with their stats, badges and best times is shown only after that player types `/profile on` in the game (`/profile off` takes it down), and the owner or a moderator can hide any page. Pages never show addresses, Discord names, bans or chat.",
           "**Raspberry Pi setup**: downloads the system image from raspberrypi.com. The Wi-Fi details you enter are written only to the SD card for the Pi.",
