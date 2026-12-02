@@ -714,7 +714,7 @@ All alert channels use the same **Notify me about** switches (Settings). Securit
 <details>
 <summary><b>Phone app</b></summary>
 
-- **Android:** download `BeamMP-EasyServer.apk` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), install it, then scan the QR code under **Settings → Phone app**. The app remembers your dashboard's certificate, so it only ever talks to your server. It also has a **Wake up** button when the server computer sleeps.
+- **Android:** download `BeamMP-EasyServer.apk` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), install it, then scan the QR code under **Settings → Phone app**. The app remembers your dashboard's certificate, so it only ever talks to your server. It also has a **Wake up** button when the server computer sleeps. **Updating the app:** uninstall the old EasyServer app first, then install the new file and scan the QR code again. For now each release is signed with a new key, and Android refuses to install it over the old app.
 - **Stay logged in:** turn on **Stay logged in on this device** on the login page (on by default in the Android app). Your phone or PC then logs in by itself for 30 days after the last visit. **Settings → Remembered devices** lists them; forget one you lost there. Logging out, changing the password (also with the reset-login tools) and turning two-step login on or off forget them too.
 - **iPhone:** open the dashboard in Safari → Share → **Add to Home Screen**.
 </details>

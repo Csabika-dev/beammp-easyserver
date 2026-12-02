@@ -144,7 +144,7 @@ Two known limits are written down but not changed yet:
 - The mod list and join alerts stay fast with hostile mod titles and mentions, and the dashboard loads only a limited number of beamng.com pages in a few minutes.
 
 **After updating**
-- **Phone app:** install the new Android app when it is offered (from the latest release).
+- **Phone app:** download the new Android app (`BeamMP-EasyServer.apk`) from the latest release. If you have an older EasyServer app, uninstall it first, then install the new one and scan the QR code under Settings → Phone app again.
 - **Remembered devices:** accounts with two-step login have to log in once more with the code on each remembered device.
 - **Dashboard name:** if you opened the dashboard with a name ending in ".box" (for example `mypc.fritz.box`), open it by its address or its plain name (`mypc`) instead.
 - **ntfy server:** nearly every setup uses ntfy.sh and needs nothing. If someone set another ntfy server before this update, it stays. The phone alerts card in Settings shows the address your phone subscribes to, so you can see there which server is used.
