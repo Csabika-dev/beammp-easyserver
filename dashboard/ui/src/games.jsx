@@ -36,6 +36,9 @@ function Marker({ c, u, x, y }) {
   return <circle cx={x} cy={y} r={r} fill={col} stroke="var(--surface)" strokeWidth={2 * u} />;
 }
 
+// a delivery place: a map pin with its point at (x, y)
+const PlacePin = ({ u, x, y }) => <path d={`M${x} ${y}l${-4.5 * u} ${-7 * u}a${5.4 * u} ${5.4 * u} 0 1 1 ${9 * u} 0z`} fill="var(--serious)" stroke="var(--surface)" strokeWidth={1.5 * u} />;
+
 function LiveMap() {
   const [d, setD] = useState(null), [err, setErr] = useState(""), [hover, setHover] = useState(null), [fitKey, setFit] = useState(0);
   const trails = useRef(new Map()), ro = useRef(null), [aspect, setAspect] = useState(1.6);
@@ -78,6 +81,8 @@ function LiveMap() {
   const pts = [];
   d.tracks.forEach(t => t.pts.forEach(p => pts.push(p)));
   d.traps.forEach(t => pts.push([t.x, t.y]));
+  const places = d.places || [];
+  places.forEach(p => pts.push([p.x, p.y]));
   d.cars.forEach(c => pts.push([c.x, c.y]));
   let v = view.current;
   if (pts.length) {
@@ -118,6 +123,9 @@ function LiveMap() {
           {d.traps.map(t => <g key={t.name}>
             <rect x={X(t.x) - 4 * u} y={Y(t.y) - 4 * u} width={8 * u} height={8 * u} transform={`rotate(45 ${X(t.x)} ${Y(t.y)})`} className="trap" />
             <text {...side(t.x, 8 * u)} y={Y(t.y) + 4 * u} fontSize={10 * u} className="maplabel muted">{"📸 " + t.name}</text></g>)}
+          {places.map((p, i) => <g key={"p" + i}>
+            <PlacePin u={u} x={X(p.x)} y={Y(p.y)} />
+            <text {...side(p.x, 8 * u)} y={Y(p.y) - 6 * u} fontSize={10 * u} className="maplabel muted">{p.name}</text></g>)}
           {[...trails.current.entries()].map(([n, tr]) => tr.length > 1 && <polyline key={"t" + n} points={tr.map(p => `${X(p[0])},${Y(p[1])}`).join(" ")}
             fill="none" stroke={(ROLE[(d.cars.find(c => c.n === n) || {}).role] || ROLE[""]).color} strokeOpacity=".35" strokeWidth={2.5 * u} strokeLinecap="round" />)}
           {d.cars.map(c => <g key={c.n} onMouseEnter={() => setHover(c)} onFocus={() => setHover(c)} tabIndex={0} className="carpin">
@@ -129,8 +137,9 @@ function LiveMap() {
         {hover && <div className="maptip small"><b>{hover.n}</b>{` · ${hover.v} km/h${hover.car ? " · " + hover.car : ""}${hover.role ? " · " + ROLE[hover.role].label : ""}`}</div>}
       </div>;
     })()}
-    {!empty && <div className="row small muted maplegend">{["cop", "robber", "out", "race", ""].filter(r => r === "" || d.cars.some(c => c.role === r)).map(r =>
-      <span key={r} className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Marker c={{ role: r }} u={1} x={0} y={0} /></svg>{ROLE[r].label}</span>)}</div>}
+    {(!empty || places.length > 0) && <div className="row small muted maplegend">{!empty && ["cop", "robber", "out", "race", ""].filter(r => r === "" || d.cars.some(c => c.role === r)).map(r =>
+      <span key={r} className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -8 16 16" aria-hidden="true"><Marker c={{ role: r }} u={1} x={0} y={0} /></svg>{ROLE[r].label}</span>)}
+      {places.length > 0 && <span className="row" style={{ gap: 5 }}><svg width="14" height="14" viewBox="-8 -11 16 16" aria-hidden="true"><PlacePin u={1} x={0} y={0} /></svg>{"Delivery place"}</span>}</div>}
     {!d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>The EasyServer plugin isn't on this server yet - run the installer again.</p>}
   </div>);
 }
@@ -516,7 +525,7 @@ function Traps({ d, canEdit, again }) {
 const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win: "🥇", race_5: "🏆", sheriff: "⭐", getaway: "💨", speed_demon: "📸",
   flat_out: "🔥", km_100: "🛣", km_1000: "🗺", night_owl: "🦉", season_champ: "👑",
   tag_survivor: "🦠", derby_win: "💥", koth_win: "⛰", hide_win: "🙈", champ_win: "🎖", chal_10: "🎯", chal_50: "📅",
-  totw_win: "🗓", totw_5: "🏆" };
+  totw_win: "🗓", totw_5: "🏆", courier: "📦" };
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
@@ -1076,7 +1085,7 @@ function ChalSettings({ d, again }) {
         <input type="number" id="ch_daily" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.daily} /></label>
       <label className="f" style={{ margin: 0 }}><span>{"Challenges per week"}</span>
         <input type="number" id="ch_weekly" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.weekly} /></label></div>
-    <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance always counts."}</Toggle>
+    <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance and deliveries always count."}</Toggle>
     {!d.credits && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so challenges pay nothing. They still count, and give badges."}</p>}
     <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
       {head("Daily")}{rows("d")}{head("Weekly")}{rows("w")}</tbody></table></div>
@@ -1119,6 +1128,148 @@ function Challenges({ canEdit }) {
           <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
           : <tr><td colSpan={3} className="small muted">{"Nobody has completed a challenge in the last 7 days."}</td></tr>}</tbody></table></div>
       <Board title="Most challenges completed" rows={d.top} unit="" empty="Nobody has completed a challenge yet" /></div>
+  </div>);
+}
+
+/* ================================================================== delivery jobs */
+// The settings and the places made here are in jobs.txt (the plugin's G.job.readCfg). Places made in the game are in
+// jobplaces.tsv and the delivery counts in jobs.tsv, which only the plugin writes.
+const placesText = n => n === 1 ? "1 place" : `${n} places`;
+const JOB_NUMS = [["rate", "Credits per km"], ["min_pay", "Least pay per delivery"], ["max_pay", "Most pay per delivery"],
+  ["min_m", "Shortest delivery (m)"], ["mins_km", "Minutes allowed per km"]];
+
+// The settings: on/off, the pay, the distances, the time, the arrival radius and the command.
+function JobSettings({ d, again }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = { on: chk("jb_on"), radius: Number(document.getElementById("jb_radius").value), cmd: chk("jb_cmd") ? "delivery" : "job" };
+    for (const [k] of JOB_NUMS) {
+      const el = document.getElementById("jb_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
+      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(t);
+    }
+    if (body.max_pay > 0 && body.min_pay > body.max_pay) {
+      L.toast("The least pay can't be more than the most pay.", 6000); document.getElementById("jb_min_pay").focus(); return;
+    }
+    setBusy(true);
+    try { const r = await L.api("/api/jobs", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const num = ([k, label]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"jb_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} /></label>;
+  return (<div>
+    <Toggle id="jb_on" on={d.cfg.on} title="Players can take delivery jobs">{"Guests never take part."}</Toggle>
+    <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{JOB_NUMS.map(num)}
+      <label className="f" style={{ margin: 0 }}><span>{"Arrived within"}</span>
+        <select id="jb_radius" defaultValue={d.cfg.radius}>{d.radii.map(m => <option key={m} value={m}>{`${m} m`}</option>)}</select></label></div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"Pay is the straight-line distance between the two places. It counts toward the daily limit for games."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"0 means no ceiling of its own - the daily limit for games still applies."}</p>
+    <Toggle id="jb_cmd" on={d.cfg.cmd === "delivery"} title="Only use /delivery">{"Turn this on if another plugin already uses /job."}</Toggle>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Positions come from the players' own games, so a modified game can fake a delivery. The daily limit for games keeps that small."}</p>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+// "Add a place where a player's car is". While it is open it asks the live map for positions every 2 seconds, so
+// the plugin (which looks at livemap.txt every 3 seconds) has written a fresh livemap.json when "Add place" is pressed.
+function JobAddPlace({ online, act, busy }) {
+  const [name, setName] = useState(""), [player, setPlayer] = useState("");
+  useEffect(() => {
+    let stop = false, timer;
+    const poll = async () => {
+      if (!document.hidden) { try { await L.api("/api/livemap"); } catch (e) { /* the add answers with its own sentence */ } }
+      if (!stop) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, []);
+  if (!online.length) return <p className="small muted" style={{ margin: "8px 0 0" }}>{"Nobody is driving right now - a place goes where a player's car is."}</p>;
+  const add = async () => {
+    if (!name.trim()) { L.toast("Give the place a name", 6000); document.getElementById("jb_pname").focus(); return; }
+    if (!player) { L.toast("Pick a player who is driving now", 6000); document.getElementById("jb_player").focus(); return; }
+    if (await act({ action: "add", name: name.trim(), player })) setName("");
+  };
+  return (<div className="row" style={{ gap: 8, marginTop: 8, alignItems: "flex-end" }}>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Name"}</span>
+      <input type="text" id="jb_pname" maxLength={32} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Where this player's car is"}</span>
+      <select id="jb_player" value={player} onChange={e => setPlayer(e.target.value)}>
+        <option value="">{"Pick a player"}</option>{online.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+    <button className="btn primary sm" disabled={busy} onClick={add}>{"Add place"}</button></div>);
+}
+
+// The places: this map's first, then the other maps' (not used while another map is on).
+function JobPlaces({ d, canEdit, again }) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const act = async body => {
+    setBusy(true);
+    try { const r = await L.api("/api/jobs/place", { json: body }); L.toast(r.note, 6000); again(); return true; }
+    catch (e) { L.toast(e.message, 8000); return false; } finally { setBusy(false); }
+  };
+  const rename = p => { const n = prompt("New name for the place", p.name); if (n !== null && n.trim() && n.trim() !== p.name) act({ action: "rename", id: p.id, name: n.trim() }); };
+  const del = p => { if (confirm(`Delete the place ${p.name}? Jobs going there are cancelled.`)) act({ action: "delete", id: p.id }); };
+  const list = [...d.places.filter(p => p.here), ...d.places.filter(p => !p.here)];
+  const row = p => <tr key={p.id}>
+    <td><span className="mono">{p.name}</span>{!p.on && <>{" "}<span className="pill"><span className="dot" />{"Off"}</span></>}
+      {!p.here && <div className="small muted">{p.map_name}{" · "}{"Not used on this map"}</div>}</td>
+    <td className="small muted">{p.src === "game" ? `Made in the game by ${p.by}` : "Made on the dashboard"}</td>
+    {canEdit && <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+      <button className="btn sm ghost" disabled={busy} onClick={() => rename(p)}>{"Rename"}</button>
+      <button className="btn sm ghost" disabled={busy} onClick={() => act({ action: p.on ? "off" : "on", id: p.id })}>{p.on ? "Turn off" : "Turn on"}</button>
+      <button className="btn sm danger" disabled={busy} onClick={() => del(p)}>{"Delete"}</button></div></td>}</tr>;
+  return (<details className="small" style={{ marginTop: 10 }} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{"Places"}<span className="muted">{" · "}{placesText(d.places.length)}</span></summary>
+    <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins add a place in the game with /job place and a name, where their car is. You can also add one here, where a player's car is now."}</p>
+    {list.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>{list.map(row)}</tbody></table></div>
+      : <p className="small muted" style={{ margin: "8px 0 0" }}>{"No places yet."}</p>}
+    {canEdit && open && <JobAddPlace online={d.online} act={act} busy={busy} />}
+  </details>);
+}
+
+// Moderators and up: who made deliveries that didn't count (a hint, never acted on by itself)
+function JobOdd() {
+  const [d] = useLoad("/api/jobs/odd");
+  const names = d ? Object.entries(d.odd || {}).sort((a, b) => b[1] - a[1]) : [];
+  if (!names.length) return null;
+  const list = names.map(([n, c]) => `${n} ${c}`).join(", ");
+  return <p className="small muted" style={{ margin: "8px 0 0" }}>{`Didn't count (too fast, or not driven): ${list}`}</p>;
+}
+
+function DeliveryJobs({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/jobs");
+  const mod = canModerate();
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on && !d.recent.length) return null;     // a viewer: nothing to see while it was never used
+  const startAgain = async () => {
+    if (!confirm("Start delivery jobs again from zero? Everyone's delivery counts on this server are lost.")) return;
+    try { const r = await L.api("/api/jobs/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const here = d.places.filter(p => p.here && p.on).length;
+  const unsaved = d.unsaved || [];
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg);
+  return (<div className="card">
+    <Head title="Delivery jobs" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Players carry cargo between places you mark and get credits by distance. Off: nothing is counted or saved."}</p>
+    {mod && d.damaged && <Warn>{"The delivery jobs file on this server is damaged, so jobs are paused."}
+      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("jobs.tsv") && <Warn>{"The server can't save jobs.tsv: deliveries made now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && unsaved.includes("jobplaces.tsv") && <Warn>{"The server can't save jobplaces.tsv, so admins can't add or remove places in the game. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && d.game_damaged && <Warn>{"The places file made in the game (jobplaces.tsv) is damaged, so those places aren't used. Places made here still work."}</Warn>}
+    {mod && d.on && !d.credits && <Warn>{"Credits are off, so deliveries pay nothing. They still count for challenges and badges."}</Warn>}
+    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Money and garage."}</Warn>}
+    {mod && d.on && here < 2 && <Warn>{"Mark at least 2 places on this map before players can take jobs."}</Warn>}
+    {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit && <JobSettings key={cfgKey} d={d} again={again} />}
+    {(canEdit || mod || d.places.length > 0) && <JobPlaces d={d} canEdit={canEdit} again={again} />}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+      <div className="card tight" style={{ overflowX: "auto" }}><table><thead><tr><th colSpan={4}>{"Last 7 days"}</th></tr></thead><tbody>
+        {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /></td>
+          <td className="small"><span className="mono">{`${r.from} → ${r.to}`}</span><div className="muted">{`${r.km} km`}</div></td>
+          <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{r.paid > 0 ? `+${r.paid} credits` : ""}</td>
+          <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
+          : <tr><td colSpan={4} className="small muted">{"Nobody has made a delivery in the last 7 days."}</td></tr>}</tbody></table></div>
+      <Board title="Most deliveries" rows={d.top} unit="" empty="Nobody has made a delivery yet" /></div>
+    {mod && <JobOdd />}
   </div>);
 }
 
@@ -1229,6 +1380,8 @@ const HOWTO = [
   ["/colour orange", "use a name colour"],
   ["/event", "the events that are coming up"], ["/event join 1", "sign up for an event and get a ping on Discord when it starts"],
   ["/event link", "link your Discord for event pings"],
+  ["/job", "the nearest delivery place, or your job"], ["/job take", "take a delivery job at a delivery place"],
+  ["/job cancel", "stop your delivery job"],
 ];
 
 export function Games({ reload }) {
@@ -1243,7 +1396,7 @@ export function Games({ reload }) {
     <LiveMap />
     <details className="card howto"><summary><b>{"Commands for players"}</b></summary>
       <table className="small" style={{ marginTop: 8 }}><tbody>{HOWTO.map(([c, w]) => <tr key={c}><td className="mono" style={{ whiteSpace: "nowrap" }}>{c}</td><td className="muted">{w}</td></tr>)}</tbody></table>
-      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make tracks with /track new and speed traps with /trap new. Everyone sees the list with /help."}</p></details>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make tracks with /track new, speed traps with /trap new and delivery places with /job place. Everyone sees the list with /help."}</p></details>
     {canEdit && <Rules d={d} again={retry} />}
     <Races d={d} />
     {(d.champ || canEdit || d.champ_history.length > 0) && <Championship d={d} canEdit={canEdit} again={retry} />}
@@ -1257,6 +1410,7 @@ export function Games({ reload }) {
     <Money key={"m" + reload} canEdit={canEdit} />
     <Challenges key={"c" + reload} canEdit={canEdit} />
     <TrackOfWeek key={"w" + reload} canEdit={canEdit} />
+    <DeliveryJobs key={"j" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
     {canModerate() && <PublicPages key={"p" + reload} />}

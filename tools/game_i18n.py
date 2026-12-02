@@ -42,7 +42,13 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "Vans, buses and lorries", "Open (other cars)",
          # track of the week (1.23): the /help line, the credits line's "what", and the two badges
          "Track of the week", "track of the week", "Weekly winner", "win the track of the week", "Track master",
-         "win the track of the week 5 times"]
+         "win the track of the week 5 times",
+         # delivery jobs: the cargo words, the credits line's "what" and the command list (/job or /delivery)
+         "parcels", "furniture", "groceries", "tyres", "timber", "machine parts", "delivery",
+         "take or cancel", "place name", "Delivery jobs: carry cargo for credits",
+         "Admin: add a delivery place where you are",
+         # delivery jobs: the challenge titles and the badge, filled into the chat lines
+         "Make a delivery", "Make {} deliveries", "Courier", "make 25 deliveries"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

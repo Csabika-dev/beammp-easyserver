@@ -4912,5 +4912,703 @@ test("1.23 role rewards: with link=off /discord is passed on untouched", functio
   assert(ok, err)
 end)
 
+
+-- ------------------------------------------------------------------ delivery jobs (1.23.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local J, L = G.job, esTestLap
+local rt = os.time
+os.time = function(t) if t then return realTime(t) end return clock end     -- the tests above put the real clock back
+local keep = { games = read("games.txt"), map = L.map }
+local keepPos, keepVeh, keepPlayers = MP.GetPositionRaw, MP.GetPlayerVehicles, players
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+local MAP = "/levels/test/info.json"
+local FILES = { "jobs.txt", "jobplaces.tsv", "jobs.tsv", "jobplaces.tsv.tmp", "jobs.tsv.tmp" }
+local jpos, jtim, jcar = {}, {}, {}         -- pid -> { x, y, z }; the car's clock; its model ("" = the game names none)
+MP.GetPositionRaw = function(pid, vid)
+  local p = jpos[pid]
+  if not p or vid ~= 0 then return nil end
+  return { pos = { p[1], p[2], p[3] or 0 }, tim = jtim[pid] }
+end
+MP.GetPlayerVehicles = function(pid)
+  if jcar[pid] == nil then return {} end
+  if jcar[pid] == "" then return { [0] = '{"vcf":{}}' } end
+  return { [0] = '{"jbm":"' .. jcar[pid] .. '","vcf":{}}' }
+end
+local function edit(jbm) return jbm and ('{"jbm":"' .. jbm .. '","vcf":{}}') or '{"vcf":{"paint":"red"}}' end
+local CFG = "on=on\nrate=25\nmin_pay=10\nmax_pay=200\nmin_m=300\nmins_km=2\nradius=20\ncmd=job\n"
+local function place(id, name, x, y, state) return string.format("place=%s\t%s\t%s\t%.2f,%.2f,0.00\t%s\n", id, name, MAP, x, y, state or "on") end
+local PLACES = place("aaaaaa01", "Harbor", 0, 0) .. place("aaaaaa02", "Airfield", 2400, 0) .. place("aaaaaa03", "Depot", 900, 0)
+local function jobs(text) write("jobs.txt", text) J.cfgAt = -1e9 end
+local function jfresh(text)              -- no totals, no game places, these settings, nobody on a job
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  jobs(text or (CFG .. PLACES))
+  J.run, J.stamp, J.lastEnd, J.sampT, J.savedAt, J.full, J.errSaid = {}, {}, {}, -1000, -1000, false, false
+  J.load()
+  J.readCfg(clock)
+  jpos, jtim, jcar = {}, {}, {}
+  chats = {}
+end
+local function at(pid, x, y) jpos[pid] = { x, y, 0 } jtim[pid] = (jtim[pid] or 100) + 1 jcar[pid] = jcar[pid] or "pickup" end
+local function sec(n) for _ = 1, (n or 1) do clock = clock + 1 esGameTick() end end
+-- drive from where the car is to (x, y) at v m/s, one step a second, the car's clock running (or frozen)
+local function driveTo(pid, x, y, v, frozen)
+  local p = jpos[pid]
+  local sx, sy = p[1], p[2]
+  local n = math.max(1, math.ceil(math.sqrt((x - sx) ^ 2 + (y - sy) ^ 2) / v))
+  for i = 1, n do
+    jpos[pid] = { sx + (x - sx) * i / n, sy + (y - sy) * i / n, 0 }
+    if not frozen then jtim[pid] = jtim[pid] + 1 end
+    sec()
+    if not J.run[pid] then return end
+  end
+end
+local function said(id) return table.concat(to(id), " | ") end
+local function jobLines() local n = 0 for _ in read("events.log"):gmatch('"ev":"job"') do n = n + 1 end return n end
+local function evCount(kind) local n = 0 for _ in read("events.log"):gmatch('"ev":"' .. kind .. '"') do n = n + 1 end return n end
+local function lastJob() local l for x in read("events.log"):gmatch('[^\n]*"ev":"job"[^\n]*') do l = x end return l or "" end
+write("games.txt", "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\ntag=on\nderby=on\nkoth=on\nhide=on\nchamp=off\n")
+G.cfgNow()
+write("vehicles.txt", VEH)
+money("on=off\n")
+L.map = MAP
+
+test("delivery jobs 1: off by default - /job, /jobs and /delivery are left to other plugins, no file in 10 minutes", function()
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " before") end
+  J.cfgAt = -1e9
+  eq(J.cmd(1, "job", ""), nil) eq(J.cmd(1, "jobs", "take"), nil) eq(J.cmd(1, "delivery", ""), nil)
+  eq(J.cmd(1, "delivery", "take"), nil)
+  at(1, 0, 0)
+  local before = jobLines()
+  for _ = 1, 600 do sec() end
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " written while off") end
+  eq(jobLines(), before) eq(evCount("joberror"), 0)
+  eq(J.cmd(2, "job", "take"), nil)
+  eq(said(1):find("deliver", 1, true), nil, "said something while off: " .. said(1))
+  jpos = {}
+end)
+
+test("delivery jobs 2: admins add places in the game; too close, the same name and the 61st on a map are refused", function()
+  jfresh(CFG)
+  at(1, 100, 100) at(3, 100, 100)
+  local t, r = cmd(1, "/job place Harbor")
+  eq(r, 1) eq(t, "Only the server's admins can add delivery places.")
+  eq(exists("jobplaces.tsv"), false)
+  t = cmd(3, "/job place Harbor")
+  eq(t, "Added the delivery place Harbor.")
+  local f = read("jobplaces.tsv")
+  assert(f:find("^#v\t1\n"), f)
+  assert(f:find("\tHarbor\t" .. MAP:gsub("%p", "%%%0") .. "\t100.00,100.00,0.00\tBoss\t%d+\n#end\n$"), f)
+  local id = f:match("\n([0-9a-z]+)\tHarbor")
+  assert(id and #id >= 6 and #id <= 16, tostring(id))
+  sec(11)
+  eq(J.list[1] and J.list[1].name, "Harbor")
+  at(3, 110, 100)
+  eq(cmd(3, "/job place Pier"), "That's too close to Harbor - places must be at least 40 m apart.")
+  at(3, 900, 100)
+  eq(cmd(3, "/job place harbor"), "There's already a place called Harbor on this map.")
+  eq(cmd(3, "/job place"), "Give the place a name: /job place <name>")
+  eq(cmd(3, "/job place ;,"), "Give the place a name: /job place <name>")
+  -- 60 on this map already (the dashboard's): the 61st is refused
+  local rows = {}
+  for i = 1, 59 do rows[#rows + 1] = place(string.format("bbbbbb%02d", i), "P" .. i, i * 100, 5000) end
+  jobs(CFG .. table.concat(rows))
+  sec()
+  eq(#J.list, 60)
+  at(3, 9000, 9000)
+  eq(cmd(3, "/job place Far"), "This map has 60 places - that's the most. Remove one first.")
+  eq(select(2, read("jobplaces.tsv"):gsub("\n", "")), 3, "a row written for a refused place")
+  -- places on another map don't count for this one
+  rows[60] = string.format("place=cccccc01\tElse\t/levels/other/info.json\t0.00,0.00,0.00\ton\n")
+  table.remove(rows, 1)
+  jobs(CFG .. table.concat(rows))
+  sec()
+  eq(cmd(3, "/job place Far"), "Added the delivery place Far.")
+end)
+
+test("delivery jobs 3: a guest gets the guest line and no job", function()
+  jfresh()
+  MP.IsPlayerGuest = function(pid) return pid == 2 end
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job take Airfield")
+  MP.IsPlayerGuest = nil
+  eq(r, 1) eq(t, "Guests can't take delivery jobs - log in with your BeamMP account.")
+  eq(J.run[2], nil)
+end)
+
+test("delivery jobs 4: a full delivery pays 60 credits toward the games limit, logs it and counts it", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  local cargo = t:match("^Job: take (.-) from Harbor to Airfield, 2%.4 km%. Pay: 60 credits%. Time: 6:18%. /job cancel stops it%.$")
+  assert(cargo, t)
+  eq(J.run[2].pay, 60) eq(J.run[2].m, 2400) eq(J.run[2].model, "pickup")
+  t = cmd(2, "/job")
+  assert(t:find("^Taking " .. cargo .. " to Airfield: 2400 m east, 6:1%d left%.$"), t)
+  chats = {}
+  driveTo(2, 2400, 0, 20)
+  eq(J.run[2], nil, "the job ended")
+  local s = said(2)
+  assert(s:find("Delivered " .. cargo .. " to Airfield in 2:%d%d!"), s)
+  assert(s:find("+60 credits (delivery)", 1, true), s)
+  eq(E.w.bob.dgames, 60) eq(bal("Bob"), 60)
+  local ev = lastJob()
+  assert(ev:find('"name":"Bob","from":"Harbor","to":"Airfield","cargo":"' .. cargo .. '","m":2400,"secs":%d+,"paid":60,"ok":true'), ev)
+  assert(read("jobs.tsv"):find("^#v\t1\nBob\t1\t2400\t60\t%d+\n#end\n$"), read("jobs.tsv"))
+  t = cmd(2, "/job")
+  assert(t:find("No job right now. You've made 1 delivery.", 1, true), t)
+  assert(t:find("Nearest place: Airfield, 20 m east. Type /job take there.", 1, true), t)
+  -- a new job waits 15 seconds after the last one ended
+  t = cmd(2, "/job take Harbor")
+  assert(t:find("^Wait %d+ seconds before the next job%.$"), t)
+  money("on=off\n")
+end)
+
+test("delivery jobs 5: the daily limit for games caps the pay and says so", function()
+  jfresh()
+  fresh()
+  money((MONEY:gsub("cap_games=500", "cap_games=50")))
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  assert(t:find("Pay: 60 credits", 1, true), t)
+  driveTo(2, 2400, 0, 20)
+  local s = said(2)
+  assert(s:find("+50 credits (delivery)", 1, true), s)
+  assert(s:find("You reached today's limit for credits from games.", 1, true), s)
+  eq(E.w.bob.dgames, 50)
+  assert(lastJob():find('"paid":50,"ok":true', 1, true), lastJob())
+  assert(read("jobs.tsv"):find("Bob\t1\t2400\t50\t", 1, true), read("jobs.tsv"))
+  money("on=off\n")
+end)
+
+test("delivery jobs 6: arriving faster than a car can drive doesn't count", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  driveTo(2, 2400, 0, 240)                 -- 10 seconds for 2.4 km
+  eq(J.run[2], nil)
+  local s = said(2)
+  assert(s:find("That was faster than any car can drive, so the delivery doesn't count.", 1, true), s)
+  eq(s:find("credits", 1, true), nil, s)
+  eq(bal("Bob"), 0)
+  assert(lastJob():find('"paid":0,"ok":false,"why":"fast"', 1, true), lastJob())
+  eq(exists("jobs.tsv"), false, "a delivery that didn't count was counted")
+  money("on=off\n")
+end)
+
+test("delivery jobs 7: hops with a frozen car clock aren't driving", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Depot")
+  chats = {}
+  for _, x in ipairs({ 300, 600, 900 }) do
+    jpos[2] = { x, 0, 0 }                  -- the car's clock doesn't move
+    sec(8)
+  end
+  eq(J.run[2], nil)
+  assert(said(2):find("The server didn't see you drive from Harbor to Depot, so the delivery doesn't count.", 1, true), said(2))
+  assert(lastJob():find('"m":900,"secs":%d+,"paid":0,"ok":false,"why":"drive"'), lastJob())
+end)
+
+test("delivery jobs 8: a jump of 1000 m cancels the job without an event", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 200, 0, 20)
+  local n = jobLines()
+  chats = {}
+  at(2, 1200, 0)
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "Your car jumped (a teleport or a reset to home), so the job was cancelled.")
+  eq(jobLines(), n)
+end)
+
+test("delivery jobs 9: standing still past the time limit fails with no pay", function()
+  jfresh()
+  fresh()
+  money(MONEY)
+  at(2, 0, 0)
+  local t = cmd(2, "/job take Airfield")
+  local cargo = t:match("^Job: take (.-) from")
+  chats = {}
+  sec(377)
+  assert(J.run[2], "ended early: " .. said(2))
+  sec(3)
+  eq(J.run[2], nil)
+  eq(said(2), "Out of time - the " .. cargo .. " didn't reach Airfield. No pay.")
+  eq(bal("Bob"), 0)
+  money("on=off\n")
+end)
+
+test("delivery jobs 10: leaving, a removed car and another car end the job; the same car or a refused edit don't", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  esMsgLeft(2)
+  eq(J.run[2], nil) eq(#to(2), 0, "said something to a player who left")
+  clock = clock + 20
+  cmd(2, "/job take Airfield")
+  assert(J.run[2])
+  chats = {}
+  esOnDeleted(2, 0)
+  eq(J.run[2], nil) eq(said(2), "Your car was removed, so the cargo is gone - job cancelled.")
+  clock = clock + 20
+  cmd(2, "/job take Airfield")
+  chats = {}
+  esVehEdited(2, 0, edit("pickup"))
+  assert(J.run[2], "the same car ended the job")
+  eq(esVehEdited(2, 0, edit("Pigeon")), 1, "the vehicle rules refuse the pigeon")
+  assert(J.run[2], "a refused edit ended the job")
+  esVehEdited(2, 0, edit("etk800"))
+  eq(J.run[2], nil)
+  assert(said(2):find("You changed car, so the cargo is gone - job cancelled.", 1, true), said(2))
+end)
+
+test("delivery jobs 11: a reset in place keeps the job", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 100, 0, 20)
+  esOnReset(2, 0)
+  sec(2)
+  assert(J.run[2], "a reset ended the job: " .. said(2))
+end)
+
+test("delivery jobs 12: joining a race ends the job at the next look", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  sec()
+  G.race = nil
+  eq(J.run[2], nil)
+  eq(said(2), "You joined a game, so the job was cancelled.")
+end)
+
+test("delivery jobs 13: switched off mid-job: cancelled, then no file changes", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  chats = {}
+  jobs("on=off\n" .. PLACES)
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "Delivery jobs were turned off - job cancelled.")
+  local before = {}
+  for _, f in ipairs(FILES) do before[f] = read(f) end
+  sec(60)
+  for _, f in ipairs(FILES) do eq(read(f), before[f], f .. " changed while off") end
+  eq(J.cmd(2, "job", ""), nil)
+end)
+
+test("delivery jobs 14: a damaged jobs.tsv pauses jobs once; removing it works again within 10 seconds", function()
+  jfresh()
+  write("jobs.tsv", "#v\t1\nBob\t3\t900\t30\t5\n")
+  J.load()
+  local n = evCount("joberror")
+  J.cfgAt = -1e9
+  sec(30)
+  eq(evCount("joberror"), n + 1, "told once")
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job take Airfield")
+  eq(r, 1) eq(t, "Delivery jobs are paused - the server's jobs file is damaged.")
+  eq(J.run[2], nil)
+  eq(read("jobs.tsv"), "#v\t1\nBob\t3\t900\t30\t5\n", "the damaged file was touched")
+  os.remove(DIR .. "jobs.tsv")
+  sec(11)
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  -- more than 5000 rows is damaged too
+  local rows = { "#v\t1" }
+  for i = 1, 5001 do rows[#rows + 1] = "P" .. i .. "\t1\t1\t1\t1" end
+  write("jobs.tsv", table.concat(rows, "\n") .. "\n#end\n")
+  J.load()
+  eq(J.paused, true)
+  os.remove(DIR .. "jobs.tsv")
+  J.load()
+  eq(J.paused, false)
+end)
+
+test("delivery jobs 15: cmd=delivery leaves /job to other plugins, /delivery works", function()
+  jfresh((CFG:gsub("cmd=job", "cmd=delivery")) .. PLACES)
+  at(2, 0, 0)
+  eq(J.cmd(2, "job", "take"), nil) eq(J.cmd(2, "jobs", "take"), nil)
+  local t, r = cmd(2, "/delivery take Airfield")
+  eq(r, 1)
+  assert(t:find("^Job: take .- from Harbor to Airfield"), t)
+end)
+
+test("delivery jobs 19: over= lines: gone isn't used, off isn't a pickup, a new name shows", function()
+  jfresh()
+  at(3, 0, 1000)
+  eq(cmd(3, "/job place North"), "Added the delivery place North.")
+  at(3, 1000, 1000)
+  eq(cmd(3, "/job place East"), "Added the delivery place East.")
+  local f = read("jobplaces.tsv")
+  local north, east = f:match("\n([0-9a-z]+)\tNorth"), f:match("\n([0-9a-z]+)\tEast")
+  jobs(CFG .. PLACES .. "over=" .. north .. "\tgone\t\nover=" .. east .. "\toff\t\nover=aaaaaa01\tgone\t\n")
+  sec()
+  jpos[3] = nil
+  local t = cmd(3, "/job places")
+  eq(t, "Delivery places on this map: Airfield, Depot, Harbor")    -- by name without a car; over= only changes game places
+  at(2, 1000, 1000)
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Drive to a delivery place first%. Nearest: "), t)
+  jobs(CFG .. PLACES .. "over=" .. east .. "\ton\tEast Gate\n")
+  sec()
+  jpos[3] = nil
+  t = cmd(3, "/job places")
+  eq(t, "Delivery places on this map: Airfield, Depot, East Gate, Harbor, North")
+  clock = clock + 20
+  t = cmd(2, "/job take Airfield")
+  assert(t:find(" from East Gate to Airfield, ", 1, true), t)
+  -- the dashboard turns a place off during a job: cancelled
+  chats = {}
+  jobs(CFG .. PLACES .. "over=" .. east .. "\toff\tEast Gate\n")
+  sec()
+  eq(J.run[2], nil)
+  eq(said(2), "East Gate isn't a delivery place any more - job cancelled.")
+end)
+
+test("delivery jobs 20: race and cops-and-robbers sign-ups block a job; paint and a nameless car keep it", function()
+  jfresh()
+  at(2, 0, 0)
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  local t = cmd(2, "/job take Airfield")
+  G.race = nil
+  eq(t, "You're in a game right now - finish it first.")
+  G.cnr = { state = "join", by = 3, byName = "Boss", byAdmin = true, untilT = clock + 100, minutes = 5,
+            join = { [2] = "any" }, names = { [2] = "Bob" } }
+  t = cmd(2, "/job take Airfield")
+  G.cnr = nil
+  eq(t, "You're in a game right now - finish it first.")
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  esVehEdited(2, 0, edit(nil))
+  assert(J.run[2], "a paint edit ended the job")
+  cmd(2, "/job cancel")
+  eq(J.run[2], nil)
+  -- a car the game didn't name: a named edit doesn't end the job
+  clock = clock + 20
+  jcar[2] = ""
+  t = cmd(2, "/job take Airfield")
+  assert(t:find("^Job: take"), t)
+  eq(J.run[2].model, "")
+  esVehEdited(2, 0, edit("etk800"))
+  assert(J.run[2], "a named edit ended a job in a nameless car")
+end)
+
+test("delivery jobs 21: writing jobplaces.tsv leaves out the places an over=...gone line deletes", function()
+  jfresh()
+  at(3, 0, 1000) cmd(3, "/job place North")
+  at(3, 1000, 1000) cmd(3, "/job place East")
+  at(3, 2000, 1000) cmd(3, "/job place West")
+  local f = read("jobplaces.tsv")
+  local north = f:match("\n([0-9a-z]+)\tNorth")
+  jobs(CFG .. PLACES .. "over=" .. north .. "\tgone\t\n")
+  sec()
+  eq(read("jobplaces.tsv"), f, "rewritten without a change")
+  eq(cmd(3, "/job unplace east"), "Removed the delivery place East.")
+  f = read("jobplaces.tsv")
+  eq(f:find("North", 1, true), nil, f) eq(f:find("East", 1, true), nil, f)
+  assert(f:find("\tWest\t", 1, true), f)
+  eq(cmd(3, "/job unplace Harbor"), "No place called Harbor that was made in the game. Places made on the dashboard are removed there.")
+  eq(cmd(3, "/job unplace North"), "No place called North that was made in the game. Places made on the dashboard are removed there.")
+  -- a damaged places file: both refuse, the dashboard's places still work
+  write("jobplaces.tsv", "#v\t1\nxxxxxx01\tBroken\t" .. MAP .. "\t0.00,3000.00,0.00\tBoss\t1\n")
+  at(3, 5000, 5000)
+  eq(cmd(3, "/job place Somewhere"), "The places file is damaged - fix or remove jobplaces.tsv first.")
+  eq(cmd(3, "/job unplace West"), "The places file is damaged - fix or remove jobplaces.tsv first.")
+  at(2, 0, 0)
+  assert(cmd(2, "/job take Airfield"):find("^Job: take"))
+end)
+
+test("delivery jobs 22: an unknown map, a long list of places and a long name", function()
+  jfresh()
+  L.map = ""
+  J.cfgAt = -1e9
+  at(3, 5000, 5000)
+  eq(cmd(3, "/job place Harbor2"), "The server's map isn't known, so delivery places can't be added.")
+  eq(exists("jobplaces.tsv"), false)
+  at(2, 0, 0)
+  eq(cmd(2, "/job take"), "There are no delivery places on this map yet.")
+  L.map = MAP
+  local rows = {}
+  for i = 1, 25 do rows[#rows + 1] = place(string.format("dddddd%02d", i), string.format("Spot %02d", i), i * 100, 0) end
+  jobs(CFG .. table.concat(rows))
+  sec()
+  jpos[1] = nil
+  local t = cmd(1, "/job places")
+  eq(t, "Delivery places on this map: Spot 01, Spot 02, Spot 03, Spot 04, Spot 05, Spot 06, Spot 07, Spot 08, Spot 09, " ..
+        "Spot 10, Spot 11, Spot 12, Spot 13, Spot 14, Spot 15, Spot 16, Spot 17, Spot 18, Spot 19, Spot 20 and 5 more.")
+  at(1, 2500, 0)                           -- with a car: nearest first
+  t = cmd(1, "/job places")
+  assert(t:find("^Delivery places on this map: Spot 25, Spot 24, "), t)
+  at(2, 100, 0)
+  t = cmd(2, "/job take " .. string.rep("x", 70))
+  eq(t, "No place called " .. string.rep("x", 32) .. " on this map.")
+  t = cmd(2, "/job take " .. string.rep("é", 20))
+  eq(t, "No place called " .. string.rep("é", 16) .. " on this map.")
+end)
+
+test("delivery jobs 23: a second /job within 2 seconds is handled and says nothing", function()
+  jfresh()
+  at(2, 0, 0)
+  local t, r = cmd(2, "/job")
+  eq(r, 1)
+  assert(t ~= "", "the first /job said nothing")
+  chats = {}
+  eq(esOnChat(2, "Bob", "/job take Airfield"), 1)
+  eq(#to(2), 0, said(2))
+  eq(J.run[2], nil)
+end)
+
+test("delivery jobs: pay rules, the place file rules and the help line", function()
+  jfresh(CFG:gsub("max_pay=200", "max_pay=40"):gsub("min_pay=10", "min_pay=50") .. PLACES)
+  eq(J.c.min_pay, 40, "the most pay wins") eq(J.payFor(2400), 40) eq(J.payFor(300), 40)
+  jfresh(CFG:gsub("max_pay=200", "max_pay=0") .. PLACES)
+  eq(J.payFor(100000), 2500, "0 = no ceiling of its own")
+  jfresh(CFG:gsub("rate=25", "rate=0") .. PLACES)
+  eq(J.payFor(2400), 0)
+  jfresh(CFG:gsub("rate=25", "rate=0x10"):gsub("radius=20", "radius=25"):gsub("mins_km=2", "mins_km=99") .. PLACES)
+  eq(J.c.rate, 25, "hex is no number") eq(J.c.radius, 20, "a radius off the list") eq(J.c.mins_km, 10, "clamped")
+  eq(J.parse("ab", "X", MAP, "1,2,3"), nil, "a short id")
+  eq(J.parse("abcdef", "#X", MAP, "1,2,3"), nil, "# first")
+  eq(J.parse("abcdef", "X", "", "1,2,3"), nil, "no map")
+  eq(J.parse("abcdef", "X", MAP, "1,2,inf"), nil, "infinity")
+  eq(J.parse("abcdef", "X", MAP, "1,2,2000000"), nil, "too far")
+  eq(J.parse("abcdef", "X", MAP, "0x10,2,3"), nil, "hex")
+  eq(J.parse("abcdef", string.rep("n", 33), MAP, "1,2,3"), nil, "a long name")
+  eq(J.parse("abcdef", " A;b, ", MAP, "1.5,-2,3").name, "Ab")
+  jfresh()
+  at(2, 0, 0)
+  local t = cmd(2, "/job help")
+  eq(t, "Delivery jobs: drive to a delivery place, type /job take, and take the cargo where it has to go. /job cancel stops a job.")
+  eq(cmd(2, "/job cancel"), "You don't have a job.")
+  eq(cmd(2, "/job take Harb"), "Harbor is too close - pick a place at least 300 m away.")
+  eq(cmd(2, "/job take Nowhere"), "No place called Nowhere on this map.")
+  assert(cmd(2, "/job take Air"):find("^Job: take .- from Harbor to Airfield"))
+  eq(cmd(2, "/job take Depot"), "You already have a job: Harbor to Airfield. Type /job cancel to stop it.")
+  eq(cmd(2, "/job cancel"), "Job cancelled.")
+  at(2, 5000, 5000)
+  clock = clock + 20
+  eq(cmd(2, "/job take"), "Drive to a delivery place first. Nearest: Airfield, 5636 m south-west.")
+  jcar[2], jpos[2] = nil, nil
+  eq(cmd(2, "/job take"), "Get in a car first.")
+end)
+
+test("delivery jobs: /help has /job only while on, the place line only for admins", function()
+  jfresh()
+  local function help(id) clock = clock + 2 chats = {} esOnChat(id, players[id], "/help") return said(id) end
+  local t = help(1)
+  assert(t:find("/job take or cancel  -  Delivery jobs: carry cargo for credits", 1, true), t)
+  eq(t:find("/job place name", 1, true), nil, t)
+  t = help(3)
+  assert(t:find("/job place name  -  Admin: add a delivery place where you are", 1, true), t)
+  jobs((CFG:gsub("cmd=job", "cmd=delivery")) .. PLACES)
+  assert(help(1):find("/delivery take or cancel", 1, true), help(1))
+  jobs("on=off\n")
+  sec()
+  eq(help(1):find("/job", 1, true), nil, "listed while off")
+end)
+
+test("delivery jobs (review): a full jobs.tsv drops the oldest delivery and tells it once", function()
+  jfresh()
+  local rows = { "#v\t1" }
+  for i = 1, 5000 do rows[#rows + 1] = string.format("P%d\t1\t1\t1\t%d", i, 1000 + i) end
+  write("jobs.tsv", table.concat(rows, "\n") .. "\n#end\n")
+  J.load()
+  eq(J.paused, false) eq(J.nrows, 5000)
+  local n = evCount("jobfull")
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  driveTo(2, 2400, 0, 20)
+  eq(J.run[2], nil)
+  eq(evCount("jobfull"), n + 1)
+  local f = read("jobs.tsv")
+  eq(select(2, f:gsub("\n", "")), 5002, "5000 rows, #v and #end")
+  eq(f:find("\nP1\t", 1, true), nil, "the oldest row stayed")
+  assert(f:find("\nP2\t", 1, true), "a newer row went")
+  assert(f:find("\nBob\t1\t2400\t", 1, true), "the delivery wasn't counted")
+end)
+
+test("delivery jobs (review): /job place refuses a place that would make jobplaces.tsv too big to read back", function()
+  jfresh()
+  local function row(i, mapLen)
+    return string.format("eeeeeeee%04d\tLong place name number %04d\t/levels/%s\t0.00,0.00,0.00\t%s\t1764680000\n", i, i,
+      string.rep("m", mapLen - 8), string.rep("b", 60))
+  end
+  local out, size, i = { "#v\t1\n" }, 5, 0
+  while size + #row(0, 128) + 5 <= 65480 do i = i + 1 out[#out + 1] = row(i, 128) size = size + #row(i, 128) end
+  local last = 65480 - 5 - size - #row(0, 9) + 9
+  if last >= 9 then i = i + 1 out[#out + 1] = row(i, math.min(128, last)) end
+  out[#out + 1] = "#end\n"
+  local text = table.concat(out)
+  assert(#text > 65400 and #text <= 65480, #text)
+  write("jobplaces.tsv", text)
+  at(3, 9000, 9000)
+  eq(cmd(3, "/job place Far"), "The places file is full - remove a place first.")
+  eq(read("jobplaces.tsv"), text, "the file was changed")
+  J.readPlaces()
+  eq(J.gameBad, false)
+end)
+
+test("delivery jobs (review): a damaged jobs.tsv isn't read again or told while jobs are off", function()
+  jfresh()
+  local n = evCount("joberror")
+  jobs("on=off\n")
+  write("jobs.tsv", "#v\t1\nBob\t3\t900\t30\t5\n")
+  J.load()
+  local t = J.loadT
+  for _ = 1, 4 do clock = clock + 15 J.cfgAt = -1e9 sec() end
+  eq(J.loadT, t, "jobs.tsv was read again while off")
+  eq(evCount("joberror"), n, "told while off")
+  os.remove(DIR .. "jobs.tsv")
+  jobs(CFG .. PLACES)
+  sec()
+  eq(J.paused, false, "not read again once on")
+end)
+
+-- ---- delivery jobs: HUD, challenge, badge (1.23.0)
+local C = G.chal
+-- challenges.txt with only these items on, then the first picks of a fresh challenges.tsv
+local function chalOnly(list)
+  local on, out = {}, { "on=on", "daily=3", "weekly=3" }
+  for _, id in ipairs(list) do on[id] = true end
+  for _, r in ipairs(C.CAT) do out[#out + 1] = "item=" .. r[1] .. (on[r[1]] and "\ton\t\t" or "\toff\t\t") end
+  os.remove(DIR .. "challenges.tsv") os.remove(DIR .. "challenges.tsv.tmp")
+  write("challenges.txt", table.concat(out, "\n") .. "\n") C.cfgAt = -1e9
+  C.load()
+  C.stamp, C.pos, C.sampT, C.rollT, C.drvT, C.savedAt, C.full = {}, {}, -1000, -1000, -1000, -1000, false
+  C.day, C.week = nil, nil
+  assert(C.on(), "challenges didn't switch on")
+  C.roll()
+end
+local function chalOff()
+  write("challenges.txt", "on=off\n") C.cfgAt = -1e9
+  os.remove(DIR .. "challenges.tsv") os.remove(DIR .. "challenges.tsv.tmp")
+  C.load()
+end
+-- one delivery from where the player's car is (a place) to the place at (x, 0), 15 seconds after the last one
+local function deliver(pid, dest, x)
+  clock = clock + 16
+  local t = cmd(pid, "/job take " .. dest)
+  assert(t:find("^Job: "), t)
+  driveTo(pid, x, 0, 20)
+  assert(not J.run[pid], "still on the job: " .. said(pid))
+end
+
+test("delivery jobs 16: a delivery challenge is picked only while jobs are on, and completes after 2 deliveries", function()
+  jfresh()
+  chalOnly({ "d_jobs", "w_jobs" })
+  eq(C.needs("jobs"), true)
+  local ids = {}
+  for _, pk in ipairs(C.picks.d) do ids[#ids + 1] = pk.id end
+  for _, pk in ipairs(C.picks.w) do ids[#ids + 1] = pk.id end
+  eq(table.concat(ids, ","), "d_jobs,w_jobs")
+  eq(C.title("d_jobs", 2), "Make 2 deliveries") eq(C.title("w_jobs", 1), "Make a delivery")
+  chats = {}
+  at(2, 0, 0)
+  deliver(2, "Airfield", 2400)
+  eq(C.rows.bob.d.d_jobs.p, 1) eq(C.rows.bob.d.d_jobs.done, 0)
+  deliver(2, "Harbor", 0)
+  assert(C.rows.bob.d.d_jobs.done > 0, "not completed")
+  eq(C.rows.bob.w.w_jobs.p, 2) eq(C.rows.bob.w.w_jobs.done, 0)
+  assert(table.concat(to(-1), " | "):find("Bob completed today's challenge: Make 2 deliveries!", 1, true), table.concat(to(-1), " | "))
+  -- jobs off: the delivery challenges aren't wanted, and a fresh pick leaves them out
+  jobs("on=off\n" .. PLACES)
+  J.readCfg(clock)
+  eq(C.needs("jobs"), false)
+  eq(#C.pick("d", "2026-12-07"), 0) eq(#C.pick("w", "2026-12-07"), 0)
+  chalOff()
+end)
+
+test("delivery jobs 16b: with jobs off, the picks for a date are the same as before the delivery challenges existed", function()
+  jfresh("on=off\n" .. PLACES)
+  write("challenges.txt", "on=on\ndaily=3\nweekly=3\n") C.cfgAt = -1e9
+  C.readCfg(clock)
+  local function ids(list) local out = {} for _, pk in ipairs(list) do out[#out + 1] = pk.id .. ":" .. pk.target .. ":" .. pk.reward end return table.concat(out, ",") end
+  local keepCat, old = C.CAT, {}
+  for _, r in ipairs(keepCat) do if r[3] ~= "jobs" then old[#old + 1] = r end end
+  eq(#old, #keepCat - 2)
+  for d = 1, 30 do
+    local key = string.format("2026-12-%02d", d)
+    local nowD, nowW = ids(C.pick("d", key)), ids(C.pick("w", key))
+    C.CAT = old
+    local thenD, thenW = ids(C.pick("d", key)), ids(C.pick("w", key))
+    C.CAT = keepCat
+    eq(nowD, thenD, "daily " .. key) eq(nowW, thenW, "weekly " .. key)
+    assert(not nowD:find("jobs", 1, true) and not nowW:find("jobs", 1, true), "a delivery challenge picked while jobs are off")
+  end
+  chalOff()
+end)
+
+test("delivery jobs 17: the Courier badge comes with the 25th delivery, once", function()
+  jfresh()
+  G.badges.bob = G.badges.bob or {}
+  G.badges.bob.courier = nil
+  write("jobs.tsv", "#v\t1\nBob\t23\t9000\t0\t5\n#end\n")
+  J.load()
+  at(2, 0, 0)
+  chats = {}
+  deliver(2, "Airfield", 2400)
+  eq(J.rows.bob.n, 24)
+  eq(read("badges.tsv"):find("Bob\tcourier\t", 1, true), nil, "the badge at 24")
+  deliver(2, "Harbor", 0)
+  eq(J.rows.bob.n, 25)
+  eq(select(2, read("badges.tsv"):gsub("Bob\tcourier\t", "")), 1, "no badge at 25")
+  assert(table.concat(to(-1), " | "):find("Bob earned a badge: Courier (make 25 deliveries)", 1, true), table.concat(to(-1), " | "))
+  deliver(2, "Airfield", 2400)
+  eq(select(2, read("badges.tsv"):gsub("Bob\tcourier\t", "")), 1, "the badge twice")
+  eq(G.badge("courier")[2], "Courier")
+end)
+
+test("delivery jobs 18: the job's panel goes to the helper mod; a race's panel wins over it", function()
+  jfresh()
+  at(2, 0, 0)
+  cmd(2, "/job take Airfield")
+  client = {}
+  sec()
+  local h = sent(2, "esHud") or ""
+  for _, s in ipairs({ '"k":"job"', '"st":"on"', '"track":"Airfield"', '"cp":[2400,0,0]', '"lbl":"DROP-OFF"', '"rad":20', '"left":' }) do
+    assert(h:find(s, 1, true), s .. " missing: " .. h)
+  end
+  eq(sent(1, "esHud"), nil, "a player without a job got the panel")
+  -- a race the player signed up for: its panel is sent, and the job ends at the same look
+  G.race = { track = { name = "Ring", pts = { { 0, 0, 0 } }, kind = "loop", id = "ring1" }, laps = 1, by = 3, byName = "Boss",
+             byAdmin = true, state = "join", untilT = clock + 100, ent = { [2] = { name = "Bob", idx = 2, lap = 0 } } }
+  client = {}
+  sec()
+  h = sent(2, "esHud") or ""
+  assert(h:find('"k":"race"', 1, true), "the race's panel didn't win: " .. h)
+  G.race = nil
+  eq(J.run[2], nil)
+  -- no job: the panel is cleared
+  client = {}
+  sec(3)
+  eq(sent(2, "esHud"), "", "the panel stayed on screen")
+end)
+
+MP.GetPositionRaw, MP.GetPlayerVehicles, players = keepPos, keepVeh, keepPlayers
+for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+J.cfgAt = -1e9
+J.readCfg(clock)
+J.load()
+J.run = {}
+write("games.txt", keep.games) G.cfgNow()
+L.map = keep.map
+os.time = rt
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

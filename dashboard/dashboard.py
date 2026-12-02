@@ -4467,6 +4467,7 @@ BADGES = [
     ("chal_10", "Go-getter", "Complete 10 challenges"), ("chal_50", "Never idle", "Complete 50 challenges"),
     # track of the week (1.23)
     ("totw_win", "Weekly winner", "Win the track of the week"), ("totw_5", "Track master", "Win the track of the week 5 times"),
+    ("courier", "Courier", "Make 25 deliveries"),
 ]
 TRAP_RE = re.compile(r"^([\w\-]+)\t([^\t]+)\t([^\t]*)\t(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$")
 LIVEMAP_ASK = 20            # the plugin keeps writing positions this long after the last look
@@ -5130,6 +5131,10 @@ def live_map():
         except (KeyError, TypeError, ValueError):
             continue
     traps = [{"name": x["name"], "x": x["x"], "y": x["y"]} for x in read_traps() if not x["map"] or x["map"] == here]
+    # delivery places (1.23.0) that are on, on this map. Named fields only leave this function on the public status
+    # page and the stream overlay, so the places stay off public pages.
+    raw = g.get("Map") if isinstance(g.get("Map"), str) else ""
+    places = [{"name": p["name"], "x": p["x"], "y": p["y"]} for p in read_job_places(inst)[0] if p["on"] and job_here(p["map"], raw)]
     game = {}
     if fresh:
         if isinstance(d.get("race"), dict):
@@ -5151,7 +5156,7 @@ def live_map():
                     pl.append({"n": x["n"][:64], "r": str(x.get("r") or "")[:8], "s": int(x["s"]) if isinstance(x.get("s"), int) else None})
             game["party"] = {"mode": p["mode"], "title": PARTY_MODES[p["mode"]], "state": str(p.get("state") or "")[:8],
                              "left": int(p.get("left") or 0), "players": pl}
-    return {"t": t, "fresh": fresh, "map": here, "cars": cars, "tracks": track_shapes(here), "traps": traps, "game": game,
+    return {"t": t, "fresh": fresh, "map": here, "cars": cars, "tracks": track_shapes(here), "traps": traps, "places": places, "game": game,
             "running": inst.server.status()["state"] == "running",
             "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))}
 
@@ -5380,7 +5385,7 @@ def recap_channels():
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
-                  "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin")
+                  "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin", "job")
 
 
 def player_profile(name):
@@ -5410,6 +5415,18 @@ def player_profile(name):
         elif who.lower() != lname:
             continue
         item = {"t": e["t"], "ev": ev}
+        if ev == "job":                           # a delivery (1.23.0): every field checked, nothing else copied
+            frm = job_place_name(_job_cut(e.get("from"), 32)) if isinstance(e.get("from"), str) else None
+            to = job_place_name(_job_cut(e.get("to"), 32)) if isinstance(e.get("to"), str) else None
+            m = _eco_int(e.get("m"), 0, JOB_N_MAX) if not isinstance(e.get("m"), bool) else None
+            if not frm or not to or m is None:
+                continue
+            ok = e.get("ok") is True
+            paid = _eco_int(e.get("paid"), 0, JOB_N_MAX) if ok and not isinstance(e.get("paid"), bool) else 0
+            item.update({"from": frm, "to": to, "m": m, "paid": paid or 0, "ok": ok,
+                         "why": "" if ok else (e.get("why") if e.get("why") in ("fast", "drive") else "")})
+            hist.append(item)
+            continue
         if ev == "chal":                          # a completed challenge: its kind lets the page name it
             r = CHAL_BY_ID.get(e.get("id")) if isinstance(e.get("id"), str) else None
             goal = _eco_int(e.get("goal"), r[5], r[6]) if r else None
@@ -5475,7 +5492,16 @@ def player_profile(name):
         "notes": player_notes().get(lname, []), "games": game_counts_for(real), "champ": champ_place(lname),
         "money": money_profile(lname), "challenges": chal_profile(lname), "public": profile_public(lname),
         "totw_wins": totw_wins(read_totw_past()).get(lname, [name, 0])[1],
+        "jobs": jobs_profile(real),
     }
+
+
+def jobs_profile(name):
+    """Delivery jobs (1.23.0) on a player's profile: {"n": deliveries}, or None (none made, or jobs.tsv damaged).
+    jobs.tsv joins names with Lua's lower() (A-Z only), so the name is looked up the same way."""
+    rows, damaged = read_jobs()
+    r = None if damaged else rows.get(str(name).translate(_LUA_LOWER))
+    return {"n": r["n"]} if r and r["n"] > 0 else None
 
 
 def champ_place(lname):
@@ -10645,6 +10671,10 @@ local HUD_JS = [==[(function (s) {
           H.row("s", H.cp(s));
           if (dt < 1.2 && s.lap === 1 && (s.ms || 0) < 1500) { H.big.style.display = "block"; H.big.textContent = H.t("GO!"); }
         }
+      } else if (s.k === "job") {
+        H.row("t", H.clock(left));
+        H.row("l", H.t("Delivery to {}", s.track));
+        if (H.dist >= 0) H.row("s", Math.round(H.dist) + " m");
       } else if (s.k === "lap") {
         H.row("t", H.time((s.ms || 0) + dt * 1000));
         H.row("l", s.track + (s.best ? " · " + H.t("Best {}", H.time(s.best)) : ""));
@@ -10743,13 +10773,14 @@ end
 local HUD_ROLES = { cop = true, robber = true, out = true, it = true, runner = true, seek = true, hider = true, ["in"] = true, on = true }
 local PARTY_MODES = { tag = true, derby = true, koth = true, hide = true }
 local HOLDS = { me = true, many = true, other = true, none = true }
+local HUD_LABELS = { HILL = true, ["DROP-OFF"] = true }       -- the words on a zone's column (king of the hill, delivery jobs)
 local function onHud(data)
   local ok, d = pcall(jsonDecode, data or "")
-  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr" and d.k ~= "party") then
+  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr" and d.k ~= "party" and d.k ~= "job") then
     hud, hudJson = nil, "null"
   else
     hud = { k = d.k, st = str(d.st, 12), track = str(d.track, 40), who = str(d.who, 40),
-      role = HUD_ROLES[d.role] and d.role or nil, m = PARTY_MODES[d.m] and d.m or nil, lbl = d.lbl == "HILL" and "HILL" or nil,
+      role = HUD_ROLES[d.role] and d.role or nil, m = PARTY_MODES[d.m] and d.m or nil, lbl = HUD_LABELS[d.lbl] and d.lbl or nil,
       hold = HOLDS[d.hold] and d.hold or nil, lead = str(d.lead, 40), n = num(d.n, 0, 999), still = num(d.still, 0, 60),
       me = num(d.me, 0, 9999), top = num(d.top, 0, 9999),
       laps = num(d.laps, 1, 99), lap = num(d.lap, 1, 99), pos = num(d.pos, 0, 999), of = num(d.of, 0, 999),
@@ -11096,6 +11127,7 @@ GAME_HUD_TEXT = (
     "{} runner free", "{} runners free", "{} hider left", "{} hiders left", "{} car still in", "{} cars still in",
     "Keep moving! Out in {} s", "You: {} points · Leader: {} ({})", "You hold the hill!", "Contested - nobody scores",
     "Someone else holds the hill", "Nobody holds the hill",
+    "Delivery to {}", "DROP-OFF",
 )
 
 
@@ -11137,7 +11169,9 @@ def games_want_mod(inst):
         k, _, v = line.partition("=")
         if k in on:
             on[k] = v.strip() == "on"
-    return any(on.values())
+    if any(on.values()):
+        return True
+    return read_jobs_cfg(inst)["on"]          # delivery jobs (1.23.0): the panel and the drop-off column
 
 
 def ensure_tools_mod(inst=None):
@@ -12035,6 +12069,9 @@ CHAL_CAT = (  # id, period, kind, needs, target default, lowest, highest, reward
     ("w_tracks", "w", "tracks", "race", 3, 2, 20, 120),
     ("w_partywin", "w", "partywin", "party", 2, 1, 50, 120),
     ("w_busts", "w", "busts", "cnr", 5, 1, 100, 120),
+    # delivery jobs (1.23.0): picked only while delivery jobs are on
+    ("d_jobs", "d", "jobs", "jobs", 2, 1, 20, 30),
+    ("w_jobs", "w", "jobs", "jobs", 10, 1, 100, 120),
 )
 CHAL_BY_ID = {r[0]: r for r in CHAL_CAT}
 CHAL_REWARD_MAX = 1000
@@ -12284,6 +12321,7 @@ def chal_eligible(cfg, games=None):
     g = games or read_games_cfg()
     ok = {"": True, "race": bool(g.get("race")), "cnr": bool(g.get("cnr")), "derby": bool(g.get("derby")),
           "party": any(g.get(k) for k in ("tag", "derby", "koth", "hide"))}
+    ok["jobs"] = read_jobs_cfg()["on"]          # delivery jobs (1.23.0)
     return [r for r in CHAL_CAT if cfg["items"][r[0]]["on"] and ok.get(r[3], False)]
 
 
@@ -12830,6 +12868,359 @@ def totw_set_aside(inst=None):
         except FileNotFoundError:
             pass
         return True
+
+
+# ----------------------------------------------------------------------------- delivery jobs (1.23.0)
+# A game mode in the plugin (G.job in main.lua): admins mark delivery places, a player at one takes a job to
+# another and is paid credits for the straight-line distance on arrival (through the daily limit for games).
+# Three files, each with one writer:
+#   jobs.txt       written here only: the settings, the places made on the dashboard (place=) and the owner's
+#                  changes to places made in the game (over=<id><TAB>on|off|gone<TAB>new name)
+#   jobplaces.tsv  written by the plugin only (/job place, /job unplace): the places made in the game
+#   jobs.tsv       written by the plugin only: each player's deliveries, metres and credits
+# Every rule here mirrors the plugin's, so both read the files the same way. Off by default; nothing here writes
+# a file except the owner's own saves.
+JOB_KEYS = {"rate": (25, 0, 1000), "min_pay": (10, 0, 1000), "max_pay": (200, 0, 5000), "min_m": (300, 100, 5000),
+            "mins_km": (2, 1, 10)}                  # key: (default, lowest, highest) - the same as G.job.KEYS
+JOB_RADII = (10, 15, 20, 30, 50)
+JOB_CFG_MAX = JOB_PLACES_MAX_BYTES = 65536          # the plugin reads no more of jobs.txt or jobplaces.tsv than this
+JOB_FILE_MAX = 1024 ** 2                            # a bigger jobs.tsv counts as damaged (as in the plugin)
+JOB_ROWS_MAX = 5000
+JOB_PER_MAP, JOB_ALL = 60, 300                      # places on one map; places in all (both files, on and off)
+JOB_BADGE = 25
+JOB_N_MAX = 2147483647
+JOB_ID_RE = re.compile(r"[0-9a-z]{6,16}")
+JOB_CARGO = ("parcels", "furniture", "groceries", "tyres", "timber", "machine parts")
+_JOBS_LOCK = threading.RLock()                      # jobs.txt and "Start again": one change at a time
+_JOB_COORD_RE = re.compile(r"[ \t\n\r\f\v]*-?[0-9]+\.?[0-9]*[ \t\n\r\f\v]*")   # Lua's ^%s*%-?%d+%.?%d*%s*$
+_JOB_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _job_cut(s, n):
+    """A text without control characters, at most n bytes of UTF-8 and never half a letter (G.job.cut)."""
+    s = _JOB_CTRL_RE.sub("", "" if s is None else str(s))
+    b = s.encode("utf-8", "replace")
+    if len(b) <= n:
+        return s
+    return b[:n].decode("utf-8", "ignore")
+
+
+def job_place_name(s):
+    """A place's name as both files keep it (G.job.cleanName), or None: no control characters, tab, ";" or ",",
+    1-32 bytes, not starting with #."""
+    s = re.sub(r"[\x00-\x1f\x7f;,]", "", "" if s is None else str(s)).strip(_MONEY_WS)
+    if not s or len(s.encode("utf-8")) > 32 or s.startswith("#"):
+        return None
+    return s
+
+
+def job_ok_map(m):
+    """A map text both sides compare byte for byte (G.job.okMap): not empty, at most 128 bytes, no control character."""
+    return isinstance(m, str) and m != "" and len(m.encode("utf-8")) <= 128 and not _JOB_CTRL_RE.search(m)
+
+
+def _job_parse(cols):
+    """One place from the columns id, name, map, "x,y,z" (G.job.parse), or None when anything is wrong with it."""
+    cols = list(cols) + [None] * 4
+    pid, name, mp, xyz = cols[:4]
+    if not isinstance(pid, str) or not JOB_ID_RE.fullmatch(pid):
+        return None
+    name = job_place_name(name)
+    if not name or not job_ok_map(mp):
+        return None
+    vals = (xyz or "").split(",")
+    if len(vals) != 3 or not all(_JOB_COORD_RE.fullmatch(v) for v in vals):
+        return None
+    try:
+        x, y, z = (float(v) for v in vals)
+    except ValueError:
+        return None
+    if not all(abs(v) <= 1e6 for v in (x, y, z)):
+        return None
+    return {"id": pid, "name": name, "map": mp, "x": x, "y": y, "z": z}
+
+
+def jobs_defaults():
+    d = {"on": False, "radius": 20, "cmd": "job", "places": [], "over": {}}
+    d.update({k: v[0] for k, v in JOB_KEYS.items()})
+    return d
+
+
+def read_jobs_cfg(inst=None):
+    """jobs.txt as the plugin reads it (G.job.readCfg): {"on", every key of JOB_KEYS, "radius", "cmd",
+    "places": [{"id", "name", "map", "x", "y", "z", "on"}] (made on the dashboard), "over": {id: {"state", "name"}}}.
+    No file: off, with the defaults."""
+    d = jobs_defaults()
+    raw = _money_bytes(_money_path("jobs.txt", inst), JOB_CFG_MAX) or b""
+    if len(raw) >= JOB_CFG_MAX:
+        raw = raw[:JOB_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a line
+    seen = set()
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        low = v.translate(_LUA_LOWER)
+        if k == "on":
+            d["on"] = low == "on"
+        elif k in JOB_KEYS:
+            dflt, lo, hi = JOB_KEYS[k]
+            n = _chal_int(v, lo, hi)
+            d[k] = dflt if n is None else n
+        elif k == "radius":
+            n = _chal_int(v, 0, 1000)
+            d["radius"] = n if n in JOB_RADII else 20
+        elif k == "cmd":
+            d["cmd"] = "delivery" if low == "delivery" else "job"
+        elif k == "place":
+            p = v.split("\t")
+            pl = _job_parse(p)
+            if pl and pl["id"] not in seen and len(d["places"]) < JOB_ALL:
+                seen.add(pl["id"])
+                pl["on"] = (p[4] if len(p) > 4 else "").translate(_LUA_LOWER) != "off"
+                d["places"].append(pl)
+        elif k == "over":
+            p = v.split("\t")
+            st = (p[1] if len(p) > 1 else "").translate(_LUA_LOWER)
+            if re.fullmatch(r"[0-9a-z]+", p[0]) and p[0] not in d["over"] and st in ("on", "off", "gone"):
+                d["over"][p[0]] = {"state": st, "name": job_place_name(p[2]) if len(p) > 2 else None}
+    if d["max_pay"] > 0 and d["min_pay"] > d["max_pay"]:
+        d["min_pay"] = d["max_pay"]                 # the most pay wins
+    return d
+
+
+def _job_slurp(path, limit):
+    """A plugin-written file as the plugin reads it (G.job.slurp): its text when complete, None when it isn't
+    there, False when damaged (too big, no #end line). On Windows the plugin reads in text mode: CR LF becomes LF
+    and a Ctrl-Z byte ends the file, so the limit and the #end line are checked on that (as _chal_slurp)."""
+    raw = _money_bytes(path, 2 * limit + 2 if IS_WIN else limit)
+    if raw is None or raw is False:
+        return raw
+    if IS_WIN:
+        raw = raw.split(b"\x1a", 1)[0].replace(b"\r\n", b"\n")
+    raw = raw[:limit + 1]
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]                               # saved by an editor with a BOM
+    text = raw.decode("utf-8", "replace")
+    if len(raw) > limit or not re.search(r"(?:\A|\n)#end[\r\n]*\Z", text):
+        return False
+    return text
+
+
+def _job_open(path, limit):
+    """The file, or its complete .tmp while the plugin swaps the new one in (G.job.open)."""
+    for _ in range(10):
+        text = _job_slurp(path, limit)
+        if text is not None:
+            return text
+        tmp = _job_slurp(path + ".tmp", limit)
+        if tmp:
+            return tmp
+        if not os.path.exists(path + ".tmp"):
+            return _job_slurp(path, limit)
+        time.sleep(0.05)
+    return None
+
+
+def _job_game_places(inst=None):
+    """jobplaces.tsv (G.job.readPlaces): ([{"id", "name", "map", "x", "y", "z", "by", "t"}], state) with state
+    "ok" (read complete), "missing", "damaged" (then no place made in the game is used) or "cut" (more rows than
+    the plugin uses: the first JOB_ALL are used, but the file wasn't read whole, so no over= line may be pruned)."""
+    text = _job_open(_money_path("jobplaces.tsv", inst), JOB_PLACES_MAX_BYTES)
+    if text is False:
+        return [], "damaged"
+    out, seen, cut = [], set(), False
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t")
+        if p[0].startswith("#"):
+            continue
+        if len(out) >= JOB_ALL:
+            cut = True
+            continue
+        pl = _job_parse(p)
+        if pl and pl["id"] not in seen:
+            seen.add(pl["id"])
+            pl["by"] = _job_cut(p[4] if len(p) > 4 else "", 60)
+            pl["t"] = (_chal_int(p[5], 0, JOB_N_MAX) or 0) if len(p) > 5 else 0
+            out.append(pl)
+    return out, ("missing" if text is None else "cut" if cut else "ok")
+
+
+def _job_merge(cfg, game):
+    """The effective list on every map (G.job.build without the map filter): the jobs.txt rows first, then the
+    game rows with the owner's over= lines applied (gone drops a row, off keeps it unusable, a name replaces the
+    name). An id in both: the jobs.txt row wins."""
+    out, ids = [], set()
+    for pl in cfg["places"]:
+        if pl["id"] not in ids:
+            ids.add(pl["id"])
+            out.append(dict(pl, src="dash", by="", t=0))
+    for pl in game:
+        o = cfg["over"].get(pl["id"]) or {}
+        if pl["id"] in ids or o.get("state") == "gone":
+            continue
+        ids.add(pl["id"])
+        out.append(dict(pl, name=o.get("name") or pl["name"], on=o.get("state") != "off", src="game"))
+    return out
+
+
+def read_job_places(inst=None, cfg=None):
+    """(places, game_damaged): every delivery place on every map, merged as the plugin does it:
+    [{"id", "name", "map" (raw), "map_name", "x", "y", "z", "on", "src": "game"|"dash", "by", "t"}]."""
+    cfg = cfg or read_jobs_cfg(inst)
+    game, state = _job_game_places(inst)
+    out = _job_merge(cfg, game)
+    for pl in out:
+        pl["map_name"] = map_name(pl["map"]) or pl["map"]
+    return out, state == "damaged"
+
+
+def jobs_cfg_text(d, game_state="missing", game_ids=()):
+    """jobs.txt from settings shaped like read_jobs_cfg's. over= lines of ids that are no longer in jobplaces.tsv
+    are dropped only when that file was read complete just now (game_state "ok"): a missing or damaged one, or one
+    caught while the plugin swaps it, would otherwise drop every "gone" line and bring deleted places back. At most
+    JOB_ALL over= lines; past that the oldest ids go first."""
+    def num(k):
+        dflt, lo, hi = JOB_KEYS[k]
+        v = _money_int(d.get(k), lo, hi)
+        return dflt if v is None else v
+    lines = ["# Managed by the dashboard (Games -> Delivery jobs)", "on=%s" % ("on" if d.get("on") is True else "off")]
+    lines += ["%s=%d" % (k, num(k)) for k in JOB_KEYS]
+    lines += ["radius=%d" % (d.get("radius") if d.get("radius") in JOB_RADII else 20),
+              "cmd=%s" % ("delivery" if d.get("cmd") == "delivery" else "job")]
+    seen = set()
+    for pl in d.get("places") or []:
+        ok = _job_parse((pl.get("id"), pl.get("name"), pl.get("map"), "%.2f,%.2f,%.2f" % (pl["x"], pl["y"], pl["z"])))
+        if ok and ok["id"] not in seen and len(seen) < JOB_ALL:
+            seen.add(ok["id"])
+            lines.append("place=%s\t%s\t%s\t%.2f,%.2f,%.2f\t%s" % (ok["id"], ok["name"], ok["map"], pl["x"], pl["y"], pl["z"],
+                                                                  "off" if pl.get("on") is False else "on"))
+    keep = set(game_ids)
+    over = [(k, o) for k, o in (d.get("over") or {}).items()
+            if re.fullmatch(r"[0-9a-z]+", k) and o.get("state") in ("on", "off", "gone") and (game_state != "ok" or k in keep)]
+    over = sorted(over)[-JOB_ALL:]
+    for k, o in over:
+        lines.append("over=%s\t%s\t%s" % (k, o["state"], job_place_name(o.get("name")) or ""))
+    return "\n".join(lines) + "\n"
+
+
+def write_jobs_cfg(d, inst=None):
+    """jobs.txt (the whole file). Returns the text written."""
+    game, state = _job_game_places(inst)
+    text = jobs_cfg_text(d, state, [pl["id"] for pl in game])
+    shared_write(_money_path("jobs.txt", inst), text)
+    return text
+
+
+def read_jobs(inst=None):
+    """jobs.tsv as the plugin loads it (G.job.load): (rows, damaged), rows = {lname: {"name", "n", "m", "paid", "last"}}.
+    Damaged (too big, no #end line, more than JOB_ROWS_MAX rows): no rows and damaged True - the plugin pauses
+    delivery jobs then."""
+    text = _job_open(_money_path("jobs.tsv", inst), JOB_FILE_MAX)
+    if text is False:
+        return {}, True
+    rows, lines = {}, 0
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t")
+        if p[0].startswith("#"):
+            continue
+        lines += 1
+        name = p[0]
+        lname = name.translate(_LUA_LOWER)
+        if money_name(name) == name and lname not in rows:
+            num = lambda i: (_chal_int(p[i], 0, JOB_N_MAX) or 0) if len(p) > i else 0
+            rows[lname] = {"name": name, "n": num(1), "m": num(2), "paid": num(3), "last": num(4)}
+    if lines > JOB_ROWS_MAX:
+        return {}, True
+    return rows, False
+
+
+def jobs_recent(days=7):
+    """The deliveries in events.log (the plugin's "job" lines) of the last days, newest first, at most 200, every
+    field checked: [{"t", "name", "from", "to", "cargo", "km", "secs", "paid", "ok", "why"}]. ok False: one that
+    didn't count (why "fast" or "drive")."""
+    out = []
+    for e in reversed(read_events(now() - days * 86400)):
+        if e.get("ev") != "job":
+            continue
+        name = e.get("name") if isinstance(e.get("name"), str) else None
+        frm = job_place_name(_job_cut(e.get("from"), 32)) if isinstance(e.get("from"), str) else None
+        to = job_place_name(_job_cut(e.get("to"), 32)) if isinstance(e.get("to"), str) else None
+        m = _eco_int(e.get("m"), 0, JOB_N_MAX) if not isinstance(e.get("m"), bool) else None
+        if not name or money_name(name) != name or not frm or not to or m is None:
+            continue
+        ok = e.get("ok") is True
+        num = lambda k: (_eco_int(e.get(k), 0, JOB_N_MAX) or 0) if not isinstance(e.get(k), bool) else 0
+        out.append({"t": e["t"], "name": name, "from": frm, "to": to,
+                    "cargo": e.get("cargo") if e.get("cargo") in JOB_CARGO else "",
+                    "km": round(m / 1000, 1), "secs": num("secs"), "paid": num("paid") if ok else 0, "ok": ok,
+                    "why": "" if ok else (e.get("why") if e.get("why") in ("fast", "drive") else "")})
+        if len(out) >= 200:
+            break
+    return out
+
+
+def jobs_odd(days=7):
+    """{name: count} of the deliveries that didn't count in the last days, at most 50 names, most first."""
+    n = {}
+    for r in jobs_recent(days):
+        if not r["ok"]:
+            n[r["name"]] = n.get(r["name"], 0) + 1
+    return dict(sorted(n.items(), key=lambda kv: (-kv[1], kv[0].lower()))[:50])
+
+
+def jobs_set_aside(inst=None):
+    """"Start again": a damaged jobs.tsv is moved aside (as jobs.damaged.tsv, replacing an older one) and its .tmp
+    removed, so the plugin starts the counts from zero. False when the file is not damaged, and then nothing is
+    touched."""
+    with _JOBS_LOCK:
+        if not read_jobs(inst)[1]:
+            return False
+        path = _money_path("jobs.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("jobs.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
+def job_here(raw, cfg_map):
+    """Is a place's map the server's map now? The raw text the plugin compares, or the same /levels/<x>/ name
+    (the rule live_map() uses for tracks)."""
+    return raw == cfg_map or (map_name(raw) != "" and map_name(raw) == map_name(cfg_map))
+
+
+def job_xyz(car):
+    """[x, y, z] of a car in livemap.json (z 0 when missing, as vec3 does), each a finite number of at most 1e6,
+    or None."""
+    out = []
+    for k in ("x", "y", "z"):
+        v = car.get(k, 0 if k == "z" else None)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        try:
+            v = float(v)
+        except OverflowError:
+            return None
+        if not abs(v) <= 1e6:                     # "not <=": not-a-number is refused too
+            return None
+        out.append(v)
+    return out
+
+
+def config_map_raw():
+    """The Map line of ServerConfig.toml as written (never asks the plugin for anything)."""
+    v = toml_parse(APP.read_config_text())[0].get("General", {}).get("Map")
+    return v if isinstance(v, str) else ""
 
 
 def mod_advice(inst, days=30):
@@ -14404,11 +14795,13 @@ PUBLIC_KEYS = (
     # best lap times by car class (1.20): the section, its column and the built-in class names (CLASS_BUILTIN)
     "Best lap times by class", "Class", "Everyday cars", "Sports cars", "Supercars", "Muscle and classics",
     "Trucks and off-road", "Vans, buses and lorries", "Open (other cars)",
+    # delivery jobs (1.23.0): the line in "Games" and the badge
+    "Deliveries made: {}", "Courier",
 )
 PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
                   ("party", "Party game wins this season"))
 PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
-                     "champ_wins", "titles", "chal", "look", "totw", "class_laps")
+                     "champ_wins", "titles", "chal", "jobs", "look", "totw", "class_laps")
 
 
 def profiles_cfg(inst=None):
@@ -14615,6 +15008,19 @@ def _profile_snapshot(inst, base=""):
     chal_state, chal_bad = read_chal(inst)
     chal_n = {} if chal_bad else {k: v["n"] for k, v in chal_state["totals"].items()
                                   if not any(ord(c) > 127 and c.lower().isascii() for c in v["name"])}
+    # deliveries made (1.23.0): one read of jobs.tsv, the same rules (damaged or missing: 0 for everyone; a total
+    # kept under a look-alike spelling is left out, so it never lends its count to the real player's page)
+    jobs_rows, jobs_bad = read_jobs(inst)
+    jobs_n, jobs_dup = {}, set()
+    for v in ({} if jobs_bad else jobs_rows).values():
+        if any(ord(c) > 127 and c.lower().isascii() for c in v["name"]):
+            continue
+        jk = v["name"].lower()
+        if jk in jobs_n:                      # two spellings that Python joins but Lua keeps apart: neither lends its count
+            jobs_dup.add(jk)
+        jobs_n[jk] = v["n"]
+    for jk in jobs_dup:
+        del jobs_n[jk]
     # titles and name colours (1.20): only while credits and titles are on and no money file is damaged (the
     # plugin pauses credits then, so the game shows nothing either); a title only while it is in the list and
     # not hidden by the chat filter. One read of cosmetics.tsv; a look-alike spelling never lends its look.
@@ -14656,7 +15062,7 @@ def _profile_snapshot(inst, base=""):
                       for m, d in sorted(drift.get(k, {}).items(), key=lambda kv: -kv[1]["score"])][:10],
             "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
             "titles": season_titles.get(k, [])[:24], "chal": chal_n.get(k, 0), "look": looks.get(k),
-            "class_laps": class_laps.get(k, [])[:10], "totw": totw_n.get(k, 0),
+            "class_laps": class_laps.get(k, [])[:10], "totw": totw_n.get(k, 0), "jobs": jobs_n.get(k, 0),
         }
         snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
     if cfg["board"]:
@@ -14941,7 +15347,8 @@ def render_player_page(card, inst, lang="en", base=""):
     km = card["km"] if card["km"] else None
     chal = card["chal"] if isinstance(card.get("chal"), int) and card["chal"] > 0 else 0
     totw = card["totw"] if isinstance(card.get("totw"), int) and card["totw"] > 0 else 0
-    if rows or km or chal or totw:
+    jobs = card["jobs"] if isinstance(card.get("jobs"), int) and card["jobs"] > 0 else 0
+    if rows or km or chal or totw or jobs:
         html_ = ""
         if rows or km:
             trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
@@ -14952,6 +15359,8 @@ def render_player_page(card, inst, lang="en", base=""):
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Challenges completed: {}", chal))
         if totw:        # track of the week wins (1.23)
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Track of the week wins: {}", totw))
+        if jobs:        # delivery jobs (1.23.0), only once the player made one
+            html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Deliveries made: {}", jobs))
         parts.append(section("Games", html_))
     if card["champ"] or card["champ_wins"]:
         bits = []
@@ -19027,7 +19436,7 @@ ROLES = {"viewer": 0, "moderator": 1, "admin": 2, "owner": 3}
 USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
 MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles",
-           "/api/events/signups", "/api/reserved"}   # what players wrote, players' names: not for read-only viewers
+           "/api/events/signups", "/api/reserved", "/api/jobs/odd"}   # what players wrote (and did), players' names: not for read-only viewers
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide",
@@ -19180,6 +19589,7 @@ _PG_EXACT = {
     "/api/profiles": "players", "/api/profiles/hide": "players",
     "/api/events/signups": "players", "/api/events/signups/remove": "players",
     "/api/reserved": "players",
+    "/api/jobs": "config", "/api/jobs/place": "config", "/api/jobs/reset": "config", "/api/jobs/odd": "players",
 }
 # server styles (1.23.0): admins, or a custom role with "Server config"; the list and the preview show settings and
 # the moderation state, so they are not for moderators and viewers either
@@ -19687,6 +20097,11 @@ ACTION_LABELS["/api/totw/pick"] = "Track of the week: {action}"
 ACTION_LABELS["/api/totw/remove"] = "Took {name}'s laps off the track of the week"
 ACTION_LABELS["/api/totw/reset"] = "Started the track of the week again from zero"
 ACTION_LABELS["/api/discordroles"] = "Discord role rewards: {action}"
+# delivery jobs (1.23.0): {name} is only ever the action's own input (the new place's name for add, the new name for
+# rename); on, off and delete send only the place's id, so their line reads "Delivery places: delete"
+ACTION_LABELS["/api/jobs"] = "Changed delivery jobs"
+ACTION_LABELS["/api/jobs/place"] = "Delivery places: {action} {name}"
+ACTION_LABELS["/api/jobs/reset"] = "Started delivery jobs again from zero"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -24666,6 +25081,168 @@ class Handler(BaseHTTPRequestHandler):
         if not totw_set_aside(I()):
             return self.fail(409, "The file isn't damaged - nothing was changed.")
         return self.send(200, {"ok": True, "note": "Started the track of the week again from zero."})
+
+    # ---------- delivery jobs (Games -> Delivery jobs, 1.23.0)
+    def get_jobs(self, q):
+        """Every dashboard account: the settings, the places on every map, the deliveries that counted in the last
+        7 days and who made the most. Writes nothing (the map comes from the config, never from live_map(), which
+        asks the plugin for positions). The deliveries that didn't count are in /api/jobs/odd, for moderators."""
+        inst = I()
+        cfg = read_jobs_cfg(inst)
+        places, game_damaged = read_job_places(inst, cfg)
+        raw = config_map_raw()
+        for pl in places:
+            pl["here"] = job_here(pl["map"], raw)
+        rows, damaged = read_jobs(inst)
+        top = sorted((r for r in rows.values() if r["n"] > 0), key=lambda r: (-r["n"], r["name"].lower()))[:10]
+        money = read_money_cfg(inst)
+        settings = {k: v for k, v in cfg.items() if k not in ("places", "over")}
+        self.send(200, {"on": cfg["on"], "cfg": settings, "limits": {k: [v[1], v[2]] for k, v in JOB_KEYS.items()},
+                        "radii": list(JOB_RADII), "map": map_name(raw) or raw, "places": places, "game_damaged": game_damaged,
+                        "max": {"map": JOB_PER_MAP, "all": JOB_ALL}, "online": online_names(),
+                        "recent": [r for r in jobs_recent() if r["ok"]][:50], "top": [{"name": r["name"], "n": r["n"]} for r in top],
+                        "credits": money["on"], "cap_games": money["cap_games"], "damaged": damaged,
+                        "unsaved": save_errors(("jobs.tsv", "jobplaces.tsv"), inst),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
+
+    def get_jobs_odd(self, q):
+        """Moderators: who made deliveries that didn't count (too fast, or not driven) in the last 7 days, and how
+        many. A hint for the owner, never acted on by itself."""
+        self.send(200, {"odd": jobs_odd()})
+
+    def post_jobs(self, q):
+        """Admins: on/off, the pay, the distances, the time, the arrival radius and the command. A key that isn't
+        sent keeps its value."""
+        b = self.body_json()
+        with _JOBS_LOCK:
+            cfg = read_jobs_cfg()
+            if "on" in b:
+                if not isinstance(b["on"], bool):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["on"] = b["on"]
+            for k, (_, lo, hi) in JOB_KEYS.items():
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "radius" in b:
+                v = _money_int(b["radius"], 0, 1000)
+                if v not in JOB_RADII:
+                    return self.fail(400, "Pick a value from the list")
+                cfg["radius"] = v
+            if "cmd" in b:
+                if b["cmd"] not in ("job", "delivery"):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["cmd"] = b["cmd"]
+            if cfg["max_pay"] > 0 and cfg["min_pay"] > cfg["max_pay"]:
+                return self.fail(400, "The least pay can't be more than the most pay")
+            write_jobs_cfg(cfg)
+        note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - delivery jobs are off."
+        return self.send(200, {"ok": True, "note": note + self._games_mod_note()})
+
+    def post_jobs_place(self, q):
+        """Admins: add a place where an online player's car is now, or rename, turn off, turn on or delete one.
+        A place made on the dashboard is changed in its own line of jobs.txt; one made in the game gets an over=
+        line there (jobplaces.tsv is the plugin's alone)."""
+        b = self.body_json()
+        act = b.get("action")
+        if act not in ("add", "rename", "on", "off", "delete"):
+            return self.fail(400, "Unknown action")
+        inst = I()
+        if act == "add":
+            name = job_place_name(_job_cut(b.get("name"), 32)) if isinstance(b.get("name"), str) else None
+            if not name:
+                return self.fail(400, "Give the place a name")
+            player = b.get("player")
+            if not isinstance(player, str) or not player or player not in online_names():
+                return self.fail(400, "Pick a player who is driving now")
+            live_map()                              # ask the plugin for positions (the card has been asking too)
+            d = read_json(laps_file("livemap.json"), None)
+            fresh = isinstance(d, dict) and isinstance(d.get("t"), int) and not isinstance(d.get("t"), bool) and abs(now() - d["t"]) <= 5
+            car = next((c for c in (d.get("cars") if fresh and isinstance(d.get("cars"), list) else [])[:200]
+                        if isinstance(c, dict) and c.get("n") == player), None)
+            xyz = job_xyz(car) if car else None
+            if not xyz:
+                return self.fail(409, "Couldn't see that player's car just now. Keep the Games page open for a few seconds and try again.")
+            mp = d.get("map")
+            if not job_ok_map(mp):
+                return self.fail(409, "The server's map isn't known, so delivery places can't be added.")
+            xyz = [round(v, 2) for v in xyz]
+        with _JOBS_LOCK:
+            cfg = read_jobs_cfg(inst)
+            game, state = _job_game_places(inst)
+            places = _job_merge(cfg, game)
+            if act == "add":
+                if state == "damaged":
+                    return self.fail(409, "The places file made in the game is damaged - fix or remove jobplaces.tsv first")
+                same = [p for p in places if p["map"] == mp]
+                if any(p["name"].translate(_LUA_LOWER) == name.translate(_LUA_LOWER) for p in same):
+                    return self.fail(400, "There's already a place with that name on this map")
+                rad = 2 * cfg["radius"]
+                for p in same:
+                    if ((p["x"] - xyz[0]) ** 2 + (p["y"] - xyz[1]) ** 2) ** 0.5 < rad:      # on the ground, as the plugin
+                        return self.fail(400, "That's too close to %s - places must be at least %d m apart" % (p["name"], rad))
+                if len(same) >= JOB_PER_MAP:
+                    return self.fail(400, "This map has 60 places - that's the most. Delete one first.")
+                if len(places) >= JOB_ALL:
+                    return self.fail(400, "There are 300 places - that's the most. Delete one first.")
+                used = {p["id"] for p in places} | {p["id"] for p in game} | set(cfg["over"])
+                pid = "d" + secrets.token_hex(5)
+                while pid in used:
+                    pid = "d" + secrets.token_hex(5)
+                cfg["places"].append({"id": pid, "name": name, "map": mp, "x": xyz[0], "y": xyz[1], "z": xyz[2], "on": True})
+                note = "Place added - the game picks it up within 10 seconds."
+            else:
+                pid = b.get("id")
+                hit = next((p for p in places if isinstance(pid, str) and p["id"] == pid), None)
+                if not hit:
+                    if state == "damaged" and isinstance(pid, str) and JOB_ID_RE.fullmatch(pid):
+                        return self.fail(409, "The places file made in the game is damaged - fix or remove jobplaces.tsv first")
+                    return self.fail(400, "That place doesn't exist any more")
+                dash = next((p for p in cfg["places"] if p["id"] == hit["id"]), None) if hit["src"] == "dash" else None
+                over = dict(cfg["over"].get(hit["id"]) or {"state": "on", "name": None}) if not dash else None
+                if act == "rename":
+                    name = job_place_name(_job_cut(b.get("name"), 32)) if isinstance(b.get("name"), str) else None
+                    if not name:
+                        return self.fail(400, "Give the place a name")
+                    if any(p["map"] == hit["map"] and p["id"] != hit["id"] and p["name"].translate(_LUA_LOWER) == name.translate(_LUA_LOWER)
+                           for p in places):
+                        return self.fail(400, "There's already a place with that name on this map")
+                    if dash:
+                        dash["name"] = name
+                    else:
+                        over["name"] = name
+                    note = "Renamed."
+                elif act in ("on", "off"):
+                    if dash:
+                        dash["on"] = act == "on"
+                    else:
+                        over["state"] = act
+                    note = "Place turned on." if act == "on" else "Place turned off."
+                else:
+                    if dash:
+                        cfg["places"] = [p for p in cfg["places"] if p["id"] != hit["id"]]
+                    else:
+                        over = {"state": "gone", "name": None}
+                    note = "Place deleted."
+                if over is not None:
+                    if over["state"] == "on" and not over.get("name"):
+                        cfg["over"].pop(hit["id"], None)        # nothing left to change: the plugin's own row as it is
+                    else:
+                        cfg["over"][hit["id"]] = over
+            text = jobs_cfg_text(cfg, state, [p["id"] for p in game])
+            if len(text.encode("utf-8")) >= JOB_CFG_MAX:
+                return self.fail(400, "The places file is full - delete a place first.")
+            shared_write(_money_path("jobs.txt", inst), text)
+        return self.send(200, {"ok": True, "note": note})
+
+    def post_jobs_reset(self, q):
+        """Admins: "Start again" - a damaged jobs.tsv is moved aside, so the game counts deliveries from zero."""
+        self.body_json()
+        if not jobs_set_aside():
+            return self.fail(409, "The delivery jobs file is fine - nothing to do.")
+        return self.send(200, {"ok": True, "note": "Moved the damaged file aside - delivery counts start again from zero."})
 
     # ---------- public player pages (Games -> Public player pages)
     def get_profiles(self, q):

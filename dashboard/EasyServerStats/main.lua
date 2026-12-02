@@ -6062,6 +6062,9 @@ G.chal = {
     { "w_tracks", "w", "tracks", "race", 3, 2, 20, 120 },
     { "w_partywin", "w", "partywin", "party", 2, 1, 50, 120 },
     { "w_busts", "w", "busts", "cnr", 5, 1, 100, 120 },
+    -- delivery jobs (1.23.0): picked only while delivery jobs are on
+    { "d_jobs", "d", "jobs", "jobs", 2, 1, 20, 30 },
+    { "w_jobs", "w", "jobs", "jobs", 10, 1, 100, 120 },
   },
   -- kind -> { the title for a target of 1, for more }: whole messages, so the chat can translate them
   TITLE = {
@@ -6074,6 +6077,7 @@ G.chal = {
     tracks = { "Finish races on %d different tracks", "Finish races on %d different tracks" },
     partywin = { "Win a party game", "Win %d party games" },
     busts = { "Bust a robber", "Bust %d robbers" },
+    jobs = { "Make a delivery", "Make %d deliveries" },
   },
   MAX = { bytes = 2 * 1024 * 1024, players = 2000, totals = 5000, tracks = 20, cfg = 16384, n = 2147483648 },
 }
@@ -6291,6 +6295,7 @@ end
 function G.chal.needs(what)
   local c = G.cfg
   if what == "" then return true end
+  if what == "jobs" then return (G.job and G.job.on()) and true or false end    -- delivery jobs (1.23.0)
   if what == "party" then return (c.tag or c.derby or c.koth or c.hide) and true or false end
   return c[what] and true or false
 end
@@ -7724,6 +7729,775 @@ function esMsgLeft(id)
   G.prev.drLeft(id)
   G.dr.stamp[id] = nil
 end
+
+-- ------------------------------------------------------------------ delivery jobs
+-- Off until the owner switches it on (dashboard: Games -> Delivery jobs). Admins mark delivery places (in the
+-- game with /job place <name> where their car is, or on the dashboard at a player's car). A player at a place
+-- types /job take and gets cargo for another place at least min_m away, with a time limit. Arriving in the same
+-- car pays credits for the straight-line distance between the two places, through G.eco.pay(..., "games"), so the
+-- pay counts toward the daily limit for games. One job at a time; guests get nothing. Positions come from each
+-- player's game, so this is a game rule, not a security wall: the daily limit, the most a delivery pays and the
+-- shortest time a delivery may take keep a faked one small. Jobs are kept in memory only.
+--   jobs.txt       written by the dashboard: on=, rate=, min_pay=, max_pay=, min_m=, mins_km=, radius=, cmd=,
+--                  place=<id><TAB>name<TAB>map<TAB>x,y,z<TAB>on|off (made on the dashboard),
+--                  over=<id><TAB>on|off|gone<TAB>new name (the owner's changes to places made in the game)
+--   jobplaces.tsv  written here only (/job place, /job unplace): #v, id, name, map, x,y,z, made by, unix time, #end
+--   jobs.tsv       written here only, the totals: #v, name, deliveries, straight metres, credits paid, last, #end
+-- A jobs.tsv without its #end line is damaged: then jobs pause until it is fixed or the dashboard starts them
+-- again. Nothing is written while jobs are off. Nothing in this section has a top-level local (Lua's limit).
+G.F.jobcfg, G.F.jobplaces, G.F.jobs = DIR .. "jobs.txt", DIR .. "jobplaces.tsv", DIR .. "jobs.tsv"
+G.job = {
+  c = { on = false, rate = 25, min_pay = 10, max_pay = 200, min_m = 300, mins_km = 2, radius = 20, cmd = "job",
+        place = {}, over = {} }, cfgAt = -1000,
+  game = {}, gameBad = false,  -- jobplaces.tsv rows; damaged flag
+  list = {},                   -- the effective places of THIS map: { id =, name =, x =, y =, z =, on =, src = "game"|"dash" }
+  nall = 0,                    -- places on every map (both files, on and off; gone ones don't count)
+  run = {},                    -- pid -> the running job
+  rows = {}, nrows = 0,        -- jobs.tsv: lower-case name -> { name =, n =, m =, paid =, last = }
+  ready = false, paused = false, dirty = false, full = false, savedAt = -1000, loadT = -1000, errSaid = false,
+  sampT = -1000, stamp = {}, lastEnd = {},
+  KEYS = { rate = { 25, 0, 1000 }, min_pay = { 10, 0, 1000 }, max_pay = { 200, 0, 5000 }, min_m = { 300, 100, 5000 },
+           mins_km = { 2, 1, 10 } },
+  RADII = { [10] = true, [15] = true, [20] = true, [30] = true, [50] = true },
+  CARGO = { "parcels", "furniture", "groceries", "tyres", "timber", "machine parts" },
+  MAX = { cfg = 65536, places = 65536, bytes = 1024 * 1024, rows = 5000, perMap = 60, all = 300, badge = 25,
+          n = 2147483647, list = 20 },
+}
+G.BADGES[#G.BADGES + 1] = { "courier", "Courier", "make 25 deliveries" }
+
+-- a text from a player or a file without control characters, at most n bytes (never half a UTF-8 letter)
+function G.job.cut(s, n)
+  s = tostring(s or ""):gsub("%c", "")
+  if #s <= n then return s end
+  s = s:sub(1, n)
+  for i = #s, math.max(1, #s - 3), -1 do
+    local b = s:byte(i)
+    if b < 0x80 then break end
+    if b >= 0xC0 then                         -- the first byte of a letter: is the letter whole?
+      local need = b >= 0xF0 and 4 or (b >= 0xE0 and 3 or 2)
+      if #s - i + 1 < need then s = s:sub(1, i - 1) end
+      break
+    end
+  end
+  return s
+end
+
+-- a place's name as both files keep it, or nil: no control characters, tab, ";" or ",", 1-32 bytes, no "#" first
+function G.job.cleanName(s)
+  s = trim((tostring(s or ""):gsub("[%c\t;,]", "")))
+  if s == "" or #s > 32 or s:sub(1, 1) == "#" then return nil end
+  return s
+end
+
+-- a map text both sides compare byte for byte: not empty, at most 128 bytes, no control character or tab
+function G.job.okMap(m)
+  return type(m) == "string" and m ~= "" and #m <= 128 and not m:find("%c")
+end
+
+-- one place from the columns of a file (id, name, map, "x,y,z"), or nil when anything is wrong with it
+function G.job.parse(id, name, map, xyz)
+  if type(id) ~= "string" or #id < 6 or #id > 16 or not id:match("^[0-9a-z]+$") then return nil end
+  name = G.job.cleanName(name)
+  if not name or not G.job.okMap(map) then return nil end
+  local n = {}
+  for v in ((xyz or "") .. ","):gmatch("([^,]*),") do
+    if not v:match("^%s*%-?%d+%.?%d*%s*$") then return nil end    -- plain decimals only: no hex, no "inf"
+    n[#n + 1] = tonumber(v)
+  end
+  if #n ~= 3 then return nil end
+  local x, y, z = vec3(n)
+  if not x then return nil end
+  return { id = id, name = name, map = map, x = x, y = y, z = z }
+end
+
+-- the file's text when it is complete, false when it isn't there, nil when it is damaged (too big, no #end).
+-- G.eco.slurp has a fixed cap, so this is a small copy with the cap given.
+function G.job.slurp(path, max)
+  local f = io.open(path, "r")
+  if not f then return false end
+  local text = f:read(max + 1) or ""
+  f:close()
+  if text:sub(1, 3) == "\239\187\191" then text = text:sub(4) end     -- saved by an editor with a BOM
+  if #text > max or not ("\n" .. text):match("\n#end[\r\n]*$") then return nil end
+  return text
+end
+
+function G.job.open(path, max)
+  local text = G.job.slurp(path, max)
+  if text == false then
+    local tmp = G.job.slurp(path .. ".tmp", max)    -- the moment between removing the old file and putting the new one in place
+    if tmp then text = tmp end
+  end
+  return text
+end
+
+-- jobplaces.tsv into G.job.game. Damaged: no places made in the game (the dashboard's places still work).
+function G.job.readPlaces()
+  local jb = G.job
+  local text = G.job.open(G.F.jobplaces, jb.MAX.places)
+  jb.game, jb.gameBad = {}, text == nil
+  local seen = {}
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    if p[1]:sub(1, 1) ~= "#" and #jb.game < jb.MAX.all then
+      local pl = G.job.parse(p[1], p[2], p[3], p[4])
+      if pl and not seen[pl.id] then
+        seen[pl.id] = true
+        pl.by, pl.t = G.job.cut(p[5], 60), G.chal.int(p[6], 0, jb.MAX.n) or 0
+        jb.game[#jb.game + 1] = pl
+      end
+    end
+  end
+end
+
+-- The effective list of this map (both files, the owner's over= lines applied) and the count on every map.
+-- jobs.txt rows first; an id in both: the jobs.txt row wins; a name twice on a map: the first one is used.
+function G.job.build()
+  local jb, c, map = G.job, G.job.c, currentMap()
+  local list, ids, names, all = {}, {}, {}, 0
+  local function add(pl, on, name, src)
+    all = all + 1
+    if pl.map ~= map or not G.job.okMap(map) or names[name:lower()] or #list >= jb.MAX.perMap then return end
+    names[name:lower()] = true
+    list[#list + 1] = { id = pl.id, name = name, x = pl.x, y = pl.y, z = pl.z, on = on, src = src }
+  end
+  for _, pl in ipairs(c.place) do
+    if not ids[pl.id] then ids[pl.id] = true add(pl, pl.on, pl.name, "dash") end
+  end
+  for _, pl in ipairs(jb.game) do
+    local o = c.over[pl.id]
+    if not ids[pl.id] and not (o and o.state == "gone") then
+      ids[pl.id] = true
+      add(pl, not (o and o.state == "off"), (o and o.name) or pl.name, "game")
+    end
+  end
+  jb.list, jb.nall = list, all
+end
+
+-- jobs.txt every 10 seconds (and jobplaces.tsv with it while jobs are on)
+function G.job.readCfg(now)
+  local jb = G.job
+  if math.abs(now - jb.cfgAt) < 10 then return end
+  jb.cfgAt = now
+  local c = { on = false, radius = 20, cmd = "job", place = {}, over = {} }
+  for k, d in pairs(jb.KEYS) do c[k] = d[1] end
+  local f = io.open(G.F.jobcfg, "r")
+  if f then
+    local text = f:read(jb.MAX.cfg) or ""
+    f:close()
+    if #text >= jb.MAX.cfg then text = text:match("^(.*)\n[^\n]*$") or "" end   -- cut off: the last line may be half a line
+    local seen = {}
+    for line in text:gmatch("[^\r\n]+") do
+      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+      if k == "on" then c.on = v:lower() == "on"
+      elseif jb.KEYS[k] then
+        local d = jb.KEYS[k]
+        c[k] = G.chal.int(v, d[2], d[3]) or d[1]
+      elseif k == "radius" then
+        local r = G.chal.int(v, 0, 1000)
+        c.radius = (r and jb.RADII[r]) and r or 20
+      elseif k == "cmd" then c.cmd = v:lower() == "delivery" and "delivery" or "job"
+      elseif k == "place" then
+        local p = G.eco.split(v)
+        local pl = G.job.parse(p[1], p[2], p[3], p[4])
+        if pl and not seen[pl.id] and #c.place < jb.MAX.all then
+          seen[pl.id] = true
+          pl.on = (p[5] or ""):lower() ~= "off"
+          c.place[#c.place + 1] = pl
+        end
+      elseif k == "over" then
+        local p = G.eco.split(v)
+        local st = (p[2] or ""):lower()
+        if (p[1] or ""):match("^[0-9a-z]+$") and not c.over[p[1]] and (st == "on" or st == "off" or st == "gone") then
+          c.over[p[1]] = { state = st, name = G.job.cleanName(p[3]) }
+        end
+      end
+    end
+  end
+  if c.max_pay > 0 and c.min_pay > c.max_pay then c.min_pay = c.max_pay end   -- the most pay wins
+  jb.c = c
+  if c.on then G.job.readPlaces() else jb.game, jb.gameBad = {}, false end     -- off: no other file is read
+  G.job.build()
+  -- a damaged file that was fixed or removed (only while on: an off server reads nothing but jobs.txt)
+  if jb.paused and c.on and math.abs(now - jb.loadT) >= 10 then G.job.load() end
+  -- a damaged file is told once per pause, and only while jobs are switched on (nothing is written while off)
+  if jb.paused and c.on and not jb.errSaid then
+    jb.errSaid = true
+    event("joberror", ',"file":"jobs.tsv"')
+    print("EasyServerStats: jobs.tsv is damaged - delivery jobs are paused until it is fixed or started again")
+  end
+end
+
+function G.job.on()
+  local jb = G.job
+  jb.readCfg(os.time())
+  return (jb.c.on and jb.ready and not jb.paused) and true or false
+end
+
+-- At the start, and every 10 seconds while the file is damaged. Reads only: never writes a file or a log line.
+function G.job.load()
+  local jb = G.job
+  jb.loadT = os.time()
+  local text = G.job.open(G.F.jobs, jb.MAX.bytes)
+  local rows, n, lines = {}, 0, 0
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    if p[1]:sub(1, 1) ~= "#" then
+      lines = lines + 1
+      local name = p[1]
+      if G.eco.name(name) == name and not rows[name:lower()] then
+        rows[name:lower()] = { name = name, n = G.chal.int(p[2], 0, jb.MAX.n) or 0, m = G.chal.int(p[3], 0, jb.MAX.n) or 0,
+                               paid = G.chal.int(p[4], 0, jb.MAX.n) or 0, last = G.chal.int(p[5], 0, jb.MAX.n) or 0 }
+        n = n + 1
+      end
+    end
+  end
+  if text == nil or lines > jb.MAX.rows then
+    if not jb.paused then jb.errSaid = false end
+    jb.paused, jb.ready = true, false
+    return
+  end
+  jb.rows, jb.nrows = rows, n
+  jb.paused, jb.ready, jb.dirty, jb.full, jb.errSaid = false, true, false, false, false
+end
+
+-- the whole jobs.tsv: rows by name
+function G.job.text()
+  local jb, out, keys = G.job, { "#v\t1" }, {}
+  for k in pairs(jb.rows) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local r = jb.rows[k]
+    out[#out + 1] = string.format("%s\t%d\t%d\t%d\t%d", r.name, r.n, r.m, r.paid, r.last)
+  end
+  out[#out + 1] = "#end"
+  return table.concat(out, "\n") .. "\n"
+end
+
+-- at most every 30 seconds when something changed; at once (force) after a delivery
+function G.job.save(force)
+  local jb = G.job
+  if not jb.c.on or jb.paused or not jb.ready or not jb.dirty then return end
+  local now = os.time()
+  if not force and math.abs(now - jb.savedAt) < 30 then return end
+  jb.savedAt = now
+  if G.eco.put(G.F.jobs, G.job.text()) then jb.dirty = false end
+end
+
+-- jobplaces.tsv from G.job.game, sorted by id, without the rows an over=...gone line marks. True when written;
+-- false, "full" when the text would be more than the readers take (it would read back as damaged).
+function G.job.writePlaces()
+  local jb, keep = G.job, {}
+  for _, pl in ipairs(jb.game) do
+    local o = jb.c.over[pl.id]
+    if not (o and o.state == "gone") then keep[#keep + 1] = pl end
+  end
+  table.sort(keep, function(a, b) return a.id < b.id end)
+  local out = { "#v\t1" }
+  for _, pl in ipairs(keep) do
+    out[#out + 1] = string.format("%s\t%s\t%s\t%.2f,%.2f,%.2f\t%s\t%d", pl.id, pl.name, pl.map, pl.x, pl.y, pl.z, pl.by or "", pl.t or 0)
+  end
+  out[#out + 1] = "#end"
+  local text = table.concat(out, "\n") .. "\n"
+  if #text > jb.MAX.places then return false, "full" end
+  if not G.eco.put(G.F.jobplaces, text) then return false end
+  jb.game = keep
+  return true
+end
+
+-- "m:ss"
+function G.job.clock(s)
+  s = math.max(0, math.floor(s))
+  return string.format("%d:%02d", s // 60, s % 60)
+end
+
+-- straight-line metres on the ground (x and y only)
+function G.job.flat(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- the places of this map that are on
+function G.job.onPlaces()
+  local out = {}
+  for _, pl in ipairs(G.job.list) do if pl.on then out[#out + 1] = pl end end
+  return out
+end
+
+-- a place of this map by its id, or nil
+function G.job.byId(id)
+  for _, pl in ipairs(G.job.list) do if pl.id == id then return pl end end
+end
+
+-- the place within r metres of a point (the nearest), or nil
+function G.job.placeAt(x, y, z, r)
+  local best, bestD
+  for _, pl in ipairs(G.job.onPlaces()) do
+    local d = math.sqrt((pl.x - x) ^ 2 + (pl.y - y) ^ 2 + (pl.z - z) ^ 2)
+    if d <= r and (not bestD or d < bestD) then best, bestD = pl, d end
+  end
+  return best, bestD
+end
+
+-- an on place by name: the exact name, then the first that starts with it (like G.findTrack)
+function G.job.findPlace(q)
+  q = (q or ""):lower()
+  if q == "" then return nil end
+  local list = G.job.onPlaces()
+  for _, pl in ipairs(list) do if pl.name:lower() == q then return pl end end
+  for _, pl in ipairs(list) do if pl.name:lower():sub(1, #q) == q then return pl end end
+end
+
+-- the nearest on place to a point on the ground, and how far
+function G.job.nearest(x, y)
+  local best, bestD
+  for _, pl in ipairs(G.job.onPlaces()) do
+    local d = G.job.flat(pl, { x = x, y = y })
+    if not bestD or d < bestD then best, bestD = pl, d end
+  end
+  return best, bestD
+end
+
+-- the player's cars with a valid position and clock, read now (as carPos does; never G.sample)
+function G.job.cars(pid)
+  local out = {}
+  local vs = MP.GetPlayerVehicles(pid)
+  if type(vs) ~= "table" then return out end
+  for vid, data in pairs(vs) do
+    local raw = MP.GetPositionRaw(pid, vid)
+    local x, y, z = vec3(type(raw) == "table" and raw.pos)
+    local tim = type(raw) == "table" and carClock(raw.tim)
+    if x and tim then out[#out + 1] = { vid = vid, x = x, y = y, z = z, tim = tim, data = data } end
+  end
+  return out
+end
+
+-- in a game or signed up for one: a race, cops and robbers or a party game
+function G.job.busy(pid)
+  if G.inGame(pid) then return true end
+  local r, k, p = G.race, G.cnr, G.party
+  if r and r.ent and r.ent[pid] and not r.ent[pid].done then return true end
+  if k and k.join and k.join[pid] then return true end
+  if p and p.join and p.join[pid] then return true end
+  return false
+end
+
+-- what a delivery of m straight metres pays (before the daily limit)
+function G.job.payFor(m)
+  local c = G.job.c
+  if c.rate <= 0 then return 0 end
+  local hi = c.max_pay > 0 and c.max_pay or G.job.MAX.n
+  local p = math.floor(m / 1000 * c.rate + 0.5)
+  return math.floor(math.max(math.min(c.min_pay, hi), math.min(hi, p)))
+end
+
+-- /job take [place]
+function G.job.take(id, arg)
+  local jb, now = G.job, os.time()
+  if G.isGuest(id) then say(id, "Guests can't take delivery jobs - log in with your BeamMP account.") return 1 end
+  local n = G.pname(id)
+  if n == "" then return 1 end
+  if G.eco.name(n) ~= n then say(id, "Delivery jobs can't count for a name that starts or ends with a space.") return 1 end
+  local j = jb.run[id]
+  if j then say(id, string.format("You already have a job: %s to %s. Type /job cancel to stop it.", j.from.name, j.to.name)) return 1 end
+  if G.job.busy(id) then say(id, "You're in a game right now - finish it first.") return 1 end
+  if jb.lastEnd[id] and math.abs(now - jb.lastEnd[id]) < 15 then
+    say(id, string.format("Wait %d seconds before the next job.", 15 - math.abs(now - jb.lastEnd[id])))
+    return 1
+  end
+  local cars = G.job.cars(id)
+  if #cars == 0 then say(id, "Get in a car first.") return 1 end
+  if #G.job.onPlaces() == 0 then say(id, "There are no delivery places on this map yet.") return 1 end
+  local from, car, best
+  for _, c in ipairs(cars) do
+    local pl, d = G.job.placeAt(c.x, c.y, c.z, jb.c.radius)
+    if pl and (not best or d < best) then from, car, best = pl, c, d end
+  end
+  if not from then
+    local pl, d = G.job.nearest(cars[1].x, cars[1].y)
+    say(id, string.format("Drive to a delivery place first. Nearest: %s, %d m %s.", pl.name, math.floor(d + 0.5),
+      G.compass({ x = cars[1].x, y = cars[1].y }, pl)))
+    return 1
+  end
+  local to
+  local q = G.job.cut(arg, 32)
+  if q ~= "" then
+    to = G.job.findPlace(q)
+    if not to then say(id, string.format("No place called %s on this map.", q)) return 1 end
+    if to.id == from.id or G.job.flat(from, to) < jb.c.min_m then
+      say(id, string.format("%s is too close - pick a place at least %d m away.", to.name, jb.c.min_m))
+      return 1
+    end
+  else
+    local far = {}
+    for _, pl in ipairs(G.job.onPlaces()) do
+      if pl.id ~= from.id and G.job.flat(from, pl) >= jb.c.min_m then far[#far + 1] = pl end
+    end
+    if #far == 0 then say(id, "There's nowhere to deliver to from here - the other places are too close, or there are none.") return 1 end
+    to = far[math.random(1, #far)]
+  end
+  local m = math.floor(G.job.flat(from, to) + 0.5)
+  local limit = math.min(3600, 90 + math.ceil(m / 1000 * jb.c.mins_km * 60))
+  local _, model = lap.classOf(car.data)
+  j = { pid = id, vid = car.vid, model = model or "", cargo = jb.CARGO[math.random(1, #jb.CARGO)], m = m,
+        from = { id = from.id, name = from.name, x = from.x, y = from.y, z = from.z },
+        to = { id = to.id, name = to.name, x = to.x, y = to.y, z = to.z },
+        pay = G.job.payFor(m), startT = now, endT = now + limit,
+        lx = car.x, ly = car.y, lz = car.z, ltim = car.tim, lt = now, driven = 0 }
+  jb.run[id] = j
+  local km = string.format("%.1f", m / 1000)
+  if G.eco.on() and j.pay > 0 then
+    say(id, string.format("Job: take %s from %s to %s, %s km. Pay: %d credits. Time: %s. /job cancel stops it.", j.cargo,
+      from.name, to.name, km, j.pay, G.job.clock(limit)))
+  else
+    say(id, string.format("Job: take %s from %s to %s, %s km. Time: %s. /job cancel stops it.", j.cargo, from.name, to.name, km,
+      G.job.clock(limit)))
+  end
+  return 1
+end
+
+-- The one place a job ends without a delivery: says the line for why ("left" says nothing) and logs the two
+-- kinds of delivery that didn't count ("fast", "drive").
+function G.job.finish(pid, why)
+  local jb, j = G.job, G.job.run[pid]
+  if not j then return end
+  local now = os.time()
+  jb.run[pid], jb.lastEnd[pid] = nil, now
+  if why == "cancel" then say(pid, "Job cancelled.")
+  elseif why == "time" then say(pid, string.format("Out of time - the %s didn't reach %s. No pay.", j.cargo, j.to.name))
+  elseif why == "fast" then say(pid, "That was faster than any car can drive, so the delivery doesn't count.")
+  elseif why == "drive" then
+    say(pid, string.format("The server didn't see you drive from %s to %s, so the delivery doesn't count.", j.from.name, j.to.name))
+  elseif why == "jump" then say(pid, "Your car jumped (a teleport or a reset to home), so the job was cancelled.")
+  elseif why == "car" then say(pid, "You changed car, so the cargo is gone - job cancelled.")
+  elseif why == "gone" then say(pid, "Your car was removed, so the cargo is gone - job cancelled.")
+  elseif why == "game" then say(pid, "You joined a game, so the job was cancelled.")
+  elseif why == "off" then say(pid, "Delivery jobs were turned off - job cancelled.")
+  elseif why == "place" then
+    local gone = G.job.byId(j.to.id) and G.job.byId(j.to.id).on and j.from or j.to
+    say(pid, string.format("%s isn't a delivery place any more - job cancelled.", gone.name))
+  end
+  if why == "fast" or why == "drive" then
+    event("job", string.format(',"name":"%s","from":"%s","to":"%s","cargo":"%s","m":%d,"secs":%d,"paid":0,"ok":false,"why":"%s"',
+      jsonEscape(G.pname(pid)), jsonEscape(j.from.name), jsonEscape(j.to.name), jsonEscape(j.cargo), j.m, now - j.startT, why))
+  end
+end
+
+-- the totals row of a player, made when there is none (the oldest last delivery makes room when full)
+function G.job.row(name)
+  local jb, l = G.job, name:lower()
+  local r = jb.rows[l]
+  if r then r.name = name return r end
+  if jb.nrows >= jb.MAX.rows then
+    local oldL, oldT = nil, nil
+    for k, x in pairs(jb.rows) do
+      if oldT == nil or x.last < oldT then oldL, oldT = k, x.last end
+    end
+    if oldL then jb.rows[oldL], jb.nrows = nil, jb.nrows - 1 end
+    if not jb.full then jb.full = true event("jobfull") end
+  end
+  r = { name = name, n = 0, m = 0, paid = 0, last = 0 }
+  jb.rows[l], jb.nrows = r, jb.nrows + 1
+  return r
+end
+
+-- arrived: the checks of a delivery that counts, then the totals, the challenge, the badge and the pay
+function G.job.deliver(pid, j, now)
+  local jb, secs = G.job, now - j.startT
+  if secs < j.m / 60 then return G.job.finish(pid, "fast") end           -- faster than 216 km/h in a straight line
+  if j.driven < 0.8 * j.m then return G.job.finish(pid, "drive") end
+  jb.run[pid], jb.lastEnd[pid] = nil, now
+  local name = G.pname(pid)
+  -- the count first, then the pay (as G.chal.done does): a crash in between can lose the pay but never pays twice
+  local r = G.job.row(name)
+  r.n, r.m, r.last = math.min(jb.MAX.n, r.n + 1), math.min(jb.MAX.n, r.m + j.m), now
+  jb.dirty = true
+  say(pid, string.format("Delivered %s to %s in %s!", j.cargo, j.to.name, G.job.clock(secs)))
+  -- deliveries always count for challenges (also with count=admins), straight from here and not through G.emit
+  if G.chal.on() then G.chal.roll() G.chal.add(pid, "jobs", 1) end
+  if r.n >= jb.MAX.badge then G.give(name, "courier") end       -- once; nothing while badges are off
+  local paid = 0
+  if j.pay > 0 then paid = G.eco.pay(name, j.pay, "games", "delivery") end
+  r.paid = math.min(jb.MAX.n, r.paid + paid)
+  event("job", string.format(',"name":"%s","from":"%s","to":"%s","cargo":"%s","m":%d,"secs":%d,"paid":%d,"ok":true',
+    jsonEscape(name), jsonEscape(j.from.name), jsonEscape(j.to.name), jsonEscape(j.cargo), j.m, secs, paid))
+  G.job.save(true)
+  if paid > 0 then G.eco.save(true) end
+end
+
+-- Once a second while any job runs: the job's car in G.cars (the tick sampled it just before)
+function G.job.look(now)
+  local jb = G.job
+  if next(jb.run) == nil then return end
+  if not G.job.on() then
+    for pid in pairs(jb.run) do G.job.finish(pid, "off") end
+    return
+  end
+  local r = jb.c.radius
+  for pid, j in pairs(jb.run) do
+    local c
+    for _, x in ipairs(G.cars) do if x.pid == pid and x.vid == j.vid then c = x break end end
+    local arrived, jumped = false, false
+    if c then                                   -- no car this look (lag): nothing happens
+      local dt = now - j.lt
+      local step = math.sqrt((c.x - j.lx) ^ 2 + (c.y - j.ly) ^ 2)
+      if step > 400 and step > 80 * dt + 50 then jumped = true
+      else
+        local counted = dt <= 6 and c.tim > j.ltim and step <= 80 * dt + 50
+        if counted then j.driven = j.driven + step end
+        local to = j.to
+        if (counted and crossed({ j.lx, j.ly, j.lz }, { c.x, c.y, c.z }, { to.x, to.y, to.z }, r))
+           or math.sqrt((c.x - to.x) ^ 2 + (c.y - to.y) ^ 2 + (c.z - to.z) ^ 2) <= r then arrived = true end
+        j.lx, j.ly, j.lz, j.ltim, j.lt = c.x, c.y, c.z, c.tim, now
+      end
+    end
+    local from, to = G.job.byId(j.from.id), G.job.byId(j.to.id)
+    if jumped then G.job.finish(pid, "jump")
+    elseif G.job.busy(pid) then G.job.finish(pid, "game")
+    elseif not (from and from.on and to and to.on) then G.job.finish(pid, "place")
+    elseif arrived then G.job.deliver(pid, j, now)
+    elseif now >= j.endT then G.job.finish(pid, "time") end
+  end
+end
+
+-- the on-screen panel while a job runs, or nil (the helper mod draws it: a panel and a DROP-OFF column)
+function G.job.hud(pid)
+  local j = G.job.run[pid]
+  if not j then return nil end
+  return { k = "job", st = "on", track = j.to.name, cp = { j.to.x, j.to.y, j.to.z }, rad = G.job.c.radius,
+           left = math.max(0, j.endT - os.time()), lbl = "DROP-OFF" }
+end
+
+function G.job.left(pid)
+  local jb = G.job
+  jb.run[pid], jb.stamp[pid], jb.lastEnd[pid] = nil, nil, nil
+end
+
+-- /job, /job status: your job, or the nearest place
+function G.job.status(id)
+  local jb, now = G.job, os.time()
+  local j = jb.run[id]
+  if j then
+    local here = { x = j.lx, y = j.ly }          -- the last look, unless the job's car can be read now
+    for _, c in ipairs(G.job.cars(id)) do if c.vid == j.vid then here = c end end
+    say(id, string.format("Taking %s to %s: %d m %s, %s left.", j.cargo, j.to.name, math.floor(G.job.flat(here, j.to) + 0.5),
+      G.compass(here, j.to), G.job.clock(j.endT - now)))
+    return 1
+  end
+  local r = not G.isGuest(id) and jb.rows[G.pname(id):lower()]
+  if r and r.n > 0 then
+    if r.n == 1 then say(id, "No job right now. You've made 1 delivery.")
+    else say(id, string.format("No job right now. You've made %d deliveries.", r.n)) end
+  end
+  local cars = G.job.cars(id)
+  local pl, d = nil, nil
+  if cars[1] then pl, d = G.job.nearest(cars[1].x, cars[1].y) end
+  if #G.job.onPlaces() == 0 then say(id, "There are no delivery places on this map yet.")
+  elseif pl then
+    say(id, string.format("Nearest place: %s, %d m %s. Type /job take there.", pl.name, math.floor(d + 0.5),
+      G.compass({ x = cars[1].x, y = cars[1].y }, pl)))
+  else
+    say(id, "Delivery jobs: drive to a delivery place, type /job take, and take the cargo where it has to go. /job cancel stops a job.")
+  end
+  return 1
+end
+
+-- /job places: at most 20 names, nearest first when the player has a car, else by name
+function G.job.places(id)
+  local list = G.job.onPlaces()
+  if #list == 0 then say(id, "There are no delivery places on this map yet.") return 1 end
+  local car = G.job.cars(id)[1]
+  if car then
+    for _, pl in ipairs(list) do pl.d = G.job.flat(pl, car) end
+    table.sort(list, function(a, b) return a.d < b.d end)
+  else
+    table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+  end
+  local names, max = {}, G.job.MAX.list
+  for i = 1, math.min(max, #list) do names[i] = list[i].name end
+  if #list > max then say(id, string.format("Delivery places on this map: %s and %d more.", table.concat(names, ", "), #list - max))
+  else say(id, string.format("Delivery places on this map: %s", table.concat(names, ", "))) end
+  return 1
+end
+
+-- /job place <name> (admins): a new place where the admin's car is
+function G.job.addPlace(id, name, arg)
+  local jb, map = G.job, currentMap()
+  if not G.job.okMap(map) then say(id, "The server's map isn't known, so delivery places can't be added.") return 1 end
+  local pname = G.job.cleanName(G.job.cut((tostring(arg or ""):gsub("[%c\t;,]", "")), 32))
+  if not pname then say(id, "Give the place a name: /job place <name>") return 1 end
+  G.job.readPlaces()
+  if jb.gameBad then say(id, "The places file is damaged - fix or remove jobplaces.tsv first.") return 1 end
+  G.job.build()
+  local p = carPos(id)
+  if not p then say(id, "Get in a car first.") return 1 end
+  local here = { x = p[1], y = p[2] }
+  for _, pl in ipairs(jb.list) do
+    if pl.name:lower() == pname:lower() then say(id, string.format("There's already a place called %s on this map.", pl.name)) return 1 end
+  end
+  for _, pl in ipairs(jb.list) do
+    if G.job.flat(pl, here) < 2 * jb.c.radius then
+      say(id, string.format("That's too close to %s - places must be at least %d m apart.", pl.name, 2 * jb.c.radius))
+      return 1
+    end
+  end
+  if #jb.list >= jb.MAX.perMap then say(id, string.format("This map has %d places - that's the most. Remove one first.", jb.MAX.perMap)) return 1 end
+  if jb.nall >= jb.MAX.all then say(id, string.format("There are %d delivery places - that's the most. Remove one first.", jb.MAX.all)) return 1 end
+  local used = {}
+  for _, pl in ipairs(jb.game) do used[pl.id] = true end
+  for _, pl in ipairs(jb.c.place) do used[pl.id] = true end
+  local pid
+  repeat pid = string.format("%x%04x", os.time(), math.random(0, 65535)) until not used[pid]
+  local function r2(v) return tonumber(string.format("%.2f", v)) end
+  local keep = jb.game
+  local game = {}
+  for i, pl in ipairs(keep) do game[i] = pl end
+  game[#game + 1] = { id = pid, name = pname, map = map, x = r2(p[1]), y = r2(p[2]), z = r2(p[3]), by = G.job.cut(name, 60),
+                      t = os.time() }
+  jb.game = game
+  local ok, why = G.job.writePlaces()
+  if not ok then
+    jb.game = keep
+    if why == "full" then say(id, "The places file is full - remove a place first.")
+    else say(id, "The places file can't be saved right now - check that jobplaces.tsv isn't read-only.") end
+    return 1
+  end
+  G.job.build()
+  say(id, string.format("Added the delivery place %s.", pname))
+  return 1
+end
+
+-- /job unplace <name> (admins): only places made in the game; jobplaces.tsv is written again
+function G.job.removePlace(id, arg)
+  local jb = G.job
+  local q = G.job.cut(arg, 32)
+  G.job.readPlaces()
+  if jb.gameBad then say(id, "The places file is damaged - fix or remove jobplaces.tsv first.") return 1 end
+  G.job.build()
+  local hit
+  for _, pl in ipairs(jb.list) do
+    if pl.src == "game" and q ~= "" and pl.name:lower() == q:lower() then hit = pl break end
+  end
+  if not hit then
+    say(id, string.format("No place called %s that was made in the game. Places made on the dashboard are removed there.", q))
+    return 1
+  end
+  local keep, game = jb.game, {}
+  for _, pl in ipairs(keep) do if pl.id ~= hit.id then game[#game + 1] = pl end end
+  jb.game = game
+  if not G.job.writePlaces() then
+    jb.game = keep
+    say(id, "The places file can't be saved right now - check that jobplaces.tsv isn't read-only.")
+    return 1
+  end
+  G.job.build()
+  say(id, string.format("Removed the delivery place %s.", hit.name))
+  return 1
+end
+
+-- /job, /jobs and /delivery. nil (not ours) while jobs are off, so another plugin's /job keeps working.
+function G.job.cmd(id, cmd, arg)
+  if cmd ~= "job" and cmd ~= "jobs" and cmd ~= "delivery" then return nil end
+  local jb = G.job
+  local on = G.job.on()
+  if not jb.c.on or (jb.c.cmd == "delivery" and cmd ~= "delivery") then return nil end
+  if not on and not jb.paused then return nil end
+  if jb.paused then say(id, "Delivery jobs are paused - the server's jobs file is damaged.") return 1 end
+  local now = os.time()
+  if jb.stamp[id] and math.abs(now - jb.stamp[id]) < 2 then return 1 end   -- handled: the line stays out of the chat
+  jb.stamp[id] = now
+  local sub, rest = tostring(arg or ""):match("^(%S*)%s*(.-)$")
+  sub = (sub or ""):lower()
+  if sub == "" or sub == "status" then return G.job.status(id) end
+  if sub == "take" then return G.job.take(id, rest) end
+  if sub == "cancel" then
+    if not jb.run[id] then say(id, "You don't have a job.") return 1 end
+    G.job.finish(id, "cancel")
+    return 1
+  end
+  if sub == "places" then return G.job.places(id) end
+  if sub == "place" or sub == "unplace" then
+    local name = G.pname(id)
+    if not isAdmin(name:lower()) then say(id, "Only the server's admins can add delivery places.") return 1 end
+    if sub == "place" then return G.job.addPlace(id, name, rest) end
+    return G.job.removePlace(id, rest)
+  end
+  say(id, "Delivery jobs: drive to a delivery place, type /job take, and take the cargo where it has to go. /job cancel stops a job.")
+  return 1
+end
+
+-- ---- hooked into the handlers above (the chat after mute, the bot check and the anti-spam). This section sits
+-- before the titles section, so the title line stays the outermost esExtraChat.
+G.prev.jobChat = esExtraChat
+function esExtraChat(id, name, message, cmd, arg)
+  if cmd then
+    local r = G.job.cmd(id, cmd:lower(), arg)
+    if r then return r end
+  end
+  return G.prev.jobChat(id, name, message, cmd, arg)
+end
+
+G.prev.jobSug = sug.list
+function sug.list(id)
+  local out = G.prev.jobSug(id)
+  local function add(c, a, d) out[#out + 1] = { c = c, a = a, d = d } end
+  if G.job.on() then
+    local c = G.job.c.cmd == "delivery" and "delivery" or "job"
+    add(c, "take or cancel", "Delivery jobs: carry cargo for credits")
+    if isAdmin(G.pname(id):lower()) then add(c, "place name", "Admin: add a delivery place where you are") end
+  end
+  return out
+end
+
+-- the job's panel on screen (the helper mod): a race, cops and robbers or a party game still win, as G.hudTick
+-- asks them first; a running job hides a lap-timing panel
+G.prev.jobHudLap = G.hudLap
+function G.hudLap(pid)
+  return G.job.hud(pid) or G.prev.jobHudLap(pid)
+end
+
+G.prev.jobLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.jobLeft(id)
+  G.job.left(id)
+end
+
+-- the job's car removed: the cargo is gone
+G.prev.jobDeleted = esOnDeleted
+function esOnDeleted(pid, vid, ...)
+  local r = G.prev.jobDeleted(pid, vid, ...)
+  local j = G.job.run[pid]
+  if j and j.vid == vid then G.job.finish(pid, "gone") end
+  return r
+end
+
+-- another car in the job's car (the lap.onEdit rule): runs after the inner handlers; when one of them refused
+-- the edit (1), the car didn't change. An edit that names no car (paint, parts) changes nothing.
+G.prev.jobEdited = esVehEdited
+function esVehEdited(pid, vid, data, ...)
+  local r = G.prev.jobEdited(pid, vid, data, ...)
+  local j = G.job.run[pid]
+  if r ~= 1 and j and j.vid == vid then
+    local _, car, doubt = lap.classOf(data)
+    if doubt == "escaped" or doubt == "mixed" or (doubt ~= "none" and j.model ~= "" and car ~= j.model) then
+      G.job.finish(pid, "car")
+    end
+  end
+  return r
+end
+
+-- the timer: one look at the cars a second while a job runs (after the tick inside sampled them), the totals
+-- at most every 30 seconds
+G.prev.jobTick = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end
+  local jb, now = G.job, os.time()
+  local on = G.job.on()
+  local look = next(jb.run) ~= nil and math.abs(now - jb.sampT) >= 1
+  if look then jb.sampT, G.needCars = now, true end
+  G.prev.jobTick(fromPlayer)
+  if look then G.job.look(now) end
+  if on then G.job.save(false) end
+end
+
+G.job.load()
 
 -- ------------------------------------------------------------------ titles and name colours
 -- Something more to spend credits on: a title shown before the name in the chat ("[Drifter] Bob: hi") and

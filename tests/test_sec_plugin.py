@@ -1147,10 +1147,11 @@ class PluginSource(unittest.TestCase):
 
     def test_every_position_reader_checks_the_numbers(self):
         # no reader may index the raw packet itself: pos and vel go through vec3(), the clock through carClock()
-        self.assertEqual(self.src.count("MP.GetPositionRaw"), 5, "a new reader of positions: check it and add it here")
+        # 1.23.0: + G.job.cars (delivery jobs), which reads pos through vec3() and the clock through carClock()
+        self.assertEqual(self.src.count("MP.GetPositionRaw"), 6, "a new reader of positions: check it and add it here")
         self.assertNotRegex(self.src, r"raw\.vel\[")
         self.assertNotRegex(self.src, r"tonumber\(raw\.tim\)")
-        self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 4)
+        self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 5)
 
     def test_no_new_local_in_the_main_chunk(self):
         # Lua allows 200 local variables in one function, and the file's main part has 196 (luac -l -p main.lua).

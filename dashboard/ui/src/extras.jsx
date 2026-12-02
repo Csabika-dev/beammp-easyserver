@@ -296,6 +296,7 @@ export const chalTitle = (kind, n) => {
     case "tracks": return `Finish races on ${n} different tracks`;
     case "partywin": return n === 1 ? "Win a party game" : `Win ${n} party games`;
     case "busts": return n === 1 ? "Bust a robber" : `Bust ${n} robbers`;
+    case "jobs": return n === 1 ? "Make a delivery" : `Make ${n} deliveries`;
     default: return kind || "?";
   }
 };
@@ -342,6 +343,13 @@ const ownsLooks = (n, m) => !m ? (n === 1 ? "Owns 1 title" : `Owns ${n} titles`)
 const WornLooks = ({ lk }) => <div>{lk.title && <span>{`Title: ${"[" + lk.title + "]"}`}</span>}{lk.title && lk.colour && " · "}
   {lk.colour && <span>{`Name colour: ${lookName(lk.colour)}`}</span>}</div>;
 
+// a delivery job (1.23.0): one that counted, with or without credits, or one that didn't (too fast, or not driven)
+const jobHist = h => {
+  const km = ((h.m || 0) / 1000).toFixed(1);
+  if (!h.ok) return `A delivery from ${h.from} to ${h.to} didn't count`;
+  return h.paid > 0 ? `Delivered from ${h.from} to ${h.to} (${km} km, +${h.paid} credits)` : `Delivered from ${h.from} to ${h.to} (${km} km)`;
+};
+
 const evText = h => {
   const by = h.by ? ` by ${h.by}` : "";
   switch (h.ev) {
@@ -364,6 +372,7 @@ const evText = h => {
     case "buy": return `Bought ${h.jbm} for ${h.price} credits`;
     case "chal": return chalHist(h);
     case "totwwin": return totwHist(h);
+    case "job": return jobHist(h);
     case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
       : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;
     case "moneyop": {
@@ -449,7 +458,7 @@ function Profile({ name, close, onBan }) {
               {p.class_laps.map(l => <div key={l.track + "/" + l.cls}><span data-notr>{l.track}</span>{", "}<ClassName id={l.cls} name={l.class} />{": "}
                 <span className="mono">{l.time}</span>{` · P${l.pos} of ${l.of}`}</div>)}</div>}
             {p.records && <div className="muted">{`Top speed ${p.records.speed} km/h · ${p.records.dist} km driven`}</div>}</div></>}
-        {(p.totw_wins > 0 || (p.games && (p.games.all || p.games.badges.length > 0)) || p.champ || p.challenges) && <><h3 className="ph">Games</h3>
+        {(p.totw_wins > 0 || (p.games && (p.games.all || p.games.badges.length > 0)) || p.jobs || p.champ || p.challenges) && <><h3 className="ph">Games</h3>
           <div className="small">{p.champ && <div>{`Championship: place ${p.champ.pos} of ${p.champ.of}, ${p.champ.points} points`}
             <span className="muted" data-notr>{" · " + p.champ.name}</span></div>}
             {p.games && p.games.all && <div>{[`${p.games.all.races === 1 ? "1 race" : p.games.all.races + " races"}, ${p.games.all.wins === 1 ? "1 win" : p.games.all.wins + " wins"}`,
@@ -458,6 +467,7 @@ function Profile({ name, close, onBan }) {
             {p.games && p.games.badges.length > 0 && <div className="muted">{"Badges: " + p.games.badges.map(b => b.title).join(", ")}</div>}
             {p.challenges && <div>{`Challenges: ${p.challenges.total} completed`}</div>}
             {p.challenges && chalNow(p.challenges) && <div className="muted">{chalNow(p.challenges)}</div>}
+            {p.jobs && <div>{`Deliveries: ${p.jobs.n}`}</div>}
             {p.totw_wins > 0 && <div>{`Track of the week wins: ${p.totw_wins}`}</div>}</div></>}
         {p.money && <><h3 className="ph">Money</h3>
           <div className="small"><div>{`${p.money.balance === 1 ? "1 credit" : `${p.money.balance.toLocaleString()} credits`}`}{" · "}
