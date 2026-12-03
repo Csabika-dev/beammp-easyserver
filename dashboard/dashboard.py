@@ -15885,6 +15885,206 @@ def config_map_raw():
     return v if isinstance(v, str) else ""
 
 
+# ----------------------------------------------------------------------------- bounties (1.24.0)
+# Players put credits on another player's head with /bounty; a cop who busts that player in cops and robbers
+# collects them (G.bounty in main.lua). Two files, each with one writer:
+#   bounties.txt   written here only: the settings and the moderators' Remove lines (remove=<id>)
+#   bounties.tsv   written by the plugin only: the open bounties, who turned bounties off, the day's rows and who
+#                  collected how much
+# Every rule here mirrors the plugin's, so both read the files the same way. Off by default; nothing here writes a
+# file except an admin's save or a moderator's Remove. Bounties make no credits: the plugin moves them from one
+# wallet to another, and the dashboard only ever asks it to give a bounty back.
+BOUNTY_KEYS = {"min": (50, 10, 100000), "max": (500, 10, 100000), "fee": (10, 0, 50), "per_placer": (3, 1, 10),
+               "per_target": (3, 1, 10), "hours": (72, 1, 168), "cap_day": (500, 0, 100000),
+               "players": (3, 2, 8)}               # key: (default, lowest, highest) - the same as G.bounty.KEYS
+BOUNTY_CFG_MAX = 65536                              # the plugin reads no more of bounties.txt than this
+BOUNTY_FILE_MAX = 1024 ** 2                         # a bigger bounties.tsv counts as damaged (as in the plugin)
+BOUNTY_OPEN_MAX, BOUNTY_OUT_MAX, BOUNTY_DAY_MAX = 100, 2000, 2000
+BOUNTY_ROWS_MAX = 5000                              # c rows (collected totals)
+BOUNTY_REMOVE_MAX = 200
+BOUNTY_N_MAX = 10 ** 11                             # the plugin's G.chal.int(x, 0, 1e11) for the numbers in bounties.tsv
+BOUNTY_ID_RE = re.compile(r"[0-9a-z]{6,16}")
+_BOUNTY_LOCK = threading.RLock()                    # bounties.txt and "Start again": one change at a time
+
+
+def read_bounty_cfg(inst=None):
+    """bounties.txt as the plugin reads it (G.bounty.readCfg): {"on", every key of BOUNTY_KEYS, "remove": [ids]
+    in file order, "file": whether bounties.txt is there}. No file: off, with the defaults (and the plugin never
+    gives bounties back for a missing file)."""
+    d = {"on": False, "remove": [], "file": False}
+    d.update({k: v[0] for k, v in BOUNTY_KEYS.items()})
+    raw = _money_bytes(_money_path("bounties.txt", inst), BOUNTY_CFG_MAX)
+    if raw is not None and raw is not False:
+        d["file"] = True
+    raw = raw or b""
+    if len(raw) >= BOUNTY_CFG_MAX:
+        raw = raw[:BOUNTY_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a line
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.translate(_LUA_LOWER) == "on"
+        elif k in BOUNTY_KEYS:
+            dflt, lo, hi = BOUNTY_KEYS[k]
+            n = _chal_int(v, lo, hi)
+            d[k] = dflt if n is None else n
+        elif k == "remove" and BOUNTY_ID_RE.fullmatch(v) and v not in d["remove"] and len(d["remove"]) < BOUNTY_REMOVE_MAX:
+            d["remove"].append(v)
+    if d["max"] < d["min"]:
+        d["min"] = d["max"]                         # the most wins
+    return d
+
+
+def bounty_cfg_text(d, open_ids=None):
+    """bounties.txt from settings shaped like read_bounty_cfg's. A remove= line is kept only while its bounty may
+    still be open: when bounties.tsv wasn't read complete just now (open_ids None: missing for a moment, damaged,
+    or caught while the plugin swaps it) every line stays, so a Remove is never undone. At most BOUNTY_REMOVE_MAX;
+    past that the oldest ids (they start with the time they were made) go first."""
+    def num(k):
+        dflt, lo, hi = BOUNTY_KEYS[k]
+        v = _money_int(d.get(k), lo, hi)
+        return dflt if v is None else v
+    lines = ["# Managed by the dashboard (Games -> Bounties)", "on=%s" % ("on" if d.get("on") is True else "off")]
+    lines += ["%s=%d" % (k, num(k)) for k in BOUNTY_KEYS]
+    keep = None if open_ids is None else set(open_ids)
+    ids = sorted({x for x in (d.get("remove") or []) if isinstance(x, str) and BOUNTY_ID_RE.fullmatch(x)
+                  and (keep is None or x in keep)})[-BOUNTY_REMOVE_MAX:]
+    lines += ["remove=%s" % x for x in ids]
+    return "\n".join(lines) + "\n"
+
+
+def write_bounty_cfg(d, inst=None):
+    """bounties.txt (the whole file), after reading bounties.tsv to drop the remove= lines that are done. Callers
+    that read the file first hold _BOUNTY_LOCK around the read and this write. Returns the text written."""
+    with _BOUNTY_LOCK:
+        state, _ = read_bounties(inst)
+        text = bounty_cfg_text(d, [b["id"] for b in state["open"]] if state["complete"] else None)
+        shared_write(_money_path("bounties.txt", inst), text)
+        return text
+
+
+def read_bounties(inst=None):
+    """bounties.tsv as the plugin loads it (G.bounty.load): (state, damaged), state = {"open": [{"id", "by", "on",
+    "held", "fee", "t", "until"}] oldest first, "out": [names], "done": {lname: {"name", "n", "credits", "last"}},
+    "complete": bool}. No file: empty, not complete (see below). Damaged (too big, no #end line, more rows of a kind than the
+    plugin keeps): empty, not complete, damaged True - the plugin pauses bounties then."""
+    text = _job_open(_money_path("bounties.tsv", inst), BOUNTY_FILE_MAX)
+    empty = {"open": [], "out": [], "done": {}, "complete": False}
+    if text is False:
+        return empty, True
+    num = lambda x: _chal_int(x, 0, BOUNTY_N_MAX)
+    nm = lambda x: x if x is not None and money_name(x) == x else None
+    opened, ids, out, done = [], set(), {}, {}
+    n = {"b": 0, "o": 0, "day": 0, "c": 0}
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t") + [None] * 8
+        k = p[0]
+        if k == "b":
+            n["b"] += 1
+            bid, by, on = p[1] or "", nm(p[2]), nm(p[3])
+            vals = [num(x) for x in p[4:8]]
+            if BOUNTY_ID_RE.fullmatch(bid) and bid not in ids and by and on and None not in vals:
+                ids.add(bid)
+                opened.append({"id": bid, "by": by, "on": on, "held": vals[0], "fee": vals[1], "t": vals[2], "until": vals[3]})
+        elif k == "o":
+            n["o"] += 1
+            name = nm(p[1])
+            if name and name.translate(_LUA_LOWER) not in out:
+                out[name.translate(_LUA_LOWER)] = name
+        elif k in ("d", "p", "g"):
+            n["day"] += 1
+        elif k == "c":
+            n["c"] += 1
+            name = nm(p[1])
+            if name and name.translate(_LUA_LOWER) not in done:
+                done[name.translate(_LUA_LOWER)] = {"name": name, "n": num(p[2]) or 0, "credits": num(p[3]) or 0,
+                                                    "last": num(p[4]) or 0}
+    if n["b"] > BOUNTY_OPEN_MAX or n["o"] > BOUNTY_OUT_MAX or n["day"] > BOUNTY_DAY_MAX or n["c"] > BOUNTY_ROWS_MAX:
+        return empty, True
+    opened.sort(key=lambda b: (b["t"], b["id"]))
+    # a missing file is not "complete": it may be the moment the plugin swaps the new one in, and a remove= line
+    # must never be dropped then (a bounty id is never used twice, so a line kept too long does nothing)
+    return {"open": opened, "out": list(out.values()), "done": done, "complete": text is not None}, False
+
+
+def bounties_recent(days=7):
+    """The bounties collected in events.log (the plugin's "bountypaid" lines) of the last days, newest first, at
+    most 200, every field checked: [{"t", "name", "target", "by", "paid"}]."""
+    out = []
+    for e in reversed(read_events(now() - days * 86400)):
+        if e.get("ev") != "bountypaid":
+            continue
+        names = [e.get(k) if isinstance(e.get(k), str) and money_name(e.get(k)) == e.get(k) else None
+                 for k in ("name", "target", "by")]
+        paid = _eco_int(e.get("paid"), 0, BOUNTY_N_MAX) if not isinstance(e.get("paid"), bool) else None
+        if None in names or paid is None:
+            continue
+        out.append({"t": e["t"], "name": names[0], "target": names[1], "by": names[2], "paid": paid})
+        if len(out) >= 200:
+            break
+    return out
+
+
+def bounties_set_aside(inst=None):
+    """"Start again": a damaged bounties.tsv is moved aside (as bounties.damaged.tsv, replacing an older one) and
+    its .tmp removed, so the plugin starts bounties from zero (the credits held in open bounties are lost). False
+    when the file is not damaged, and then nothing is touched."""
+    with _BOUNTY_LOCK:
+        if not read_bounties(inst)[1]:
+            return False
+        path = _money_path("bounties.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("bounties.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
+def bounties_remove(action, value, inst=None):
+    """A moderator's Remove ("remove": value is a bounty id) or Remove all ("clear": value is the target's name as
+    bounties.tsv keeps it): a remove= line in bounties.txt for each, which the plugin turns into a refund to the
+    placer the next time it reads the file while credits are on. (status, sentence): 200 with the note, else the
+    error. Ids already marked stay marked (nothing is given back twice: the plugin refunds only open bounties)."""
+    if action == "remove":
+        if not isinstance(value, str) or not BOUNTY_ID_RE.fullmatch(value):
+            return 400, "Pick a value from the list"
+    elif action == "clear":
+        if not isinstance(value, str) or money_name(value) != value:
+            return 400, "Pick a value from the list"
+    else:
+        return 400, "Unknown action"
+    with _BOUNTY_LOCK:
+        state, damaged = read_bounties(inst)
+        if damaged:
+            return 409, "The bounty file is damaged - start bounties again first."
+        cfg = read_bounty_cfg(inst)
+        if not cfg["file"]:
+            # a new bounties.txt would say on=off, and the plugin gives every bounty back for that
+            return 409, "Bounties have no settings on this server yet - save the bounty settings first."
+        if action == "remove":
+            hit = [b["id"] for b in state["open"] if b["id"] == value]
+            if not hit:
+                return 400, "That bounty isn't open any more."
+        else:
+            hit = [b["id"] for b in state["open"] if b["on"] == value]
+            if not hit:
+                return 400, "There's no open bounty on that player."
+        cfg["remove"] = list(cfg["remove"]) + [x for x in hit if x not in cfg["remove"]]
+        write_bounty_cfg(cfg, inst)
+    if read_money_cfg(inst)["on"]:
+        return 200, "Removed - the credits go back within 10 seconds."
+    return 200, "Removed - the credits go back once credits are on again."
+
+
 def mod_advice(inst, days=30):
     """Mods players download but don't use: vehicle mods nobody spawned lately, map mods for maps that aren't
     played, and the same vehicle in two mods. With the size and joining time each one costs."""
@@ -17532,11 +17732,15 @@ PUBLIC_KEYS = (
     "Trucks and off-road", "Vans, buses and lorries", "Open (other cars)",
     # delivery jobs (1.23.0): the line in "Games" and the badge
     "Deliveries made: {}", "Courier",
+    # bounties (1.24.0): the line in "Games" (only the bounties the player collected)
+    "Bounties collected: {}",
 )
 PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
                   ("party", "Party game wins this season"))
 PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
-                     "champ_wins", "titles", "chal", "jobs", "look", "totw", "class_laps")
+                     "champ_wins", "titles", "chal", "jobs", "look", "totw",
+                     "bounty",       # bounties (1.24.0)
+                     "class_laps")
 
 
 def profiles_cfg(inst=None):
@@ -17758,6 +17962,20 @@ def _profile_snapshot(inst, base=""):
         jobs_n[jk] = v["n"]
     for jk in jobs_dup:
         del jobs_n[jk]
+    # bounties collected (1.24.0): one read of bounties.tsv, only the "c" rows (bounties the player collected, never
+    # bounties on the player or who placed one); the jobs rules: damaged or missing gives 0 for everyone, a look-alike
+    # spelling is left out and two spellings Python joins lend neither count
+    b_state, b_bad = read_bounties(inst)
+    bounty_n, bounty_dup = {}, set()
+    for v in ({} if b_bad else b_state["done"]).values():
+        if any(ord(c) > 127 and c.lower().isascii() for c in v["name"]):
+            continue
+        bk = v["name"].lower()
+        if bk in bounty_n:
+            bounty_dup.add(bk)
+        bounty_n[bk] = v["n"]
+    for bk in bounty_dup:
+        del bounty_n[bk]
     # titles and name colours (1.20): only while credits and titles are on and no money file is damaged (the
     # plugin pauses credits then, so the game shows nothing either); a title only while it is in the list and
     # not hidden by the chat filter. One read of cosmetics.tsv; a look-alike spelling never lends its look.
@@ -17800,6 +18018,7 @@ def _profile_snapshot(inst, base=""):
             "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
             "titles": season_titles.get(k, [])[:24], "chal": chal_n.get(k, 0), "look": looks.get(k),
             "class_laps": class_laps.get(k, [])[:10], "totw": totw_n.get(k, 0), "jobs": jobs_n.get(k, 0),
+            "bounty": bounty_n.get(k, 0),
         }
         snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
     if cfg["board"]:
@@ -18085,7 +18304,8 @@ def render_player_page(card, inst, lang="en", base=""):
     chal = card["chal"] if isinstance(card.get("chal"), int) and card["chal"] > 0 else 0
     totw = card["totw"] if isinstance(card.get("totw"), int) and card["totw"] > 0 else 0
     jobs = card["jobs"] if isinstance(card.get("jobs"), int) and card["jobs"] > 0 else 0
-    if rows or km or chal or totw or jobs:
+    bounty = card["bounty"] if type(card.get("bounty")) is int and card["bounty"] > 0 else 0     # bounties (1.24.0)
+    if rows or km or chal or totw or jobs or bounty:
         html_ = ""
         if rows or km:
             trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
@@ -18098,6 +18318,8 @@ def render_player_page(card, inst, lang="en", base=""):
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Track of the week wins: {}", totw))
         if jobs:        # delivery jobs (1.23.0), only once the player made one
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Deliveries made: {}", jobs))
+        if bounty:      # bounties (1.24.0), only once the player collected one
+            html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Bounties collected: {}", bounty))
         parts.append(section("Games", html_))
     if card["champ"] or card["champ_wins"]:
         bits = []
@@ -22443,6 +22665,12 @@ ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
 _PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
                   "/api/styles/undo": "config"})
 _PG_EXACT["/api/afk"] = "config"        # AFK kick (1.24): GET for every role (like /api/moderation), POST "Server config"
+# bounties (1.24.0): the settings are anyone's to read (no names); who placed a bounty on whom and the Remove buttons
+# are for moderators (or a custom role with "Players"); the settings and "Start again" for admins ("Server config")
+MOD_GET.add("/api/bounties/list")
+MOD_WRITE.add("/api/bounties/remove")
+_PG_EXACT.update({"/api/bounties": "config", "/api/bounties/reset": "config", "/api/bounties/list": "players",
+                  "/api/bounties/remove": "players"})
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -23022,6 +23250,10 @@ ACTION_LABELS["/api/discordroles"] = "Discord role rewards: {action}"
 ACTION_LABELS["/api/jobs"] = "Changed delivery jobs"
 ACTION_LABELS["/api/jobs/place"] = "Delivery places: {action} {name}"
 ACTION_LABELS["/api/jobs/reset"] = "Started delivery jobs again from zero"
+# bounties (1.24.0): remove sends only the id, so its line reads "Bounties: remove"; clear names the player
+ACTION_LABELS["/api/bounties"] = "Changed bounties"
+ACTION_LABELS["/api/bounties/remove"] = "Bounties: {action} {player}"
+ACTION_LABELS["/api/bounties/reset"] = "Started bounties again from zero"
 # (the key route's body is never part of the line: "key" isn't in SAFE_FIELDS)
 ACTION_LABELS["/api/tunnel/switch"] = "Join without port forwarding: {on}"
 ACTION_LABELS["/api/tunnel/download"] = "Downloaded the playit.gg program"
@@ -28591,6 +28823,75 @@ class Handler(BaseHTTPRequestHandler):
         if not jobs_set_aside():
             return self.fail(409, "The delivery jobs file is fine - nothing to do.")
         return self.send(200, {"ok": True, "note": "Moved the damaged file aside - delivery counts start again from zero."})
+
+    # ---------- bounties (Games -> Bounties, 1.24.0)
+    def get_bounties(self, q):
+        """Every dashboard account: the settings, the warnings and three numbers. No player's name (who has a
+        bounty on them and who placed it are in /api/bounties/list, for moderators). Writes nothing."""
+        inst = I()
+        cfg = read_bounty_cfg(inst)
+        state, damaged = read_bounties(inst)
+        money = read_money_cfg(inst)
+        recent = bounties_recent()
+        self.send(200, {"on": cfg["on"], "cfg": {k: v for k, v in cfg.items() if k not in ("remove", "file")},
+                        "limits": {k: [v[1], v[2]] for k, v in BOUNTY_KEYS.items()},
+                        "credits": money["on"], "start": money["start"], "cnr": read_games_cfg()["cnr"],
+                        "open_n": len(state["open"]), "held": sum(b["held"] for b in state["open"]),
+                        "paid7": {"n": len(recent), "credits": sum(r["paid"] for r in recent)},
+                        "damaged": damaged, "unsaved": save_errors(("bounties.tsv",), inst),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
+
+    def get_bounties_list(self, q):
+        """Moderators: the open bounties with who placed them on whom, the collections of the last 7 days and how
+        many players turned bounties off for themselves. Writes nothing."""
+        inst = I()
+        state, _ = read_bounties(inst)
+        marked = set(read_bounty_cfg(inst)["remove"])
+        self.send(200, {"open": [{"id": b["id"], "by": b["by"], "on": b["on"], "held": b["held"], "t": b["t"],
+                                  "until": b["until"], "removing": b["id"] in marked} for b in state["open"]],
+                        "recent": bounties_recent()[:50], "out_n": len(state["out"])})
+
+    def post_bounties(self, q):
+        """Admins: on/off and the limits. A key that isn't sent keeps its value."""
+        b = self.body_json()
+        inst = I()
+        with _BOUNTY_LOCK:
+            cfg = read_bounty_cfg(inst)
+            if "on" in b:
+                if not isinstance(b["on"], bool):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["on"] = b["on"]
+            for k, (_, lo, hi) in BOUNTY_KEYS.items():
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if cfg["min"] > cfg["max"]:
+                return self.fail(400, "The least bounty can't be more than the most.")
+            write_bounty_cfg(cfg, inst)
+        if cfg["on"]:
+            note = "Saved - the game picks it up within 10 seconds."
+        else:
+            note = "Saved - bounties are off. Open bounties go back to the players who placed them within a minute while credits are on."
+        return self.send(200, {"ok": True, "note": note})
+
+    def post_bounties_remove(self, q):
+        """Moderators: give one bounty back to its placer ({action: "remove", id}), or every bounty on one player
+        ({action: "clear", player}). The plugin does the refund."""
+        b = self.body_json()
+        act = b.get("action")
+        st, msg = bounties_remove(act, b.get("id") if act == "remove" else b.get("player"), I())
+        if st != 200:
+            return self.fail(st, msg)
+        return self.send(200, {"ok": True, "note": msg})
+
+    def post_bounties_reset(self, q):
+        """Admins: "Start again" - a damaged bounties.tsv is moved aside, so the game starts bounties from zero."""
+        self.body_json()
+        if not bounties_set_aside(I()):
+            return self.fail(409, "The bounty file is fine - nothing to do.")
+        return self.send(200, {"ok": True, "note": "Moved the damaged file aside - bounties start again from zero."})
 
     # ---------- public player pages (Games -> Public player pages)
     def get_profiles(self, q):

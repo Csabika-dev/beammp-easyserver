@@ -6819,5 +6819,765 @@ G.res.at = -100
 os.time = rt
 end
 
+-- ------------------------------------------------------------------ bounties (1.24.0): placing and the board
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local B, E = G.bounty, G.eco
+local rt = os.time
+os.time = function(t) if t then return realTime(t) end return clock end     -- the tests above put the real clock back
+local keep = { games = read("games.txt"), money = read("money.txt"), wallet = G.F.wallet, bounties = G.F.bounties }
+local keepPlayers = players
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Gus", [5] = "Eve" }
+MP.IsPlayerGuest = function(pid) return pid == 4 end                       -- Gus is a guest
+local FILES = { "bounties.txt", "bounties.tsv", "bounties.tsv.tmp" }
+local MONEY = "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\n"
+local CFG = "on=on\nmin=50\nmax=500\nfee=10\nper_placer=3\nper_target=3\nhours=72\ncap_day=500\nplayers=3\n"
+local GAMES = "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\n"
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function cfg(text) if text then write("bounties.txt", text) else os.remove(DIR .. "bounties.txt") end B.cfgAt = -1e9 end
+local function credits(text) write("money.txt", text) E.cfgAt = -1e9 end
+local function evCount(kind) local n = 0 for _ in read("events.log"):gmatch('"ev":"' .. kind .. '"') do n = n + 1 end return n end
+local function lastEv(kind) local l for x in read("events.log"):gmatch('[^\n]*"ev":"' .. kind .. '"[^\n]*') do l = x end return l or "" end
+local function bal(name) local r = E.w[name:lower()] return r and r.bal or 0 end
+local function spent(name) local r = E.w[name:lower()] return r and r.spent or 0 end
+-- every credit there is: the wallets and what sits in open bounties (fees leave the game)
+local function total()
+  local s = 0
+  for _, r in pairs(E.w) do s = s + r.bal end
+  for _, x in ipairs(B.open) do s = s + x.held end
+  return s
+end
+local function cmd(id, msg)                 -- past the 2-second stamp; what the player was told, and esOnChat's answer
+  clock = clock + 3
+  chats = {}
+  local r = esOnChat(id, players[id], msg)
+  return table.concat(to(id), " | "), r
+end
+-- no bounty files, these settings, credits on with 1000 for each player who isn't a guest, cops and robbers on
+local function bfresh(text)
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  for _, f in ipairs({ "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp" }) do os.remove(DIR .. f) end
+  G.F.wallet, G.F.bounties = keep.wallet, keep.bounties
+  write("games.txt", GAMES) G.cfgNow()
+  credits(MONEY)
+  E.load()
+  E.quote, E.stamp = {}, {}
+  E.readCfg(clock)
+  for _, n in ipairs({ "Alice", "Bob", "Boss", "Eve" }) do
+    local r = E.wallet(n, true)
+    r.bal, r.owner = 1000, 1000
+  end
+  E.dirty = true
+  E.save(true)
+  cfg(text or CFG)
+  B.load()
+  B.stamp, B.quote, B.offSeen = {}, {}, 0
+  B.readCfg(clock)
+  G.cnr = nil
+  chats = {}
+end
+local function place(id, msg)              -- the quote, then the same again: placed
+  cmd(id, msg)
+  return cmd(id, msg)
+end
+local function row(kind) for l in read("bounties.tsv"):gmatch("[^\n]+") do if l:sub(1, #kind + 1) == kind .. "\t" then return l end end end
+local function cmdsOf(id) return (cmd(id, "/help")) end      -- the command list as /help gives it
+local function walletRow(name) for l in read("wallet.tsv"):gmatch("[^\n]+") do if l:sub(1, #name + 1) == name .. "\t" then return l end end end
+
+test("bounties 1: off by default - /bounty and /bounties are left to other plugins, no file in 10 minutes", function()
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  cfg(nil)
+  B.load()
+  write("games.txt", GAMES) G.cfgNow()
+  credits(MONEY)
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil) eq(B.cmd(1, "bounty", "off"), nil)
+  for _ = 1, 600 do clock = clock + 1 esGameTick() end
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " written while off") end
+  eq(cmdsOf(1):find("/bount", 1, true), nil, "/bounty in the command list while off")
+  -- a bounties.txt that says off: the same
+  cfg("on=off\n")
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil)
+  eq(exists("bounties.tsv"), false)
+  eq(evCount("bountyerror"), 0)
+end)
+
+test("bounties 2: the quote takes nothing; the same again places it: wallet first, then bounties.tsv", function()
+  bfresh()
+  local before = total()
+  local t, r = cmd(1, "/bounty Bob 100")
+  eq(r, 1)
+  eq(t, "A bounty of 100 credits on Bob: 10 is the fee, 90 go to the cop who busts Bob in cops and robbers. If nobody does in 72 hours, the 90 come back to you. Type the same again within 30 seconds to place it.")
+  eq(bal("Alice"), 1000, "taken at the quote") eq(exists("bounties.tsv"), false)
+  local evs = evCount("bounty")
+  chats = {}
+  clock = clock + 3
+  esOnChat(1, "Alice", "/bounty Bob 100")
+  eq(to(1)[1], "Bounty placed: 90 credits on Bob. You have 900 credits left.")
+  eq(to(2)[1], "Someone put a bounty of 90 credits on you. A cop who busts you in cops and robbers gets it. Type /bounty off if you don't want bounties.")
+  eq(table.concat(to(2), " "):find("Alice", 1, true), nil, "the target was told who placed it")
+  eq(#to(-1), 0, "a public line")
+  eq(bal("Alice"), 900) eq(spent("Alice"), 100)
+  eq(walletRow("Alice"):match("^Alice\t(%d+)\t%d+\t%d+\t%d+\t(%d+)"), "900", "wallet.tsv")
+  eq(select(2, walletRow("Alice"):match("^Alice\t(%d+)\t%d+\t%d+\t%d+\t(%d+)")), "100")
+  local x = B.open[1]
+  eq(#B.open, 1) eq(x.by, "Alice") eq(x.on, "Bob") eq(x.held, 90) eq(x.fee, 10) eq(x.untilT, x.t + 72 * 3600)
+  assert(x.id:match("^[0-9a-z]+$") and #x.id >= 6 and #x.id <= 16, "id " .. x.id)
+  eq(row("b"), string.format("b\t%s\tAlice\tBob\t90\t10\t%d\t%d", x.id, x.t, x.untilT))
+  eq(row("d"), "d\talice\tbob")
+  assert(read("bounties.tsv"):find("^#v\t1\n#day\t%d%d%d%d%-%d%d%-%d%d\n"), read("bounties.tsv"))
+  assert(read("bounties.tsv"):find("\n#end\n$"), "no #end")
+  eq(evCount("bounty"), evs + 1)
+  eq(lastEv("bounty"):match('"name":"Alice","target":"Bob","held":90,"fee":10,"id":"' .. x.id .. '"') ~= nil, true, lastEv("bounty"))
+  eq(total(), before - 10, "credits made or lost besides the fee")
+  -- read back as written
+  B.load()
+  eq(#B.open, 1) eq(B.open[1].id, x.id) eq(B.open[1].held, 90) eq(B.nday, 1) eq(B.dirty, false)
+  -- the command list while on
+  local list = cmdsOf(1)
+  assert(list:find("/bounty name credits  -  Put credits on a player's head", 1, true), list)
+  assert(list:find("/bounties  -  Open bounties", 1, true), list)
+  -- a target in a running game of cops and robbers: it counts from the next one
+  G.cnr = { state = "on", join = {}, names = {}, role = { [5] = "robber", [3] = "cop" } }
+  cmd(1, "/bounty Eve 100")
+  t = cmd(1, "/bounty Eve 100")
+  G.cnr = nil
+  eq(t, "Bounty placed: 90 credits on Eve. You have 800 credits left. | It counts from the next game of cops and robbers.")
+end)
+
+test("bounties 3: every refusal says its line and takes nothing", function()
+  bfresh()
+  local before = total()
+  local function no(id, msg, want)
+    local t, r = place(id, msg)
+    eq(r, 1, msg)
+    eq(t, want, msg)
+    eq(total(), before, msg .. ": credits moved")
+    eq(#B.open, 0, msg .. ": placed")
+  end
+  no(1, "/bounty Alice 100", "You can't put a bounty on yourself.")
+  no(1, "/bounty Gus 100", "Gus is a guest - guests can't have bounties.")
+  no(4, "/bounty Bob 100", "Guests can't use bounties - log in with your BeamMP account.")
+  no(1, "/bounty Zed 100", "No player called Zed is online.")
+  no(1, "/bounty bo 100", "More than one player matches bo - type more of the name.")
+  no(1, "/bounty Bob 49", "A bounty must be from 50 to 500 credits.")
+  no(1, "/bounty Bob 501", "A bounty must be from 50 to 500 credits.")
+  no(1, "/bounty Bob lots", "Use /bounty name credits, for example /bounty Bob 100.")
+  no(1, "/bounty 100", "Use /bounty name credits, for example /bounty Bob 100.")
+  no(1, "/bounty Bob -100", "Use /bounty name credits, for example /bounty Bob 100.")
+  E.w.alice.bal = 60
+  before = total()
+  no(1, "/bounty Bob 100", "You only have 60 credits.")
+  E.w.alice.bal = 1000
+  before = total()
+  -- an opted-out target
+  eq(cmd(5, "/bounty off"), "Nobody can put a bounty on you now.")
+  no(1, "/bounty Eve 100", "Eve doesn't take part in bounties.")
+  -- the quote is cleared by anything else: a different amount quotes again
+  cmd(1, "/bounty Bob 100")
+  local t = cmd(1, "/bounty Bob 120")
+  assert(t:find("^A bounty of 120 credits on Bob"), t)
+  cmd(1, "/bounties")
+  t = cmd(1, "/bounty Bob 120")
+  assert(t:find("^A bounty of 120 credits on Bob"), "the board didn't clear the quote: " .. t)
+  -- an open one on the same target, then the same target again the same day after taking it back
+  place(1, "/bounty Bob 100")
+  before = total()
+  local function no2(id, msg, want, n)
+    local t2 = place(id, msg)
+    eq(t2, want, msg)
+    eq(total(), before, msg .. ": credits moved")
+    eq(#B.open, n, msg)
+  end
+  no2(1, "/bounty Bob 100", "You already have a bounty on Bob. /bounty cancel Bob takes it back.", 1)
+  cmd(1, "/bounty cancel Bob")
+  before = total()
+  no2(1, "/bounty Bob 100", "You can put a bounty on Bob only once a day.", 0)
+  -- per_placer and per_target
+  bfresh(CFG:gsub("per_placer=3", "per_placer=1"):gsub("per_target=3", "per_target=1"))
+  place(1, "/bounty Bob 100")
+  before = total()
+  no2(1, "/bounty Boss 100", "You have 1 bounties open - that's the most. Wait for one to end.", 1)
+  no2(3, "/bounty Bob 100", "Bob already has 1 bounties - that's the most.", 1)
+  -- min above max: the most wins
+  cfg("on=on\nmin=400\nmax=200\n")
+  no2(3, "/bounty Eve 300", "A bounty must be from 200 to 200 credits.", 1)
+end)
+
+test("bounties 11: /bounty off gives back what is on the player, not during cops and robbers; /bounty on", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 200")
+  eq(#B.open, 2)
+  local before, a, s = total(), bal("Alice"), bal("Boss")
+  eq(bal("Alice"), 900) eq(bal("Boss"), 800)
+  -- signed up for a game, or a robber in one: refused
+  G.cnr = { state = "join", join = { [2] = "any" }, names = { [2] = "Bob" } }
+  eq(cmd(2, "/bounty off"), "You can't change this during cops and robbers.")
+  G.cnr = { state = "on", join = {}, names = {}, role = { [2] = "robber" } }
+  eq(cmd(2, "/bounty off"), "You can't change this during cops and robbers.")
+  G.cnr = nil
+  eq(#B.open, 2)
+  local evs = evCount("bountyback")
+  chats = {}
+  clock = clock + 3
+  esOnChat(2, "Bob", "/bounty off")
+  eq(table.concat(to(2), " | "), "Nobody can put a bounty on you now. | 2 bounties on you were taken back.")
+  eq(to(1)[1], "Bob doesn't take part in bounties any more - 90 credits came back to you.")
+  eq(to(3)[1], "Bob doesn't take part in bounties any more - 180 credits came back to you.")
+  eq(bal("Alice"), a + 90) eq(bal("Boss"), s + 180) eq(spent("Alice"), 10) eq(spent("Boss"), 20)
+  eq(total(), before, "credits made or lost at the opt-out")
+  eq(#B.open, 0) eq(row("b"), nil)
+  assert(row("o"):find("^o\tBob\t%d+$"), row("o"))
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"why":"optout"', 1, true), lastEv("bountyback"))
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), "990", "the wallet wasn't saved")
+  eq(cmd(2, "/bounty off"), "You already don't take part in bounties.")
+  eq(cmd(2, "/bounties"), "No open bounties. | Bust a player in cops and robbers to collect their bounty. | You don't take part in bounties. /bounty on changes that.")
+  eq(cmd(2, "/bounty on"), "Players can put bounties on you again.")
+  eq(row("o"), nil)
+  eq(cmd(2, "/bounty on"), "You already take part in bounties.")
+  eq(cmd(4, "/bounty off"), "Guests can't use bounties - log in with your BeamMP account.")
+  -- cops and robbers off: placing and the board refuse; off, on and cancel still work
+  place(1, "/bounty Eve 100")
+  write("games.txt", GAMES:gsub("cnr=on", "cnr=off")) G.cfgNow()
+  eq(place(1, "/bounty Boss 100"), "Bounties need cops and robbers, and it is turned off on this server.")
+  eq(cmd(1, "/bounties"), "Bounties need cops and robbers, and it is turned off on this server.")
+  eq(cmdsOf(1):find("/bount", 1, true), nil, "/bounty in the command list with cops and robbers off")
+  before = total()
+  eq(cmd(5, "/bounty off"), "Nobody can put a bounty on you now. | 1 bounties on you were taken back.")
+  eq(total(), before)
+  eq(cmd(5, "/bounty on"), "Players can put bounties on you again.")
+  write("games.txt", GAMES) G.cfgNow()
+end)
+
+test("bounties 12: /bounty cancel takes back the placer's own bounty (the target offline); /bounty clear isn't a command", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 300")
+  local before = total()
+  players[2] = nil                                   -- Bob left
+  eq(cmd(1, "/bounty cancel Eve"), "You have no bounty on Eve.")
+  local evs = evCount("bountyback")
+  local gone = B.open[1]
+  eq(gone.by, "Alice")
+  eq(cmd(1, "/bounty cancel b"), "Bounty on Bob taken back - 90 credits came back to you. The fee isn't paid back.")
+  eq(bal("Alice"), 990) eq(spent("Alice"), 10) eq(bal("Boss"), 700)
+  eq(total(), before, "credits made or lost at a cancel")
+  -- a bounty that isn't open any more (or one given twice) is never paid back again
+  local ok, back = B.refund({ gone, gone }, "cancel")
+  eq(ok, true) eq(back[gone], 0)
+  eq(bal("Alice"), 990) eq(total(), before, "a refund paid twice")
+  eq(evCount("bountyback"), evs + 1)
+  eq(#B.open, 1) eq(B.open[1].by, "Boss")
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"name":"Alice","target":"Bob","back":90,"why":"cancel"', 1, true), lastEv("bountyback"))
+  eq(cmd(1, "/bounty cancel Bob"), "You have no bounty on Bob.")
+  eq(cmd(3, "/bounty clear Bob"), "Use /bounty name credits, for example /bounty Bob 100.")
+  eq(#B.open, 1)
+  players[2] = "Bob"
+  -- credits off: nothing is given back or written
+  credits("on=off\n")
+  local text = read("bounties.tsv")
+  eq(cmd(3, "/bounty cancel Bob"), "Credits are turned off on this server, so there are no bounties.")
+  eq(B.refund({ B.open[1] }, "cancel"), false)
+  eq(read("bounties.tsv"), text) eq(#B.open, 1)
+  credits(MONEY)
+  eq(cmd(3, "/bounty cancel Bob"), "Bounty on Bob taken back - 270 credits came back to you. The fee isn't paid back.")
+  eq(bal("Boss"), 970)
+end)
+
+test("bounties 15: a damaged bounties.tsv pauses bounties, told once; removed, they work again within 10 seconds", function()
+  bfresh()
+  write("bounties.tsv", "#v\t1\nb\tabcdef123456\tAlice\tBob\t90\t10\t1\t2\n")
+  B.load()
+  eq(B.paused, true)
+  local evs = evCount("bountyerror")
+  eq(cmd(1, "/bounty Bob 100"), "Bounties are paused - the bounty file on this server is damaged. An admin can fix it on the dashboard.")
+  eq(cmd(1, "/bounties"), "Bounties are paused - the bounty file on this server is damaged. An admin can fix it on the dashboard.")
+  clock = clock + 11
+  cmd(1, "/bounty")
+  eq(evCount("bountyerror"), evs + 1, "told more than once")
+  eq(bal("Alice"), 1000)
+  -- too many rows of a kind is damaged too
+  local many = { "#v\t1" }
+  for i = 1, B.MAX.open + 1 do many[#many + 1] = string.format("b\t%012x\tAlice\tBob\t9\t1\t1\t2", i) end
+  many[#many + 1] = "#end"
+  write("bounties.tsv", table.concat(many, "\n") .. "\n")
+  clock = clock + 11
+  eq(cmd(1, "/bounties"):find("^Bounties are paused"), 1)
+  os.remove(DIR .. "bounties.tsv")
+  clock = clock + 11
+  eq(cmd(1, "/bounties"), "No open bounties. | Bust a player in cops and robbers to collect their bounty.")
+  eq(B.paused, false)
+  eq(place(1, "/bounty Bob 100"), "Bounty placed: 90 credits on Bob. You have 900 credits left.")
+end)
+
+test("bounties 17: when the wallet or bounties.tsv can't be written, nothing is placed and nothing is taken", function()
+  bfresh()
+  place(1, "/bounty Eve 100")                       -- a file there before
+  local text, before, a = read("bounties.tsv"), total(), bal("Alice")
+  G.F.wallet = DIR .. "no-such-folder/wallet.tsv"     -- like a folder in its place: every write fails
+  eq(place(1, "/bounty Bob 100"), "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+  G.F.wallet = keep.wallet
+  eq(read("bounties.tsv"), text) eq(bal("Alice"), a) eq(total(), before) eq(#B.open, 1) eq(B.nday, 1)
+  -- the wallet written, bounties.tsv not: the credits go back (and are saved)
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  eq(place(1, "/bounty Bob 100"), "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+  G.F.bounties = keep.bounties
+  eq(bal("Alice"), a) eq(total(), before) eq(#B.open, 1) eq(B.nday, 1)
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), tostring(a), "the wallet on disk kept the taken credits")
+  eq(read("bounties.tsv"), text)
+  -- a refund that can't be written: the bounty stays open, no wallet changes
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  eq(cmd(1, "/bounty cancel Eve"), "Bounties can't be saved right now. Try again later.")
+  eq(cmd(5, "/bounty off"), "Bounties can't be saved right now. Try again later.")
+  G.F.bounties = keep.bounties
+  eq(B.out.eve, nil) eq(#B.open, 1) eq(bal("Alice"), a) eq(total(), before)
+  -- and placing works again afterwards
+  eq(place(1, "/bounty Bob 100"), string.format("Bounty placed: 90 credits on Bob. You have %d credits left.", a - 100))
+end)
+
+test("bounties 18: /bounties lists the targets, the most first, and tells a player what is on their head", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(1, "/bounty Eve 100")
+  place(3, "/bounty Eve 67")                         -- a fee of 6.7 rounds up: 60 held
+  eq(cmd(1, "/bounties"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty.")
+  eq(cmd(2, "/bounties"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty. | There are 90 credits on your head.")
+  eq(cmd(2, "/bounty list"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty. | There are 90 credits on your head.")
+  local t = cmd(4, "/bounties")                      -- guests may look
+  assert(t:find("^Open bounties: Eve 150"), t)
+  eq(t:find("Alice", 1, true), nil, "a placer shown") eq(t:find("Boss", 1, true), nil, "a placer shown")
+  -- the help
+  eq(cmd(1, "/bounty"), "Bounties: /bounty name credits puts credits on a player's head. A cop who busts that player in cops and robbers gets them. /bounties shows the list. | The fee is 10%. A bounty ends after 72 hours and comes back to you if nobody collects it. | You have 2 bounties open. | Type /bounty off if you don't want bounties on you.")
+  -- more than 8 targets
+  for i = 1, 10 do B.open[#B.open + 1] = { id = string.format("aaaa%04d", i), by = "Boss", on = "T" .. i, held = 1000 + i, fee = 1, t = 1, untilT = clock + 99 } end
+  t = cmd(1, "/bounties")
+  assert(t:find("^Open bounties: T10 1010, T9 1009, T8 1008, T7 1007, T6 1006, T5 1005, T4 1004, T3 1003 and 4 more%."), t)
+end)
+
+test("bounties 19: a second /bounty within 2 seconds is quiet; typed text comes back cut and without colour codes", function()
+  bfresh()
+  chats = {}
+  eq(esOnChat(1, "Alice", "/bounty Bob 100"), 1)
+  eq(esOnChat(1, "Alice", "/bounty Bob 100"), 1)
+  eq(#to(1), 1, "a line inside 2 seconds") eq(#B.open, 0)
+  local long = string.rep("z", 70)
+  eq(cmd(1, "/bounty " .. long .. " 100"), "No player called " .. string.rep("z", 32) .. " is online.")
+  eq(cmd(1, "/bounty Z^4ed 100"), "No player called Zed is online.")
+  eq(cmd(1, "/bounty cancel ^1Z^ced"), "You have no bounty on Zed.")
+end)
+
+test("bounties 20: a file full to every cap stays under 1 MiB; one more row is refused or makes room", function()
+  bfresh()
+  local function n60(i) return ("N" .. i .. string.rep("x", 60)):sub(1, 60) end
+  B.open, B.out, B.nout, B.dset, B.got, B.done, B.ndone = {}, {}, 0, {}, {}, {}, 0
+  for i = 1, B.MAX.open do
+    B.open[i] = { id = string.format("%012x", i), by = n60(i), on = n60(i + 1), held = 100000, fee = 100000, t = 99999999999, untilT = 99999999999 }
+  end
+  for i = 1, B.MAX.out do B.out[n60(i):lower()] = { name = n60(i), t = 99999999999 } end
+  B.nout = B.MAX.out
+  for i = 1, B.MAX.day do B.dset["d\t" .. n60(i):lower() .. "\t" .. n60(i + 1):lower()] = true end
+  B.nday = B.MAX.day
+  for i = 1, B.MAX.done do B.done[n60(i):lower() .. i] = { name = n60(i), n = 999999, credits = 999999999, last = 99999999999 } end
+  B.ndone = B.MAX.done
+  local text = B.text()
+  assert(text and #text <= B.MAX.bytes, "over 1 MiB: " .. (text and #text or "nil"))
+  -- one more opt-out: the list is full
+  eq(cmd(5, "/bounty off"), "The list is full - ask an admin to remove the bounties on you.")
+  -- one more day row: refused (the open list has room)
+  B.open = {}
+  eq(place(1, "/bounty Bob 100"), "There are too many bounties on this server right now. Try again later.")
+  eq(bal("Alice"), 1000)
+  -- one more collected total: the oldest makes room
+  B.done[n60(7):lower() .. 7].last = 5
+  B.addDone("Carol", 90, clock)
+  eq(B.ndone, B.MAX.done) eq(B.done[n60(7):lower() .. 7], nil) eq(B.done.carol.credits, 90)
+  -- a full open list refuses too
+  B.nday, B.dset = 0, {}
+  for i = 1, B.MAX.open do B.open[i] = { id = string.format("%012x", i), by = "X" .. i, on = "Y" .. i, held = 9, fee = 1, t = 1, untilT = clock + 99 } end
+  eq(place(1, "/bounty Bob 100"), "There are too many bounties on this server right now. Try again later.")
+end)
+
+-- ------------------------------------------------------------------ bounties (1.24.0): collecting and refunds
+-- a running game of cops and robbers that began now (roles: pid -> "cop" | "robber" | "out")
+local function bround(roles)
+  local names = {}
+  for pid in pairs(roles) do names[pid] = players[pid] end
+  G.cnr = { state = "on", join = {}, names = names, role = roles, busts = {}, hold = {}, warn = {}, noCar = {}, log = {},
+            startT = clock, headT = clock, endT = clock + 3600, nextRadar = clock + 3600, minutes = 60, toldLeft = 3600,
+            cops = {}, robbers = {}, byName = "Boss" }
+  return G.cnr
+end
+local function bust(cop, robber) chats = {} G.cnrBust(G.cnr, cop, robber) return table.concat(to(cop), " | ") end
+local function secs(n) for _ = 1, n do clock = clock + 1 tick() end end     -- the timer, n seconds
+local function fresh2(text) bfresh(text) B.minT, B.expT = -1e9, -1e9 end
+local function has(list, s) for i, x in ipairs(list) do if x == s then return i end end end
+
+test("bounties 4: a cop busts a robber with a bounty: paid from the bounty, the busted line first", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountypaid")
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  -- the real way in: G.cnrTick sees Boss hold Bob, and calls G.cnrBust
+  chats = {}
+  local gT = 70000
+  for i = 1, 16 do
+    car[2] = { 0, 0, v = 0, tim = gT + i * 0.25 } car[3] = { 6, 0, v = 0, tim = gT + i * 0.25 } car[5] = { 5000, 5000, v = 0, tim = gT + i * 0.25 }
+    tick()
+  end
+  G.cnr = nil
+  local pub = to(-1)
+  local i1, i2 = has(pub, "Boss busted Bob! 1 robber left."), has(pub, "Boss collected a bounty of 90 credits on Bob!")
+  assert(i1 and i2 and i1 < i2, "the busted line, then the bounty line: " .. table.concat(pub, " | "))
+  assert(has(to(3), "+90 credits (bounty)"), table.concat(to(3), " | "))
+  eq(has(to(1), "Boss collected your bounty on Bob.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Boss"), 1090) eq(E.w.boss.games, 90) eq(E.w.boss.dgames, 0, "counted in today's limit for games")
+  eq(#B.open, 0) eq(row("b"), nil)
+  eq(row("p"), "p\talice\tboss") eq(row("g"), "g\tBoss\t90")
+  assert((row("c") or ""):find("^c\tBoss\t1\t90\t%d+$"), row("c"))
+  eq(evCount("bountypaid"), evs + 1)
+  assert(lastEv("bountypaid"):find('"name":"Boss","target":"Bob","by":"Alice","paid":90,"id":"', 1, true), lastEv("bountypaid"))
+  eq(total(), before, "credits made or lost at a collection")
+  eq(walletRow("Boss"):match("^Boss\t(%d+)"), "1090", "the wallet wasn't saved")
+  -- Bob (the robber) heard nothing about it
+  for _, t in ipairs(to(2)) do eq(t:find("bounty", 1, true), nil, t) end
+end)
+
+test("bounties 5: a game with fewer than 3 players who aren't guests pays nothing; the bounty stays", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Bob 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber" })
+  local t = bust(3, 2)
+  eq(t, "This game has fewer than 3 players who aren't guests, so bounties don't count.")   -- once, two bounties
+  eq(#B.open, 2) eq(bal("Boss"), 1000) eq(total(), before)
+  -- the third player is a guest: the same
+  bround({ [3] = "cop", [2] = "robber", [4] = "robber" })
+  eq(bust(3, 2), "This game has fewer than 3 players who aren't guests, so bounties don't count.")
+  eq(#B.open, 2) eq(bal("Boss"), 1000) eq(total(), before)
+  -- a guest cop leaves the bounty open, silently
+  bround({ [4] = "cop", [2] = "robber", [5] = "robber", [3] = "robber" })
+  eq(bust(4, 2), "")
+  eq(#B.open, 2) eq(total(), before)
+  -- a robber without a bounty: no line for the cop
+  bround({ [3] = "cop", [5] = "robber" })
+  eq(bust(3, 5), "")
+  G.cnr = nil
+end)
+
+test("bounties 6: a bounty placed after the game began counts from the next game", function()
+  fresh2()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(place(1, "/bounty Bob 100"), "Bounty placed: 90 credits on Bob. You have 900 credits left. | It counts from the next game of cops and robbers.")
+  local before = total()
+  eq(bust(3, 2), "The bounty on Bob was placed after this game began, so it counts from the next game.")
+  eq(#B.open, 1) eq(bal("Boss"), 1000) eq(total(), before)
+  -- the next game
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  G.cnr = nil
+  eq(#B.open, 0) eq(bal("Boss"), 1090) eq(total(), before)
+end)
+
+test("bounties 7: the placer never collects their own bounty; another placer's on the same robber is paid", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 200")
+  local before, a = total(), bal("Alice")
+  clock = clock + 1
+  bround({ [1] = "cop", [2] = "robber", [5] = "robber" })
+  local t = bust(1, 2)
+  G.cnr = nil
+  eq(t, "You placed the bounty on Bob, so it isn't for you. | +180 credits (bounty)")
+  eq(bal("Alice"), a + 180) eq(#B.open, 1) eq(B.open[1].by, "Alice")
+  eq(total(), before)
+  eq(has(to(3), "Alice collected your bounty on Bob.") ~= nil, true)
+end)
+
+test("bounties 8: one collection per placer and cop a day; the next day it pays", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(1, "/bounty Eve 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  eq(bal("Boss"), 1090)
+  eq(bust(3, 5), "You already collected a bounty from the same player today.")
+  G.cnr = nil
+  eq(bal("Boss"), 1090) eq(#B.open, 1) eq(B.open[1].on, "Eve") eq(total(), before)
+  -- the next day
+  clock = clock + 86400
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 5)
+  G.cnr = nil
+  eq(bal("Boss"), 1180) eq(#B.open, 0) eq(total(), before)
+  eq(row("p"), "p\talice\tboss") eq(row("d"), nil, "yesterday's rows kept")
+  eq(B.done.boss.n, 2) eq(B.done.boss.credits, 180)
+end)
+
+test("bounties 9: cap_day: what one player collects a day; 500 when the file doesn't say", function()
+  fresh2(CFG:gsub("cap_day=500", "cap_day=100"))
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Alice 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [1] = "robber", [5] = "robber" })
+  bust(3, 2)
+  eq(bal("Boss"), 1090)
+  eq(bust(3, 1), "You reached today's limit for bounties.")
+  eq(#B.open, 1) eq(B.open[1].on, "Alice") eq(bal("Boss"), 1090) eq(total(), before)
+  -- no cap_day in the file: 500
+  cfg("on=on\n")
+  B.readCfg(clock)
+  eq(B.c.cap_day, 500)
+  bround({ [3] = "cop", [2] = "robber", [1] = "robber", [5] = "robber" })
+  bust(3, 1)
+  G.cnr = nil
+  eq(bal("Boss"), 1180) eq(#B.open, 0) eq(total(), before)
+end)
+
+test("bounties 10: a bounty nobody collects goes back after its hours; with credits off only once they are on", function()
+  fresh2(CFG:gsub("hours=72", "hours=1"))
+  place(1, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountyback")
+  clock = clock + 3600 - 20
+  secs(15)
+  eq(#B.open, 1, "back before its time")
+  chats = {}
+  clock = clock + 5
+  secs(65)
+  eq(has(to(1), "Your bounty on Bob ran out - 90 credits came back to you.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Alice"), 990) eq(spent("Alice"), 10) eq(#B.open, 0) eq(total(), before)
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"name":"Alice","target":"Bob","back":90,"why":"expired"', 1, true), lastEv("bountyback"))
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), "990")
+  -- credits off when the time is up: nothing written, nothing back
+  place(1, "/bounty Eve 100")
+  before = total()
+  credits("on=off\n")
+  local text, wallet = read("bounties.tsv"), read("wallet.tsv")
+  clock = clock + 3601
+  secs(130)
+  eq(#B.open, 1) eq(read("bounties.tsv"), text) eq(read("wallet.tsv"), wallet) eq(bal("Alice"), 890)
+  -- credits on again: back within a minute
+  credits(MONEY)
+  secs(65)
+  eq(#B.open, 0) eq(bal("Alice"), 980) eq(total(), before)
+end)
+
+test("bounties 13: a moderator's Remove (remove= in bounties.txt) gives back within 10 seconds, once", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  local before, evs = total(), evCount("bountyback")
+  local id = B.open[1].id
+  eq(B.open[1].on, "Bob")
+  cfg(CFG .. "remove=" .. id .. "\nremove=zzzzzz999\n")
+  chats = {}
+  secs(11)
+  eq(has(to(1), "An admin took back your bounty on Bob - 90 credits came back to you.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Alice"), 990) eq(#B.open, 1) eq(B.open[1].on, "Eve") eq(total(), before)
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"why":"removed","id":"' .. id .. '"', 1, true), lastEv("bountyback"))
+  -- the line stays in the file: nothing a second time
+  local text = read("bounties.tsv")
+  secs(70)
+  eq(evCount("bountyback"), evs + 1) eq(bal("Alice"), 990) eq(read("bounties.tsv"), text)
+  -- with credits off the line waits: nothing written, the wallet unchanged
+  local id2 = B.open[1].id
+  credits("on=off\n")
+  cfg(CFG .. "remove=" .. id2 .. "\n")
+  secs(30)
+  eq(#B.open, 1) eq(read("bounties.tsv"), text) eq(bal("Boss"), 900)
+  credits(MONEY)
+  secs(11)
+  eq(#B.open, 0) eq(bal("Boss"), 990) eq(total(), before)
+end)
+
+test("bounties 14: on=off gives every bounty back within a minute; a missing bounties.txt never does", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountyback")
+  cfg("on=off\n")
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil)
+  chats = {}
+  secs(70)
+  eq(#B.open, 0) eq(bal("Alice"), 990) eq(bal("Boss"), 990) eq(total(), before)
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"why":"off"', 1, true), lastEv("bountyback"))
+  eq(has(to(1), "Bounties were turned off - 90 credits came back to you.") ~= nil, true)
+  -- bounties.txt removed (by hand, a restore): /bounty isn't ours, and nothing comes back in 10 minutes
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  before = total()
+  local text = read("bounties.tsv")
+  cfg(nil)
+  eq(B.cmd(1, "bounty", "Bob 100"), nil)
+  B.open[1].untilT = clock                          -- even one whose time is up
+  secs(600)
+  eq(#B.open, 2) eq(read("bounties.tsv"), text) eq(total(), before) eq(bal("Alice"), 900)
+  -- the file back with on=on: still open
+  cfg(CFG)
+  eq(cmd(2, "/bounties"):find("^Open bounties: Bob 90, Eve 90%."), 1)
+  B.open[1].untilT = clock + 3600
+  secs(70)
+  eq(#B.open, 2) eq(total(), before)
+end)
+
+test("bounties 15b: a damaged bounties.tsv pays nothing at a bust and gives nothing back", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local a = bal("Alice")
+  write("bounties.tsv", "#v\t1\nb\tabcdef123456\tAlice\tBob\t90\t10\t1\t2\n")
+  B.load()
+  eq(B.paused, true)
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  G.cnr = nil
+  secs(130)
+  eq(bal("Boss"), 1000) eq(bal("Alice"), a)
+  os.remove(DIR .. "bounties.tsv")
+end)
+
+test("bounties 16: the owner's money changes: reset drops bounties, move and forget give them back", function()
+  local function op(kind, name, text)
+    write("walletops.tsv", string.format("%d\t1\t%s\t%s\t\t%s\tBoss\n", E.seq + 1, kind, name, text))
+    E.opsT = -1e9
+    tick()
+  end
+  -- reset credits: dropped, nothing given back, no wallet made again
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  local evs = evCount("bountyback")
+  op("reset", "", "credits")
+  eq(next(E.w), nil, "a wallet made again")
+  eq(#B.open, 0) eq(row("b"), nil) eq(total(), 0)
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"back":0,"why":"reset"', 1, true), lastEv("bountyback"))
+  -- move Alice -> Al: her bounty goes back to Al
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before = total()
+  op("move", "Alice", "Al")
+  eq(E.w.alice, nil) eq(bal("Al"), 990) eq(#B.open, 0) eq(total(), before)
+  assert(lastEv("bountyback"):find('"name":"Al","target":"Bob","back":90,"why":"removed"', 1, true), lastEv("bountyback"))
+  -- move: the opt-out and the collected totals go along
+  B.out.bob, B.nout = { name = "Bob", t = 1 }, B.nout + 1
+  B.addDone("Bob", 50, 7) B.addDone("Boss", 20, 9)
+  B.dirty = true
+  op("move", "Bob", "Boss")
+  eq(B.out.bob, nil) eq(B.out.boss.name, "Boss") eq(B.done.bob, nil) eq(B.done.boss.n, 2) eq(B.done.boss.credits, 70)
+  -- forget Bob: bounties on Bob back to their placers, Bob's own dropped, his rows gone
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Bob 100")
+  place(2, "/bounty Eve 100")
+  B.addDone("Bob", 50, 7)
+  B.dirty = true
+  B.save(true)
+  before = total()
+  op("forget", "Bob", "")
+  eq(#B.open, 0) eq(bal("Alice"), 990) eq(bal("Eve"), 990) eq(E.w.bob, nil, "Bob's wallet made again")
+  eq(B.done.bob, nil)
+  eq(total(), before - 900 - 90, "credits made at a forget")        -- Bob's wallet and his own bounty are gone
+end)
+
+test("bounties 17b: bounties.tsv that can't be written at a bust or an expiry: nothing paid, nothing back", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  local t = bust(3, 2)
+  G.F.bounties = keep.bounties
+  eq(t, "", "the cop heard something")
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(B.nday, 1) eq(B.got.boss, nil) eq(B.done.boss, nil) eq(B.ndone, 0)
+  eq(B.dset["p\talice\tboss"], nil)
+  eq(total(), before)
+  eq(has(to(-1), "Boss collected a bounty of 90 credits on Bob!"), nil)
+  -- written again: the next bust pays
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  G.cnr = nil
+  eq(bal("Boss"), 1090) eq(#B.open, 0) eq(total(), before)
+  -- an expiry that can't be written: the bounty stays open, the wallet unchanged
+  place(1, "/bounty Eve 100")
+  before = total()
+  B.open[1].untilT = clock
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  secs(70)
+  G.F.bounties = keep.bounties
+  eq(#B.open, 1) eq(bal("Alice"), 800) eq(total(), before)
+  secs(65)
+  eq(#B.open, 0) eq(bal("Alice"), 890) eq(total(), before)
+end)
+
+test("bounties 17c: a failed write at a bust puts back the collected row that made room; credits off or bounties off pay nothing", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  -- the collected list is full: Boss's first collection would push out the oldest row
+  local keepMax = B.MAX.done
+  B.MAX.done = 2
+  B.addDone("Old", 5, 1) B.addDone("Older", 5, 2)
+  B.dirty = true B.save(true)
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  bust(3, 2)
+  G.F.bounties = keep.bounties
+  eq(B.ndone, 2) eq(B.done.old ~= nil, true, "the pushed-out row stayed gone") eq(B.done.boss, nil)
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(total(), before)
+  B.MAX.done = keepMax
+  -- credits off: a bust pays nothing and writes nothing
+  local text, wallet = read("bounties.tsv"), read("wallet.tsv")
+  credits("on=off\n")
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  eq(read("bounties.tsv"), text) eq(read("wallet.tsv"), wallet) eq(#B.open, 1) eq(total(), before)
+  credits(MONEY)
+  -- bounties off: the same
+  cfg("on=off\n")
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  eq(read("bounties.tsv"), text) eq(bal("Boss"), 1000) eq(#B.open, 1)
+  cfg(CFG)
+  -- a bounty that fails with an error never breaks the bust itself
+  local keepClaim = B.claim
+  B.claim = function() error("boom") end
+  chats = {}
+  G.cnrBust(G.cnr, 3, 2)
+  B.claim = keepClaim
+  G.cnr = nil
+  eq(has(to(-1), "Boss busted Bob! 1 robber left.") ~= nil, true, table.concat(to(-1), " | "))
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(total(), before)
+end)
+
+for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+G.F.wallet, G.F.bounties = keep.wallet, keep.bounties
+B.cfgAt = -1e9
+B.load()
+B.readCfg(clock)
+B.stamp, B.quote = {}, {}
+players = keepPlayers
+MP.IsPlayerGuest = nil
+G.cnr = nil
+write("games.txt", keep.games) G.cfgNow()
+write("money.txt", keep.money) E.cfgAt = -1e9
+os.time = rt
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

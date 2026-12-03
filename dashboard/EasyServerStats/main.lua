@@ -5800,7 +5800,8 @@ function G.eco.addCar(name, m, price, how)
 end
 
 -- Credits for a connected player who isn't a guest, up to today's limit. kind: "play" (driving),
--- "games", or "chal" (a challenge: counted with games, but outside the daily limits). what: said to the player as "+20 credits (race)"; driving is paid without a word.
+-- "games", "chal" (a challenge: counted with games, but outside the daily limits) or "bounty" (a bounty collected:
+-- the same; it moves credits a player paid in, and bounties have their own daily limit). what: said to the player as "+20 credits (race)"; driving is paid without a word.
 -- Returns what was paid.
 function G.eco.pay(name, amount, kind, what)
   local e = G.eco
@@ -5815,7 +5816,7 @@ function G.eco.pay(name, amount, kind, what)
   r.name, r.seen, e.dirty = G.pname(pid), os.time(), true
   local cap, key = e.c.cap_games, "dgames"
   if kind == "play" then cap, key = e.c.cap_play, "dplay"
-  elseif kind == "chal" then cap, key = 0, nil end          -- a challenge pays once per day or week: no daily limit
+  elseif kind == "chal" or kind == "bounty" then cap, key = 0, nil end   -- a challenge pays once per day or week, a bounty is a transfer: no daily limit
   local give = amount
   if cap > 0 then give = math.max(0, math.min(give, cap - r[key])) end
   give = math.max(0, math.min(give, e.MAX.bal - r.bal))
@@ -8971,6 +8972,727 @@ function esGameTick(fromPlayer)
 end
 
 G.job.load()
+
+-- ------------------------------------------------------------------ bounties (1.24.0)
+-- Off until the owner switches it on (dashboard: Games -> Bounties), and only while credits and cops and robbers
+-- are on. A player types /bounty Bob 100: the 100 credits leave their wallet at once, the fee (10%) leaves the
+-- game, the rest sits on Bob's head until a cop busts Bob in cops and robbers, the placer takes it back
+-- (/bounty cancel), Bob turns bounties off for himself (/bounty off), or it runs out and goes back. Bounties make no
+-- credits: they move them from one player to another, so the bounds are per pair and per collector a day.
+-- Guests never place, are never a target and never collect. The placer stays anonymous to players.
+--   bounties.txt   written by the dashboard: on=, min=, max=, fee=, per_placer=, per_target=, hours=, cap_day=,
+--                  players=, remove=<id> (a moderator's Remove)
+--   bounties.tsv   written here only: #v, #day, then rows b (open: id placer target held fee placed ends),
+--                  o (opted out: name since), d (placer target: placed today), p (placer collector: collected today),
+--                  g (collector credits today), c (collected: name count credits last), then #end
+-- A bounties.tsv without its #end line (or too big, or too many rows of a kind) is damaged: then bounties pause
+-- until it is fixed or the dashboard starts them again. Wallet first, then bounties.tsv when a bounty is placed;
+-- bounties.tsv first, then the wallet when credits come back: a crash in between loses credits, never makes them.
+-- Nothing is written while bounties are off. Nothing in this section has a top-level local (Lua's limit).
+G.F.bountycfg, G.F.bounties = DIR .. "bounties.txt", DIR .. "bounties.tsv"
+G.bounty = {
+  c = { on = false, min = 50, max = 500, fee = 10, per_placer = 3, per_target = 3, hours = 72, cap_day = 500, players = 3,
+        remove = {}, file = false }, cfgAt = -1000, offSeen = 0,   -- file: bounties.txt was there and read; offSeen: reads in a row that said on=off
+  open = {},             -- list of { id =, by =, on =, held =, fee =, t =, untilT = }, oldest first
+  out = {}, nout = 0,    -- lower-case name -> { name =, t = }
+  day = "", dset = {}, nday = 0, got = {},  -- dset["d\talice\tbob"] / ["p\talice\tcarol"] = true; got[lower] = { name =, n = }
+  done = {}, ndone = 0,  -- lower-case name -> { name =, n =, credits =, last = }
+  loaded = false, ready = false, paused = false, dirty = false, loadT = -1000, minT = -1000, expT = -1000, errSaid = false,
+  stamp = {}, quote = {},
+  KEYS = { min = { 50, 10, 100000 }, max = { 500, 10, 100000 }, fee = { 10, 0, 50 }, per_placer = { 3, 1, 10 },
+           per_target = { 3, 1, 10 }, hours = { 72, 1, 168 }, cap_day = { 500, 0, 100000 }, players = { 3, 2, 8 } },
+  MAX = { cfg = 65536, bytes = 1024 * 1024, open = 100, out = 2000, day = 2000, done = 5000, remove = 200, list = 8 },
+}
+
+-- bounties.txt every 10 seconds (the jobs.txt rules: at most 64 KB, a cut-off last line dropped, a bad number
+-- takes the default). A missing file is "off" for the commands, but only a file that says on=off counts toward
+-- giving the bounties back (offSeen).
+function G.bounty.readCfg(now)
+  local b = G.bounty
+  if math.abs(now - b.cfgAt) < 10 then return end
+  b.cfgAt = now
+  local c = { on = false, remove = {}, file = false }
+  for k, d in pairs(b.KEYS) do c[k] = d[1] end
+  local f = U.open(G.F.bountycfg)
+  if f then
+    c.file = true
+    local text = f:read(b.MAX.cfg) or ""
+    f:close()
+    if #text >= b.MAX.cfg then text = text:match("^(.*)\n[^\n]*$") or "" end   -- cut off: the last line may be half a line
+    local nrem = 0
+    for line in text:gmatch("[^\r\n]+") do
+      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+      if k == "on" then c.on = v:lower() == "on"
+      elseif b.KEYS[k] then
+        local d = b.KEYS[k]
+        c[k] = G.chal.int(v, d[2], d[3]) or d[1]
+      elseif k == "remove" and #v >= 6 and #v <= 16 and v:match("^[0-9a-z]+$") and not c.remove[v] and nrem < b.MAX.remove then
+        c.remove[v], nrem = true, nrem + 1
+      end
+    end
+  end
+  if c.max < c.min then c.min = c.max end       -- the most wins
+  b.offSeen = (c.file and not c.on) and b.offSeen + 1 or 0
+  b.c = c
+  -- a damaged file that was fixed or removed
+  if b.paused and math.abs(now - b.loadT) >= 10 then G.bounty.load() end
+  -- a damaged file is told once per pause, and only while bounties are switched on (nothing is written while off)
+  if b.paused and c.on and not b.errSaid then
+    b.errSaid = true
+    event("bountyerror", ',"file":"bounties.tsv"')
+    print("EasyServerStats: bounties.tsv is damaged - bounties are paused until it is fixed or started again")
+  end
+end
+
+function G.bounty.on()
+  local b = G.bounty
+  b.readCfg(os.time())
+  return (b.c.on and b.ready and not b.paused) and true or false
+end
+
+-- At the start, and every 10 seconds while the file is damaged. Reads only: never writes a file or a log line.
+-- No file: ready and empty (a server that never used bounties never gets one).
+function G.bounty.load()
+  local b, M = G.bounty, G.bounty.MAX
+  b.loadT = os.time()
+  local text = G.job.open(G.F.bounties, M.bytes)
+  local open, ids, out, nout, dset, nday, got, done, ndone, day = {}, {}, {}, 0, {}, 0, {}, {}, 0, ""
+  local n = { b = 0, o = 0, day = 0, c = 0 }
+  local function int(x) return G.chal.int(x, 0, 1e11) end
+  local function nm(x) return x and G.eco.name(x) == x and x or nil end
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    local k = p[1]
+    if k == "#day" then day = (p[2] or ""):match("^%d%d%d%d%-%d%d%-%d%d$") or ""
+    elseif k == "b" then
+      n.b = n.b + 1
+      local id, by, on, held, fee, t, untilT = p[2] or "", nm(p[3]), nm(p[4]), int(p[5]), int(p[6]), int(p[7]), int(p[8])
+      if #id >= 6 and #id <= 16 and id:match("^[0-9a-z]+$") and not ids[id] and by and on and held and fee and t and untilT then
+        ids[id] = true
+        open[#open + 1] = { id = id, by = by, on = on, held = held, fee = fee, t = t, untilT = untilT }
+      end
+    elseif k == "o" then
+      n.o = n.o + 1
+      local name = nm(p[2])
+      if name and not out[name:lower()] then out[name:lower()], nout = { name = name, t = int(p[3]) or 0 }, nout + 1 end
+    elseif k == "d" or k == "p" then
+      n.day = n.day + 1
+      local a, z = nm(p[2]), nm(p[3])
+      local key = a and z and (k .. "\t" .. a:lower() .. "\t" .. z:lower())
+      if key and not dset[key] then dset[key], nday = true, nday + 1 end
+    elseif k == "g" then
+      n.day = n.day + 1
+      local name, v = nm(p[2]), int(p[3])
+      if name and v and not got[name:lower()] then got[name:lower()], nday = { name = name, n = v }, nday + 1 end
+    elseif k == "c" then
+      n.c = n.c + 1
+      local name = nm(p[2])
+      if name and not done[name:lower()] then
+        done[name:lower()] = { name = name, n = int(p[3]) or 0, credits = int(p[4]) or 0, last = int(p[5]) or 0 }
+        ndone = ndone + 1
+      end
+    end
+  end
+  if text == nil or n.b > M.open or n.o > M.out or n.day > M.day or n.c > M.done then
+    if not b.paused then b.errSaid = false end
+    b.paused, b.ready = true, false
+    return
+  end
+  table.sort(open, function(x, y) if x.t ~= y.t then return x.t < y.t end return x.id < y.id end)
+  b.open, b.out, b.nout, b.dset, b.nday, b.got, b.done, b.ndone, b.day = open, out, nout, dset, nday, got, done, ndone, day
+  b.loaded = text ~= false
+  b.paused, b.ready, b.dirty, b.errSaid = false, true, false, false
+  G.bounty.dayCheck()
+end
+
+-- the whole bounties.tsv, or nil when it would be more than the readers take (it would read back as damaged)
+function G.bounty.text()
+  local b = G.bounty
+  local out = { "#v\t1", "#day\t" .. b.day }
+  local function sorted(t) local keys = {} for k in pairs(t) do keys[#keys + 1] = k end table.sort(keys) return keys end
+  for _, x in ipairs(b.open) do
+    out[#out + 1] = string.format("b\t%s\t%s\t%s\t%d\t%d\t%d\t%d", x.id, x.by, x.on, x.held, x.fee, x.t, x.untilT)
+  end
+  for _, k in ipairs(sorted(b.out)) do out[#out + 1] = string.format("o\t%s\t%d", b.out[k].name, b.out[k].t) end
+  for _, k in ipairs(sorted(b.dset)) do out[#out + 1] = k end
+  for _, k in ipairs(sorted(b.got)) do out[#out + 1] = string.format("g\t%s\t%d", b.got[k].name, b.got[k].n) end
+  for _, k in ipairs(sorted(b.done)) do
+    local r = b.done[k]
+    out[#out + 1] = string.format("c\t%s\t%d\t%d\t%d", r.name, r.n, r.credits, r.last)
+  end
+  out[#out + 1] = "#end"
+  local text = table.concat(out, "\n") .. "\n"
+  if #text > b.MAX.bytes then return nil end
+  return text
+end
+
+-- Only when something changed (a server where no bounty was ever placed never gets the file). True when the
+-- file holds what memory holds; false when it couldn't be written (callers then undo their change).
+function G.bounty.save(force)
+  local b = G.bounty
+  if b.paused or not b.ready then return false end
+  if not b.dirty then return true end
+  local text = G.bounty.text()
+  if not text then
+    print("EasyServerStats: a bounty failed: bounties.tsv would be bigger than 1 MiB")
+    return false
+  end
+  if G.eco.put(G.F.bounties, text) then b.dirty = false return true end
+  return false
+end
+
+-- a new day: who placed on whom and who collected from whom start again
+function G.bounty.dayCheck()
+  local b = G.bounty
+  local d = os.date("%Y-%m-%d", os.time())
+  if d == b.day then return end
+  if b.nday > 0 then b.dirty = true end
+  b.dset, b.got, b.nday, b.day = {}, {}, 0, d
+end
+
+-- credits on one player's head (and how many bounties), the open bounties a player placed, and on a player
+function G.bounty.headTotal(lname)
+  local sum, n = 0, 0
+  for _, x in ipairs(G.bounty.open) do if x.on:lower() == lname then sum, n = sum + x.held, n + 1 end end
+  return sum, n
+end
+function G.bounty.openBy(lname)
+  local n = 0
+  for _, x in ipairs(G.bounty.open) do if x.by:lower() == lname then n = n + 1 end end
+  return n
+end
+function G.bounty.openOn(lname)
+  return select(2, G.bounty.headTotal(lname))
+end
+function G.bounty.byId(id)
+  for _, x in ipairs(G.bounty.open) do if x.id == id then return x end end
+end
+
+-- the bounty of a list whose target is q (lower case): the exact name, else the only one that starts with it
+function G.bounty.matchTarget(list, q)
+  local hit, n = nil, 0
+  for _, x in ipairs(list) do
+    if x.on:lower() == q then return x end
+    if x.on:lower():sub(1, #q) == q then hit, n = x, n + 1 end
+  end
+  return n == 1 and hit or nil
+end
+
+-- a collection into the totals (c rows): when the list is full, the row collected longest ago makes room
+function G.bounty.addDone(name, credits, now)
+  local b = G.bounty
+  local l = name:lower()
+  local r = b.done[l]
+  if not r then
+    if b.ndone >= b.MAX.done then
+      local oldK
+      for k, x in pairs(b.done) do if not oldK or x.last < b.done[oldK].last or (x.last == b.done[oldK].last and k < oldK) then oldK = k end end
+      b.done[oldK], b.ndone = nil, b.ndone - 1
+    end
+    r = { name = name, n = 0, credits = 0, last = 0 }
+    b.done[l], b.ndone = r, b.ndone + 1
+  end
+  r.n, r.credits, r.last, b.dirty = r.n + 1, r.credits + credits, now, true
+  return r
+end
+
+-- Credits back to the players who placed these bounties (why: expired, cancel, removed, optout, off). Only while
+-- credits are on. bounties.tsv first: when it can't be written, the bounties stay open and no wallet changes.
+-- Returns true when written, and the credits that came back per bounty.
+function G.bounty.refund(list, why)
+  local b, e = G.bounty, G.eco
+  if b.paused or not b.ready or not G.eco.on() then return false end
+  local gone, keep, back, hit = {}, {}, {}, {}
+  for _, x in ipairs(list) do gone[x] = true back[x] = 0 end
+  -- only bounties open right now come back: one given twice, or already gone, is never paid again
+  for _, x in ipairs(b.open) do
+    if gone[x] then hit[#hit + 1], gone[x] = x, nil else keep[#keep + 1] = x end
+  end
+  local old = b.open
+  b.open = keep
+  if #keep ~= #old then b.dirty = true end
+  if not G.bounty.save(true) then
+    b.open = old
+    print("EasyServerStats: a bounty failed: bounties.tsv can't be written - the credits stay in the bounties for now")
+    return false
+  end
+  for _, x in ipairs(hit) do
+    local r = G.eco.wallet(x.by, true)
+    local n = 0
+    if r then
+      n = math.max(0, math.min(x.held, e.MAX.bal - r.bal))
+      r.bal, r.spent, e.dirty = r.bal + n, math.max(0, r.spent - n), true
+    end
+    back[x] = n
+    event("bountyback", string.format(',"name":"%s","target":"%s","back":%d,"why":"%s","id":"%s"', jsonEscape(x.by),
+      jsonEscape(x.on), n, why, x.id))
+    local pid = G.pidOf(x.by:lower())
+    if pid ~= nil then
+      if why == "expired" then say(pid, string.format("Your bounty on %s ran out - %d credits came back to you.", x.on, n))
+      elseif why == "removed" then say(pid, string.format("An admin took back your bounty on %s - %d credits came back to you.", x.on, n))
+      elseif why == "optout" then say(pid, string.format("%s doesn't take part in bounties any more - %d credits came back to you.", x.on, n))
+      elseif why == "off" then say(pid, string.format("Bounties were turned off - %d credits came back to you.", n)) end
+    end
+  end
+  G.eco.save(true)
+  return true, back
+end
+
+-- is this player in a game of cops and robbers (signed up, or a cop or robber in the running one)?
+function G.bounty.inGame(id)
+  local k = G.cnr
+  if not k then return false end
+  local role = k.role and k.role[id]
+  return (k.join and k.join[id]) and true or role == "cop" or role == "robber"
+end
+
+-- /bounty name credits: every rule, then the quote; the same again within 30 seconds places it (qt: the quote
+-- this player was given last, already taken out of G.bounty.quote, so every refusal clears it)
+function G.bounty.place(id, q, credits, now, qt)
+  local b, c = G.bounty, G.bounty.c
+  local name = G.pname(id)
+  local l = name:lower()
+  local shown = U.plain(G.job.cut(q, 32))
+  if G.isGuest(id) then say(id, "Guests can't use bounties - log in with your BeamMP account.") return 1 end
+  if G.eco.name(name) ~= name then say(id, "Bounties can't count for a name that starts or ends with a space.") return 1 end
+  if credits < c.min or credits > c.max then say(id, string.format("A bounty must be from %d to %d credits.", c.min, c.max)) return 1 end
+  local tpid, err = findPlayer(q)
+  if err then say(id, string.format("More than one player matches %s - type more of the name.", shown)) return 1 end
+  if tpid == nil then say(id, string.format("No player called %s is online.", shown)) return 1 end
+  local tname = G.pname(tpid)
+  local tl = tname:lower()
+  if tl == l then say(id, "You can't put a bounty on yourself.") return 1 end
+  if G.isGuest(tpid) then say(id, string.format("%s is a guest - guests can't have bounties.", tname)) return 1 end
+  if G.eco.name(tname) ~= tname or b.out[tl] then say(id, string.format("%s doesn't take part in bounties.", tname)) return 1 end
+  for _, x in ipairs(b.open) do
+    if x.by:lower() == l and x.on:lower() == tl then
+      say(id, string.format("You already have a bounty on %s. /bounty cancel %s takes it back.", tname, tname))
+      return 1
+    end
+  end
+  G.bounty.dayCheck()
+  if b.dset["d\t" .. l .. "\t" .. tl] then say(id, string.format("You can put a bounty on %s only once a day.", tname)) return 1 end
+  local mine = G.bounty.openBy(l)
+  if mine >= c.per_placer then say(id, string.format("You have %d bounties open - that's the most. Wait for one to end.", mine)) return 1 end
+  local on = G.bounty.openOn(tl)
+  if on >= c.per_target then say(id, string.format("%s already has %d bounties - that's the most.", tname, on)) return 1 end
+  if #b.open >= b.MAX.open or b.nday >= b.MAX.day then
+    say(id, "There are too many bounties on this server right now. Try again later.")
+    return 1
+  end
+  G.eco.day()
+  local e = G.eco
+  local r = e.w[l]
+  local bal = r and r.bal or 0
+  if bal < credits then say(id, string.format("You only have %d credits.", bal)) return 1 end
+  local fee = c.fee > 0 and math.ceil(credits * c.fee / 100) or 0
+  local held = credits - fee
+  if not (qt and qt.l == tl and qt.a == credits and math.abs(now - qt.t) <= 30) then
+    b.quote[id] = { l = tl, a = credits, t = now }
+    say(id, string.format("A bounty of %d credits on %s: %d is the fee, %d go to the cop who busts %s in cops and robbers. If nobody does in %d hours, the %d come back to you. Type the same again within 30 seconds to place it.",
+      credits, tname, fee, held, tname, c.hours, held))
+    return 1
+  end
+  -- the wallet first: when it can't be written, nothing happened
+  r.bal, r.spent, r.seen, e.dirty = r.bal - credits, r.spent + credits, now, true
+  G.eco.save(true)
+  if e.dirty then
+    r.bal, r.spent = r.bal + credits, r.spent - credits
+    say(id, "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+    return 1
+  end
+  local bid
+  for _ = 1, 100 do
+    bid = string.format("%x%04x", math.floor(now), math.random(0, 65535))
+    if not G.bounty.byId(bid) and not c.remove[bid] then break end
+  end
+  local x = { id = bid, by = name, on = tname, held = held, fee = fee, t = now, untilT = now + c.hours * 3600 }
+  local dk = "d\t" .. l .. "\t" .. tl
+  b.open[#b.open + 1] = x
+  b.dset[dk], b.nday, b.dirty = true, b.nday + 1, true
+  if not G.bounty.save(true) then
+    table.remove(b.open)
+    b.dset[dk], b.nday = nil, b.nday - 1
+    r.bal, r.spent, e.dirty = r.bal + credits, r.spent - credits, true
+    G.eco.save(true)
+    print("EasyServerStats: a bounty failed: bounties.tsv can't be written - the bounty wasn't placed")
+    say(id, "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+    return 1
+  end
+  event("bounty", string.format(',"name":"%s","target":"%s","held":%d,"fee":%d,"id":"%s"', jsonEscape(name), jsonEscape(tname),
+    held, fee, bid))
+  say(id, string.format("Bounty placed: %d credits on %s. You have %d credits left.", held, tname, r.bal))
+  say(tpid, string.format("Someone put a bounty of %d credits on you. A cop who busts you in cops and robbers gets it. Type /bounty off if you don't want bounties.", held))
+  if G.cnr and G.cnr.role and G.cnr.role[tpid] then say(id, "It counts from the next game of cops and robbers.") end
+  return 1
+end
+
+-- /bounties: the targets with the most on their head first (never who placed them), then the asking player's own
+function G.bounty.board(id)
+  local b = G.bounty
+  local by, list = {}, {}
+  for _, x in ipairs(b.open) do
+    local k = x.on:lower()
+    if not by[k] then by[k] = { name = x.on, sum = 0, n = 0 } list[#list + 1] = by[k] end
+    by[k].sum, by[k].n = by[k].sum + x.held, by[k].n + 1
+  end
+  table.sort(list, function(x, y) if x.sum ~= y.sum then return x.sum > y.sum end return x.name:lower() < y.name:lower() end)
+  if #list == 0 then
+    say(id, "No open bounties.")
+  else
+    local items = {}
+    for i = 1, math.min(#list, b.MAX.list) do
+      items[i] = string.format("%s %d", list[i].name, list[i].sum) .. (list[i].n > 1 and string.format(" (%d)", list[i].n) or "")
+    end
+    if #list > b.MAX.list then say(id, string.format("Open bounties: %s and %d more.", table.concat(items, ", "), #list - b.MAX.list))
+    else say(id, string.format("Open bounties: %s.", table.concat(items, ", "))) end
+  end
+  say(id, "Bust a player in cops and robbers to collect their bounty.")
+  local l = G.pname(id):lower()
+  if G.isGuest(id) then return 1 end
+  if b.out[l] then say(id, "You don't take part in bounties. /bounty on changes that.")
+  elseif by[l] then say(id, string.format("There are %d credits on your head.", by[l].sum)) end
+  return 1
+end
+
+-- /bounty off and /bounty on: a player's own choice (not during a game of cops and robbers)
+function G.bounty.optOut(id, off, now)
+  local b = G.bounty
+  local name = G.pname(id)
+  local l = name:lower()
+  if G.isGuest(id) then say(id, "Guests can't use bounties - log in with your BeamMP account.") return 1 end
+  if G.eco.name(name) ~= name then say(id, "Bounties can't count for a name that starts or ends with a space.") return 1 end
+  if G.bounty.inGame(id) then say(id, "You can't change this during cops and robbers.") return 1 end
+  if not off then
+    if not b.out[l] then say(id, "You already take part in bounties.") return 1 end
+    local was = b.out[l]
+    b.out[l], b.nout, b.dirty = nil, b.nout - 1, true
+    if not G.bounty.save(true) then
+      b.out[l], b.nout = was, b.nout + 1
+      say(id, "Bounties can't be saved right now. Try again later.")
+      return 1
+    end
+    say(id, "Players can put bounties on you again.")
+    return 1
+  end
+  if b.out[l] then say(id, "You already don't take part in bounties.") return 1 end
+  if b.nout >= b.MAX.out then say(id, "The list is full - ask an admin to remove the bounties on you.") return 1 end
+  local list = {}
+  for _, x in ipairs(b.open) do if x.on:lower() == l then list[#list + 1] = x end end
+  b.out[l], b.nout, b.dirty = { name = name, t = now }, b.nout + 1, true
+  if not G.bounty.refund(list, "optout") then
+    b.out[l], b.nout = nil, b.nout - 1
+    say(id, "Bounties can't be saved right now. Try again later.")
+    return 1
+  end
+  say(id, "Nobody can put a bounty on you now.")
+  if #list > 0 then say(id, string.format("%d bounties on you were taken back.", #list)) end
+  return 1
+end
+
+-- /bounty cancel <name>: the placer takes back their own open bounty (the target may be offline); the fee stays gone
+function G.bounty.cancel(id, q)
+  local b = G.bounty
+  local l = G.pname(id):lower()
+  local mine = {}
+  for _, x in ipairs(b.open) do if x.by:lower() == l then mine[#mine + 1] = x end end
+  local x = G.bounty.matchTarget(mine, trim(q):lower())
+  if not x then say(id, string.format("You have no bounty on %s.", U.plain(G.job.cut(q, 32)))) return 1 end
+  local ok, back = G.bounty.refund({ x }, "cancel")
+  if not ok then say(id, "Bounties can't be saved right now. Try again later.") return 1 end
+  say(id, string.format("Bounty on %s taken back - %d credits came back to you. The fee isn't paid back.", x.on, back[x]))
+  return 1
+end
+
+function G.bounty.help(id)
+  local b, c = G.bounty, G.bounty.c
+  local l = G.pname(id):lower()
+  say(id, "Bounties: /bounty name credits puts credits on a player's head. A cop who busts that player in cops and robbers gets them. /bounties shows the list.")
+  say(id, string.format("The fee is %d%%. A bounty ends after %d hours and comes back to you if nobody collects it.", c.fee, c.hours))
+  if G.isGuest(id) then return 1 end
+  local n = G.bounty.openBy(l)
+  if n > 0 then say(id, string.format("You have %d bounties open.", n)) end
+  if b.out[l] then say(id, "You don't take part in bounties. /bounty on changes that.")
+  else say(id, "Type /bounty off if you don't want bounties on you.") end
+  return 1
+end
+
+-- /bounty and /bounties. nil (not ours) while bounties are off, so another plugin's /bounty keeps working.
+function G.bounty.cmd(id, cmd, arg)
+  if cmd ~= "bounty" and cmd ~= "bounties" then return nil end
+  local b = G.bounty
+  local now = os.time()
+  b.readCfg(now)
+  if not b.c.on or not (b.ready or b.paused) then return nil end
+  if b.stamp[id] and math.abs(now - b.stamp[id]) < 2 then return 1 end   -- handled: the line stays out of the chat
+  b.stamp[id] = now
+  if b.paused then say(id, "Bounties are paused - the bounty file on this server is damaged. An admin can fix it on the dashboard.") return 1 end
+  if not G.eco.on() then say(id, "Credits are turned off on this server, so there are no bounties.") return 1 end
+  local quote = b.quote[id]
+  b.quote[id] = nil                                    -- anything but the same /bounty again clears the quote
+  local a = trim(U.clean(arg or ""))
+  local head, last = a:match("^(.-)%s+(%S+)$")
+  local credits = head and head ~= "" and U.num(last, 1, 1e9)
+  local sub, rest = a:match("^(%S*)%s*(.-)$")
+  sub = (sub or ""):lower()
+  local board = cmd == "bounties" or (not credits and sub == "list")
+  if credits or board then
+    G.readCfg(now)
+    if not G.cfg.cnr then say(id, "Bounties need cops and robbers, and it is turned off on this server.") return 1 end
+    if board then return G.bounty.board(id) end
+    return G.bounty.place(id, head, credits, now, quote)
+  end
+  if sub == "off" and rest == "" then return G.bounty.optOut(id, true, now) end
+  if sub == "on" and rest == "" then return G.bounty.optOut(id, false, now) end
+  if sub == "cancel" and rest ~= "" then return G.bounty.cancel(id, rest) end
+  if sub == "" or sub == "help" then return G.bounty.help(id) end
+  say(id, "Use /bounty name credits, for example /bounty Bob 100.")
+  return 1
+end
+
+function G.bounty.left(id)
+  local b = G.bounty
+  b.stamp[id], b.quote[id] = nil, nil
+  if b.told then b.told[id] = nil end       -- the cop's "once per bust" marks (collecting)
+end
+
+-- ---- collecting (a bust in cops and robbers) and giving back (expiry, Remove on the dashboard, bounties off)
+-- A cop busted a robber (called after the bust itself, see the G.cnrBust hook below). Every open bounty on the
+-- robber that was placed before this game began, by someone else than the cop, is paid to the cop: at most one
+-- per placer and cop a day, and at most cap_day credits a day into one player. bounties.tsv is written first:
+-- when it can't be, everything goes back in memory and nothing is paid (a crash in between loses a payout, it
+-- never pays twice). The robber hears nothing more; the cop hears each reason a bounty wasn't for them once.
+function G.bounty.claim(k, cop, robber)
+  local b, c = G.bounty, G.bounty.c
+  if not G.bounty.on() or not G.eco.on() or k.state ~= "on" then return end
+  local here = players()
+  if here[cop] == nil or here[robber] == nil or G.isGuest(cop) or G.isGuest(robber) then return end
+  local cname, rname = G.pname(cop), G.pname(robber)
+  if G.eco.name(cname) ~= cname or G.eco.name(rname) ~= rname then return end
+  local cl, rl = cname:lower(), rname:lower()
+  local list = {}
+  for _, x in ipairs(b.open) do if x.on:lower() == rl then list[#list + 1] = x end end
+  if #list == 0 then return end
+  local told = {}
+  -- each reason once per bust (several bounties on one robber)
+  local function once(key) if told[key] then return false end told[key] = true return true end
+  -- the game's size at the bust: everyone still in it (any role) who isn't a guest
+  local n = 0
+  for pid in pairs(k.role or {}) do if not G.isGuest(pid) then n = n + 1 end end
+  if n < c.players then
+    say(cop, string.format("This game has fewer than %d players who aren't guests, so bounties don't count.", c.players))
+    return
+  end
+  G.bounty.dayCheck()
+  local now = os.time()
+  for _, x in ipairs(list) do
+    local pk = "p\t" .. x.by:lower() .. "\t" .. cl
+    local g = b.got[cl]
+    if not k.startT or x.t >= k.startT then
+      if once("late") then say(cop, string.format("The bounty on %s was placed after this game began, so it counts from the next game.", x.on)) end
+    elseif x.by:lower() == cl then
+      if once("mine") then say(cop, string.format("You placed the bounty on %s, so it isn't for you.", x.on)) end
+    elseif b.dset[pk] then
+      if once("pair") then say(cop, "You already collected a bounty from the same player today.") end
+    elseif c.cap_day > 0 and (g and g.n or 0) + x.held > c.cap_day then
+      if once("cap") then say(cop, "You reached today's limit for bounties.") end
+    elseif b.nday + 2 > b.MAX.day then
+      -- no room for today's rows: it stays open (said nowhere; the server is full of bounties today)
+    else
+      local oldOpen, oldNday, oldG = b.open, b.nday, g and g.n
+      local oldDone, oldNdone, rec = {}, b.ndone, b.done[cl]
+      for key, r in pairs(b.done) do oldDone[key] = r end
+      local oldRec = rec and { n = rec.n, credits = rec.credits, last = rec.last }
+      local keep = {}
+      for _, y in ipairs(b.open) do if y ~= x then keep[#keep + 1] = y end end
+      b.open = keep
+      b.dset[pk], b.nday = true, b.nday + 1
+      if g then g.n = g.n + x.held else b.got[cl], b.nday = { name = cname, n = x.held }, b.nday + 1 end
+      G.bounty.addDone(cname, x.held, now)
+      b.dirty = true
+      if not G.bounty.save(true) then
+        -- not written: all of it back, nothing paid, the bounty stays open for a later bust
+        b.open, b.nday, b.done, b.ndone = oldOpen, oldNday, oldDone, oldNdone
+        b.dset[pk] = nil
+        if g then g.n = oldG else b.got[cl] = nil end
+        if rec then rec.n, rec.credits, rec.last = oldRec.n, oldRec.credits, oldRec.last end
+        print("EasyServerStats: a bounty failed: bounties.tsv can't be written - the bounty stays open")
+        return
+      end
+      local paid = G.eco.pay(cname, x.held, "bounty", "bounty")
+      G.eco.save(true)
+      event("bountypaid", string.format(',"name":"%s","target":"%s","by":"%s","paid":%d,"id":"%s"', jsonEscape(cname),
+        jsonEscape(x.on), jsonEscape(x.by), paid, x.id))
+      say(-1, string.format("%s collected a bounty of %d credits on %s!", cname, x.held, x.on))
+      local ppid = G.pidOf(x.by:lower())
+      if ppid ~= nil then say(ppid, string.format("%s collected your bounty on %s.", cname, x.on)) end
+    end
+  end
+end
+
+-- the bounties whose time is up go back to the players who placed them
+function G.bounty.expire(now)
+  local list = {}
+  for _, x in ipairs(G.bounty.open) do if x.untilT <= now then list[#list + 1] = x end end
+  if #list > 0 then G.bounty.refund(list, "expired") end
+end
+
+-- bounties.txt said on=off twice in a row: every open bounty goes back
+function G.bounty.offPass()
+  local list = {}
+  for i, x in ipairs(G.bounty.open) do list[i] = x end
+  if #list > 0 then G.bounty.refund(list, "off") end
+end
+
+-- a moderator's Remove (remove=<id> in bounties.txt): only ids still open, so a line read again does nothing
+function G.bounty.applyRemove()
+  local b, list = G.bounty, {}
+  for _, x in ipairs(b.open) do if b.c.remove[x.id] then list[#list + 1] = x end end
+  if #list > 0 then G.bounty.refund(list, "removed") end
+end
+
+-- bounties dropped without giving anything back (the owner emptied the wallets, or forgot the placer)
+function G.bounty.drop(list)
+  local b, gone, keep = G.bounty, {}, {}
+  for _, x in ipairs(list) do gone[x] = true end
+  for _, x in ipairs(b.open) do
+    if gone[x] then
+      b.dirty = true
+      event("bountyback", string.format(',"name":"%s","target":"%s","back":0,"why":"reset","id":"%s"', jsonEscape(x.by),
+        jsonEscape(x.on), x.id))
+    else
+      keep[#keep + 1] = x
+    end
+  end
+  b.open = keep
+end
+
+-- The owner's money changes (walletops.tsv, after G.eco.apply took one): open bounties follow the wallets.
+--   reset credits|all  open bounties dropped, nothing given back (the wallets were just emptied)
+--   forget <name>      bounties placed by the name dropped; bounties on it go back to their placers; its rows gone
+--   move <name> <to>   bounties placed by the name go back to <to>; bounties on it go back to their placers;
+--                      its opt-out and collected totals move to <to>
+function G.bounty.onOp(o)
+  local b = G.bounty
+  if not b.ready or b.paused or (#b.open == 0 and b.nout == 0 and b.ndone == 0) then return end
+  local name = G.eco.name(o.name)
+  local l = name and name:lower()
+  local function on(lname) local t = {} for _, x in ipairs(b.open) do if x.on:lower() == lname then t[#t + 1] = x end end return t end
+  local function by(lname) local t = {} for _, x in ipairs(b.open) do if x.by:lower() == lname then t[#t + 1] = x end end return t end
+  if o.op == "reset" and (o.text == "credits" or o.text == "all") then
+    G.bounty.drop(b.open)
+  elseif o.op == "forget" and l then
+    G.bounty.drop(by(l))
+    G.bounty.refund(on(l), "removed")
+    if b.out[l] then b.out[l], b.nout, b.dirty = nil, b.nout - 1, true end
+    if b.done[l] then b.done[l], b.ndone, b.dirty = nil, b.ndone - 1, true end
+  elseif o.op == "move" and l then
+    local to = G.eco.name(o.text)
+    if not to or to:lower() == l then return end
+    local tl = to:lower()
+    local mine = by(l)
+    for _, x in ipairs(mine) do x.by, b.dirty = to, true end   -- their credits moved to <to>: so does what comes back
+    G.bounty.refund(mine, "removed")
+    G.bounty.refund(on(l), "removed")
+    if b.out[l] then
+      if not b.out[tl] then b.out[tl] = { name = to, t = b.out[l].t } else b.nout = b.nout - 1 end
+      b.out[l], b.dirty = nil, true
+    end
+    local d = b.done[l]
+    if d then
+      local into = b.done[tl]
+      if into then
+        into.n, into.credits, into.last = into.n + d.n, into.credits + d.credits, math.max(into.last, d.last)
+        b.ndone = b.ndone - 1
+      else
+        b.done[tl] = { name = to, n = d.n, credits = d.credits, last = d.last }
+      end
+      b.done[l], b.dirty = nil, true
+    end
+  end
+  -- not written now: the next minute tries again
+  G.bounty.save(true)
+end
+
+-- Every 10 seconds from the timer: bounties.txt, a moderator's Remove; once a minute: the day, expiry, bounties
+-- turned off. With credits off nothing is given back (and nothing written): it waits until they are on again.
+-- A missing bounties.txt never gives anything back (only one that says on=off, twice in a row).
+function G.bounty.minute(now)
+  local b = G.bounty
+  b.readCfg(now)
+  if not b.ready or b.paused then return end
+  local credits = G.eco.on()
+  if credits and b.c.file and next(b.c.remove) then G.bounty.applyRemove() end
+  if math.abs(now - b.expT) < 60 then return end
+  b.expT = now
+  if credits and b.c.on then
+    G.bounty.dayCheck()
+    G.bounty.expire(now)
+  end
+  if credits and b.c.file and not b.c.on and b.offSeen >= 2 and #b.open > 0 then G.bounty.offPass() end
+  G.bounty.save(false)
+end
+
+-- ---- hooked into the handlers above (the chat after mute, the bot check and the anti-spam). This section sits
+-- before the titles section, so the title line stays the outermost esExtraChat.
+G.prev.bountyChat = esExtraChat
+function esExtraChat(id, name, message, cmd, arg)
+  if cmd then
+    local r = G.bounty.cmd(id, cmd:lower(), arg)
+    if r then return r end
+  end
+  return G.prev.bountyChat(id, name, message, cmd, arg)
+end
+
+G.prev.bountySug = sug.list
+function sug.list(id)
+  local out = G.prev.bountySug(id)
+  local function add(c, a, d) out[#out + 1] = { c = c, a = a, d = d } end
+  if G.bounty.on() and G.eco.on() and G.cfg.cnr then
+    add("bounty", "name credits", "Put credits on a player's head")
+    add("bounties", "", "Open bounties")
+  end
+  return out
+end
+
+G.prev.bountyLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.bountyLeft(id)
+  G.bounty.left(id)
+end
+
+-- a bust (G.cnrTick looks G.cnrBust up when it calls it): the bust itself first, then the bounties on the robber.
+-- A failure here never breaks the game.
+G.prev.bountyBust = G.cnrBust
+function G.cnrBust(k, cop, robber)
+  G.prev.bountyBust(k, cop, robber)
+  local ok, err = pcall(G.bounty.claim, k, cop, robber)
+  if not ok then print("EasyServerStats: a bounty failed: " .. tostring(err)) end
+end
+
+-- the owner's money changes (G.eco.ops looks G.eco.apply up when it calls it)
+G.prev.bountyApply = G.eco.apply
+function G.eco.apply(o)
+  local ok = G.prev.bountyApply(o)
+  if ok then
+    local fine, err = pcall(G.bounty.onOp, o)
+    if not fine then print("EasyServerStats: a bounty failed: " .. tostring(err)) end
+  end
+  return ok
+end
+
+G.prev.bountyTick = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end
+  G.prev.bountyTick(fromPlayer)
+  local b, now = G.bounty, os.time()
+  if math.abs(now - b.minT) < 10 then return end
+  b.minT = now
+  local ok, err = pcall(G.bounty.minute, now)
+  if not ok then print("EasyServerStats: a bounty failed: " .. tostring(err)) end
+end
+
+G.bounty.load()
 
 -- ------------------------------------------------------------------ titles and name colours
 -- Something more to spend credits on: a title shown before the name in the chat ("[Drifter] Bob: hi") and

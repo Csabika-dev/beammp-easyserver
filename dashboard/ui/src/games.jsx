@@ -1273,6 +1273,97 @@ function DeliveryJobs({ canEdit }) {
   </div>);
 }
 
+/* ================================================================== bounties (1.24.0) */
+const BOUNTY_NUMS = [["min", "Least bounty"], ["max", "Most bounty"], ["fee", "Fee (%)", "The fee leaves the game. The rest comes back to the player if nobody collects it."],
+  ["per_placer", "Open bounties per player"], ["per_target", "Open bounties on one player"], ["hours", "Hours before a bounty comes back"],
+  ["cap_day", "Most credits one player can collect a day", "0 means no limit."], ["players", "Fewest players in the game (guests don't count)"]];
+
+// The settings: on/off and the eight limits.
+function BountySettings({ d, again }) {
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const body = { on: chk("bt_on") };
+    for (const [k] of BOUNTY_NUMS) {
+      const el = document.getElementById("bt_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
+      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = Number(t);
+    }
+    if (body.min > body.max) { L.toast("The least bounty can't be more than the most.", 6000); document.getElementById("bt_min").focus(); return; }
+    setBusy(true);
+    try { const r = await L.api("/api/bounties", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const num = ([k, label, hint]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"bt_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} />{hint && <small>{hint}</small>}</label>;
+  return (<div>
+    <Toggle id="bt_on" on={d.cfg.on} title="Players can place bounties">{"Guests never take part."}</Toggle>
+    <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{BOUNTY_NUMS.map(num)}</div>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"Bounties don't make credits: they move them from one player to another. A pair of players can do this once a day, and the daily limit caps what one player collects."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Credits put into bounties show as spent under Money and garage; collected ones show as earned from games."}</p>
+    {d.start > 0 && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Starting credits for new players make extra accounts worth more: with bounties on, keep them low."}</p>}
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+// Moderators and up: who placed a bounty on whom, Remove (the credits go back to the placer) and the last 7 days.
+function BountyList() {
+  const [d, again, , err] = useLoad("/api/bounties/list");
+  const [busy, setBusy] = useState(false);
+  if (!d) return <CardWait err={err} retry={again} />;
+  const act = async body => {
+    setBusy(true);
+    try { const r = await L.api("/api/bounties/remove", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 8000); } finally { setBusy(false); }
+  };
+  const remove = b => { if (confirm(`Remove the bounty on ${b.on}? The credits go back to the player who placed it.`)) act({ action: "remove", id: b.id }); };
+  const clear = name => { if (confirm(`Remove all bounties on ${name}? The credits go back to the players who placed them.`)) act({ action: "clear", player: name }); };
+  const many = {};
+  for (const b of d.open) if (!b.removing) many[b.on] = (many[b.on] || 0) + 1;
+  const targets = Object.keys(many).filter(n => many[n] >= 2);
+  return (<div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
+    <div className="card tight" style={{ overflowX: "auto" }}><table><thead><tr><th colSpan={4}>{"Open bounties"}</th></tr></thead><tbody>
+      {d.open.length ? d.open.map(b => <tr key={b.id}><td><Who name={b.on} /><div className="small muted">{`placed by ${b.by}`}</div></td>
+        <td className="num small" style={{ whiteSpace: "nowrap" }}>{`${b.held} credits`}</td>
+        <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`ends ${L.fmtTime(b.until)}`}</td>
+        <td className="num">{b.removing ? <span className="small muted">{"Removing..."}</span>
+          : <button className="btn sm danger" disabled={busy} onClick={() => remove(b)}>{"Remove"}</button>}</td></tr>)
+        : <tr><td colSpan={4} className="small muted">{"No open bounties."}</td></tr>}</tbody></table>
+      {targets.length > 0 && <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+        {targets.map(n => <button key={n} className="btn sm" disabled={busy} onClick={() => clear(n)}>{`Remove all on ${n}`}</button>)}</div>}</div>
+    <div className="card tight" style={{ overflowX: "auto" }}><table><thead><tr><th colSpan={3}>{"Last 7 days"}</th></tr></thead><tbody>
+      {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /><div className="small muted">{`on ${r.target}`}{" · "}{`placed by ${r.by}`}</div></td>
+        <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`+${r.paid} credits`}</td>
+        <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
+        : <tr><td colSpan={3} className="small muted">{"Nobody collected a bounty in the last 7 days."}</td></tr>}</tbody></table></div>
+    {d.out_n > 0 && <p className="small muted" style={{ margin: 0 }}>{`${d.out_n} players turned bounties off for themselves.`}</p>}
+  </div>);
+}
+
+function Bounties({ canEdit }) {
+  const [d, again, , err] = useLoad("/api/bounties");
+  const mod = canModerate();
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on) return null;           // a viewer: nothing to see while bounties are off
+  const startAgain = async () => {
+    if (!confirm("Start bounties again from zero? The credits in open bounties are lost.")) return;
+    try { const r = await L.api("/api/bounties/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const unsaved = d.unsaved || [];
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg);
+  return (<div className="card">
+    <Head title="Bounties" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Players put credits on another player's head. A cop who busts that player in cops and robbers gets them. Off: nothing is saved."}</p>
+    {mod && d.damaged && <Warn>{"The bounty file on this server is damaged, so bounties are paused."}
+      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("bounties.tsv") && <Warn>{"The server can't save bounties.tsv: bounties placed now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && d.on && !d.credits && <Warn>{"Credits are off, so bounties are paused."}</Warn>}
+    {mod && d.on && !d.cnr && <Warn>{"Cops and robbers is off, so nobody can collect a bounty."}</Warn>}
+    {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {canEdit && <BountySettings key={cfgKey} d={d} again={again} />}
+    <p className="small" style={{ margin: "10px 0 0" }}>{`${d.open_n} open`}{" · "}{`${d.held} credits held`}{" · "}{`${d.paid7.n} collected in 7 days (${d.paid7.credits} credits)`}</p>
+    {mod && <BountyList />}
+  </div>);
+}
+
 /* ================================================================== public player pages */
 // Only the owner account switches the pages on (the server refuses everyone else), so check the role on the
 // server that is selected: an extra account has its own role there, whatever SESSION.role says.
@@ -1383,6 +1474,9 @@ const HOWTO = [
   ["/event link", "link your Discord for event pings"],
   ["/job", "the nearest delivery place, or your job"], ["/job take", "take a delivery job at a delivery place"],
   ["/job cancel", "stop your delivery job"],
+  // bounties (1.24.0)
+  ["/bounty name credits", "put credits on a player's head"], ["/bounties", "the open bounties"],
+  ["/bounty off", "nobody can put a bounty on you"],
 ];
 
 export function Games({ reload }) {
@@ -1412,6 +1506,7 @@ export function Games({ reload }) {
     <Challenges key={"c" + reload} canEdit={canEdit} />
     <TrackOfWeek key={"w" + reload} canEdit={canEdit} />
     <DeliveryJobs key={"j" + reload} canEdit={canEdit} />
+    <Bounties key={"b" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
     {canModerate() && <PublicPages key={"p" + reload} />}
