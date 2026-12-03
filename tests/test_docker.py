@@ -2819,5 +2819,55 @@ class FinalPassFiles(unittest.TestCase):
         self.assertEqual(run("v1.21.0", "v1.20.0"), (1, []))
 
 
+# ---------------------------------------------------------------- 1.24.0 owner password hashing
+class OwnerPasswordSwap(Base):
+    """set-secret with expect_sha256 (the dashboard's one-time move of a plain owner password to a hash): written only
+    while the store still holds the value the dashboard read, then read back from the file. MODS_PASSWORD only."""
+    OLD = "made-up-plain-pw-1"
+    NEW = "pbkdf2-sha256$600000$" + "ab" * 16 + "$" + "cd" * 32      # a made-up hash
+
+    def setUp(self):
+        super().setUp()
+        self.st = self.state()
+        self.assertTrue(S.handle(self.st, {"action": "set-secret", "name": "MODS_PASSWORD", "value": self.OLD})["ok"])
+        self.sha = lambda v: __import__("hashlib").sha256(v.encode("utf-8")).hexdigest()
+
+    def file(self):
+        with open(self.st.secrets_file, "rb") as f:
+            return f.read()
+
+    def req(self, **kw):
+        return S.handle(self.st, dict({"action": "set-secret", "name": "MODS_PASSWORD", "value": self.NEW}, **kw))
+
+    def test_mismatch_writes_nothing(self):
+        before = self.file()
+        for expect in (self.sha("another-pw-1"), self.sha("")):
+            self.assertEqual(self.req(expect_sha256=expect), {"ok": False, "msg": "changed"})
+            self.assertEqual(self.file(), before)
+            self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.OLD})
+        for kw in ({"expect_sha256": "x" * 64}, {"expect_sha256": self.sha(self.OLD).upper()}, {"expect_sha256": 5},
+                   {"name": "VT_API_KEY", "expect_sha256": self.sha("")}, {"value": "", "expect_sha256": self.sha(self.OLD)},
+                   {"action": "unset-secret", "expect_sha256": self.sha(self.OLD)}):
+            self.assertEqual(self.req(**kw), {"ok": False, "msg": "invalid value"}, kw)
+            self.assertEqual(self.file(), before)
+
+    def test_match_writes(self):
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(S.load_secrets(self.state(prepare=False)), {"MODS_PASSWORD": self.NEW})
+
+    def test_read_back_differs_puts_the_old_value_back(self):
+        for got in (b"", None, b"MODS_PASSWORD=" + __import__("base64").b64encode(b"other") + b"\n"):
+            with mock.patch.object(S, "read_capped", return_value=got):
+                r = self.req(expect_sha256=self.sha(self.OLD))
+            self.assertEqual(r, {"ok": False, "msg": "saved, but reading it back gave something else"})
+            self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.OLD})
+            self.assertEqual(S.load_secrets(self.state(prepare=False)), {"MODS_PASSWORD": self.OLD})
+
+    def test_other_names_are_not_read_back(self):
+        with mock.patch.object(S, "read_capped", side_effect=AssertionError("no read-back")):
+            self.assertEqual(S.handle(self.st, {"action": "set-secret", "name": "VT_API_KEY", "value": "made-up-vt"}),
+                             {"ok": True, "msg": "saved"})
+
+
 if __name__ == "__main__":
     unittest.main()

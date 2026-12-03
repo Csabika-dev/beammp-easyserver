@@ -798,8 +798,9 @@ case "${1:-help}" in
            echo "Add mods:"
            if systemctl is-active --quiet beammp-dashboard; then
              conf=/etc/beammp-easyserver/modmanager.conf
-             p=$(sed -n 's/^port *= *//p' "$conf"); pw=$(sudo /usr/local/lib/beammp-easyserver/secrets.sh get MODS_PASSWORD)
-             echo "  Dashboard: http://$(hostname -I | awk '{print $1}'):${p:-30815}   password: $pw"
+             p=$(sed -n 's/^port *= *//p' "$conf")
+             # 1.24.0 owner password hashing: the password is stored as a salted hash, so it can't be printed
+             echo "  Dashboard: http://$(hostname -I | awk '{print $1}'):${p:-30815}   (log in with your dashboard password)"
            fi
            echo "  Folder:    ~/BeamMP-Mods   ($DIR/Resources/Client)"
            echo "  Command:   beammp addmod file1.zip file2.zip ..."
@@ -1025,7 +1026,9 @@ PACK_PY
            p=$(sed -n 's/^port *= *//p' "$conf" 2>/dev/null); proto=http
            if sudo grep -q '"https": true' "$DIR/.easyserver/dashboard.json" 2>/dev/null; then proto=https; fi
            echo "Dashboard: $proto://$(hostname -I | awk '{print $1}'):${p:-30815}"
-           echo "Password:  $(sudo /usr/local/lib/beammp-easyserver/secrets.sh get MODS_PASSWORD)"
+           # 1.24.0 owner password hashing: only a salted hash is stored. Never start this line with "Password:"
+           # (the dashboard's Machines card reads "Password: <word>" from installer output).
+           echo "Forgot the password? Run: sudo beammp reset-login"
            systemctl is-active --quiet beammp-dashboard || echo "(the dashboard is not running - start it: sudo systemctl start beammp-dashboard)";;
   reset-login) need_root "$@"
            echo "This sets a new dashboard password, turns off two-step login and internet access."
@@ -1097,14 +1100,14 @@ BeamMP EasyServer - commands:
   beammp logs       live server console (Ctrl+C to leave)
   beammp start | stop | restart
   beammp config     edit settings (name, map, key...) and restart
-  beammp mods       list mods + how to add them (web page password)
+  beammp mods       list mods + how to add them
   beammp addmod F   add mod .zip file(s)
   beammp import DIR  bring in a BeamMP server you already run
   beammp map NAME   change the map (e.g. beammp map italy)
   beammp scan       virus-check all mods again
   beammp key        change your BeamMP AuthKey (stored encrypted)
   beammp virustotal set/remove the VirusTotal key (stored encrypted)
-  beammp dashboard  dashboard address and password
+  beammp dashboard  dashboard address
   beammp reset-login  new dashboard password, turns off two-step login (lost phone)
   beammp ip         addresses your friends connect to
   beammp update     download the newest BeamMP server
@@ -1246,11 +1249,15 @@ PY
   # old versions kept the password in plain text: move it to encrypted storage
   local oldpw; oldpw=$(sed -n 's/^password *= *//p' "$conf")
   if [[ -n "$oldpw" ]]; then secret_set MODS_PASSWORD "$oldpw"; sed -i '/^password *=/d' "$conf"; fi
+  # 1.24.0 owner password hashing: the summary shows the password only when it was made in this run (the
+  # dashboard stores it as a salted hash within 10 minutes, so it can't be shown again later)
+  NEW_PW=0; MODS_PASS=""
   if ! "$ES_DIR/secrets.sh" has MODS_PASSWORD; then
     secret_set MODS_PASSWORD "$(cd / && python3 -I -c 'import secrets,string;print("".join(secrets.choice(string.ascii_lowercase+string.digits) for _ in range(10)))')"
+    NEW_PW=1
   fi
   MODS_PORT=$(sed -n 's/^port *= *//p' "$conf"); MODS_PORT=${MODS_PORT:-30815}
-  MODS_PASS=$("$ES_DIR/secrets.sh" get MODS_PASSWORD)
+  if [[ $NEW_PW == 1 ]]; then MODS_PASS=$("$ES_DIR/secrets.sh" get MODS_PASSWORD); fi
   drop_links      # again right before use: chmod would follow a link
   chown -h "$DASH_USER:$SERVICE_USER" "$INSTALL_DIR/Resources/Quarantine"
   chmod 2775 "$INSTALL_DIR/Resources/Quarantine"
@@ -1655,7 +1662,18 @@ EOF
 if [[ "$MODPAGE_ON" == 1 ]]; then
 cat <<EOF
     Open:      ${C_BOLD}http://${LAN_IP:-this-computer}:${MODS_PORT}${C_RESET}
-    Password:  ${C_BOLD}${MODS_PASS}${C_RESET}   (see it again: beammp dashboard)
+EOF
+# 1.24.0 owner password hashing: the password only when this run made it; never another line starting "Password:"
+if [[ "${NEW_PW:-0}" == 1 ]]; then
+cat <<EOF
+    Password:  ${C_BOLD}${MODS_PASS}${C_RESET}   (write it down - it can't be shown again)
+EOF
+else
+cat <<EOF
+    Log in with the dashboard password you already have. Forgot it? Run: sudo beammp reset-login
+EOF
+fi
+cat <<EOF
     Config editor, mods, player stats, network check, updates, notifications...
 EOF
 fi

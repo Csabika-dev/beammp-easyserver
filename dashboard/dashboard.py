@@ -614,6 +614,9 @@ if IS_WIN:
 
 
 # ----------------------------------------------------------------------------- secrets
+_WIN_SECRETS_LOCK = threading.Lock()     # 1.24.0 owner password hashing: Secrets._win_write (never held around anything else)
+
+
 class Secrets:
     """Linux: values arrive in memory from launch.sh (decrypted by root) and
     changes go to the root helper. Windows: DPAPI-encrypted secrets.dat."""
@@ -660,6 +663,11 @@ class Secrets:
             return ""
 
     def _win_write(self, name, value):
+        with _WIN_SECRETS_LOCK:     # 1.24.0 owner password hashing: one rewrite of secrets.dat at a time
+            self._win_write_(name, value)
+
+    def _win_write_(self, name, value):
+        # (every line is read and written again: two writers at once in this process would undo each other's change)
         m = self._win_lines()
         if value:
             m[name] = base64.b64encode(_dpapi(value.encode("utf-8"), True)).decode()
@@ -9557,6 +9565,18 @@ def ip_is_lan(ip):
 LOOPBACK_FAIL_CAP = 30
 # Every password login answers after this many seconds, right or wrong, known name or not: the time tells nothing.
 LOGIN_PACE = 0.4
+# 1.24.0 owner password hashing: PBKDF2-HMAC-SHA256 rounds for the owner password (OWASP figure). Team accounts keep
+# 200,000 (hash_password's default). The rounds are stored with each hash, so a later release can raise them.
+OWNER_PW_ROUNDS = 600000
+# 1.24.0: an older install's plain owner password is hashed this long after the dashboard started (App.owner_pw_tick).
+# Later than the self-updater's roll-back window (90 s to start + 60 s alive), so a roll-back to 1.23 always finds
+# the plain value it can read.
+OWNER_PW_MOVE_AFTER = 600
+# its log lines (dashboard.log only; never a password, a hash or a checksum in them)
+OWNER_PW_LOG_DONE = "owner password: now stored as a salted hash\n"
+OWNER_PW_LOG_RETRY = "owner password: could not store the salted hash yet (%s) - trying again in 10 minutes\n"
+OWNER_PW_LOG_CHANGED = "owner password: changed outside the dashboard meanwhile - left alone\n"
+OWNER_PW_LOG_DEVICES = "owner password: remembered devices were not carried over (%s) - they log in again once\n"
 
 
 # One password login is checked at a time, and the brake (is_locked) is looked at again right before it. Without
@@ -22560,13 +22580,17 @@ def hash_password(pw, salt=None, rounds=200000):
 
 
 def check_password(pw, stored):
+    """Is pw the password behind stored (a hash_password value)? Anything odd is simply "no", never an error: another
+    format, a damaged or cut-off value, or a round count no real hash has (1.24.0: a planted huge count would make
+    every login hang)."""
     try:
         algo, rounds, salt, want = stored.split("$")
-        if algo != "pbkdf2-sha256":
+        if algo != "pbkdf2-sha256" or not re.fullmatch(r"[0-9]{4,7}", rounds) or not 1000 <= int(rounds) <= 5000000 \
+                or not re.fullmatch(r"(?:[0-9a-f]{2}){1,64}", salt) or not re.fullmatch(r"[0-9a-f]{64}", want):
             return False
         dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), int(rounds))
         return hmac.compare_digest(dk.hex(), want)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, TypeError):     # (a lone surrogate in pw is a UnicodeEncodeError, a ValueError)
         return False
 
 
@@ -22579,6 +22603,99 @@ def _dummy_hash():
     if not _DUMMY_HASH:
         _DUMMY_HASH.append(hash_password(secrets.token_urlsafe(24)))
     return _DUMMY_HASH[0]
+
+
+# ---- 1.24.0 owner password hashing: the owner password (MODS_PASSWORD) is stored as a hash_password value with
+# OWNER_PW_ROUNDS. Installers and reset tools still write it plain; a plain value keeps working (the move of old
+# installs is its own step). Every check of the owner password goes through owner_pw_ok, every write through
+# owner_pw_store.
+_OWNER_PW_LOCK = threading.Lock()   # one owner-password write at a time (setup, change, the move). Lock order:
+                                    # _OWNER_PW_LOCK -> _DEV_LOCK -> LOCK. Never take it while holding _DEV_LOCK or LOCK.
+
+
+def is_pw_hash(s):
+    """Is s a well-formed owner/team password hash (the format hash_password writes)?"""
+    return isinstance(s, str) and bool(re.fullmatch(r"pbkdf2-sha256\$[0-9]{4,8}\$[0-9a-f]{32}\$[0-9a-f]{64}", s))
+
+
+def owner_pw_hashlike(s):
+    """A stored value that is a hash, or meant to be one: a well-formed hash, a damaged or cut-off one, or another
+    hash format. Such a value is never compared as a plain password (typing the stored string itself must not
+    work); only a well-formed hash can ever match, through check_password."""
+    # (the other-format pattern needs two long hex parts, so an old plain password a person typed, say "car$2024$$",
+    # is never taken for a hash: that would lock the owner out)
+    return isinstance(s, str) and (s.startswith("pbkdf2-sha256$") or is_pw_hash(s) or bool(
+        re.fullmatch(r"[a-z][a-z0-9-]{1,31}\$[0-9]{1,12}\$[0-9a-f]{16,}\$[0-9a-f]{16,}", s)))
+
+
+def owner_pw_ok(pw):
+    """Is pw the owner password? A hashed value is checked only as a hash. A plain value (written by an installer
+    or a reset tool, or not moved yet) is compared as before. Never raises: an odd pw or stored value is "no"."""
+    stored = APP.secrets.get("MODS_PASSWORD") if APP else ""
+    if not stored or not isinstance(stored, str) or not isinstance(pw, str) or len(pw) > 2048:
+        return False            # (2048 = the old store limit: no old password is longer; nothing longer is hashed)
+    try:
+        if owner_pw_hashlike(stored):
+            return is_pw_hash(stored) and check_password(pw, stored)
+        return hmac.compare_digest(pw.encode("utf-8"), stored.encode("utf-8"))
+    except (ValueError, UnicodeError, TypeError):    # a lone surrogate from JSON ("\ud800") can't be encoded: just wrong
+        return False
+
+
+def owner_pw_fp(h):
+    """A fingerprint of one stored hash, for the "long password" flag in state.json. It doesn't help a guesser: the
+    salt is inside the hash, and the hash is not in state.json."""
+    return hashlib.sha256(str(h).encode("utf-8")).hexdigest()[:32]
+
+
+def owner_pw_store(pw, first=False):
+    """Save pw as the new owner password (hashed). The "at least 12 characters" flag is written only after the store
+    took the hash, and it names that exact hash: a failed write can never make a short password count as long.
+    first=True (setup): only while no password is stored, looked at again under the lock, so two setups at the same
+    moment can't both win (returns False then, nothing written)."""
+    if not isinstance(pw, str) or not pw:
+        raise ValueError("invalid value")
+    with _OWNER_PW_LOCK:
+        if first and APP.secrets.has("MODS_PASSWORD"):
+            return False
+        h = hash_password(pw, rounds=OWNER_PW_ROUNDS)
+        if not check_password(pw, h):                   # (not assert: asserts vanish under -O)
+            raise RuntimeError("hash check failed")
+        APP.secrets.set("MODS_PASSWORD", h)
+        with LOCK:
+            if len(pw) >= 12:
+                APP.state["owner_pw_long"] = owner_pw_fp(h)
+            else:
+                APP.state.pop("owner_pw_long", None)
+        APP.save_state()
+    return True
+
+
+def owner_pw_long():
+    """Is the owner password at least 12 characters (the rule for internet access)? Plain: its length. Hashed: only
+    when state.json's flag names this exact hash. Anything else (no flag, state.json lost, another hash) is "no":
+    the owner is asked to change the password once, and that sets the flag."""
+    stored = APP.secrets.get("MODS_PASSWORD") if APP else ""
+    if not stored or not isinstance(stored, str):
+        return False
+    if is_pw_hash(stored):
+        flag = APP.state.get("owner_pw_long")
+        return isinstance(flag, str) and hmac.compare_digest(flag, owner_pw_fp(stored))
+    if owner_pw_hashlike(stored):
+        return False
+    return len(stored) >= 12
+
+
+def owner_pw_unusable(pw):
+    """Why a new owner password can't be saved ("" = it can). Setup and change; the minimum length is theirs."""
+    if len(pw) > 1024:
+        return "Use at most 1024 characters"
+    try:
+        pw.encode("utf-8")
+    except UnicodeError:
+        return "That password has a character that can't be saved. Use other characters."
+    return ""
+# ---- end 1.24.0 owner password hashing
 
 
 def _users_sig(users):
@@ -23094,7 +23211,9 @@ def _device_stamp(user):
     """What a remembered device was made under: the account's password and whether it had two-step login (1.23.0).
     A device only works while both are still the same - so a password set again outside the dashboard (the
     reset-login tools) or two-step login turned on or off ends it, even if nobody forgot it in Settings. Only a
-    keyed hash is stored, never the password. "" = can't be told (no accounts key, or the account is gone)."""
+    keyed hash is stored, never the password. "" = can't be told (no accounts key, or the account is gone).
+    1.24.0: for the owner this is the stored value, which is now normally a salted hash. Every new hash (setup, a
+    change, a reset tool) has a new salt, so the stamp still changes then and the devices still end."""
     base = APP.secrets.get("USERS_KEY") if APP else ""
     if not base:
         return ""
@@ -23122,9 +23241,11 @@ def remember_device(user, ip, ua, sess_tok=None):
     t = now()
     if not APP.secrets.has("USERS_KEY"):
         APP.secrets.set("USERS_KEY", secrets.token_hex(32))
-    stamp = _device_stamp(user)
     dev_id = secrets.token_hex(6)
     with _DEV_LOCK:
+        # (1.24.0 owner password hashing: the stamp is made under the lock, so the one-time move, which swaps the
+        # stored value and re-stamps the devices under this lock, can't slip in between and leave a stale stamp)
+        stamp = _device_stamp(user)
         devs = load_devices()
         mine = sorted([d for d in devs if d.get("user", "owner").lower() == user.lower()], key=lambda d: d["last"])
         drop = {id(d) for d in mine[:max(0, len(mine) - DEVICES_PER_USER + 1)]}
@@ -23420,6 +23541,8 @@ class App:
         self.easy_rel_next = 0
         self.easy_empty_since = None   # nobody has been online on any server since
         self.monitor_job = ""          # what the monitor loop is doing right now (see easy_busy)
+        self.owner_pw_due = time.time() + OWNER_PW_MOVE_AFTER    # 1.24.0 owner password hashing: the one-time move
+        self.owner_pw_moved = False
         with open(os.path.join(HERE, "webui.html"), encoding="utf-8") as f:
             self.page = f.read()
         if CONTAINER and os.environ.pop("EASY_LOGIN_RESET", "") == "1":
@@ -23446,6 +23569,100 @@ class App:
         self.notifier.add("login_failed", "Login was reset from the hosting panel",
                           "The owner password was set again from the panel, two-step login was removed and every device "
                           "was logged out. Set up two-step login again now.", "warning")
+
+    # ---------- 1.24.0 owner password hashing: the one-time move of an older install's plain owner password
+    def owner_pw_tick(self):
+        """Monitor tick: the move runs OWNER_PW_MOVE_AFTER after the start, then every 10 minutes until it is done.
+        The next time is set before the move runs, so a move that raises (the monitor would catch it) runs again in
+        10 minutes, not on every round of the monitor."""
+        if self.owner_pw_moved or time.time() < self.owner_pw_due:
+            return
+        self.owner_pw_due = time.time() + 600
+        try:
+            self.owner_pw_move()
+        except Exception as e:      # noqa: BLE001  (only the kind of error, or a file error: never a value)
+            sys.stderr.write(OWNER_PW_LOG_RETRY % (short_err(e) if isinstance(e, OSError) else e.__class__.__name__))
+
+    def owner_pw_move(self):
+        """An older install keeps the owner password plain in the key store (installers and reset tools still write it
+        plain). This stores it as a salted hash instead, once. True = the store holds a hash afterwards.
+        All of it holds _OWNER_PW_LOCK, so setup or a password change can't run in the middle (it would otherwise
+        write its new hash, and the move then the hash of the old password over it). In order:
+        1. the hash is made and checked against the plain value in memory;
+        2. one atomic store write, made only while the store still holds the value read here (a reset tool may have
+           written another one meanwhile: that one wins), then read back. Outside _DEV_LOCK: the root helper may
+           take up to 30 s, and remembered-device logins must not wait for it;
+        3. the cached value and the stamps of the owner's remembered devices change together, under _DEV_LOCK, so
+           those devices stay logged in;
+        4. the "at least 12 characters" flag, for this exact hash.
+        The old value is never removed in a step of its own: the hash replaces it in one write. Stopped anywhere,
+        the store holds the plain value or the hash, and both log in (a crash between 2 and 3 only drops the
+        remembered devices: the owner types the password once)."""
+        with _OWNER_PW_LOCK:
+            plain = self.secrets.get("MODS_PASSWORD")
+            if not plain or owner_pw_hashlike(plain):
+                # nothing to do: no password yet, or a hash already (set or changed in 1.24). A damaged hash is left
+                # as it is: hashing it would turn the stored string itself into a password.
+                self.owner_pw_moved = True
+                return is_pw_hash(plain)
+            try:
+                h = hash_password(plain, rounds=OWNER_PW_ROUNDS)
+            except (ValueError, UnicodeError):  # a value that can't be encoded can't be typed either: leave it
+                self.owner_pw_moved = True
+                return False
+            if not check_password(plain, h):    # (not assert: asserts vanish under -O)
+                sys.stderr.write(OWNER_PW_LOG_RETRY % "hash check failed")
+                return False
+            if IS_WIN:
+                if self.secrets._win_read("MODS_PASSWORD") != plain:     # a reset tool changed it (or DPAPI failed)
+                    sys.stderr.write(OWNER_PW_LOG_CHANGED)
+                    self.owner_pw_moved = True
+                    return False
+                self.secrets._win_write("MODS_PASSWORD", h)             # (tmp file + os.replace: atomic)
+                if self.secrets._win_read("MODS_PASSWORD") != h:
+                    self.secrets._win_write("MODS_PASSWORD", plain)
+                    sys.stderr.write(OWNER_PW_LOG_RETRY % "saved, but reading it back gave something else")
+                    return False
+            else:   # Linux and Mac: the root helper; Docker: the supervisor. Both compare, write and read back.
+                r = control("set-secret", name="MODS_PASSWORD", value=h,
+                            expect_sha256=hashlib.sha256(plain.encode("utf-8")).hexdigest(), timeout=30)
+                if not isinstance(r, dict) or not r.get("ok"):
+                    msg = str(r.get("msg") or "") if isinstance(r, dict) else ""
+                    if msg == "changed":
+                        sys.stderr.write(OWNER_PW_LOG_CHANGED)
+                        self.owner_pw_moved = True
+                    else:
+                        sys.stderr.write(OWNER_PW_LOG_RETRY % (re.sub(r"[^\w .,()'-]", "", msg)[:120] or "could not save"))
+                    return False
+            # the store holds the hash now: the cache and the remembered devices follow (lock order _DEV_LOCK -> LOCK)
+            with _DEV_LOCK:
+                old = _device_stamp("owner")    # (the cache still holds the plain value)
+                with LOCK:
+                    self.secrets.cache["MODS_PASSWORD"] = h     # not Secrets.set: that would write the store again
+                try:
+                    new = _device_stamp("owner")
+                    if old and new:
+                        devs = load_devices()
+                        moved = 0
+                        for d in devs:
+                            if str(d.get("user", "owner")).lower() == "owner" and hmac.compare_digest(
+                                    str(d.get("stamp") or "").encode("utf-8", "replace"), old.encode("utf-8")):
+                                d["stamp"] = new
+                                moved += 1
+                        if moved:               # (save_devices could otherwise make an accounts key for nothing)
+                            save_devices(devs)
+                except Exception as e:      # noqa: BLE001  the owner's remembered devices just log in again
+                    sys.stderr.write(OWNER_PW_LOG_DEVICES % e.__class__.__name__)
+            with LOCK:
+                if len(plain) >= 12:
+                    self.state["owner_pw_long"] = owner_pw_fp(h)
+                else:
+                    self.state.pop("owner_pw_long", None)
+            self.save_state()
+            self.owner_pw_moved = True
+            sys.stderr.write(OWNER_PW_LOG_DONE)
+            return True
+    # ---------- end 1.24.0 owner password hashing
 
     def device_locked(self, ip):
         """The brake for a remembered-device login. Docker: only this address's own lock, not the global
@@ -23637,6 +23854,7 @@ class App:
                              ("weekly report", self.weekly_report_tick),      # 1.24 weekly report (only reads; sends in a thread)
                              ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
+                             ("owner password", self.owner_pw_tick),    # 1.24.0 owner password hashing
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
                 # mod update begun now would be cut off half-way. Both catch up afterwards.
@@ -26542,7 +26760,10 @@ class Handler(BaseHTTPRequestHandler):
         pw = str(b.get("password", ""))
         if len(pw) < 8:
             return self.fail(400, "Use at least 8 characters")
-        app.secrets.set("MODS_PASSWORD", pw)
+        if owner_pw_unusable(pw):           # 1.24.0 owner password hashing: stored as a hash from now on
+            return self.fail(400, owner_pw_unusable(pw))
+        if not owner_pw_store(pw, first=True):  # (another setup won meanwhile)
+            return self.fail(403, "Setup is only possible once, on the server computer itself")
         tok = app.new_session(self.ip)
         self.send(200, {"ok": True}, extra={"Set-Cookie": self.cookie_header(tok)})
 
@@ -26610,8 +26831,7 @@ class Handler(BaseHTTPRequestHandler):
         with _LOGIN_CHECK:
             if app.is_locked(self.ip):        # (again: see _LOGIN_CHECK)
                 return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
-            good = app.secrets.get("MODS_PASSWORD")
-            ok_pw = bool(good) and hmac.compare_digest(pw.encode(), good.encode())
+            ok_pw = owner_pw_ok(pw)         # 1.24.0: a hash or (not moved yet) a plain value; never raises
             has_totp = app.secrets.has("TOTP_SECRET")
             # the code is only checked (and used up) when the password is right, but
             # the answer is the same either way - so it never tells a guesser that
@@ -30863,10 +31083,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(400, "Windows keeps it locked to that PC's login, so it can't be shown from here. Forgot it? "
                                           "Run Reset-Dashboard-Login.bat in the BeamMP server folder on that PC.")
                 if not pi.get("sudo"):
-                    return self.fail(400, "Look it up on the Raspberry Pi with: beammp dashboard")
+                    return self.fail(400, "Look it up on that computer with: sudo beammp dashboard (EasyServer 1.23 or older). "
+                                          "Newer versions can't show it: run sudo beammp reset-login there.")
                 code, out = pi_ssh(pi, "%s/usr/local/lib/beammp-easyserver/secrets.sh get MODS_PASSWORD"
                                    % ("" if pi.get("root") else "sudo -n "), timeout=30)
                 pw = out.strip().splitlines()[-1] if code == 0 and out.strip() else ""
+                if pw.startswith("pbkdf2-sha256$"):     # 1.24.0 owner password hashing: that computer keeps a hash
+                    return self.fail(400, "That computer keeps only a scrambled copy of its dashboard password, so it "
+                                          "can't be shown. Forgot it? On that computer run: sudo beammp reset-login")
                 if not re.fullmatch(r"\S{4,64}", pw):
                     return self.fail(502, "Couldn't read it - is EasyServer installed on it?" if code != 255 else pi_ssh_error(out))
                 return self.send(200, {"ok": True, "password": pw})
@@ -32604,13 +32828,15 @@ class Handler(BaseHTTPRequestHandler):
     def post_password(self, q):
         app = APP
         b = self.body_json()
-        if not hmac.compare_digest(str(b.get("current", "")).encode(), app.secrets.get("MODS_PASSWORD").encode()):
+        if not owner_pw_ok(str(b.get("current", ""))):
             return self.fail(400, "Current password is wrong")
         new = str(b.get("new", ""))
         minlen = 12 if app.settings.get("remote_enabled") else 8
         if len(new) < minlen:
             return self.fail(400, "Use at least %d characters" % minlen)
-        app.secrets.set("MODS_PASSWORD", new)
+        if owner_pw_unusable(new):          # 1.24.0 owner password hashing: stored as a hash from now on
+            return self.fail(400, owner_pw_unusable(new))
+        owner_pw_store(new)
         with LOCK:
             mine = self.cookie("es_session")
             app.sessions = {k: v for k, v in app.sessions.items() if k == mine}
@@ -32665,7 +32891,7 @@ class Handler(BaseHTTPRequestHandler):
         # could be used to try passwords as fast as the computer answers
         if app.is_locked(self.ip):
             return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
-        if not hmac.compare_digest(str(self.body_json().get("password", "")).encode(), app.secrets.get("MODS_PASSWORD").encode()):
+        if not owner_pw_ok(str(self.body_json().get("password", ""))):
             time.sleep(0.7)
             app.login_failed(self.ip)
             return self.fail(400, "Wrong password")
@@ -32687,7 +32913,7 @@ class Handler(BaseHTTPRequestHandler):
             want_https = True
             if not app.secrets.has("TOTP_SECRET"):
                 return self.fail(400, "Set up two-step login first")
-            if len(app.secrets.get("MODS_PASSWORD")) < 12:
+            if not owner_pw_long():         # 1.24.0: a hash has no length; owner_pw_store keeps a flag for it
                 return self.fail(400, "Change your password to at least 12 characters first")
         if want_https and not os.path.exists(os.path.join(TLS_DIR, "cert.pem")):
             extra = [x for x in (public_ip(),) if x]

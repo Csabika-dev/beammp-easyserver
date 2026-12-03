@@ -1620,8 +1620,17 @@ def handle(st, req):
         if name == "BEAMMP_AUTH_KEY" and st.env_key():
             return {"ok": False, "msg": ANS_KEY_IN_PANEL}
         value = value.strip()
+        # 1.24.0 owner password hashing: the dashboard's one-time move of a plain owner password to a hash sends the
+        # sha256 of the value it read; the hash is written only while the store still holds that value. The owner
+        # password is read back from the file after every write.
+        expect = req.get("expect_sha256")
+        if expect is not None and (a != "set-secret" or name != "MODS_PASSWORD" or not value
+                                   or not isinstance(expect, str) or not re.fullmatch(r"[0-9a-f]{64}", expect)):
+            return {"ok": False, "msg": "invalid value"}
         with st.lock:                       # worker threads read st.secrets while they build environments
             old = dict(st.secrets)
+            if expect is not None and hashlib.sha256(old.get(name, "").encode("utf-8")).hexdigest() != expect:
+                return {"ok": False, "msg": "changed"}
             if value:
                 st.secrets[name] = value
             else:
@@ -1631,6 +1640,14 @@ def handle(st, req):
             except OSError as e:
                 st.secrets = old            # memory and file stay the same
                 return {"ok": False, "msg": "could not save (%s)" % e.__class__.__name__}
+            if name == "MODS_PASSWORD" and value and \
+                    parse_secrets(read_capped(st.secrets_file, MAX_SECRETS) or b"").get(name) != value:
+                st.secrets = old
+                try:
+                    save_secrets(st)
+                except OSError:
+                    pass
+                return {"ok": False, "msg": "saved, but reading it back gave something else"}
         if name == "BEAMMP_AUTH_KEY" and value:
             with st.lock:
                 waiting = st.server.state == "stopped" and st.server.why == "no_key"

@@ -586,5 +586,192 @@ class InstallerRun(unittest.TestCase):
                       body_of("install_es_files"))
 
 
+# ----------------------------------------------------------------------------- 1.24.0 owner password hashing
+class OwnerPasswordSwap(unittest.TestCase):
+    """set-secret with expect_sha256 (the dashboard's one-time move of a plain owner password to a hash): written only
+    while the store still holds the value the dashboard read, then read back. MODS_PASSWORD only."""
+    OLD = "made-up-plain-pw-1"
+    NEW = "pbkdf2-sha256$600000$" + "ab" * 16 + "$" + "cd" * 32      # a made-up hash
+
+    def setUp(self):
+        import hashlib
+        self.sha = lambda v: hashlib.sha256(v.encode("utf-8")).hexdigest()
+        self.store = {"MODS_PASSWORD": self.OLD}
+        self.ran = []
+        self.lie = None             # what "get" answers after a "set" (a store that doesn't keep what it was given)
+
+        def run(cmd, **kw):
+            self.assertEqual(cmd[0], C.LIB + "/secrets.sh")
+            op, name = cmd[1], cmd[2]
+            self.ran.append((op, name))
+            if op == "get":
+                v = self.lie if (self.lie is not None and ("set", name) in self.ran) else self.store.get(name, "")
+                return mock.Mock(returncode=0, stdout=v, stderr="")
+            if op == "set":
+                self.store[name] = kw["input"][:-1]
+            elif op == "unset":
+                self.store.pop(name, None)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        p = mock.patch.object(C, "run", side_effect=run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def req(self, **kw):
+        return C.handle(dict({"action": "set-secret", "name": "MODS_PASSWORD", "value": self.NEW}, **kw))
+
+    def test_bad_expect_is_refused_before_anything_runs(self):
+        good = self.sha(self.OLD)
+        for kw in ({"name": "NTFY_TOPIC"}, {"name": "BEAMMP_AUTH_KEY"}, {"value": ""}, {"expect_sha256": good.upper()},
+                   {"expect_sha256": good[:-1]}, {"expect_sha256": good + "0"}, {"expect_sha256": ""},
+                   {"expect_sha256": 5}, {"expect_sha256": [good]}, {"expect_sha256": " " + good[1:]}):
+            r = self.req(**dict({"expect_sha256": good}, **kw))
+            self.assertEqual(r, {"ok": False, "msg": "invalid value"}, kw)
+            self.assertEqual(self.ran, [], kw)
+        self.assertEqual(self.store, {"MODS_PASSWORD": self.OLD})
+
+    def test_changed_meanwhile_writes_nothing(self):
+        for stored in ("a-new-pw-from-reset", "", self.OLD + " "):
+            self.store["MODS_PASSWORD"] = stored
+            self.ran.clear()
+            self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+            self.assertEqual(self.ran, [("get", "MODS_PASSWORD")], "no set")
+            self.assertEqual(self.store["MODS_PASSWORD"], stored)
+
+    def test_a_get_that_fails_counts_as_changed(self):
+        with mock.patch.object(C, "run", side_effect=lambda cmd, **kw: self.ran.append(cmd[1]) or mock.Mock(returncode=1, stdout="", stderr="")):
+            self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+        self.assertEqual(self.ran, ["get"])
+        with mock.patch.object(C, "run", side_effect=lambda cmd, **kw: mock.Mock(returncode=0, stdout=None, stderr="")):
+            self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+
+    def test_match_writes_and_reads_back(self):
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("get", "MODS_PASSWORD"), ("set", "MODS_PASSWORD"), ("get", "MODS_PASSWORD")])
+        self.assertEqual(self.store["MODS_PASSWORD"], self.NEW)
+
+    def test_non_ascii_plain_value(self):
+        self.store["MODS_PASSWORD"] = old = "jelszó-ÁRVÍZTŰRŐ-🚗"
+        self.assertEqual(self.req(expect_sha256=self.sha(old)), {"ok": True, "msg": "saved"})
+
+    def test_read_back_differs(self):
+        for lie in ("", self.NEW[:-1], self.NEW + "\n", "something-else"):
+            self.store["MODS_PASSWORD"] = self.OLD
+            self.ran.clear()
+            self.lie = lie
+            r = self.req(expect_sha256=self.sha(self.OLD))
+            self.assertEqual(r, {"ok": False, "msg": "saved, but reading it back gave something else"}, repr(lie))
+            self.assertNotIn(self.NEW, str(r))
+
+    def test_owner_password_is_read_back_without_expect_too(self):
+        self.assertEqual(self.req(), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("set", "MODS_PASSWORD"), ("get", "MODS_PASSWORD")])
+        self.ran.clear()
+        self.lie = "x"
+        self.assertFalse(self.req()["ok"])
+
+    def test_other_names_as_before(self):
+        self.assertEqual(C.handle({"action": "set-secret", "name": "NTFY_TOPIC", "value": "made-up-topic"}),
+                         {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("set", "NTFY_TOPIC")], "no extra get")
+        self.ran.clear()
+        self.assertEqual(C.handle({"action": "unset-secret", "name": "MODS_PASSWORD"}), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("unset", "MODS_PASSWORD")])
+        self.ran.clear()
+        # an unset can't carry a compare-and-swap (the dispatcher never passes it)
+        self.assertEqual(C.handle({"action": "unset-secret", "name": "MODS_PASSWORD", "expect_sha256": self.sha("")}),
+                         {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("unset", "MODS_PASSWORD")])
+
+
+
+# ----------------------------------------------------------------------------- 1.24.0 owner password hashing: texts
+def _beammp_block(label):
+    """One branch of the "beammp" command's case (e.g. "dashboard" or "mods"): from its label to the next label."""
+    m = re.search(r"^  " + re.escape(label) + r"\)[^\n]*\n(?:(?!  [a-z][a-z|-]*\) )[^\n]*\n)*", SH, re.M)
+    assert m, label
+    return m.group(0)
+
+
+def _pi_password_regex():
+    """The pattern the dashboard's Machines card reads an installer's new password with (pi_job's add)."""
+    with open(os.path.join(HERE, "..", "dashboard", "dashboard.py"), encoding="utf-8") as f:
+        src = f.read()
+    m = re.search(r'def add\(line\):\s*m = re\.match\(r"([^"]+)", line\)', src)
+    assert m, "pi_job's Password: pattern moved"
+    return re.compile(m.group(1))
+
+
+class OwnerPasswordTexts(unittest.TestCase):
+    """The password is stored as a salted hash from 1.24 on: the command line can't print it any more, and the
+    installer shows it only when it made it in this very run."""
+
+    def test_dashboard_and_mods_commands_never_read_the_password(self):
+        for label in ("dashboard", "mods"):
+            block = _beammp_block(label)
+            self.assertLess(len(block.splitlines()), 30, label)
+            self.assertNotIn("get MODS_PASSWORD", block, label)
+            self.assertNotIn("Password:  $(", block, label)
+        self.assertIn('echo "Forgot the password? Run: sudo beammp reset-login"', _beammp_block("dashboard"))
+        self.assertIn('echo "Installed mods:"', _beammp_block("mods"))
+        self.assertIn("(log in with your dashboard password)", _beammp_block("mods"))
+        self.assertIn("  beammp mods       list mods + how to add them\n", SH)
+        self.assertIn("  beammp dashboard  dashboard address\n", SH)
+        self.assertNotIn("dashboard address and password", SH)
+        self.assertNotIn("(see it again: beammp dashboard)", SH)
+
+    def test_password_is_read_and_printed_only_when_made_in_this_run(self):
+        lines = SH.split("\n")
+        # every use of the password variable sits inside a NEW_PW condition
+        uses = [i for i, l in enumerate(lines) if re.search(r"\$\{?MODS_PASS\b", l)]
+        self.assertEqual(len(uses), 1, [lines[i] for i in uses])
+        i = uses[0]
+        self.assertTrue(lines[i].lstrip().startswith("Password:  ${C_BOLD}${MODS_PASS}"), lines[i])
+        self.assertIn("(write it down - it can't be shown again)", lines[i])
+        self.assertEqual(lines[i - 2], 'if [[ "${NEW_PW:-0}" == 1 ]]; then')
+        got = [l for l in lines if re.search(r'MODS_PASS=\$\(.*get MODS_PASSWORD', l)]
+        self.assertEqual(len(got), 1, got)
+        self.assertTrue(got[0].strip().startswith("if [[ $NEW_PW == 1 ]]; then MODS_PASS=$("), got[0])
+        self.assertIn('  NEW_PW=0; MODS_PASS=""\n', SH)
+        # NEW_PW=1 only right after the installer made the password
+        sets = [i for i, l in enumerate(lines) if l.strip() == "NEW_PW=1"]
+        self.assertEqual(len(sets), 1)
+        self.assertIn("secret_set MODS_PASSWORD \"$(cd / && python3 -I -c 'import secrets,string", lines[sets[0] - 1])
+        # no other output line starts with "Password:" (the Machines card would take its next word as the password)
+        out = [l for l in lines if re.match(r'\s*(echo\s+"?)?Password:', l)]
+        self.assertEqual(out, [lines[i]])
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_summary_as_printed_and_what_the_machines_card_reads(self):
+        m = re.search(r'^if \[\[ "\$MODPAGE_ON" == 1 \]\]; then\n.*?^fi\n(?=cat <<EOF\n\n\$\{C_BOLD\}  Adding mods)', SH, re.S | re.M)
+        self.assertTrue(m, "summary block moved")
+        rx = _pi_password_regex()
+        for new_pw, pw in (("1", "made-up-pw9"), ("0", ""), ("", "")):
+            script = ('set -euo pipefail\nC_BOLD=""; C_RESET=""; MODPAGE_ON=1; LAN_IP=192.0.2.7; MODS_PORT=30815\n'
+                      + ('NEW_PW=%s\n' % new_pw if new_pw else "") + 'MODS_PASS="%s"\n' % pw + m.group(0))
+            r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            found = [rx.match(l).group(1) for l in r.stdout.splitlines() if rx.match(l)]
+            self.assertIn("http://192.0.2.7:30815", r.stdout)
+            if new_pw == "1":
+                self.assertEqual(found, ["made-up-pw9"])
+                self.assertIn("(write it down - it can't be shown again)", r.stdout)
+                self.assertNotIn("you already have", r.stdout)
+            else:
+                self.assertEqual(found, [], r.stdout)
+                self.assertIn("    Log in with the dashboard password you already have. Forgot it? Run: sudo beammp reset-login\n",
+                              r.stdout)
+        # the new command-line sentences never look like a password line to the Machines card
+        for line in ("Forgot the password? Run: sudo beammp reset-login",
+                     "  Dashboard: http://192.0.2.7:30815   (log in with your dashboard password)",
+                     "    Log in with the dashboard password you already have. Forgot it? Run: sudo beammp reset-login"):
+            self.assertIsNone(rx.match(line), line)
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_installer_parses(self):
+        r = subprocess.run([BASH, "-n", os.path.join(HERE, "..", "linux", "install.sh").replace("\\", "/")],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
