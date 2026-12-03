@@ -72,6 +72,10 @@ IS_WIN = os.name == "nt"
 # Docker / Pterodactyl image (docker/supervisor.py sets it): "docker" or "pterodactyl", anything else = off.
 CONTAINER = os.environ.get("EASY_CONTAINER", "") if not IS_WIN else ""
 CONTAINER = CONTAINER if CONTAINER in ("docker", "pterodactyl") else ""
+# Docker user split (1.24): "split" = server plugins run as their own user; "panel" = a hosting panel runs everything
+# as one user; "user" = plain Docker started with --user (one user). Set by docker/supervisor.py.
+CONTAINER_USERS = os.environ.get("EASY_USER_SPLIT", "") if CONTAINER else ""
+CONTAINER_USERS = CONTAINER_USERS if CONTAINER_USERS in ("split", "panel", "user") else ""
 AUTHKEY_FROM_PANEL = bool(CONTAINER) and os.environ.get("EASY_AUTHKEY_FROM_PANEL") == "1"   # BEAMMP_AUTH_KEY panel variable
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -451,18 +455,27 @@ def ensure_dirs():
         pass
 
 
-def open_shared(path, mode="r"):
+def open_shared(path, mode="r", create=True):
     """Open a file in a folder the game server can also write to.
 
     Never follows links (a hacked game server could point them at the
-    dashboard's own files) and never blocks on FIFOs. Text mode is UTF-8."""
+    dashboard's own files) and never blocks on FIFOs. Text mode is UTF-8.
+    create=False (Docker user split, 1.24): for "w"/"wb" an existing file is opened without O_CREAT, because on a
+    host with fs.protected_regular=2 an O_CREAT open of another user's file in a group-writable sticky folder (the
+    Docker volume's top folder) fails; only a missing file is then made new with O_CREAT | O_EXCL."""
     flags = {"r": os.O_RDONLY, "rb": os.O_RDONLY, "w": os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
              "wb": os.O_WRONLY | os.O_CREAT | os.O_TRUNC, "a": os.O_WRONLY | os.O_CREAT | os.O_APPEND}[mode]
     flags |= (getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) |
               getattr(os, "O_BINARY", 0))
     if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
         raise OSError("not a regular file: %s" % path)      # Windows has no O_NOFOLLOW: refuse links by hand
-    fd = os.open(path, flags, 0o664)
+    if not create and mode in ("w", "wb"):
+        try:
+            fd = os.open(path, flags & ~os.O_CREAT, 0o664)
+        except FileNotFoundError:
+            fd = os.open(path, flags | os.O_EXCL, 0o664)
+    else:
+        fd = os.open(path, flags, 0o664)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file: %s" % path)
@@ -8568,6 +8581,23 @@ def beammp_backend_ok():
 HEALTH_GO = {"process": "overview", "port": "logs", "config": "config", "authkey": "config", "plugin": "logs", "mods": "mods",
              "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods",
              "reserved": "config", "tunnel": "network"}
+HEALTH_GO["plugins_user"] = ""          # Docker user split (1.24): nothing to open, the fix is how the container starts
+
+
+def container_users_check():
+    """Docker user split (1.24): Health check "Server plugins" -> None (not a container, or the supervisor did not say)
+    or (state, detail, fix). Split = pass; a hosting panel = info (nothing the owner can change); --user = warn."""
+    if not CONTAINER or not CONTAINER_USERS:
+        return None
+    if CONTAINER_USERS == "split":
+        return ("pass", "Server plugins run as their own user. They can't read the dashboard's files or your login.", "")
+    if CONTAINER_USERS == "panel":
+        return ("info", "Your hosting panel runs everything as one user, so server plugins can read the dashboard's "
+                        "saved keys and your login.",
+                "Only install server plugins you trust, and only give file access in the panel to people you trust.")
+    return ("warn", "The container was started as one fixed user (for example with --user), so server plugins can read "
+                    "the dashboard's saved keys and your login.",
+            "Start the container without --user (as in docker-compose.yml) so server plugins get their own user.")
 
 
 def tunnel_check(c):
@@ -8670,6 +8700,9 @@ def health_report(deep=False):
           "A server plugin in Resources/Server has an error. Fix or remove that plugin, then restart.")
     else:
         c("plugin", "Plugin loading", "pass", "The EasyServer plugin is loaded%s." % (" and reporting" if running else ""))
+    cu = container_users_check()            # Docker user split (1.24): do server plugins run as their own user?
+    if cu:
+        c("plugins_user", "Server plugins", *cu)
     # 5. mods
     mods = list_mods()
     on = [m for m in mods if m["enabled"]]
@@ -23259,8 +23292,9 @@ class App:
                 f.write(text)
             os.replace(tmp, I().CONFIG)
         else:
-            # in place: the dashboard user may write the file but not the server folder
-            with open_shared(I().CONFIG, "w") as f:
+            # in place: the dashboard user may write the file but not the server folder; no O_CREAT on an existing
+            # file (Docker user split: sticky top folder + fs.protected_regular=2)
+            with open_shared(I().CONFIG, "w", create=False) as f:
                 f.write(text)
         try:
             m = map_name(toml_parse(text)[0].get("General", {}).get("Map"))
@@ -31593,6 +31627,11 @@ class Handler(BaseHTTPRequestHandler):
         h = health_report(deep=q.get("deep") == "1")
         if not self._may_get("/api/tunnel"):    # the tunnel's state is for admins and the owner (spec 0)
             h["checks"] = [x for x in h["checks"] if x["id"] != "tunnel"]
+        if not self._may_do("POST", "/api/plugins/install"):    # Docker user split (1.24): advice for the owner only
+            h["checks"] = [x for x in h["checks"] if x["id"] != "plugins_user"]
+            if h["checks"] and not any(x["state"] in ("fail", "warn") for x in h["checks"]):
+                h["overall"] = h["checks"][0]["state"]          # a hidden warning must not colour the page
+                h["warned"] = 0
         self.send(200, h)
 
     def _may_get(self, path):

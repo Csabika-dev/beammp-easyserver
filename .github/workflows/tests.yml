@@ -54,7 +54,7 @@ jobs:
           v=$(sed -n 's/^EASY_VERSION = "\(.*\)"/\1/p' dashboard/dashboard.py)
           test -n "$v"
           docker build -f docker/Dockerfile --build-arg EASY_VERSION="$v" -t easy:test .
-      - name: Smoke test (fake BeamMP server, read-only root, uid 988, no capabilities)
+      - name: Smoke test (fake BeamMP server: panel uid 988, and plain Docker with separate users)
         run: bash tests/docker_smoke.sh easy:test
 
   windows:

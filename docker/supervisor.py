@@ -13,10 +13,12 @@ Nothing runs at import time (the tests import this file on Windows too): all wor
 It never prints a key or a password.
 """
 import base64
+import errno
 import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -61,6 +63,17 @@ IMPORT_DIR = "migrate"                       # in DATA_DIR: a server zip that wa
 RESET_MARKER = "login-reset.done"            # in DATA_DIR
 DEVICES_FILE = "devices.json"                # in DATA_DIR: the dashboard's remembered devices (a login reset removes it)
 VERSION_STAMP = "beammp-version"             # in DATA_DIR: which BeamMP version the last download asked for
+# Docker user split (1.24.0): in plain Docker the container starts as root, runs the game server (and every Lua
+# plugin) as SERVER_UID and the dashboard and the mod check as DASH_UID. Panels and --user keep one user.
+SERVER_UID = 1000
+SERVER_GID = 1000
+DASH_UID = 1001
+DASH_GID = 1001
+NEED_CAPS = 0xEB                             # CHOWN 0, DAC_OVERRIDE 1, FOWNER 3, KILL 5, SETGID 6, SETUID 7
+SUP_FILES = ("secrets.container", "beammp-version", "login-reset.done")   # = SECRETS_FILE, VERSION_STAMP, RESET_MARKER
+MAX_FIX = 200000                             # entries below Resources whose owner the start fixes (volume owners)
+USER_MODES = ("split", "panel", "user")      # what the dashboard is told in EASY_USER_SPLIT
+HUNT_PASSES = 5                              # leftover hunt: passes over /proc until one finds nothing
 DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 # Every environment variable this program reads (the egg's variables must be in this list).
 KNOWN_ENV = ("EASY_CONTAINER", "P_SERVER_UUID", "EASY_BEAMMP_ASSET", "SERVER_PORT", "DASHBOARD_PORT",
@@ -98,6 +111,28 @@ MSG_BAD_PORT = "%s must be a number from 1024 to 65535."
 MSG_BAD_VERSION = "BEAMMP_SERVER_VERSION must be latest or a version like 3.9.3."
 MSG_STOPPING = "Stopping..."
 MSG_STOPPED = "Stopped."
+# Docker user split (1.24.0)
+MSG_USERS_SPLIT = "Server plugins run as their own user (uid 1000); the dashboard runs as uid 1001."
+MSG_USERS_PANEL = ("Everything runs as one user (uid %d), as your hosting panel asks. Server plugins can read the "
+                   "dashboard's keys: only install plugins you trust.")
+MSG_USERS_ONE = ("Started as one fixed user (uid %d, for example with --user): server plugins can read the "
+                 "dashboard's keys. Start without --user to keep them apart.")
+MSG_NO_HUNT = ("This container shares its process list with others (--pid or --init), so programs a server "
+               "plugin leaves running are not stopped.")
+MSG_NO_RIGHTS = ("Started as root, but without the rights to give the server and the dashboard their own users. "
+                 "Add cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID] (see docker-compose.yml), "
+                 "or start with --user 1000:1000.")
+MSG_SPLIT_VOLUME = ("The dashboard's files in %s belong to uid %d, not to this user (uid %d). Start the container "
+                    "without --user, or give the folder back to one user (README: Updating).")
+MSG_DATA_BAD = ("The dashboard's data folder %s was replaced or has the wrong owner - the dashboard stays off. "
+                "Check it, then restart the container.")
+# Docker user split (1.24.0): volume owners
+MSG_LINKS_REMOVED = "Removed %d links from the dashboard's folder. They could send its files to the game server."
+MSG_FOREIGN = ("The data folder %s belongs to uid %d. Give it to uid 1000 (sudo chown -R 1000:1000 <folder>), "
+               "or start with --user %d:%d.")
+MSG_MIGRATED = "Gave the dashboard's files to its own user (uid 1001)."
+MSG_FIX_FAILED = "Could not change the owner of %s (%s). Nothing was started. See the README (Docker Compose)."
+MSG_FIX_LIMIT = "More than 200000 files in Resources: only the first 200000 got the right owner."
 
 # ---------------------------------------------------------------- answers to the dashboard (server notes/errors)
 ANS_NOT_AVAILABLE = "Not available in the Docker version."
@@ -105,6 +140,7 @@ ANS_ONE_SERVER = "Only one server runs in the Docker version."
 ANS_KEY_IN_PANEL = "Your AuthKey is set in the hosting panel. Change it there."
 ANS_NO_KEY = "Add your AuthKey first."
 ANS_PINNED = "The BeamMP version is fixed in your hosting panel (BEAMMP_SERVER_VERSION). Change it there."
+ANS_DATA_BAD = "The dashboard's data folder was replaced. Restart the container."     # Docker user split (1.24.0)
 
 STATES = ("running", "stopped", "starting", "stopping", "restarting", "failed")
 
@@ -150,8 +186,9 @@ def read_text(path, cap=MAX_CFG):
     return None if b is None else b.decode("utf-8", "replace")
 
 
-def write_atomic(path, data, mode=0o600):
-    """tmp + rename in the same folder. The rename replaces a link, it never writes through one."""
+def write_atomic(path, data, mode=0o600, owner=None):
+    """tmp + rename in the same folder. The rename replaces a link, it never writes through one.
+    owner=(uid, gid): the new file gets that owner before it takes the real name (Docker user split)."""
     if isinstance(data, str):
         data = data.encode("utf-8")
     d = os.path.dirname(path)
@@ -160,6 +197,8 @@ def write_atomic(path, data, mode=0o600):
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
+            if owner is not None:
+                os.fchown(f.fileno(), owner[0], owner[1])    # before the mode: chown may clear set-id bits
             if hasattr(os, "fchmod"):
                 os.fchmod(f.fileno(), mode)
         os.replace(tmp, path)
@@ -262,6 +301,15 @@ class State:
         self.clock = time.time         # wall clock (status file)
         self.mono = time.monotonic     # timers
         self.sleep = time.sleep
+        # Docker user split (1.24.0): main() sets users to "split", "panel" or "user"; "one" = tests, today's code
+        self.users = "one"
+        self.kill_ok = False           # leftover server processes may be hunted (own PID namespace only)
+        self.booted = False            # True once boot() is done: root's later writes into .easyserver are checked
+        self.data_bad_said = False
+
+    @property
+    def split(self):
+        return self.users == "split"
 
     # paths
     def p(self, *parts):
@@ -334,6 +382,8 @@ def prepare_volume(st):
         return False
     try:
         os.makedirs(os.path.dirname(st.run) or "/", exist_ok=True)
+        if st.split:                                    # Docker user split (1.24.0)
+            return prepare_run(st)
         for d in (st.run, st.ctl_in, st.ctl_out, os.path.dirname(st.runtime_cfg)):
             if not _safe_dir(d, 0o700):
                 say("The folder %s is not safe to use. Restart the container." % d)
@@ -341,6 +391,471 @@ def prepare_volume(st):
     except OSError as e:
         say("Could not prepare %s (%s)." % (st.run, e.__class__.__name__))
         return False
+    return True
+
+
+# ---------------------------------------------------------------- Docker user split (1.24.0)
+def parse_capeff(text):
+    """The CapEff: line of /proc/self/status as an int. None when the line is missing or not hex."""
+    for line in (text or "").splitlines():
+        if line.startswith("CapEff:"):
+            v = line[7:].strip()
+            if re.fullmatch(r"[0-9a-fA-F]{1,16}", v):
+                return int(v, 16)
+            return None
+    return None
+
+
+def decide_users(cfg, euid, cap_eff):
+    """Which users the container runs: ("split" | "no-rights" | "panel" | "user", euid).
+    Root with the six rights splits (also on a panel: BeamMP never runs as root); root without them stops;
+    a non-root start keeps one user, as today."""
+    if euid == 0:
+        if cap_eff is not None and cap_eff & NEED_CAPS == NEED_CAPS:
+            return "split", euid
+        return "no-rights", euid
+    if (cfg or {}).get("container") == "pterodactyl":
+        return "panel", euid
+    return "user", euid
+
+
+def own_pid_ns(ppid):
+    """Under the image's tini (PID 1 of the container's own PID namespace) the supervisor's parent is 1. With
+    --pid=host, a shared namespace or another init in front of tini it is not: then no process is hunted."""
+    return ppid == 1
+
+
+def child_ids(st, who):
+    """Extra Popen arguments that start a child as its own user. {} unless the container splits users."""
+    if not st.split:
+        return {}
+    if who == "server":
+        return {"user": SERVER_UID, "group": SERVER_GID, "extra_groups": []}
+    if who in ("dashboard", "sweep"):
+        return {"user": DASH_UID, "group": DASH_GID, "extra_groups": [SERVER_GID]}
+    raise ValueError(who)
+
+
+def kill_uid(uid, proc_dir="/proc", kill=None, own_ns=False):
+    """SIGKILLs every process whose real or effective uid is `uid` (leftovers of the game server's plugins).
+    Never this process, never PID 1, and nothing at all unless the container has its own PID namespace.
+    Returns how many were killed."""
+    if not own_ns:
+        return 0
+    kill = kill or os.kill
+    me = os.getpid()
+    try:
+        names = os.listdir(proc_dir)
+    except OSError:
+        return 0
+    n = 0
+    for name in names:
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid in (me, 1):
+            continue
+        raw = read_capped(os.path.join(proc_dir, name, "status"), 4096)
+        if not raw:
+            continue
+        ids, gone = None, False
+        for line in raw.decode("ascii", "replace").splitlines():
+            if line.startswith("State:"):
+                gone = line[6:].strip()[:1] in ("Z", "X")     # already dead, waiting for tini to collect it
+            elif line.startswith("Uid:"):
+                ids = line[4:].split()
+                break
+        if gone or not ids or len(ids) < 2 or not all(x.isdigit() for x in ids[:2]):
+            continue
+        if int(ids[0]) != uid and int(ids[1]) != uid:
+            continue
+        try:
+            kill(pid, SIGKILL)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+def hunt_leftovers(st):
+    """After every stop and before every start of the game server (split mode, own PID namespace only)."""
+    if not (st.split and st.kill_ok):
+        return 0
+    total = 0
+    for _ in range(HUNT_PASSES):        # again until nothing is left: a process that forks in a loop has a
+        n = kill_uid(SERVER_UID, own_ns=True)   # child the last pass's listing did not see
+        total += n
+        if not n:
+            break
+    return total
+
+
+def prepare_run(st):
+    """The run folder in split mode, made again at every start (a server process may have left its own
+    /tmp/easyserver when /tmp is not a tmpfs): root's 0755 top, ctl-in for the dashboard only, ctl-out root's,
+    main for the game server only (its runtime config holds the AuthKey)."""
+    try:
+        s = os.lstat(st.run)
+    except FileNotFoundError:
+        s = None
+    if s is not None:
+        if stat.S_ISLNK(s.st_mode) or not stat.S_ISDIR(s.st_mode):
+            os.unlink(st.run)
+        elif getattr(shutil.rmtree, "avoids_symlink_attacks", False):
+            shutil.rmtree(st.run)
+        else:
+            say("The folder %s is not safe to use. Restart the container." % st.run)
+            return False
+    os.mkdir(st.run, 0o755)
+    os.chmod(st.run, 0o755)                     # the umask (077) cut the mode; nobody else runs yet
+    for d, mode, owner in ((st.ctl_in, 0o700, (DASH_UID, DASH_GID)), (st.ctl_out, 0o755, None),
+                           (os.path.dirname(st.runtime_cfg), 0o700, (SERVER_UID, SERVER_GID))):
+        os.mkdir(d, mode)
+        os.chmod(d, mode)
+        if owner is not None:
+            os.chown(d, owner[0], owner[1])     # new folder in root's folder: nobody can swap it
+    return True
+
+
+def data_dir_ok(st):
+    """The dashboard's data folder is a real folder of the dashboard user that nobody else can write
+    (launch.sh / control.py rule). Only meaningful in split mode."""
+    try:
+        s = os.lstat(st.data)
+    except OSError:
+        return False
+    return stat.S_ISDIR(s.st_mode) and s.st_uid == DASH_UID and not s.st_mode & 0o022
+
+
+def late_data_write_ok(st):
+    """Root's writes into .easyserver after boot (a set-secret or update-server request) need a safe folder."""
+    return not (st.split and st.booted) or data_dir_ok(st)
+
+
+def one_user_volume_ok(st):
+    """One-user modes: a .easyserver that a split container already gave to another user can't be used."""
+    if st.split or not hasattr(os, "getuid"):
+        return True
+    try:
+        s = os.lstat(st.data)
+    except OSError:
+        return True
+    if stat.S_ISDIR(s.st_mode) and s.st_uid != os.getuid():
+        say(MSG_SPLIT_VOLUME % (st.data, s.st_uid, os.getuid()))
+        return False
+    return True
+
+
+# ---------------------------------------------------------------- Docker user split (1.24.0): volume owners
+# Split mode only, once per start, as the last boot step: nothing else runs yet, so nobody can race the walk.
+# Root never follows a link here, never chowns or chmods by path and never opens what stat did not call a regular
+# file (a FIFO or a device node is never opened). Every change is made on an open fd.
+TOP_FILES = ("BeamMP-Server", "ServerConfig.toml", "Server.log")       # top-level files the start fixes
+TEMP_PREFIXES = (".secrets.container.", ".beammp-version.")   # write_atomic leftovers of SUP_FILES (may hold keys)
+FIX_DEPTH = 64          # folders deeper than this are left alone: Python 3.11's fwalk recurses, and a plugin could
+                        # nest folders until the walk (and so every start) failed with RecursionError
+
+
+def top_owner_ok(uid):
+    """Root only takes over a data folder that is root's (made by Docker) or the game server user's."""
+    return uid in (0, SERVER_UID)
+
+
+def plan_fix(kind, rel, st_mode, uid, gid, nlink):
+    """What one entry of the volume needs: None (leave it), ("fix", uid, gid, mode) or ("delete",).
+    kind: "top" (the volume's top folder), "topfile" (BeamMP-Server, ServerConfig.toml, Server.log),
+    "res" (Resources and everything below it), "datatop" (.easyserver itself), "data" (below .easyserver;
+    rel is the path inside .easyserver). Pure: the table of the spec's section 3.1."""
+    is_dir, is_reg, is_lnk = stat.S_ISDIR(st_mode), stat.S_ISREG(st_mode), stat.S_ISLNK(st_mode)
+    data = kind in ("data", "datatop")
+    if is_lnk:
+        return ("delete",) if data else None        # a link below .easyserver could send its files elsewhere
+    if not (is_dir or is_reg):
+        return None                                 # FIFOs, sockets, devices: never touched
+    if is_reg and nlink > 1 and not data:
+        return None                                 # a hard link: outside .easyserver never made shared
+    mode = stat.S_IMODE(st_mode)
+    want = None
+    if kind == "top":
+        if is_dir:
+            want = (0, SERVER_GID, 0o1770)          # sticky: nobody renames what is not theirs
+    elif kind == "topfile":
+        if is_reg and rel == "BeamMP-Server":
+            want = (0, 0, 0o755)                    # the server can't change the program it runs
+        elif is_reg and rel == "ServerConfig.toml":
+            want = (SERVER_UID, SERVER_GID, 0o660)  # the dashboard writes it in place through the group
+        elif is_reg and rel == "Server.log":
+            want = (uid, SERVER_GID, (mode & 0o777) | 0o040)
+    elif kind == "res":
+        owner = SERVER_UID if uid == 0 else uid
+        if is_dir:
+            want = (owner, SERVER_GID, (mode & 0o777) | 0o2770)
+        else:
+            want = (owner, SERVER_GID, (mode & 0o777) | 0o660)
+    elif kind == "datatop":
+        if is_dir:
+            want = (DASH_UID, DASH_GID, 0o750)
+    elif kind == "data":
+        top_level = "/" not in rel.replace(os.sep, "/")
+        name = os.path.basename(rel)
+        if is_reg and top_level and name.startswith(TEMP_PREFIXES):
+            return ("delete",)
+        if is_dir:
+            want = (DASH_UID, DASH_GID, mode)
+        elif top_level and name in SUP_FILES:
+            want = (0, 0, 0o600)                    # only the supervisor reads its key store
+        elif nlink > 1 and uid == 0:
+            want = (0, 0, mode & 0o700)             # root's stays root's: it may be a second name of the key store
+        elif nlink > 1:
+            want = (DASH_UID, DASH_GID, mode & 0o700)   # a second name may sit where the server reads
+        else:
+            want = (DASH_UID, DASH_GID, mode & 0o777)
+    if want is None or (uid, gid, mode) == want:
+        return None
+    return ("fix",) + want
+
+
+class FixOps:
+    """What apply_fix does to the volume. Tests pass a recorder instead."""
+
+    def fchown(self, fd, uid, gid):
+        os.fchown(fd, uid, gid)
+
+    def fchmod(self, fd, mode):
+        os.fchmod(fd, mode)
+
+    def unlink(self, name, dir_fd=None):
+        os.unlink(name, dir_fd=dir_fd)
+
+    def fstat(self, fd):
+        return os.fstat(fd)
+
+
+class FixError(Exception):
+    """A change the volume refused: apply_fix says MSG_FIX_FAILED and the start stops."""
+
+    def __init__(self, path, why):
+        Exception.__init__(self, path, why)
+        self.path, self.why = path, why
+
+
+def _err_name(e):
+    return errno.errorcode.get(getattr(e, "errno", None) or 0) or e.__class__.__name__
+
+
+def _fix_fd(ops, fd, kind, rel, path):
+    """Plans and applies one entry on its open fd. Returns (owner changed, old uid)."""
+    s = ops.fstat(fd)
+    plan = plan_fix(kind, rel, s.st_mode, s.st_uid, s.st_gid, s.st_nlink)
+    if plan is None or plan[0] != "fix":
+        return False, s.st_uid
+    _, uid, gid, mode = plan
+    try:
+        if (s.st_uid, s.st_gid) != (uid, gid):
+            ops.fchown(fd, uid, gid)
+            ops.fchmod(fd, mode)                    # last: chown can clear set-id bits
+            return s.st_uid != uid, s.st_uid
+        ops.fchmod(fd, mode)
+    except OSError as e:
+        raise FixError(path, _err_name(e))
+    return False, s.st_uid
+
+
+def _open_regular(name, dir_fd):
+    """fd of a regular file, or None. stat first (never open a FIFO, socket or device), open without following a
+    link, and the opened file must be the one stat saw."""
+    try:
+        s = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        if not stat.S_ISREG(s.st_mode):
+            return None
+        fd = os.open(name, os.O_RDONLY | _nofollow() | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0),
+                     dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        f = os.fstat(fd)
+    except OSError:
+        os.close(fd)
+        return None
+    if (f.st_ino, f.st_dev) != (s.st_ino, s.st_dev) or not stat.S_ISREG(f.st_mode):
+        os.close(fd)
+        return None
+    return fd
+
+
+def _walk_fix(st, ops, top_fd, folder, data, res, limit=None):
+    """Walks .easyserver (data=True) or Resources (data=False) below the top folder's fd. fd-based: never enters a
+    link. Returns False when `limit` entries were done before the end (Resources only)."""
+    try:
+        s = os.stat(folder, dir_fd=top_fd, follow_symlinks=False)
+    except OSError:
+        return True
+    if not stat.S_ISDIR(s.st_mode):                 # prepare_volume made it a real folder; never walk a link
+        return True
+    count = 0
+    for dirpath, dirnames, filenames, dirfd in os.fwalk(folder, dir_fd=top_fd, follow_symlinks=False):
+        rel_dir = os.path.relpath(dirpath, folder)
+        rel_dir = "" if rel_dir == "." else rel_dir
+        if limit is not None:
+            count += 1
+            if count > limit:
+                return False
+        if data:
+            kind = "datatop" if not rel_dir else "data"
+        else:
+            kind = "res"
+        moved, old = _fix_fd(ops, dirfd, kind, rel_dir, os.path.join(st.home, dirpath))
+        if data and moved and old != 0:
+            res["data_moved"] = True
+        depth = len(rel_dir.split(os.sep)) if rel_dir else 0
+        # fwalk lists a link to a folder with the folders (and would open it): take links out here
+        names = []
+        for name in list(dirnames):
+            try:
+                ls = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+            except OSError:
+                dirnames.remove(name)
+                continue
+            if not stat.S_ISDIR(ls.st_mode):
+                dirnames.remove(name)
+                names.append(name)
+        if depth >= FIX_DEPTH:
+            del dirnames[:]                         # never deeper (see FIX_DEPTH); links found here still count
+        for name in names + list(filenames):
+            rel = os.path.join(rel_dir, name) if rel_dir else name
+            path = os.path.join(st.home, dirpath, name)
+            if limit is not None:
+                count += 1
+                if count > limit:
+                    return False
+            try:
+                ls = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISLNK(ls.st_mode) or (data and stat.S_ISREG(ls.st_mode)):
+                plan = plan_fix("data" if data else "res", rel, ls.st_mode, ls.st_uid, ls.st_gid, ls.st_nlink)
+                if plan is not None and plan[0] == "delete":
+                    try:
+                        ops.unlink(name, dir_fd=dirfd)          # the link itself, never its target
+                    except OSError as e:
+                        raise FixError(path, _err_name(e))
+                    if stat.S_ISLNK(ls.st_mode):
+                        res["links"] += 1
+                    continue
+            if not stat.S_ISREG(ls.st_mode):
+                continue                            # links outside .easyserver, FIFOs, sockets, devices
+            fd = _open_regular(name, dirfd)
+            if fd is None:
+                continue
+            try:
+                moved, old = _fix_fd(ops, fd, "data" if data else "res", rel, path)
+            finally:
+                os.close(fd)
+            if data and moved and old != 0:
+                res["data_moved"] = True
+    return True
+
+
+def _fixed_ok(st, ops, top_fd):
+    """Check after the fix (a bind mount may accept chown and change nothing): the top folder, .easyserver and
+    the key store must have the owners and modes of section 3.1. Returns the path that is wrong, or None."""
+    checks = [(top_fd, st.home, (0, SERVER_GID, 0o1770))]
+    fds = []
+    try:
+        try:
+            dfd = os.open(".easyserver", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | _nofollow(), dir_fd=top_fd)
+        except OSError:
+            return st.data
+        fds.append(dfd)
+        checks.append((dfd, st.data, (DASH_UID, DASH_GID, 0o750)))
+        sfd = _open_regular(SECRETS_FILE, dfd)
+        if sfd is None and os.path.lexists(st.secrets_file):
+            return st.secrets_file                  # there, but not a regular file
+        if sfd is not None:
+            fds.append(sfd)
+            checks.append((sfd, st.secrets_file, (0, 0, 0o600)))
+        for fd, path, want in checks:
+            s = ops.fstat(fd)
+            if (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != want:
+                return path
+        return None
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def apply_fix(st, ops=None):
+    """Gives the volume the owners of the split (spec 3.1). .easyserver first and always whole, then Resources
+    (at most MAX_FIX entries). Returns {"data_moved": bool, "links": int}, or None after a console line (stop)."""
+    ops = ops or FixOps()
+    res = {"data_moved": False, "links": 0}
+    if not hasattr(os, "fwalk") or not hasattr(os, "fchown"):
+        say(MSG_FIX_FAILED % (st.home, "not supported"))
+        return None
+    try:
+        top_fd = os.open(st.home, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError as e:
+        say(MSG_FIX_FAILED % (st.home, _err_name(e)))
+        return None
+    try:
+        s = ops.fstat(top_fd)
+        if not top_owner_ok(s.st_uid):
+            say(MSG_FOREIGN % (st.home, s.st_uid, s.st_uid, s.st_uid))
+            return None
+        _fix_fd(ops, top_fd, "top", "", st.home)
+        for name in TOP_FILES:
+            fd = _open_regular(name, top_fd)
+            if fd is None:
+                continue
+            try:
+                _fix_fd(ops, fd, "topfile", name, os.path.join(st.home, name))
+            finally:
+                os.close(fd)
+        _walk_fix(st, ops, top_fd, ".easyserver", True, res)            # first and whole: the security part
+        if not _walk_fix(st, ops, top_fd, "Resources", False, res, MAX_FIX):
+            say(MSG_FIX_LIMIT)
+        bad = _fixed_ok(st, ops, top_fd)
+        if bad is not None:
+            say(MSG_FIX_FAILED % (bad, "not applied"))
+            return None
+    except FixError as e:
+        say(MSG_FIX_FAILED % (e.path, e.why))
+        return None
+    except OSError as e:
+        say(MSG_FIX_FAILED % (st.home, _err_name(e)))
+        return None
+    finally:
+        os.close(top_fd)
+    return res
+
+
+def volume_owner_ok(st):
+    """Split mode, before root writes anything into the volume: it must be root's or the game server user's."""
+    if not st.split:
+        return True
+    try:
+        s = os.stat(st.home)
+    except OSError:
+        return True                                 # prepare_volume says what is wrong
+    if top_owner_ok(s.st_uid):
+        return True
+    say(MSG_FOREIGN % (st.home, s.st_uid, s.st_uid, s.st_uid))
+    return False
+
+
+def fix_owners(st, ops=None):
+    """The last boot step in split mode. False = the start stops (a console line said why)."""
+    if not st.split:
+        return True
+    if st.booted or st.server.proc is not None or st.dash.proc is not None:
+        return False                                # only while nothing else runs (never reached)
+    res = apply_fix(st, ops)
+    if res is None:
+        return False
+    if res["data_moved"]:
+        say(MSG_MIGRATED)
+    if res["links"]:
+        say(MSG_LINKS_REMOVED % res["links"])
     return True
 
 
@@ -419,6 +934,8 @@ def has_binary(st):
 def write_version_stamp(st):
     """Notes which version the download asked for, and which file it gave (size and time), next to the keys."""
     try:
+        if not late_data_write_ok(st):              # Docker user split (1.24.0)
+            raise OSError("data folder not safe")
         s = os.stat(st.binary)
         ver = (st.cfg.get("version") or "").lstrip("v")
         write_atomic(os.path.join(st.data, VERSION_STAMP), "%s %d %d\n" % (ver, s.st_size, s.st_mtime_ns), 0o600)
@@ -701,6 +1218,8 @@ def save_secrets(st):
              for n, v in sorted(st.secrets.items()) if n in SECRET_NAMES and v]
     if is_link(st.data):
         raise OSError("data folder is a link")
+    if not late_data_write_ok(st):                  # Docker user split (1.24.0)
+        raise OSError("data folder not safe")
     write_atomic(st.secrets_file, "\n".join(lines) + ("\n" if lines else ""), 0o600)
 
 
@@ -804,6 +1323,8 @@ def dash_env(st):
         e["EASY_AUTHKEY_FROM_PANEL"] = "1"
     if st.login_reset:
         e["EASY_LOGIN_RESET"] = "1"
+    if st.users in USER_MODES:                      # Docker user split (1.24.0): for the Health check
+        e["EASY_USER_SPLIT"] = st.users
     return e
 
 
@@ -842,7 +1363,8 @@ def run_sweep(st):
     args = ["python3", "-I", "-B", os.path.join(st.dash_dir, "modscan.py"), "--sweep",
             st.p("Resources", "Client"), st.p("Resources", "Quarantine")]
     try:
-        p = _popen(args, cwd=st.home, env=sweep_env(st), stdin=subprocess.DEVNULL, start_new_session=True)
+        p = _popen(args, cwd=st.home, env=sweep_env(st), stdin=subprocess.DEVNULL, start_new_session=True,
+                   **child_ids(st, "sweep"))
     except (OSError, ValueError):
         return False
     with st.lock:
@@ -898,6 +1420,7 @@ def start_server(st, sweep=True, seq=None):
 
 
 def _start_server(st, sweep):
+    hunt_leftovers(st)                              # Docker user split: nothing of the last run watches this start
     if not ensure_server_binary(st):
         return {"ok": False, "msg": MSG_DOWNLOAD_FAILED}
     if sweep:
@@ -909,7 +1432,7 @@ def _start_server(st, sweep):
         return {"ok": False, "msg": "cannot read ServerConfig.toml"}
     cfg = runtime_config(text, st.auth_key(), os.path.exists("/proc/net/if_inet6"))
     try:
-        write_atomic(st.runtime_cfg, cfg, 0o600)
+        write_atomic(st.runtime_cfg, cfg, 0o600, owner=(SERVER_UID, SERVER_GID) if st.split else None)
     except OSError as e:
         with st.lock:
             st.server.state = "failed"
@@ -921,7 +1444,7 @@ def _start_server(st, sweep):
             return {"ok": False, "msg": "stopping"}
         try:
             st.server.proc = _popen([st.binary, "--config=" + st.runtime_cfg], cwd=st.home, stdin=subprocess.PIPE,
-                                    env=clean_env(st), start_new_session=True)
+                                    env=clean_env(st), start_new_session=True, **child_ids(st, "server"))
         except (OSError, ValueError) as e:
             st.server.state, st.server.why = "failed", ""
             return {"ok": False, "msg": "could not start the server (%s)" % e.__class__.__name__}
@@ -966,6 +1489,7 @@ def stop_server(st):
             st.server.stop_requested = True
         _signal(sp, SIGKILL, group=True)
     _stop_child(st, st.server, signal.SIGINT, True)
+    hunt_leftovers(st)                              # Docker user split: a plugin's background process goes too
     return {"ok": True, "msg": "done"}
 
 
@@ -973,9 +1497,16 @@ def start_dashboard(st):
     with st.lock:
         if st.shutting_down or st.cfg.get("dash_off") or st.dash.running():
             return False
+        if st.split and not data_dir_ok(st):        # Docker user split: never on a swapped data folder
+            st.dash.state, st.dash.why, st.dash.restart_at = "failed", "data_bad", None
+            if not st.data_bad_said:
+                st.data_bad_said = True
+                say(MSG_DATA_BAD % st.data)
+            return False
         try:
             st.dash.proc = _popen(["python3", "-I", "-B", os.path.join(st.dash_dir, "dashboard.py")], cwd=st.home,
-                                  env=dash_env(st), stdin=subprocess.DEVNULL, start_new_session=True)
+                                  env=dash_env(st), stdin=subprocess.DEVNULL, start_new_session=True,
+                                  **child_ids(st, "dashboard"))
         except (OSError, ValueError):
             st.dash.state = "failed"
             return False
@@ -1132,7 +1663,8 @@ def handle(st, req):
 
 def _answer(st, rid, res):
     try:
-        write_atomic(os.path.join(st.ctl_out, rid + ".json"), json.dumps(res), 0o600)
+        # split: the dashboard is another user and reads the answer through 0644 (never a secret in it)
+        write_atomic(os.path.join(st.ctl_out, rid + ".json"), json.dumps(res), 0o644 if st.split else 0o600)
     except OSError:
         pass
 
@@ -1144,6 +1676,13 @@ def serve_control(st):
     except OSError:
         return 0
     uid = os.getuid() if hasattr(os, "getuid") else None
+    # Docker user split (1.24.0): requests come from the dashboard user only, written as control.py expects them
+    # (one name, mode 0600), and nothing runs while its data folder is not safe
+    blocked = None
+    if st.split:
+        uid = DASH_UID
+        if names and not data_dir_ok(st):
+            blocked = {"ok": False, "msg": ANS_DATA_BAD}
     n_done = 0
     for n in names:
         path = os.path.join(st.ctl_in, n)
@@ -1160,7 +1699,11 @@ def serve_control(st):
             fst = os.fstat(fd)
             ok_file = (stat.S_ISREG(fst.st_mode) and (uid is None or fst.st_uid == uid)
                        and fst.st_size <= MAX_REQ)
+            if st.split:
+                ok_file = ok_file and fst.st_nlink == 1 and not fst.st_mode & 0o077
             raw = os.read(fd, MAX_REQ + 1) if ok_file else b""
+            if st.split:
+                ok_file = ok_file and len(raw) <= MAX_REQ          # it grew after the check
         finally:
             os.close(fd)
             try:
@@ -1176,6 +1719,9 @@ def serve_control(st):
                 raise ValueError
         except (ValueError, RecursionError):        # deeply nested JSON raises RecursionError, not ValueError
             _answer(st, rid, {"ok": False, "msg": "bad request"})
+            continue
+        if blocked is not None:
+            _answer(st, rid, blocked)
             continue
         if req.get("action") in ("stop", "restart"):
             with st.lock:
@@ -1282,7 +1828,7 @@ def write_status(st, force=False):
     if len(data) > MAX_STATUS:
         return False
     try:
-        write_atomic(os.path.join(st.run, "status.json"), data, 0o600)
+        write_atomic(os.path.join(st.run, "status.json"), data, 0o644 if st.split else 0o600)   # split: dashboard reads it
     except OSError:
         return False
     st.status_last, st.status_at = servers, now
@@ -1368,6 +1914,10 @@ def kill_all(st):
 # ---------------------------------------------------------------- main
 def boot(st):
     """Start sequence (spec 5.2 steps 3-10). False = the container can't run."""
+    if not one_user_volume_ok(st):                  # Docker user split: a converted volume started with --user
+        return False
+    if not volume_owner_ok(st):                     # Docker user split: never take over someone else's folder
+        return False
     if not prepare_volume(st):
         return False
     ensure_server_binary(st)
@@ -1385,17 +1935,42 @@ def boot(st):
     except OSError:
         pass
     first_password(st)
-    return True
+    # Docker user split: the volume owners are fixed last, so what root wrote above gets its owner too
+    return fix_owners(st)
+
+
+def say_users(st, uid):
+    """One console line at start: which users this container runs (Docker user split)."""
+    if st.users == "split":
+        say(MSG_USERS_SPLIT)
+    elif st.users == "panel":
+        say(MSG_USERS_PANEL % uid)
+    elif st.users == "user":
+        say(MSG_USERS_ONE % uid)
 
 
 def main():
-    os.umask(0o077)
     st = State()
     for w in st.cfg["warnings"]:
         say(w)
     if st.cfg["error"]:
         say(st.cfg["error"])
         return 1
+    # Docker user split (1.24.0): decided once, before anything in the volume is touched
+    euid = os.geteuid() if hasattr(os, "geteuid") else -1
+    mode, uid = decide_users(st.cfg, euid, parse_capeff(read_text("/proc/self/status", 4096)))
+    if mode == "no-rights":
+        say(MSG_NO_RIGHTS)
+        return 1
+    st.users = mode
+    say_users(st, uid)
+    if st.split:
+        st.kill_ok = own_pid_ns(os.getppid())
+        if not st.kill_ok:
+            say(MSG_NO_HUNT)
+    os.umask(0o077)
+    if st.split:
+        os.setgroups([SERVER_GID])                  # chmod by root keeps the setgid bit on group-1000 folders
 
     def on_signal(signum, frame):
         st.signals += 1
@@ -1407,6 +1982,7 @@ def main():
     signal.signal(signal.SIGTERM, on_signal)
     if not boot(st):
         return 1
+    st.booted = True                                # from now on root's writes into .easyserver are checked
     if st.signals:
         return shutdown(st)
     start_dashboard(st)

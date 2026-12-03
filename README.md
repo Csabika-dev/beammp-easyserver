@@ -247,7 +247,7 @@ After a change in `.env` or in the compose file, run `docker compose up -d` agai
 
 The game port must be the same number inside and outside the container (BeamMP tells the server list the port from its own settings). Keep the dashboard port the same on both sides too (Discord sign-in checks it). To use other ports, change `SERVER_PORT` / `DASHBOARD_PORT` and both sides of the `ports:` lines.
 
-Using a folder (bind mount, `./data:/home/container`) instead of the named volume: give it to the container's user first with `sudo chown -R 1000:1000 ./data`, or the container says the folder isn't writable and stops.
+Using a folder (bind mount, `./data:/home/container`) instead of the named volume: give it to uid 1000 first with `sudo chown -R 1000:1000 ./data`, or the container stops and says who owns it. On the first start the container gives the folder itself to root (group 1000) and the dashboard's folder `.easyserver` inside it to uid 1001; to look inside `.easyserver` on the computer, use `sudo`. A folder that belongs to root is accepted too, and the folder itself then gets group 1000 and mode 1770, so don't mount a system folder.
 
 #### Docker: Join without port forwarding
 
@@ -274,9 +274,13 @@ Hosting panels (Pterodactyl): not available.
 
 Commands typed in the console go to the BeamMP server; **Stop** shuts it down cleanly. CPU, memory and ports are set by the panel.
 
+On a panel the whole server runs as the panel's one user, so server plugins are not kept apart from the dashboard (see "what to know about safety" below).
+
 #### Updating
 
 Pull the new image: `docker compose pull && docker compose up -d`, or on Pterodactyl pick the image on the **Startup** tab and restart the server (ask your host if a restart doesn't fetch the new one). The dashboard can't update itself in the Docker version. Going back to an older image is not supported (the dashboard may have upgraded its data files).
+
+Images from before 1.24 can't read the dashboard's files once 1.24 has given them their own user. To go back anyway, first give everything back to uid 1000: `docker run --rm -v beammp-data:/home/container --entrypoint chown ghcr.io/csabika-dev/beammp-easyserver:1.24 -R 1000:1000 /home/container`.
 
 The BeamMP server itself is updated on the dashboard's **Updates** page. To stay on one BeamMP version, set `BEAMMP_SERVER_VERSION` to it, for example `3.9.3` (Docker Compose: a line in `.env`; Pterodactyl: **BeamMP server version** on the Startup tab). The container downloads that version at its next start, and the dashboard's Update button is off until you set it back to `latest`.
 
@@ -290,8 +294,10 @@ Extra servers (run another container instead), UPnP, the firewall and flood prot
 - Tick **Remember this device** when you log in on your own computer: if someone keeps guessing your password, logins pause, but remembered devices still get in.
 - Forgot the password or lost the two-step phone: set `EASY_RESET_LOGIN=1` and start the container again. Docker Compose: add the line `EASY_RESET_LOGIN=1` to `.env` (and a new `EASY_OWNER_PASSWORD` if you forgot the old one), then run `docker compose up -d`. Pterodactyl: set **Reset dashboard login** to `1` and restart the server. Then log in with `EASY_OWNER_PASSWORD`, set up two-step login again, and set it back to `0` the same way. Every remembered device is logged out. It works once per switch-on; restarting again with it still on does not reset again.
 - Team accounts (**Settings → Users**) are made with an invite link, and every account needs two-step login: they set it up when they open the link. If someone loses their phone, delete the account and invite them again.
-- In Docker, server plugins run as the same user as the dashboard, so a plugin can read the dashboard's saved keys and your login (password and two-step secret). Only install server plugins you trust. Panel users who can change this server's files can add a plugin, so they can read them too.
-- Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl).
+- **Docker Compose, or `docker run` without `--user`:** the BeamMP server and its plugins run as one user (uid 1000) and the dashboard as another (uid 1001). A server plugin can't read the dashboard's files, your login or its saved keys. It can still read the AuthKey, because the BeamMP server needs it (the same as on Linux). For this the container starts as root and keeps only the six rights listed under `cap_add` in `docker-compose.yml`; it never runs the game server or the dashboard as root. An old compose file without `cap_add` makes the container stop and say what to add.
+- **Pterodactyl and other panels, or `docker run --user`:** everything runs as one user, so a server plugin can read the dashboard's saved keys and your login (password and two-step secret). Only install server plugins you trust. Panel users who can change this server's files can add a plugin, so they can read them too. **Health → Server plugins** shows which of the two you have.
+- **Coming from a version before 1.24, or from `--user`:** until then, server plugins could read everything. If you ran plugins you don't fully trust, change your owner password and your bot and email keys after the update, and delete the folder `.easyserver/tls` (the dashboard makes a new certificate).
+- Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl). With separate users (Docker Compose), only the container's main program can read that file.
 - Anyone who can change files of this server in the panel, or see its Startup settings, can take over its dashboard. Only give that access to people you trust.
 
 #### Moving an existing server into Docker

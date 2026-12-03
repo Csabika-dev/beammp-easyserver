@@ -13,6 +13,9 @@ services:
     stdin_open: true
     read_only: true
     cap_drop: [ALL]
+    # The container starts as root only to give the game server and the dashboard their own users, so server
+    # plugins can't read the dashboard's files. These six rights are all it keeps; it never runs either as root.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
     ports:
       - "30814:30814/tcp"   # game port: the same number on both sides
