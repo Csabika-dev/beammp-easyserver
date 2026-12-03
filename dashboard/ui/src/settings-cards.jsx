@@ -60,6 +60,7 @@ export function Phone() {
         <ol className="small" style={{ margin: "6px 0" }}>
           <li>On the phone, download <b>BeamMP-EasyServer.apk</b> from <a href={pa.apk} {...NEW_TAB}>the latest release</a> and open it (allow "install unknown apps" for your browser when asked).</li>
           <li>{"Open the app and scan this code with the phone's camera - the app connects to this dashboard" + (pa.https ? " and remembers its certificate, so nobody can pretend to be your server" : "") + "."}</li></ol>
+        <p className="small muted" style={{ margin: "0 0 6px" }}>Updating the app? Uninstall the old EasyServer app first, then install the new file and scan the code again.</p>
         {pa.https ? <QR q={pa.qr} px={170} /> : <Warn>Turn on <b>HTTPS</b> (Settings → Access from the internet) first - the app only connects over an encrypted connection.</Warn>}
         {pa.https && <div className="small muted" style={{ marginTop: 6 }}>Address: <span className="mono"><Blur text={pa.url} /></span></div>}
       </div>
