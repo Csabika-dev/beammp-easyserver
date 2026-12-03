@@ -307,11 +307,12 @@ class Settings(RulesBase):
         # damaged values fall back safely
         imp(dict(data["server_meta"], rules={"on": True, "strict": "yes", "lines": ["ok", 7, "y" * 300, "a\tb"] + ["z"] * 10,
                                               "v": "2"}))
-        self.assertEqual(self.inst.meta["rules"], {"on": False, "strict": False, "v": 0,
+        # (1.24.0 final pass: the version here never goes down, so a damaged one keeps this server's 2)
+        self.assertEqual(self.inst.meta["rules"], {"on": False, "strict": False, "v": 2,
                                                     "lines": ["ok", "y" * 150, "a b", "z", "z", "z", "z", "z"]})
         self.assertIn("on=off\n", read(rfile(self.inst)))
         imp(dict(data["server_meta"], rules={"on": True, "lines": ["A."], "v": 10 ** 9}))
-        self.assertEqual((self.inst.meta["rules"]["on"], self.inst.meta["rules"]["v"]), (False, 0))
+        self.assertEqual((self.inst.meta["rules"]["on"], self.inst.meta["rules"]["v"]), (False, 2))
         imp(dict(data["server_meta"], rules="garbage"))
         self.assertFalse(D.rules_cfg(self.inst)["on"])
         # an import without rules settings on a server that never had them: still no file

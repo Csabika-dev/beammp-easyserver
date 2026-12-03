@@ -130,6 +130,9 @@ MSG_DATA_BAD = ("The dashboard's data folder %s was replaced or has the wrong ow
 MSG_LINKS_REMOVED = "Removed %d links from the dashboard's folder. They could send its files to the game server."
 MSG_FOREIGN = ("The data folder %s belongs to uid %d. Give it to uid 1000 (sudo chown -R 1000:1000 <folder>), "
                "or start with --user %d:%d.")
+MSG_SPECIAL_REMOVED = "Removed %d pipes or sockets from the dashboard's folder. They could stop the dashboard."
+MSG_READ_ONLY = "%s is read-only (a mounted folder?), so its owners were left as they are."
+MSG_RES_MOVED = "%s was a link or a file, not a folder. It was moved to %s and a new, empty folder was made."
 MSG_MIGRATED = "Gave the dashboard's files to its own user (uid 1001)."
 MSG_FIX_FAILED = "Could not change the owner of %s (%s). Nothing was started. See the README (Docker Compose)."
 MSG_FIX_LIMIT = "More than 200000 files in Resources: only the first 200000 got the right owner."
@@ -201,6 +204,10 @@ def write_atomic(path, data, mode=0o600, owner=None):
                 os.fchown(f.fileno(), owner[0], owner[1])    # before the mode: chown may clear set-id bits
             if hasattr(os, "fchmod"):
                 os.fchmod(f.fileno(), mode)
+            try:
+                os.fsync(f.fileno())                         # on disk before it takes the real name (power cut)
+            except OSError:
+                pass
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -366,6 +373,20 @@ def _safe_dir(path, mode=None):
     return True
 
 
+def _move_aside(path):
+    """Split mode, at boot: renames what is in the way (rename never follows a link) and makes the real folder.
+    True after a console line; False when that did not work either."""
+    aside = "%s.moved-%s" % (path, os.urandom(4).hex())
+    try:
+        os.rename(path, aside)
+        if not _safe_dir(path):
+            return False
+    except OSError:
+        return False
+    say(MSG_RES_MOVED % (path, aside))
+    return True
+
+
 def prepare_volume(st):
     """Checks that the volume is writable and makes the folders. False (after a console line) = stop."""
     uid = os.getuid() if hasattr(os, "getuid") else "?"
@@ -374,8 +395,13 @@ def prepare_volume(st):
         return False
     try:
         for sub in ("Resources", "Resources/Client", "Resources/Server", ".easyserver"):
-            if not _safe_dir(st.p(*sub.split("/"))):
-                say("The folder %s is a link or a file. Remove it, then start again." % st.p(*sub.split("/")))
+            path = st.p(*sub.split("/"))
+            if not _safe_dir(path):
+                # split mode: the game server user owns these three and could put a link there to stop every start;
+                # root moves it aside instead (nothing else runs yet). One-user modes: as before.
+                if st.split and sub != ".easyserver" and _move_aside(path):
+                    continue
+                say("The folder %s is a link or a file. Remove it, then start again." % path)
                 return False
     except PermissionError:
         say(MSG_NOT_WRITABLE % (st.home, uid))
@@ -406,17 +432,30 @@ def parse_capeff(text):
     return None
 
 
-def decide_users(cfg, euid, cap_eff):
+def decide_users(cfg, euid, cap_eff, top_uid=None):
     """Which users the container runs: ("split" | "no-rights" | "panel" | "user", euid).
-    Root with the six rights splits (also on a panel: BeamMP never runs as root); root without them stops;
-    a non-root start keeps one user, as today."""
+    Root with the six rights splits (also on a panel: BeamMP never runs as root); root without them stops in plain
+    Docker. A panel keeps one user as before 1.24 when root lacks the rights (Wings drops some) or when the volume's
+    top folder (top_uid) belongs to another user, since a panel user can't add cap_add or --user.
+    A non-root start keeps one user, as today."""
+    panel = (cfg or {}).get("container") == "pterodactyl"
     if euid == 0:
         if cap_eff is not None and cap_eff & NEED_CAPS == NEED_CAPS:
+            if panel and top_uid is not None and not top_owner_ok(top_uid):
+                return "panel", euid
             return "split", euid
-        return "no-rights", euid
-    if (cfg or {}).get("container") == "pterodactyl":
+        return ("panel" if panel else "no-rights"), euid
+    if panel:
         return "panel", euid
     return "user", euid
+
+
+def volume_uid(path):
+    """The owner of the volume's top folder, or None when it can't be read."""
+    try:
+        return os.stat(path).st_uid
+    except OSError:
+        return None
 
 
 def own_pid_ns(ppid):
@@ -477,10 +516,28 @@ def kill_uid(uid, proc_dir="/proc", kill=None, own_ns=False):
     return n
 
 
+KILL_ALL_CODE = "import os,signal\ntry:\n os.kill(-1,signal.SIGKILL)\nexcept ProcessLookupError:\n pass\n"
+
+
+def kill_as_server_user(run=None):
+    """kill(-1, SIGKILL) from a short helper that runs as the game server user: the kernel signals every process that
+    user may signal (its own; never root's tini or supervisor, never the dashboard, never the helper itself) in one
+    step, so a process that keeps forking can't slip between a listing and the kill. False when it could not run."""
+    run = run or subprocess.run
+    try:
+        run([sys.executable, "-I", "-S", "-c", KILL_ALL_CODE], user=SERVER_UID, group=SERVER_GID, extra_groups=[],
+            env={}, cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            close_fds=True, timeout=30)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 def hunt_leftovers(st):
     """After every stop and before every start of the game server (split mode, own PID namespace only)."""
     if not (st.split and st.kill_ok):
         return 0
+    kill_as_server_user()               # one kernel step first; the passes below count and catch what it missed
     total = 0
     for _ in range(HUNT_PASSES):        # again until nothing is left: a process that forks in a loop has a
         n = kill_uid(SERVER_UID, own_ns=True)   # child the last pass's listing did not see
@@ -571,7 +628,9 @@ def plan_fix(kind, rel, st_mode, uid, gid, nlink):
     if is_lnk:
         return ("delete",) if data else None        # a link below .easyserver could send its files elsewhere
     if not (is_dir or is_reg):
-        return None                                 # FIFOs, sockets, devices: never touched
+        # FIFOs, sockets, devices: never opened. Below .easyserver the dashboard never makes one, and a FIFO where it
+        # writes (state.json.tmp) would hang it: deleted by name. Elsewhere never touched.
+        return ("delete",) if kind == "data" else None
     if is_reg and nlink > 1 and not data:
         return None                                 # a hard link: outside .easyserver never made shared
     mode = stat.S_IMODE(st_mode)
@@ -630,6 +689,36 @@ class FixOps:
     def fstat(self, fd):
         return os.fstat(fd)
 
+    def remove_acls(self, fd, is_dir):
+        """Removes POSIX ACLs (a 1.23 plugin owned .easyserver and may have planted some: chmod keeps a named entry
+        and a default ACL decides the rights of every file made later). None there, or no ACLs on this file
+        system: nothing to do."""
+        if not hasattr(os, "removexattr"):
+            return
+        for name in ACL_NAMES[:2 if is_dir else 1]:
+            try:
+                os.removexattr(fd, name)
+            except OSError as e:
+                if e.errno not in NO_ACL_ERRNOS:
+                    raise
+
+    def acl_names(self, fd):
+        """The POSIX ACL attributes this entry still has (the check after the fix)."""
+        if not hasattr(os, "listxattr"):
+            return []
+        try:
+            names = os.listxattr(fd)
+        except OSError as e:
+            if e.errno in NO_ACL_ERRNOS:
+                return []
+            raise
+        return [n for n in names if n.startswith("system.posix_acl_")]
+
+
+ACL_NAMES = ("system.posix_acl_access", "system.posix_acl_default")
+NO_ACL_ERRNOS = {getattr(errno, n, None) for n in ("ENODATA", "ENOATTR", "EOPNOTSUPP", "ENOTSUP")} - {None}
+ACL_KINDS = ("top", "topfile", "datatop", "data")       # Resources is the game server's own: its ACLs are its business
+
 
 class FixError(Exception):
     """A change the volume refused: apply_fix says MSG_FIX_FAILED and the start stops."""
@@ -639,6 +728,10 @@ class FixError(Exception):
         self.path, self.why = path, why
 
 
+class ReadOnlyEntry(FixError):
+    """Below Resources only: the entry is on a read-only mount. The walk leaves it (and what is below it) alone."""
+
+
 def _err_name(e):
     return errno.errorcode.get(getattr(e, "errno", None) or 0) or e.__class__.__name__
 
@@ -646,6 +739,11 @@ def _err_name(e):
 def _fix_fd(ops, fd, kind, rel, path):
     """Plans and applies one entry on its open fd. Returns (owner changed, old uid)."""
     s = ops.fstat(fd)
+    if kind in ACL_KINDS and (stat.S_ISDIR(s.st_mode) or stat.S_ISREG(s.st_mode)):
+        try:
+            ops.remove_acls(fd, stat.S_ISDIR(s.st_mode))    # first: the mode below is then the whole truth
+        except OSError as e:
+            raise FixError(path, _err_name(e))
     plan = plan_fix(kind, rel, s.st_mode, s.st_uid, s.st_gid, s.st_nlink)
     if plan is None or plan[0] != "fix":
         return False, s.st_uid
@@ -657,6 +755,8 @@ def _fix_fd(ops, fd, kind, rel, path):
             return s.st_uid != uid, s.st_uid
         ops.fchmod(fd, mode)
     except OSError as e:
+        if kind == "res" and getattr(e, "errno", None) == errno.EROFS:
+            raise ReadOnlyEntry(path, _err_name(e))     # a read-only folder mounted inside Resources: left alone
         raise FixError(path, _err_name(e))
     return False, s.st_uid
 
@@ -704,7 +804,12 @@ def _walk_fix(st, ops, top_fd, folder, data, res, limit=None):
             kind = "datatop" if not rel_dir else "data"
         else:
             kind = "res"
-        moved, old = _fix_fd(ops, dirfd, kind, rel_dir, os.path.join(st.home, dirpath))
+        try:
+            moved, old = _fix_fd(ops, dirfd, kind, rel_dir, os.path.join(st.home, dirpath))
+        except ReadOnlyEntry as e:
+            res["read_only"] = res.get("read_only") or e.path
+            del dirnames[:]                         # the same mount below it: nothing to change there either
+            continue
         if data and moved and old != 0:
             res["data_moved"] = True
         depth = len(rel_dir.split(os.sep)) if rel_dir else 0
@@ -732,15 +837,17 @@ def _walk_fix(st, ops, top_fd, folder, data, res, limit=None):
                 ls = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
             except OSError:
                 continue
-            if stat.S_ISLNK(ls.st_mode) or (data and stat.S_ISREG(ls.st_mode)):
+            if data or stat.S_ISLNK(ls.st_mode):
                 plan = plan_fix("data" if data else "res", rel, ls.st_mode, ls.st_uid, ls.st_gid, ls.st_nlink)
                 if plan is not None and plan[0] == "delete":
                     try:
-                        ops.unlink(name, dir_fd=dirfd)          # the link itself, never its target
+                        ops.unlink(name, dir_fd=dirfd)          # the link (or FIFO, socket) itself, never opened
                     except OSError as e:
                         raise FixError(path, _err_name(e))
                     if stat.S_ISLNK(ls.st_mode):
                         res["links"] += 1
+                    elif not stat.S_ISREG(ls.st_mode):
+                        res["special"] = res.get("special", 0) + 1
                     continue
             if not stat.S_ISREG(ls.st_mode):
                 continue                            # links outside .easyserver, FIFOs, sockets, devices
@@ -749,6 +856,9 @@ def _walk_fix(st, ops, top_fd, folder, data, res, limit=None):
                 continue
             try:
                 moved, old = _fix_fd(ops, fd, "data" if data else "res", rel, path)
+            except ReadOnlyEntry as e:
+                res["read_only"] = res.get("read_only") or e.path
+                continue
             finally:
                 os.close(fd)
             if data and moved and old != 0:
@@ -778,6 +888,9 @@ def _fixed_ok(st, ops, top_fd):
             s = ops.fstat(fd)
             if (s.st_uid, s.st_gid, stat.S_IMODE(s.st_mode)) != want:
                 return path
+        for fd, path in ((top_fd, st.home), (dfd, st.data)):
+            if ops.acl_names(fd):                   # an ACL could still let the game server user in
+                return path
         return None
     finally:
         for fd in fds:
@@ -788,7 +901,7 @@ def apply_fix(st, ops=None):
     """Gives the volume the owners of the split (spec 3.1). .easyserver first and always whole, then Resources
     (at most MAX_FIX entries). Returns {"data_moved": bool, "links": int}, or None after a console line (stop)."""
     ops = ops or FixOps()
-    res = {"data_moved": False, "links": 0}
+    res = {"data_moved": False, "links": 0, "special": 0, "read_only": None}
     if not hasattr(os, "fwalk") or not hasattr(os, "fchown"):
         say(MSG_FIX_FAILED % (st.home, "not supported"))
         return None
@@ -856,6 +969,10 @@ def fix_owners(st, ops=None):
         say(MSG_MIGRATED)
     if res["links"]:
         say(MSG_LINKS_REMOVED % res["links"])
+    if res.get("special"):
+        say(MSG_SPECIAL_REMOVED % res["special"])
+    if res.get("read_only"):
+        say(MSG_READ_ONLY % res["read_only"])
     return True
 
 
@@ -1630,6 +1747,8 @@ def handle(st, req):
         with st.lock:                       # worker threads read st.secrets while they build environments
             old = dict(st.secrets)
             if expect is not None and hashlib.sha256(old.get(name, "").encode("utf-8")).hexdigest() != expect:
+                if old.get(name) == value:  # an earlier try was written, but its answer came too late
+                    return {"ok": True, "msg": "saved"}
                 return {"ok": False, "msg": "changed"}
             if value:
                 st.secrets[name] = value
@@ -1975,7 +2094,8 @@ def main():
         return 1
     # Docker user split (1.24.0): decided once, before anything in the volume is touched
     euid = os.geteuid() if hasattr(os, "geteuid") else -1
-    mode, uid = decide_users(st.cfg, euid, parse_capeff(read_text("/proc/self/status", 4096)))
+    mode, uid = decide_users(st.cfg, euid, parse_capeff(read_text("/proc/self/status", 4096)),
+                             volume_uid(st.home) if euid == 0 else None)
     if mode == "no-rights":
         say(MSG_NO_RIGHTS)
         return 1

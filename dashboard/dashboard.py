@@ -640,7 +640,9 @@ class Secrets:
                 self.cache["BEAMMP_AUTH_KEY"] = "(set)"   # value itself never reaches the dashboard
 
     # -- Windows file format shared with easyserver-common.ps1
-    def _win_lines(self):
+    def _win_lines(self, strict=False):
+        """strict (a rewrite): only a missing file is an empty store; a file that can't be read just now (another
+        program holds it) raises, so the rewrite stops instead of writing a store with only the one new line."""
         m = {}
         try:
             with open(self.file, encoding="utf-8") as f:
@@ -649,8 +651,11 @@ class Secrets:
                     if "=" in line and not line.startswith("#"):
                         k, v = line.split("=", 1)
                         m[k] = v
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            if strict:
+                raise
         return m
 
     def _win_read(self, name):
@@ -668,7 +673,7 @@ class Secrets:
 
     def _win_write_(self, name, value):
         # (every line is read and written again: two writers at once in this process would undo each other's change)
-        m = self._win_lines()
+        m = self._win_lines(strict=True)
         if value:
             m[name] = base64.b64encode(_dpapi(value.encode("utf-8"), True)).decode()
         else:
@@ -678,6 +683,8 @@ class Secrets:
         lines += ["%s=%s" % (k, m[k]) for k in sorted(m)]
         with open(self.file + ".tmp", "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
+            f.flush()
+            os.fsync(f.fileno())        # on disk before the rename: a power cut never leaves an empty store
         os.replace(self.file + ".tmp", self.file)
 
     def get(self, name):
@@ -6670,21 +6677,23 @@ def ban_player(name, until, reason, by):
     _appeals_after_bans()
 
 
-def unban_player(name):
+def unban_player(name, at=None):
+    """at (an appeal's answer): only the ban of this name made at that time, never a newer one."""
+    same = lambda b: b["name"].lower() == name.lower() and (at is None or b["at"] == at)
     with _BANS_LOCK:
         bans = read_bans()
-        hit = [b["name"] for b in bans if b["name"].lower() == name.lower()]
-        write_bans([b for b in bans if b["name"].lower() != name.lower()])
+        hit = [b["name"] for b in bans if same(b)]
+        write_bans([b for b in bans if not same(b)])
     _appeals_after_bans()
     return hit[0] if hit else None
 
 
-def shorten_ban(name, until):
-    """1.24 ban appeals: a ban of this name now ends at until; reason, by and at stay (so its appeal code stays).
-    False when there is no such ban (any more)."""
+def shorten_ban(name, until, at=None):
+    """1.24 ban appeals: a ban of this name (made at that time, when at is given) now ends at until; reason, by and
+    at stay (so its appeal code stays). False when there is no such ban (any more)."""
     with _BANS_LOCK:
         bans = read_bans()
-        hit = [b for b in bans if b["name"].lower() == name.lower()]
+        hit = [b for b in bans if b["name"].lower() == name.lower() and (at is None or b["at"] == at)]
         for b in hit:
             b["until"] = until
         if hit:
@@ -6799,7 +6808,7 @@ APPEALS_DEFAULTS = {"on": False, "contact": ""}
 APPEAL_KEEP, APPEAL_DAYS, APPEAL_LEN, APPEAL_ANSWER_LEN, APPEAL_CONTACT_LEN = 200, 180, 400, 120, 80
 APPEAL_CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{8}")       # LINK_CODE_CHARS, 8 long (the /link codes are 6: never mixed up)
 APPEAL_CODES_MAX = 5000
-APPEAL_STATES = ("open", "unbanned", "shortened", "refused")
+APPEAL_STATES = ("open", "unbanned", "shortened", "refused", "ended")   # ended: the ban ended (or was lifted) unanswered
 APPEAL_MINUTES = (60, 1440, 10080)
 APPEALS_HEADER = "# Managed by the BeamMP EasyServer dashboard (Players -> Ban appeals). Keep it private."
 # re-entrant: the answer route holds it and calls unban_player, whose appeals_sync takes it again
@@ -6929,7 +6938,10 @@ def appeals_sync(inst):
             changed = False
             for code, c in list(store["codes"].items()):
                 if _ban_key(c) not in active:
-                    del store["codes"][code]            # the ban ended or was lifted: its appeals stay
+                    del store["codes"][code]            # the ban ended or was lifted: its appeals stay, closed
+                    for x in store["items"]:
+                        if x["code"] == code and x["state"] == "open":
+                            x.update(state="ended", answered_at=t)
                     changed = True
             have, used = {_ban_key(c) for c in store["codes"].values()}, None
             for b in bans:
@@ -11411,6 +11423,10 @@ def _import_meta_value(k, v, skipped):
         if not isinstance(v, dict):
             return None
         c = rules_cfg(_MetaOnly(k, v))
+        # the version never goes down: players here agreed to this server's version (rulesok.tsv), and the plugin
+        # counts only that exact version as agreed. A lower one from an older file would ask them all again, and the
+        # next "agree again" would reuse a version they already agreed to
+        c["v"] = max(c["v"], rules_cfg(I())["v"])
         return {"on": c["on"], "strict": c["strict"], "lines": c["lines"], "v": c["v"]}
     if k == "appeals":                  # 1.24 ban appeals: on and the contact text, else off
         if not isinstance(v, dict):
@@ -21943,6 +21959,8 @@ class DiscordBot:
             msg = "Your appeal for **%s**: the ban was made shorter. It ends %s." % (n, "<t:%d:R>" % int(it.get("new_until") or now()))
         elif it["state"] == "refused":
             msg = "❌ Your appeal for **%s** was refused." % n
+        elif it["state"] == "ended":
+            return "Your appeal for **%s** wasn't answered before the ban ended." % n
         else:
             return "Your appeal for **%s** is waiting for an answer." % n
         return msg + ("\nAnswer: %s" % discord_escape(it["answer"]) if it.get("answer") else "")
@@ -23965,6 +23983,7 @@ class App:
         self.monitor_job = ""          # what the monitor loop is doing right now (see easy_busy)
         self.owner_pw_due = time.time() + OWNER_PW_MOVE_AFTER    # 1.24.0 owner password hashing: the one-time move
         self.owner_pw_moved = False
+        self.owner_pw_pending = None   # (plain, hash) of a helper try with no clear answer: the next try sends it again
         with open(os.path.join(HERE, "webui.html"), encoding="utf-8") as f:
             self.page = f.read()
         if CONTAINER and os.environ.pop("EASY_LOGIN_RESET", "") == "1":
@@ -24027,8 +24046,14 @@ class App:
                 # as it is: hashing it would turn the stored string itself into a password.
                 self.owner_pw_moved = True
                 return is_pw_hash(plain)
+            pend, self.owner_pw_pending = getattr(self, "owner_pw_pending", None), None
             try:
-                h = hash_password(plain, rounds=OWNER_PW_ROUNDS)
+                if not IS_WIN and pend and pend[0] == plain:
+                    # the last try got no clear answer (a timeout): the helper may have stored that hash already, so
+                    # the same one goes again, and the helper answers "saved" when the store holds exactly it
+                    h = pend[1]
+                else:
+                    h = hash_password(plain, rounds=OWNER_PW_ROUNDS)
             except (ValueError, UnicodeError):  # a value that can't be encoded can't be typed either: leave it
                 self.owner_pw_moved = True
                 return False
@@ -24054,6 +24079,7 @@ class App:
                         sys.stderr.write(OWNER_PW_LOG_CHANGED)
                         self.owner_pw_moved = True
                     else:
+                        self.owner_pw_pending = (plain, h)
                         sys.stderr.write(OWNER_PW_LOG_RETRY % (re.sub(r"[^\w .,()'-]", "", msg)[:120] or "could not save"))
                     return False
             # the store holds the hash now: the cache and the remembered devices follow (lock order _DEV_LOCK -> LOCK)
@@ -27467,8 +27493,16 @@ class Handler(BaseHTTPRequestHandler):
             INSTANCES.pop(iid, None)
         save_servers()
         forget_server_addresses(iid)
+        # its ban appeals and player reports (players' texts, Discord names): a new server that gets this id later
+        # must not show them (1.24.0 final pass)
+        with _APPEAL_LOCK:
+            for path in (_appeals_path(inst), _reports_path(inst)):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
         try:
-            APP.bot.ev_orphan(inst)               # its events in Discord's Events list: the bot's worker removes them
+            APP.bot.ev_orphan(inst)              # its events in Discord's Events list: the bot's worker removes them
         except Exception as e:
             sys.stderr.write("discord events %s: %s\n" % (iid, short_err(e)))
         self.send(200, {"ok": True, "note": "%s was deleted." % inst.name})
@@ -28197,10 +28231,9 @@ class Handler(BaseHTTPRequestHandler):
         with _APPEAL_LOCK:
             store = load_appeals(inst)
         bans = {_ban_key(b): b for b in read_bans(inst)}
-        named = {b["name"].lower(): b for b in bans.values()}
         items = []
         for x in store["items"][:100]:
-            b = named.get(x["name"].lower())
+            b = bans.get((x["name"].lower(), x["ban"]["at"]))     # this appeal's own ban, never a newer one
             items.append(dict(x, ban_now={"until": b["until"]} if b else None))
         find = None
         if "code" in q:
@@ -28264,21 +28297,26 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(404, "No such appeal")
             if item["state"] != "open":
                 return self.fail(400, "This appeal was already answered")
-            name, new = item["name"], None
-            ban = next((x for x in bans if x["name"].lower() == name.lower()), None)
+            name, new, at = item["name"], None, item["ban"]["at"]
+            # the ban this appeal is about (same name and time it was made): a newer ban of that name is never touched
+            ban = next((x for x in bans if _ban_key(x) == (name.lower(), at)), None)
+            if not ban and action != "refuse":
+                hit = next((x for x in store["items"] if x["id"] == item["id"]), None)
+                if hit is not None:             # it leaves the open list
+                    hit.update(state="ended", answered_at=now())
+                    save_appeals(inst, store)
+                return self.fail(400, "This ban is already over")
             if action == "shorten":
-                if not ban:
-                    return self.fail(400, "This ban is already over")
                 new = now() + minutes * 60
                 if not (ban["until"] == 0 or new < ban["until"]):
                     return self.fail(400, "That isn't shorter than the ban now")
-                if not shorten_ban(name, new):
+                if not shorten_ban(name, new, at=at):
                     return self.fail(400, "This ban is already over")
                 queue_action("unban", name)     # the plugin forgets an in-game ban it keeps in memory; bans.txt has the new end
                 note = "The ban of %s now ends %s." % (name, time.strftime("%a %d %b %H:%M", time.localtime(new)))
                 state = "shortened"
             elif action == "unban":
-                name = unban_player(name) or name   # a ban that is already gone: still recorded as unbanned
+                name = unban_player(name, at=at) or name
                 queue_action("unban", name)
                 note, state = "%s can join again." % name, "unbanned"
             else:
@@ -33658,6 +33696,23 @@ class Handler(BaseHTTPRequestHandler):
                             report["skipped"].append(n[:120])
                             continue
                         report.setdefault("games", []).append(gm.group(1))
+                    # 1.24 bounties: the credits held in open bounties were taken from the wallets. Wallets from a
+                    # file made before the first bounty, next to this server's open bounties, would pay those
+                    # credits out twice: the bounties are set aside, so the plugin starts with none
+                    if "wallet.tsv" in report.get("games", []) and "games/bounties.tsv" not in names:
+                        with _BOUNTY_LOCK:
+                            bpath = _money_path("bounties.tsv")
+                            try:
+                                os.unlink(bpath + ".tmp")
+                            except OSError:
+                                pass
+                            try:
+                                os.replace(bpath, _money_path("bounties.replaced.tsv"))
+                                report.setdefault("set_aside", []).append("bounties.tsv")
+                            except FileNotFoundError:
+                                pass
+                            except OSError:
+                                report["skipped"].append("bounties.tsv (in use)")
                 finally:
                     if stopped:
                         report["restarted"] = bool(I().server.action("start").get("ok"))

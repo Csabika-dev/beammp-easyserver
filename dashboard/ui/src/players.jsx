@@ -171,7 +171,7 @@ function Appeals({ onChanged }) {
       {x.text && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.text}</div>}
       <div className="small muted">{`Ban: ${x.ban.reason || "no reason given"} · since ${L.fmtTime(x.ban.at)} · ${banUntil(x.ban.until)}`}</div>
       {x.state === "open" ? <AppealAnswer name={x.name} onAnswer={b => answer({ ...b, id: x.id })} />
-        : <div className="small muted">{(x.state === "unbanned" ? `Unbanned by ${x.by}` : x.state === "shortened" ? `Made shorter by ${x.by}` : `Refused by ${x.by}`) + (x.answer ? ` · "${x.answer}"` : "")}</div>}
+        : <div className="small muted">{(x.state === "ended" ? "The ban ended before anyone answered" : x.state === "unbanned" ? `Unbanned by ${x.by}` : x.state === "shortened" ? `Made shorter by ${x.by}` : `Refused by ${x.by}`) + (x.answer ? ` · "${x.answer}"` : "")}</div>}
     </div>)}
     {!d.items.length && <p className="small muted" style={{ margin: "8px 0 0" }}>No appeals yet.</p>}
   </div>);

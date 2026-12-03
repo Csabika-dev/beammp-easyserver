@@ -2855,6 +2855,15 @@ class OwnerPasswordSwap(Base):
         self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
         self.assertEqual(S.load_secrets(self.state(prepare=False)), {"MODS_PASSWORD": self.NEW})
 
+    def test_already_holds_this_value_is_saved(self):
+        # 1.24.0 final pass: an earlier try was written but answered too late; the dashboard sends the same hash again
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        before = self.file()
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.file(), before)
+        self.assertEqual(self.req(value=self.NEW + "x", expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+        self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.NEW})
+
     def test_read_back_differs_puts_the_old_value_back(self):
         for got in (b"", None, b"MODS_PASSWORD=" + __import__("base64").b64encode(b"other") + b"\n"):
             with mock.patch.object(S, "read_capped", return_value=got):

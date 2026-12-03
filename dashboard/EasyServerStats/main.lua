@@ -1699,7 +1699,7 @@ local veh = { at = -100, on = false, cooldown = 0, spam = 0, exempt = true, only
 local vehLast, vehTimes, vehSpamSaid = {}, {}, {}
 
 local function readVeh(t)
-  if t - veh.at < 10 then return end
+  if t >= veh.at and t - veh.at < 10 then return end   -- (a clock that stepped back reads again)
   local c = { at = t, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {},
               maxprops = 0, maxtrail = 0, kind = {} }
   local kinds = 0
@@ -8955,13 +8955,16 @@ function esOnDeleted(pid, vid, ...)
   return r
 end
 
--- another car in the job's car (the lap.onEdit rule): runs after the inner handlers; when one of them refused
--- the edit (1), the car didn't change. An edit that names no car (paint, parts) changes nothing.
+-- another car in the job's car (the lap.onEdit rule): runs after the inner handlers. When one of them refused
+-- the edit (1), BeamMP deletes the car without an event: the cargo is gone. An edit that names no car (paint,
+-- parts) changes nothing.
 G.prev.jobEdited = esVehEdited
 function esVehEdited(pid, vid, data, ...)
   local r = G.prev.jobEdited(pid, vid, data, ...)
   local j = G.job.run[pid]
-  if r ~= 1 and j and j.vid == vid then
+  if r == 1 and j and j.vid == vid then
+    G.job.finish(pid, "gone")
+  elseif r ~= 1 and j and j.vid == vid then
     local _, car, doubt = lap.classOf(data)
     if doubt == "escaped" or doubt == "mixed" or (doubt ~= "none" and j.model ~= "" and car ~= j.model) then
       G.job.finish(pid, "car")
@@ -9012,6 +9015,7 @@ G.bounty = {
   done = {}, ndone = 0,  -- lower-case name -> { name =, n =, credits =, last = }
   loaded = false, ready = false, paused = false, dirty = false, loadT = -1000, minT = -1000, expT = -1000, errSaid = false,
   stamp = {}, quote = {},
+  later = {},            -- the owner's money changes made while bounties.tsv was damaged: applied once it reads again
   KEYS = { min = { 50, 10, 100000 }, max = { 500, 10, 100000 }, fee = { 10, 0, 50 }, per_placer = { 3, 1, 10 },
            per_target = { 3, 1, 10 }, hours = { 72, 1, 168 }, cap_day = { 500, 0, 100000 }, players = { 3, 2, 8 } },
   MAX = { cfg = 65536, bytes = 1024 * 1024, open = 100, out = 2000, day = 2000, done = 5000, remove = 200, list = 8 },
@@ -9511,6 +9515,8 @@ function G.bounty.claim(k, cop, robber)
       if once("cap") then say(cop, "You reached today's limit for bounties.") end
     elseif b.nday + 2 > b.MAX.day then
       -- no room for today's rows: it stays open (said nowhere; the server is full of bounties today)
+    elseif not G.eco.wallet(cname, true) then
+      -- no wallet can be made for the cop (the wallet list is full, told on the dashboard): it stays open
     else
       local oldOpen, oldNday, oldG = b.open, b.nday, g and g.n
       local oldDone, oldNdone, rec = {}, b.ndone, b.done[cl]
@@ -9587,7 +9593,11 @@ end
 --                      its opt-out and collected totals move to <to>
 function G.bounty.onOp(o)
   local b = G.bounty
-  if not b.ready or b.paused or (#b.open == 0 and b.nout == 0 and b.ndone == 0) then return end
+  if not b.ready or b.paused then       -- damaged: kept for when the file reads again (a fixed or restored file)
+    if #b.later < 200 then b.later[#b.later + 1] = o end
+    return
+  end
+  if #b.open == 0 and b.nout == 0 and b.ndone == 0 then return end
   local name = G.eco.name(o.name)
   local l = name and name:lower()
   local function on(lname) local t = {} for _, x in ipairs(b.open) do if x.on:lower() == lname then t[#t + 1] = x end end return t end
@@ -9634,6 +9644,11 @@ function G.bounty.minute(now)
   local b = G.bounty
   b.readCfg(now)
   if not b.ready or b.paused then return end
+  if #b.later > 0 then                  -- the owner's changes made while the file was damaged, in their order
+    local list = b.later
+    b.later = {}
+    for _, o in ipairs(list) do G.bounty.onOp(o) end
+  end
   local credits = G.eco.on()
   if credits and b.c.file and next(b.c.remove) then G.bounty.applyRemove() end
   if math.abs(now - b.expT) < 60 then return end
@@ -9694,10 +9709,21 @@ function G.eco.apply(o)
   return ok
 end
 
+-- the timer layers further in, in a pcall: an error there is printed (once while it repeats) and this layer still
+-- runs. Returns true when they ran through. key: the calling layer (each one remembers its own last error).
+G.tickErr = {}
+function G.tickInside(key, f, fromPlayer)
+  local ok, err = pcall(f, fromPlayer)
+  if ok then G.tickErr[key] = nil return true end
+  err = tostring(err)
+  if err ~= G.tickErr[key] then G.tickErr[key] = err print("EasyServerStats: the timer failed: " .. err) end
+  return false
+end
+
 G.prev.bountyTick = esGameTick
 function esGameTick(fromPlayer)
   if fromPlayer ~= nil then return end
-  G.prev.bountyTick(fromPlayer)
+  G.tickInside("bounty", G.prev.bountyTick, fromPlayer)      -- an error further in doesn't stop the bounties' minute
   local b, now = G.bounty, os.time()
   if math.abs(now - b.minT) < 10 then return end
   b.minT = now
@@ -10778,11 +10804,15 @@ function G.afk.active(pid, now)
   end
 end
 
--- never away: in-game admins and people with a reserved place (accounts only), players in a game or a delivery job
+-- never away: in-game admins and people with a reserved place (accounts only), players in a game or a delivery job,
+-- and a player whose cars strict server rules refuse while the rules reminders still run for them (the clock starts
+-- after /accept, or after the last reminder, so someone who never agrees can't hold a place for ever)
 function G.afk.exempt(pid, lname)
   local a = G.afk
   if not G.isGuest(pid) and (isAdmin(lname) or (a.c.reserved and G.res.names[lname])) then return true end
-  return (G.inGame(pid) or G.job.run[pid]) and true or false
+  if G.inGame(pid) or G.job.run[pid] then return true end
+  local ok, held = pcall(function() return G.rules.due[pid] ~= nil and G.rules.blocked(pid) end)
+  return (ok and held) and true or false
 end
 
 -- true = drops may happen now, false = not full, nil = can't tell (no live player limit): do nothing
@@ -10870,7 +10900,9 @@ function esGameTick(fromPlayer)
   local ok, err = pcall(G.afk.read, now)
   local look = ok and a.c.on and math.abs(now - a.sampT) >= a.LOOK
   if look then a.sampT, G.needCars = now, true end
-  G.prev.afkTick(fromPlayer)
+  local cars = G.cars
+  G.tickInside("afk", G.prev.afkTick, fromPlayer)
+  if look and G.cars == cars then look = false end    -- no fresh look at the cars (an error before it): no look now
   if look then ok, err = pcall(G.afk.look, now) end
   if not ok and not a.failed then a.failed = true; print("EasyServerStats: AFK kick failed: " .. tostring(err)) end
 end
@@ -10929,7 +10961,7 @@ function G.rules.read(t)
     elseif k == "v" then v = U.num(trim(x), 1, 1000000)
     elseif k == "strict" then strict = trim(x) == "on"
     elseif k == "line" and #lines < 8 then
-      x = trim(R.cut(trim(U.clean(x)), 200))
+      x = trim(R.cut(trim(U.clean(x)), 600))       -- the dashboard's 150 characters, at up to 4 bytes each
       if x ~= "" then lines[#lines + 1] = x end
     end
   end
@@ -11156,7 +11188,7 @@ function G.ap.read(t)
     local k, x = trim(line):match("^(%a+)=(.*)$")
     if k == "on" then on = trim(x) == "on"
     elseif k == "how" then how = trim(x) == "discord" and "discord" or "hand"
-    elseif k == "contact" then contact = trim(G.rules.cut(trim(U.plain(x)), 80))
+    elseif k == "contact" then contact = trim(G.rules.cut(trim(U.plain(x)), 320))   -- 80 characters, up to 4 bytes each
     elseif k == "code" and n < 5000 then
       local nm, code, st, ans = x:match("^([^\t]+)\t([A-HJ-NP-Z2-9]+)\t(%a+)\t?(.*)$")
       nm = nm and trim(nm):lower()

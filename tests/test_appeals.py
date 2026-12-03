@@ -244,8 +244,10 @@ class Answers(AppealsBase):
         item = self.appeal("Mallory")
         with mock.patch.object(D, "appeals_sync"):          # lifted without the store noticing (another writer)
             D.unban_player("Mallory")
-        self.answer(id=item["id"], action="unban")
-        self.assertEqual(D.load_appeals(self.inst)["items"][0]["state"], "unbanned")
+        # 1.24.0 final pass: the ban this appeal is about is over, so it is closed, not "unbanned"
+        r = self.answer(expect=400, id=item["id"], action="unban")
+        self.assertEqual(r["error"], "This ban is already over")
+        self.assertEqual(D.load_appeals(self.inst)["items"][0]["state"], "ended")
 
     def test_shorten(self):
         self.turn_on()
@@ -277,7 +279,7 @@ class Answers(AppealsBase):
             D.unban_player("Mallory")
         r = self.answer(expect=400, id=item["id"], action="shorten", minutes=60)
         self.assertEqual(r["error"], "This ban is already over")
-        self.assertEqual(D.load_appeals(self.inst)["items"][0]["state"], "open", "a refused answer changes nothing")
+        self.assertEqual(D.load_appeals(self.inst)["items"][0]["state"], "ended", "its ban is over: closed (1.24.0 final pass)")
 
     def test_refuse_and_the_limits(self):
         self.turn_on()
@@ -838,6 +840,68 @@ class Roles(AppealsBase):
         st, r, _ = self.c.call("/api/appeals", {"on": True, "contact": "x" * 81})
         self.assertEqual((st, r["error"]), (400, "The contact text can have at most 80 characters"))
         self.assertEqual(Client(self.base).call("/api/appeals")[0], 401)
+
+
+class FinalPass124(AppealsBase):
+    """1.24.0 final pass: an appeal belongs to one ban. Answering it never lifts or shortens a newer ban of that
+    name, and an appeal whose ban ended unanswered leaves the open list."""
+
+    def two_bans(self, lift_quietly, name="Mallory"):
+        D.ban_player(name, D.now() + 30 * DAY, "ramming", "dashboard")
+        item = self.appeal(name)
+        if lift_quietly:                # lifted without the store noticing (another writer)
+            with mock.patch.object(D, "appeals_sync"):
+                D.unban_player(name)
+        else:
+            D.unban_player(name)
+        time.sleep(1.1)                 # a new ban: a new time it was made
+        with mock.patch.object(D, "appeals_sync", D.appeals_sync if not lift_quietly else lambda inst: False):
+            D.ban_player(name, 0, "cheating", "dashboard")
+        return item
+
+    def test_old_appeal_never_lifts_a_newer_ban(self):
+        self.turn_on()
+        for name, action, extra in (("Mallory", "unban", {}), ("Dave", "shorten", {"minutes": 60})):
+            item = self.two_bans(lift_quietly=True, name=name)
+            newer = next(b for b in D.read_bans() if b["name"] == name)
+            st, r, _ = self.c.call("/api/appeals")
+            self.assertIsNone(next(x for x in r["items"] if x["id"] == item["id"])["ban_now"],
+                              "the card shows the appeal's own ban only")
+            r = self.answer(expect=400, id=item["id"], action=action, **extra)
+            self.assertEqual(r["error"], "This ban is already over")
+            self.assertIn(newer, D.read_bans(), "the newer ban stays as it was")
+            it = next(x for x in D.load_appeals(self.inst)["items"] if x["id"] == item["id"])
+            self.assertEqual(it["state"], "ended")
+        self.assertEqual(len(D.read_bans()), 2)
+
+    def test_a_ban_that_ends_closes_its_open_appeals(self):
+        self.turn_on()
+        item = self.two_bans(lift_quietly=False)
+        it = D.load_appeals(self.inst)["items"][0]
+        self.assertEqual((it["id"], it["state"]), (item["id"], "ended"))
+        self.assertGreater(it["answered_at"], 0)
+        st, r, _ = self.c.call("/api/appeals")
+        self.assertEqual(r["open"], 0)
+        r = self.answer(expect=400, id=item["id"], action="unban")
+        self.assertEqual(r["error"], "This appeal was already answered")
+        self.assertEqual(len(D.read_bans()), 1, "the newer ban stays")
+        self.assertEqual(D.DiscordBot.appeal_status(it), "Your appeal for **Mallory** wasn't answered before the ban ended.")
+
+    def test_unban_and_shorten_touch_only_the_ban_made_at_that_time(self):
+        D.ban_player("Mallory", D.now() + 30 * DAY, "ramming", "dashboard")
+        b = D.read_bans()[0]
+        self.assertFalse(D.shorten_ban("Mallory", D.now() + 60, at=b["at"] - 1))
+        self.assertIsNone(D.unban_player("Mallory", at=b["at"] - 1))
+        self.assertEqual(D.read_bans(), [b])
+        self.assertEqual(D.unban_player("mallory", at=b["at"]), "Mallory")
+        self.assertEqual(D.read_bans(), [])
+
+    def test_ended_is_a_stored_state(self):
+        self.turn_on()
+        D.ban_player("Mallory", 0, "ramming", "dashboard")
+        item = self.appeal("Mallory")
+        D.unban_player("Mallory")
+        self.assertEqual([x["id"] for x in D.load_appeals(self.inst)["items"] if x["state"] == "ended"], [item["id"]])
 
 
 if __name__ == "__main__":

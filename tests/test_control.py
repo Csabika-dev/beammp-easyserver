@@ -649,6 +649,15 @@ class OwnerPasswordSwap(unittest.TestCase):
         self.assertEqual(self.ran, [("get", "MODS_PASSWORD"), ("set", "MODS_PASSWORD"), ("get", "MODS_PASSWORD")])
         self.assertEqual(self.store["MODS_PASSWORD"], self.NEW)
 
+    def test_already_holds_this_value_is_saved(self):
+        # 1.24.0 final pass: an earlier try was written but answered too late; the dashboard sends the same hash again
+        self.store["MODS_PASSWORD"] = self.NEW
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.ran, [("get", "MODS_PASSWORD")], "nothing written again")
+        self.ran.clear()
+        self.store["MODS_PASSWORD"] = self.NEW + "x"
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+
     def test_non_ascii_plain_value(self):
         self.store["MODS_PASSWORD"] = old = "jelszó-ÁRVÍZTŰRŐ-🚗"
         self.assertEqual(self.req(expect_sha256=self.sha(old)), {"ok": True, "msg": "saved"})
@@ -765,6 +774,24 @@ class OwnerPasswordTexts(unittest.TestCase):
                      "  Dashboard: http://192.0.2.7:30815   (log in with your dashboard password)",
                      "    Log in with the dashboard password you already have. Forgot it? Run: sudo beammp reset-login"):
             self.assertIsNone(rx.match(line), line)
+
+    @unittest.skipUnless(BASH, "needs bash")
+    def test_mac_gets_the_command_that_works_there(self):
+        # 1.24.0 final pass: a Mac has no beammp command; the reset runs inside its VM through limactl
+        m = re.search(r'^if \[\[ "\$MODPAGE_ON" == 1 \]\]; then\n.*?^fi\n(?=cat <<EOF\n\n\$\{C_BOLD\}  Adding mods)', SH, re.S | re.M)
+        self.assertTrue(m, "summary block moved")
+        for host, want in (("mac", "Forgot it? Run: limactl shell easyserver -- sudo beammp reset-login (in Terminal on the Mac)\n"),
+                           ("", "Forgot it? Run: sudo beammp reset-login\n")):
+            script = ('set -euo pipefail\nC_BOLD=""; C_RESET=""; MODPAGE_ON=1; LAN_IP=192.0.2.7; MODS_PORT=30815\n'
+                      'NEW_PW=0\nMODS_PASS=""\n' + ('EASY_HOST=%s\n' % host if host else "") + m.group(0))
+            r = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(want, r.stdout)
+        with open(os.path.join(HERE, "..", "mac", "install.sh"), encoding="utf-8") as f:
+            mac = f.read()
+        self.assertNotIn("The password was shown above", mac)
+        self.assertIn("Forgot the password? Run: ${B}limactl shell $VM -- sudo beammp reset-login${N}", mac)
+        self.assertIn('\nVM="easyserver"\n', mac, "the VM name the Linux installer names")
 
     @unittest.skipUnless(BASH, "needs bash")
     def test_installer_parses(self):

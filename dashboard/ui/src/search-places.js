@@ -8,8 +8,9 @@ export const PLACES = [
   ["config", "AuthKey", "auth key server list keymaster find"],
   ["config", "Who can join (allow-list)", "allowlist whitelist invite only"],
   ["config", "Map vote", "vote /vote maps"],
+  ["config", "Day and night", "time of day night day vote /sky sun dark"],   // 1.24.0
   ["config", "Scheduled restarts", "restart schedule daily"],
-  ["config", "Vehicle rules", "block props trailers cars spawn spam heavy"],
+  ["config", "Vehicle rules", "block props trailers cars spawn spam heavy props per player long trailers"],
   ["config", "In-game tools (/tp, /repair)", "teleport repair tools"],
   ["config", "Reserved places", "reserved slots places full vip priority admins friends"],
   ["config", "Server styles", "style drift night race league cruise roleplay derby one click setup weekly event"],
@@ -20,6 +21,7 @@ export const PLACES = [
   ["config", "Server rules", "rules accept"],   // 1.24.0 rules and ban appeals
   ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
   ["config", "Moderation", "admins chat filter spam kick words vote kick reports"],
+  ["config", "AFK kick", "afk away idle drop kick full server"],   // 1.24.0
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
   ["config", "Join alerts", "discord announce joined"],
   ["mods", "Mods", "upload zip add mod virus check"],
@@ -50,6 +52,7 @@ export const PLACES = [
   ["games", "Daily and weekly challenges", "challenges daily weekly tasks goals quests missions /challenges"],
   ["games", "Delivery jobs", "delivery job jobs cargo trucking /job /delivery courier"],
   ["games", "Track of the week", "track of the week weekly lap time prize totw /totw rotation"],
+  ["games", "Bounties", "bounty /bounty credits head cops robbers wanted"],   // 1.24.0
   ["games", "Seasons", "season monthly reset winners /season"],
   ["games", "Public player pages", "profile link share leaderboard"],
   ["games", "Weekly recap", "recap weekly summary discord post"],

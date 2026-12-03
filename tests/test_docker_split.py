@@ -160,7 +160,16 @@ class Modes(unittest.TestCase):
         self.assertEqual(S.decide_users(panel, 0, 0xEB), ("split", 0))               # never BeamMP as root
         for bit in (0, 1, 3, 5, 6, 7):
             self.assertEqual(S.decide_users(docker, 0, 0xEB & ~(1 << bit)), ("no-rights", 0), bit)
-            self.assertEqual(S.decide_users(panel, 0, 0xEB & ~(1 << bit)), ("no-rights", 0), bit)
+            # 1.24.0 final pass: a panel that starts as root without the rights keeps one user, as before 1.24
+            self.assertEqual(S.decide_users(panel, 0, 0xEB & ~(1 << bit)), ("panel", 0), bit)
+        self.assertEqual(S.decide_users(panel, 0, 0xa80425f1), ("panel", 0))        # Docker's rights minus two
+        self.assertEqual(S.decide_users(panel, 0, None), ("panel", 0))
+        self.assertEqual(S.decide_users(docker, 0, 0xa80425f1), ("no-rights", 0))
+        # root on a panel with the rights, but the volume belongs to the panel's own uid: one user as well
+        self.assertEqual(S.decide_users(panel, 0, 0xEB, 988), ("panel", 0))
+        for top in (0, 1000, None):
+            self.assertEqual(S.decide_users(panel, 0, 0xEB, top), ("split", 0), top)
+        self.assertEqual(S.decide_users(docker, 0, 0xEB, 988), ("split", 0))      # plain Docker: MSG_FOREIGN says it
         self.assertEqual(S.decide_users(docker, 0, 0), ("no-rights", 0))             # the 1.23 compose file
         self.assertEqual(S.decide_users(docker, 0, None), ("no-rights", 0))          # no CapEff line
         self.assertEqual(S.decide_users(panel, 988, 0), ("panel", 988))
@@ -246,9 +255,21 @@ class Main(Base):
         self.assertFalse(st.kill_ok)
 
     def test_root_on_a_panel_splits(self):
-        rc, lines, calls, st = self.run_main(0, env={"P_SERVER_UUID": "abc"})
+        with mock.patch.object(S, "volume_uid", return_value=0):
+            rc, lines, calls, st = self.run_main(0, env={"P_SERVER_UUID": "abc"})
         self.assertEqual(st.users, "split")
         self.assertIn(("setgroups", [S.SERVER_GID]), calls)
+
+    def test_root_on_a_panel_without_rights_keeps_one_user(self):
+        # 1.24.0 final pass: e.g. rootless Wings (uid 0 without DAC_OVERRIDE and FOWNER) ran with 1.23
+        rc, lines, calls, st = self.run_main(0, "00000000a80425f1", ppid=7, env={"P_SERVER_UUID": "abc"})
+        self.assertEqual(lines, [S.MSG_USERS_PANEL % 0])
+        self.assertEqual(st.users, "panel")
+        self.assertIn("boot", calls)
+        self.assertNotIn(("setgroups", [S.SERVER_GID]), [c for c in calls if isinstance(c, tuple)])
+        with mock.patch.object(S, "volume_uid", return_value=988):
+            rc, lines, calls, st = self.run_main(0, env={"P_SERVER_UUID": "abc"})
+        self.assertEqual((st.users, lines), ("panel", [S.MSG_USERS_PANEL % 0]))
 
     def test_panel_and_user_keep_one_user(self):
         rc, lines, calls, st = self.run_main(988, "0000000000000000", ppid=7, env={"P_SERVER_UUID": "abc"})
@@ -334,6 +355,47 @@ class Children(Base):
 
 # ---------------------------------------------------------------- leftover server processes
 class KillUid(Base):
+    REAL_KILL_ALL = staticmethod(S.kill_as_server_user)
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(S, "kill_as_server_user", return_value=True)     # never a real kill(-1) in a test
+        self.kill_all = p.start()
+        self.addCleanup(p.stop)
+
+    def test_kill_as_server_user(self):
+        # 1.24.0 final pass: one kill(-1) as uid 1000, so a process that forks in a loop can't outlive the hunt
+        calls = []
+        self.assertTrue(self.REAL_KILL_ALL(run=lambda *a, **k: calls.append((a, k))))
+        (args, kw), = calls
+        self.assertEqual(args[0][:4], [S.sys.executable, "-I", "-S", "-c"])
+        self.assertEqual(kw["user"], S.SERVER_UID)
+        self.assertEqual(kw["group"], S.SERVER_GID)
+        self.assertEqual(kw["extra_groups"], [])
+        self.assertEqual(kw["env"], {})
+        code = args[0][4]
+        self.assertIn("os.kill(-1,signal.SIGKILL)", code)
+        compile(code, "kill", "exec")
+        for exc in (PermissionError(1, "x"), ValueError("not POSIX"), S.subprocess.TimeoutExpired("x", 30)):
+            def boom(*a, _e=exc, **k):
+                raise _e
+            self.assertFalse(self.REAL_KILL_ALL(run=boom))
+
+    def test_hunt_kills_by_user_first(self):
+        st = self.state(prepare=False)
+        order = []
+        self.kill_all.side_effect = lambda: order.append("kill -1") or True
+        with mock.patch.object(S, "kill_uid", side_effect=lambda *a, **k: order.append("pass") or 0):
+            st.users, st.kill_ok = "split", False
+            S.hunt_leftovers(st)
+            self.assertEqual(order, [])
+            st.users, st.kill_ok = "panel", True
+            S.hunt_leftovers(st)
+            self.assertEqual(order, [])
+            st.users, st.kill_ok = "split", True
+            S.hunt_leftovers(st)
+        self.assertEqual(order, ["kill -1", "pass"])
+
     def proc_tree(self, entries):
         d = os.path.join(self.tmp, "proc")
         os.makedirs(d)
@@ -769,7 +831,7 @@ class PlanFix(unittest.TestCase):
             self.assertEqual(P("data", n, REG | 0o600, 0, 0, 1), ("delete",), n)
             self.assertEqual(P("data", n, REG | 0o600, 1000, 1000, 2), ("delete",), n)
         self.assertEqual(P("data", "tls/.secrets.container.abc", REG | 0o600, 1000, 1000, 1), ("fix", 1001, 1001, 0o600))
-        self.assertIsNone(P("data", ".secrets.container.abc", FIFO | 0o600, 1000, 1000, 1))
+        self.assertEqual(P("data", ".secrets.container.abc", FIFO | 0o600, 1000, 1000, 1), ("delete",))
 
     def test_links_and_special_files(self):
         P = S.plan_fix
@@ -779,7 +841,10 @@ class PlanFix(unittest.TestCase):
             self.assertIsNone(P(kind, "x", LNK | 0o777, 1000, 1000, 1), kind)
         for kind in ("top", "topfile", "res", "data", "datatop"):
             for t in (FIFO, stat.S_IFSOCK, stat.S_IFCHR, stat.S_IFBLK):
-                self.assertIsNone(P(kind, "ServerConfig.toml", t | 0o666, 1000, 1000, 1), (kind, t))
+                # 1.24.0 final pass: below .easyserver deleted by name (a FIFO at state.json.tmp would hang the
+                # dashboard); everywhere else never touched
+                want = ("delete",) if kind == "data" else None
+                self.assertEqual(P(kind, "state.json.tmp", t | 0o666, 1000, 1000, 1), want, (kind, t))
         # hard links outside .easyserver: never made shared
         self.assertIsNone(P("res", "Server/x/key.pem", REG | 0o600, 1000, 1000, 2))
         self.assertIsNone(P("topfile", "BeamMP-Server", REG | 0o755, 1000, 1000, 2))
@@ -813,6 +878,21 @@ class Recorder:
         self.over = {}
         self.simulate = simulate
         self.fail_chown = fail_chown
+        self.acl_tries = []         # (inode, is_dir) of every remove_acls
+        self.acls = {}              # inode -> set of planted ACL names (remove_acls takes them away when simulate)
+        self.fail_acl = None
+
+    def remove_acls(self, fd, is_dir):
+        if self.fail_acl is not None:
+            raise self.fail_acl
+        ino = self.key(fd)[1]
+        self.acl_tries.append((ino, is_dir))
+        if ino in self.acls and self.simulate:
+            self.calls.append(("acl", ino))
+            self.acls[ino] -= set(S.ACL_NAMES[:2 if is_dir else 1])
+
+    def acl_names(self, fd):
+        return sorted(self.acls.get(self.key(fd)[1], ()))
 
     @staticmethod
     def key(fd):
@@ -915,15 +995,15 @@ class ApplyFix(Base):
         with mock.patch("os.open", side_effect=watch_open):
             st, res, said = self.fix(rec)
         self.assertEqual(said, [])
-        self.assertEqual(res, {"data_moved": True, "links": 2})
+        self.assertEqual(res, {"data_moved": True, "links": 2, "special": 1, "read_only": None})
         self.assertNotIn("pipe", opened)                                  # a FIFO is never opened
         self.assertNotIn("secret.txt", opened)
         # links, the FIFO and the Resources-only hard link never reach ops
         self.assertEqual(skipped & set(rec.inodes()), set())
         # links below .easyserver: the link itself is deleted, its target stays
         self.assertEqual(sorted(c[1] for c in rec.calls if c[0] == "unlink"),
-                         [".secrets.container.k3y", "planted", "planteddir"])
-        for n in ("planted", "planteddir", ".secrets.container.k3y"):
+                         [".secrets.container.k3y", "pipe", "planted", "planteddir"])
+        for n in ("planted", "planteddir", ".secrets.container.k3y", "pipe"):     # (the FIFO: 1.24.0 final pass)
             self.assertFalse(os.path.lexists(os.path.join(self.home, ".easyserver", n)))
         self.assertTrue(os.path.exists(os.path.join(self.outside, "secret.txt")))
         self.assertTrue(os.path.isdir(os.path.join(self.home, "Resources")))
@@ -969,7 +1049,7 @@ class ApplyFix(Base):
         rec.calls.clear()
         st, res, said = self.fix(rec)
         self.assertEqual(rec.calls, [])
-        self.assertEqual(res, {"data_moved": False, "links": 0})
+        self.assertEqual(res, {"data_moved": False, "links": 0, "special": 0, "read_only": None})
         self.assertEqual(said, [])
 
     def test_check_after_the_fix(self):
@@ -1027,7 +1107,7 @@ class ApplyFix(Base):
         with mock.patch.multiple(S, DASH_UID=os.getuid(), DASH_GID=os.getgid()):
             rec = Recorder()
             st, res, said = self.fix(rec)
-        self.assertEqual(res, {"data_moved": False, "links": 0})
+        self.assertEqual(res, {"data_moved": False, "links": 0, "special": 0, "read_only": None})
         self.assertIn(("chmod", self.ino(".easyserver"), 0o750), rec.calls)
         self.assertNotIn(self.ino(".easyserver"), rec.inodes("chown"))
         self.assertIn(self.ino("Resources", "Client", "mod.zip"), rec.inodes("chown"))
@@ -1063,6 +1143,198 @@ class ApplyFix(Base):
         u = os.getuid()
         self.assertEqual(said, [S.MSG_FOREIGN % (st.home, u, u, u)])
 
+    # ------------------------------------------------------------ 1.24.0 final pass
+    def test_planted_acls_are_removed(self):
+        """A 1.23 plugin owned .easyserver and may have planted ACLs: chmod would keep them in force."""
+        self.tree()
+        rec = Recorder()
+        planted = {n: self.ino(*n) for n in ((), (".easyserver",), (".easyserver", "settings.json"),
+                                              (".easyserver", "tls"), ("ServerConfig.toml",),
+                                              ("Resources", "Client", "mod.zip"))}
+        for ino in planted.values():
+            rec.acls[ino] = set(S.ACL_NAMES)
+        st, res, said = self.fix(rec)
+        self.assertIsNotNone(res, said)
+        self.assertEqual(said, [])
+        tries = dict(rec.acl_tries)
+        for parts in ((), (".easyserver",), (".easyserver", "tls")):
+            self.assertIs(tries[planted[parts]], True, parts)              # folders: access and default ACL
+            self.assertEqual(rec.acls[planted[parts]], set(), parts)
+        for parts in ((".easyserver", "settings.json"), ("ServerConfig.toml",)):
+            self.assertIs(tries[planted[parts]], False, parts)             # files: only the access ACL
+            self.assertEqual(rec.acls[planted[parts]], {"system.posix_acl_default"}, parts)
+        self.assertIn(self.ino(".easyserver", "secrets.container"), tries)
+        self.assertIn(self.ino(".easyserver", "tls", "key.pem"), tries)
+        # Resources is the game server's own: its ACLs are left alone
+        self.assertNotIn(planted[("Resources", "Client", "mod.zip")], tries)
+        self.assertNotIn(self.ino("Resources"), tries)
+        # the ACL goes before the owner and mode change of the same entry
+        ino = planted[(".easyserver",)]
+        kinds = [c[0] for c in rec.calls if c[1] == ino]
+        self.assertEqual(kinds[0], "acl", kinds)
+
+    def test_check_after_the_fix_sees_an_acl_left(self):
+        self.tree()
+        for parts, where in (((".easyserver",), "data"), ((), "home")):
+            rec = Recorder()
+            rec.acls[self.ino(*parts)] = {"system.posix_acl_access"}
+            rec.remove_acls = lambda fd, is_dir: None              # a file system that keeps it
+            st, res, said = self.fix(rec)
+            self.assertIsNone(res)
+            self.assertEqual(said, [S.MSG_FIX_FAILED % (getattr(st, where), "not applied")])
+
+    def test_acl_removal_refused_stops(self):
+        import errno
+        self.tree()
+        rec = Recorder()
+        rec.fail_acl = OSError(errno.EPERM, "Operation not permitted")
+        st, res, said = self.fix(rec)
+        self.assertIsNone(res)
+        self.assertEqual(said, [S.MSG_FIX_FAILED % (st.home, "EPERM")])
+
+    def test_fifo_in_easyserver_is_deleted_never_opened(self):
+        os.makedirs(os.path.join(self.home, ".easyserver", "tls"))
+        os.mkfifo(os.path.join(self.home, ".easyserver", "state.json.tmp"), 0o666)
+        os.mkfifo(os.path.join(self.home, ".easyserver", "tls", "x.tmp"), 0o600)
+        os.mkfifo(os.path.join(self.home, "p"))                     # outside .easyserver: never touched
+        opened = []
+        real_open = os.open
+        rec = Recorder()
+        with mock.patch("os.open", side_effect=lambda p, *a, **k: opened.append(os.path.basename(str(p)))
+                        or real_open(p, *a, **k)):
+            st, res, said = self.fix(rec)
+        self.assertEqual(res["special"], 2)
+        self.assertNotIn("state.json.tmp", opened)
+        self.assertNotIn("x.tmp", opened)
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".easyserver", "state.json.tmp")))
+        self.assertFalse(os.path.lexists(os.path.join(self.home, ".easyserver", "tls", "x.tmp")))
+        self.assertIn(("unlink", "state.json.tmp"), rec.calls)
+        self.assertTrue(stat.S_ISFIFO(os.lstat(os.path.join(self.home, "p")).st_mode))
+
+    def test_read_only_mount_inside_resources_is_left_alone(self):
+        import errno
+        self.tree()
+        shared = self.write(self.home, "Resources", "Server", "Shared", "plugin.lua")
+        ro_dir = self.ino("Resources", "Server", "Shared")
+        ro_file = os.lstat(shared).st_ino
+
+        class RO(Recorder):
+            def fchown(self, fd, uid, gid):
+                if self.key(fd)[1] in (ro_dir, ro_file):
+                    raise OSError(errno.EROFS, "Read-only file system")
+                Recorder.fchown(self, fd, uid, gid)
+        rec = RO()
+        st, res, said = self.fix(rec)
+        self.assertIsNotNone(res, said)
+        self.assertEqual(said, [])
+        self.assertEqual(res["read_only"], os.path.join(st.home, "Resources", "Server", "Shared"))
+        self.assertNotIn(ro_file, rec.inodes())                     # not walked below the read-only folder
+        self.assertIn(self.ino("Resources", "Client", "mod.zip"), rec.inodes("chown"))
+        # EROFS in the dashboard's folder still stops the start
+        rec2 = RO()
+        ro_dir = self.ino(".easyserver")
+        rec2.calls.clear()
+        st, res, said = self.fix(rec2)
+        self.assertIsNone(res)
+        self.assertEqual(said, [S.MSG_FIX_FAILED % (st.data, "EROFS")])
+
+
+class ResourcesRepair(Base):
+    """1.24.0 final pass: in split mode the game server user owns Resources and could put a link or a file in its
+    place to stop every start; root moves it aside at boot instead. One-user modes stop as before."""
+
+    def prep(self, users):
+        st = self.state(users=users, prepare=False)
+        with mock.patch.object(S, "prepare_run", return_value=True), mock.patch.object(S, "say") as say:
+            ok = S.prepare_volume(st)
+        return st, ok, [c[0][0] for c in say.call_args_list]
+
+    def test_a_file_in_place_of_resources(self):
+        res = os.path.join(self.home, "Resources")
+        with open(res, "w") as f:
+            f.write("x")
+        st, ok, said = self.prep("split")
+        self.assertTrue(ok, said)
+        self.assertTrue(os.path.isdir(res) and not os.path.islink(res))
+        for sub in ("Client", "Server"):
+            self.assertTrue(os.path.isdir(os.path.join(res, sub)))
+        aside = [n for n in os.listdir(self.home) if n.startswith("Resources.moved-")]
+        self.assertEqual(len(aside), 1)
+        self.assertRegex(aside[0], r"^Resources\.moved-[0-9a-f]{8}$")
+        self.assertTrue(os.path.isfile(os.path.join(self.home, aside[0])))
+        self.assertEqual(said, [S.MSG_RES_MOVED % (res, os.path.join(self.home, aside[0]))])
+
+    @unittest.skipIf(IS_WIN, "links are POSIX here")
+    def test_a_link_in_place_of_client(self):
+        outside = os.path.join(self.tmp, "outside")
+        os.makedirs(outside)
+        os.makedirs(os.path.join(self.home, "Resources"))
+        client = os.path.join(self.home, "Resources", "Client")
+        os.symlink(outside, client)
+        st, ok, said = self.prep("split")
+        self.assertTrue(ok, said)
+        self.assertFalse(os.path.islink(client))
+        self.assertTrue(os.path.isdir(client))
+        self.assertEqual(os.listdir(outside), [], "nothing made through the link")
+        self.assertEqual(len(said), 1)
+
+    def test_one_user_modes_and_the_dashboards_folder_still_stop(self):
+        for users, name in (("user", "Resources"), ("panel", "Resources"), ("split", ".easyserver")):
+            with self.subTest(users=users, name=name):
+                p = os.path.join(self.home, name)
+                shutil.rmtree(self.home)
+                os.makedirs(self.home)
+                with open(p, "w") as f:
+                    f.write("x")
+                st, ok, said = self.prep(users)
+                self.assertFalse(ok)
+                self.assertEqual(said, ["The folder %s is a link or a file. Remove it, then start again." % p])
+                self.assertTrue(os.path.isfile(p))
+
+    def test_text(self):
+        self.assertEqual(S.MSG_RES_MOVED % ("/h/Resources", "/h/Resources.moved-0a1b2c3d"),
+                         "/h/Resources was a link or a file, not a folder. It was moved to /h/Resources.moved-0a1b2c3d "
+                         "and a new, empty folder was made.")
+        self.assertIn("Removed 3 pipes or sockets", S.MSG_SPECIAL_REMOVED % 3)
+        self.assertTrue((S.MSG_READ_ONLY % "/h/Resources/Server/S").startswith("/h/Resources/Server/S is read-only"))
+
+
+class AclOps(unittest.TestCase):
+    """1.24.0 final pass: the real FixOps ACL calls (os mocked: runs everywhere)."""
+
+    def test_remove_acls(self):
+        import errno
+        seen = []
+
+        def rm(fd, name):
+            seen.append((fd, name))
+            raise OSError(errno.ENODATA if hasattr(errno, "ENODATA") else errno.EOPNOTSUPP, "none")
+        with mock.patch("os.removexattr", create=True, side_effect=rm):
+            S.FixOps().remove_acls(7, True)
+            S.FixOps().remove_acls(8, False)
+        self.assertEqual(seen, [(7, "system.posix_acl_access"), (7, "system.posix_acl_default"),
+                                (8, "system.posix_acl_access")])
+        for code in (errno.EOPNOTSUPP, getattr(errno, "ENOTSUP", errno.EOPNOTSUPP)):
+            with mock.patch("os.removexattr", create=True, side_effect=OSError(code, "no ACLs here")):
+                S.FixOps().remove_acls(7, True)
+        with mock.patch("os.removexattr", create=True, side_effect=OSError(errno.EPERM, "no")):
+            with self.assertRaises(OSError):
+                S.FixOps().remove_acls(7, True)
+        with mock.patch("os.removexattr", create=True, return_value=None) as rx:
+            S.FixOps().remove_acls(9, True)
+        self.assertEqual(rx.call_count, 2)
+
+    def test_acl_names(self):
+        import errno
+        with mock.patch("os.listxattr", create=True,
+                        return_value=["user.x", "system.posix_acl_access", "security.selinux"]):
+            self.assertEqual(S.FixOps().acl_names(3), ["system.posix_acl_access"])
+        with mock.patch("os.listxattr", create=True, side_effect=OSError(errno.EOPNOTSUPP, "x")):
+            self.assertEqual(S.FixOps().acl_names(3), [])
+        with mock.patch("os.listxattr", create=True, side_effect=OSError(errno.EBADF, "x")):
+            with self.assertRaises(OSError):
+                S.FixOps().acl_names(3)
+
 
 class FixOwners(Base):
     def test_one_user_modes_change_nothing(self):
@@ -1078,6 +1350,8 @@ class FixOwners(Base):
         st = self.state(users="split", prepare=False)
         for res, lines in (({"data_moved": True, "links": 3}, [S.MSG_MIGRATED, S.MSG_LINKS_REMOVED % 3]),
                            ({"data_moved": False, "links": 0}, []),
+                           ({"data_moved": False, "links": 0, "special": 2, "read_only": "/h/Resources/Server/S"},
+                            [S.MSG_SPECIAL_REMOVED % 2, S.MSG_READ_ONLY % "/h/Resources/Server/S"]),
                            (None, None)):
             with mock.patch.object(S, "apply_fix", return_value=res) as af, mock.patch.object(S, "say") as say:
                 self.assertEqual(S.fix_owners(st), res is not None)

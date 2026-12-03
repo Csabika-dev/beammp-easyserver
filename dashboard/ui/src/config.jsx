@@ -250,19 +250,19 @@ function DayNight() {
     {d.on && !d.mod && <Warn>{"The helper mod isn't in place yet. Restart the server so players get it."}</Warn>}
     <Toggle id="sk_on" on={d.on} title="Day and night">{"Uses the small helper mod players already download for the in-game tools and games"}</Toggle>
     <Toggle id="sk_votes" on={d.votes} title="Let players vote">{`Players type /vote night or /vote day, others type /yes. More than half of the players online must agree.`}</Toggle>
-    <div className="f"><span>Choices</span>
+    <div className="f"><span>{"Choices"}</span>
       <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
         <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_day" defaultChecked={d.day} /> {"Day (noon)"}</label>
         <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_night" defaultChecked={d.night} /> {"Night (midnight)"}</label>
       </div>
       <small>{"Votes and the admin command can only pick what's ticked."}</small></div>
     <div className="grid g3" style={{ gap: 12, margin: "4px 0 8px" }}>
-      <label className="f" style={{ margin: 0 }}><span>How long it lasts</span><select id="sk_minutes" defaultValue={d.minutes}>{d.minutes_choices.map(n => <option key={n} value={n}>{skyLasts(n)}</option>)}</select></label>
-      <label className="f" style={{ margin: 0 }}><span>Wait between votes</span><select id="sk_cooldown" defaultValue={d.cooldown}>{d.cooldown_choices.map(n => <option key={n} value={n}>{`${n} minutes`}</option>)}</select></label>
-      <label className="f" style={{ margin: 0 }}><span>Fewest players for a vote</span><input type="number" id="sk_min" min={1} max={20} defaultValue={d.min} /><small>{"Logged-in players online. Guests can't vote."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"How long it lasts"}</span><select id="sk_minutes" defaultValue={d.minutes}>{d.minutes_choices.map(n => <option key={n} value={n}>{skyLasts(n)}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Wait between votes"}</span><select id="sk_cooldown" defaultValue={d.cooldown}>{d.cooldown_choices.map(n => <option key={n} value={n}>{`${n} minutes`}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Fewest players for a vote"}</span><input type="number" id="sk_min" min={1} max={20} defaultValue={d.min} /><small>{"Logged-in players online. Guests can't vote."}</small></label>
     </div>
     <Toggle id="sk_admin" on={d.admin} title="Admin command">{`In-game admins type /sky night, /sky day or /sky normal - no vote needed.`}</Toggle>
-    <label className="f" style={{ maxWidth: 420 }}><span>Fixed setting</span><select id="sk_fixed" defaultValue={d.fixed}>
+    <label className="f" style={{ maxWidth: 420 }}><span>{"Fixed setting"}</span><select id="sk_fixed" defaultValue={d.fixed}>
       <option value="off">{"None - the map's own time"}</option><option value="day">Always day</option><option value="night">Always night</option></select>
       <small>{"Votes and admins can change it for a while, then it comes back."}</small></label>
     {d.on && <p className="small" style={{ margin: "4px 0 0" }}><b>{nowLine()}</b></p>}
@@ -765,14 +765,14 @@ function AfkKick() {
   };
   const n = d.dropped_7d;
   return (<div className="card" style={{ marginTop: 16 }} key={v}>
-    <Head title="AFK kick" on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} />
+    <Head title={`AFK kick`} on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} />
     <p className="small muted">{"Players who don't move their car and don't chat for a while get a warning in the chat, then leave the server, so the places on a full server go to people who want to play. It's not a ban: they can join again right away. Works right away, no restart."}</p>
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     {d.on && d.no_limit && <Warn>{"AFK kick waits for a full server, but this BeamMP-Server doesn't tell the plugin its player limit, so nobody is dropped. Choose \"Always\" or update BeamMP-Server on the Updates page."}</Warn>}
     <Toggle id="afk_on" on={d.on} title="Drop players who are away">{"Off by default. They get a warning in the chat 1 minute before."}</Toggle>
     <div className="grid g2" style={{ gap: 12, margin: "4px 0 8px" }}>
-      <label className="f" style={{ margin: 0 }}><span>Away for (minutes)</span><input type="number" id="afk_min" min={3} max={60} defaultValue={d.minutes} /><small>{"No car movement and no chat for this long. 3 to 60 minutes."}</small></label>
-      <label className="f" style={{ margin: 0 }}><span>When</span><select id="afk_when" defaultValue={d.when} onChange={e => setWhen(e.target.value)}>
+      <label className="f" style={{ margin: 0 }}><span>{"Away for (minutes)"}</span><input type="number" id="afk_min" min={3} max={60} defaultValue={d.minutes} /><small>{"No car movement and no chat for this long. 3 to 60 minutes."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"When"}</span><select id="afk_when" defaultValue={d.when} onChange={e => setWhen(e.target.value)}>
         <option value="full">Only when the server is full</option><option value="always">Always</option></select>
         <small>{w === "full" ? `Only while all ${d.max} places are taken, so a new player can get in. On a server with free places nobody is dropped.`
           : "Also when there are free places. Then away players don't keep the computer awake or hold up a restart that waits for an empty server."}</small></label>

@@ -311,8 +311,9 @@ cat <<EOF
   On a Mac the dashboard can't tell visitors from the internet apart from your home network.
 
   Dashboard:  ${B}http://localhost:$DASH_PORT${N} on this Mac (shortcut on your desktop),
-              or ${B}http://${IP:-this-mac}:$DASH_PORT${N} from your phone. The password was shown above.
-  Update:     run the same command again.   Remove:  ... | bash -s -- --uninstall
+              or ${B}http://${IP:-this-mac}:$DASH_PORT${N} from your phone.
+              Forgot the password? Run: ${B}limactl shell $VM -- sudo beammp reset-login${N}
+  Update:    run the same command again.   Remove:  ... | bash -s -- --uninstall
   Logs:       $ES_HOME/   ·   Server console:  limactl shell $VM -- sudo journalctl -u beammp-server -f
 
 EOF

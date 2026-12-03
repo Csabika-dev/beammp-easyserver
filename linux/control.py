@@ -560,6 +560,10 @@ def set_secret(name, value, expect_sha256=None):
         except (AttributeError, TypeError, ValueError):
             same = False
         if not same:
+            # the store holds exactly this value already: an earlier try was written but its answer came too late
+            if g.returncode == 0 and isinstance(g.stdout, str) and hmac.compare_digest(
+                    g.stdout.encode("utf-8", "replace"), value.encode("utf-8", "replace")):
+                return {"ok": True, "msg": "saved"}
             return {"ok": False, "msg": "changed"}
     if value:
         r = run([LIB + "/secrets.sh", "set", name], input=value + "\n")

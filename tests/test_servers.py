@@ -198,6 +198,22 @@ class CreateHttp(_Servers, unittest.TestCase):
         self.assertEqual(next(i for i in D.INSTANCES.values() if i.name == "Fresh").id, iid)
         self.assertIsNone(D.tunnel_addr(D.INSTANCES[iid]))
 
+    def test_delete_removes_its_appeals_and_reports(self):
+        # 1.24.0 final pass: a new server that gets the id again must not show the old server's ban appeals or reports
+        iid, port = next_id(), free_port()
+        self.assertEqual(self.owner.call("/api/servers/create", {"name": "Appealed", "port": port, "start": False})[0], 200)
+        paths = [os.path.join(D.DATA_DIR, "%s-%s.json" % (k, iid)) for k in ("appeals", "reports")]
+        D.write_json(paths[0], {"v": 1, "codes": {}, "items": [{"id": "a1", "code": "ABCDEFGH", "name": "Mallory",
+                                                               "t": D.now(), "state": "open", "who": "mallory_dc"}]})
+        D.write_json(paths[1], [{"name": "Mallory", "t": D.now()}])
+        st, body, _ = self.owner.call("/api/servers/delete", {"id": iid, "confirm": "Appealed"})
+        self.assertEqual(st, 200, body)
+        for p in paths:
+            self.assertFalse(os.path.exists(p), p)
+        st, body, _ = self.owner.call("/api/servers/create", {"name": "Fresh", "port": port, "start": False})
+        self.assertEqual(st, 200, body)
+        self.assertEqual(D.load_appeals(D.INSTANCES[iid])["items"], [])
+
 
 class CreateInstance(_Servers, unittest.TestCase):
     """create_instance() on its own: both code paths (the Windows one is plain file work, so it runs on Linux too)."""

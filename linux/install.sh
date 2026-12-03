@@ -1669,8 +1669,11 @@ cat <<EOF
     Password:  ${C_BOLD}${MODS_PASS}${C_RESET}   (write it down - it can't be shown again)
 EOF
 else
+RESET_HOW="sudo beammp reset-login"
+# a Mac has no beammp command of its own: the reset runs inside its Linux VM (mac/install.sh: VM="easyserver")
+if [[ "${EASY_HOST:-}" == mac ]]; then RESET_HOW="limactl shell easyserver -- sudo beammp reset-login (in Terminal on the Mac)"; fi
 cat <<EOF
-    Log in with the dashboard password you already have. Forgot it? Run: sudo beammp reset-login
+    Log in with the dashboard password you already have. Forgot it? Run: ${RESET_HOW}
 EOF
 fi
 cat <<EOF

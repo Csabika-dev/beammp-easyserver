@@ -551,6 +551,8 @@ class FakeStore:
             return {"ok": True, "msg": "fake"}
         name, value, expect = kw["name"], kw["value"], kw.get("expect_sha256")
         if expect is not None and hashlib.sha256(self.v.get(name, "").encode("utf-8")).hexdigest() != expect:
+            if self.v.get(name) == value:       # (both helpers: holds exactly this already = an earlier try's write)
+                return {"ok": True, "msg": "saved"}
             return {"ok": False, "msg": "changed"}
         self.writes.append(value)
         self.v[name] = value
@@ -588,6 +590,8 @@ class MoveBase(Base):
         old = (D.APP.owner_pw_due, D.APP.owner_pw_moved)
         self.addCleanup(lambda: setattr(D.APP, "owner_pw_due", old[0]) or setattr(D.APP, "owner_pw_moved", old[1]))
         D.APP.owner_pw_moved = False
+        D.APP.owner_pw_pending = None
+        self.addCleanup(setattr, D.APP, "owner_pw_pending", None)
         self.err = io.StringIO()
         p = mock.patch.object(D.sys, "stderr", self.err)
         p.start()
@@ -1059,8 +1063,8 @@ class SecretsDatLock(unittest.TestCase):
     def test_two_writers_lose_nothing(self):
         real = D.Secrets._win_lines
 
-        def slow_lines(s):
-            m = real(s)
+        def slow_lines(s, strict=False):
+            m = real(s, strict)
             time.sleep(0.01)                # widen the read-modify-write gap
             return m
         names = ("NTFY_TOPIC", "VT_API_KEY", "MODS_PASSWORD", "SMTP_PASSWORD")
@@ -1073,6 +1077,65 @@ class SecretsDatLock(unittest.TestCase):
                 th.join(10)
         for n in names:
             self.assertEqual(self.s._win_read(n), "made-up-%s" % n.lower())
+
+
+# ------------------------------------------------------------- 1.24.0 final pass: the helper's answer came too late
+class MoveLateAnswer(MoveBase):
+    def owner_stamps(self):
+        return [d.get("stamp") for d in D.load_devices() if str(d.get("user", "owner")).lower() == "owner"]
+
+    def test_the_same_hash_goes_again_and_the_move_finishes(self):
+        self.plain()
+        store = FakeStore(self, False, harness.PASSWORD)
+        self.owner_device()
+        real = store.control
+        late = [True]
+
+        def control(action, timeout=240, **kw):
+            r = real(action, timeout=timeout, **kw)      # the helper writes the hash ...
+            if late[0]:
+                late[0] = False
+                return {"ok": False, "msg": "timed out waiting for the server helper"}   # ... but answers too late
+            return r
+        with mock.patch.object(D, "control", control):
+            self.assertFalse(D.APP.owner_pw_move())
+            self.assertFalse(D.APP.owner_pw_moved)
+            self.assertEqual(stored(), harness.PASSWORD, "no clear answer: the cache keeps the plain value")
+            self.assertTrue(D.is_pw_hash(store.v["MODS_PASSWORD"]))
+            self.assertTrue(D.APP.owner_pw_move(), "the second try finishes the move")
+        self.assertEqual(len({s["value"] for s in store.sent}), 1, "the same hash was sent again")
+        self.assertEqual(stored(), store.v["MODS_PASSWORD"], "the cache holds the hash")
+        self.assertTrue(D.APP.owner_pw_moved)
+        self.assertIsNone(D.APP.owner_pw_pending)
+        out = self.log_is_clean(store.v["MODS_PASSWORD"])
+        self.assertNotIn("changed outside the dashboard", out)
+        self.assertEqual(self.owner_stamps(), [D._device_stamp("owner")], "the owner's device was re-stamped")
+        self.restart(store)
+        self.assertEqual(self.owner_stamps(), [D._device_stamp("owner")], "and still matches after a restart")
+        self.assertEqual(self.login(harness.PASSWORD), 200)
+
+    def test_a_new_plain_value_gets_a_new_hash(self):
+        self.plain()
+        D.APP.owner_pw_pending = ("some-other-plain-pw", D.hash_password("some-other-plain-pw", rounds=1000))
+        store = FakeStore(self, False, harness.PASSWORD)
+        self.assertTrue(D.APP.owner_pw_move())
+        self.assertTrue(D.check_password(harness.PASSWORD, store.sent[0]["value"]))
+        self.assertIsNone(D.APP.owner_pw_pending)
+
+    def test_changed_and_saved_answers_leave_nothing_pending(self):
+        for answer in ({"ok": False, "msg": "changed"}, {"ok": False, "msg": "x"}):
+            with self.subTest(answer=answer):
+                self.plain()
+                store = FakeStore(self, False, harness.PASSWORD)
+                store.answer = answer
+                D.APP.owner_pw_moved, D.APP.owner_pw_pending = False, None
+                self.assertFalse(D.APP.owner_pw_move())
+                if answer["msg"] == "changed":
+                    self.assertIsNone(D.APP.owner_pw_pending)
+                else:
+                    self.assertEqual(D.APP.owner_pw_pending[0], harness.PASSWORD)
+                    self.assertEqual(D.APP.owner_pw_pending[1], store.sent[0]["value"])
+        D.APP.owner_pw_pending = None
 
 
 if __name__ == "__main__":

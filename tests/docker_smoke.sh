@@ -556,6 +556,16 @@ sudo chown 1000:1000 "$V5/Resources/Server/x"
 sudo ln "$V5/.easyserver/tls/key.pem" "$V5/Resources/Server/x/key.pem"
 sudo ln -s ../Resources "$V5/.easyserver/planted"
 sudo chown -h 1000:1000 "$V5/.easyserver/planted"
+# (1.24.0 final pass) ACLs for uid 1000 on .easyserver and tls, also as default ACLs for files made later: chmod
+# alone would keep them in force, so the nosy probes list-data and settings would work
+ACL5=0
+if command -v setfacl >/dev/null 2>&1; then
+  sudo setfacl -m u:1000:rwx -m d:u:1000:rwx "$V5/.easyserver" "$V5/.easyserver/tls" || fail "could not plant the ACLs"
+  ACL5=1
+fi
+# and a FIFO where the dashboard writes its state (it would hang the dashboard)
+sudo mkfifo -m 666 "$V5/.easyserver/state.json.tmp"
+sudo chown 1000:1000 "$V5/.easyserver/state.json.tmp"
 mkdir -p "$WORK/nosy"
 nosy_server "$WORK/nosy"
 sudo install -m 755 -o 1000 -g 1000 "$WORK/nosy/BeamMP-Server" "$V5/BeamMP-Server"
@@ -581,6 +591,16 @@ for want in ". 1770 0 1000" ".easyserver 750 1001 1001" ".easyserver/secrets.con
   [[ "$got" == "$want" ]] || fail "owner/mode: want '$want', got '$got'"
 done
 ok "owners and modes: top 1770 root:1000, .easyserver 750 1001, key store root 600, config 660, Resources/Client 2770, BeamMP-Server root 755"
+if [[ $ACL5 == 1 ]]; then
+  acl="$(sudo getfacl -p --skip-base "$V5/.easyserver" "$V5/.easyserver/tls" 2>/dev/null || true)"
+  [[ -z "$acl" ]] || fail "planted ACLs are still on the dashboard's folders: $acl"
+  ok "the planted ACLs were removed"
+else
+  echo "note - setfacl is not installed here: the planted-ACL check was skipped"
+fi
+if sudo test -p "$V5/.easyserver/state.json.tmp"; then fail "the planted FIFO in .easyserver is still there"; fi
+log_has smoke-5 "Removed 1 pipes or sockets from the dashboard's folder." || fail "the planted FIFO was not reported as removed"
+ok "the planted FIFO in .easyserver was removed"
 users="$(docker exec smoke-5 python3 -I -c "$USERSPY")" || fail "could not read the process users"
 grep -qx "supervisor 0,0,0,0/.*" <<<"$users" || fail "the supervisor does not run as root: $users"
 grep -qx "dashboard 1001,1001,1001,1001/1000" <<<"$users" || fail "the dashboard is not uid 1001 in group 1000: $users"
