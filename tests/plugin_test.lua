@@ -6140,9 +6140,11 @@ test("day and night 16: the guards stay outermost; the new code never touches ca
   local src = f:read("a")
   f:close()
   local a = src:find("-- ------------------------------------------------------------------ day and night", 1, true)
-  local b = src:find("-- ------------------------------------------------------------------ calls that come from a player's game", 1, true)
+  -- the day and night section ends where the next section starts (other 1.24.0 sections follow it)
+  local b = a and src:find("\n-- ------------------------------------------------------------------ ", a + 1, true)
   assert(a and b and a < b, "section markers")
   local part = src:sub(a, b)
+  assert(part:find("G.prev.skySug", 1, true), "the cut-out part isn't the day and night section")
   for _, bad in ipairs({ "RemoveVehicle", "DropPlayer", "esTpTo", "esRepair", "RegisterEvent", "CreateEventTimer",
                          "function esExtraChat", "function esOnJoined", "setGravity", "TimeScale" }) do
     assert(not part:find(bad, 1, true), bad .. " in the day and night code")
