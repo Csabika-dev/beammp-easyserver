@@ -111,6 +111,7 @@ export default {
         alt: "Spielerstatistik: Spieler pro Tag, die vollsten Stunden und die Wochenübersicht",
         text: "Spieler pro Tag, die vollsten Stunden, eine Wochen-Heatmap, Top-Spieler, Serverrekorde und die Karten, auf denen die Leute wirklich bleiben.",
         list: ["**Kicken, stummschalten und bannen** im Dashboard, in Discord oder im Spielchat",
+          "**Serverregeln und Banneinsprüche:** Neue Spieler stimmen deinen Regeln mit /accept zu, und gebannte Spieler können dich bitten, einen Bann aufzuheben",
           "**Wartungsmodus** schließt den Server, während du daran arbeitest",
           "**Team-Konten** für Freunde, die helfen - nur mit den Rechten, die du ihnen gibst"] },
       { title: "Bestimme, wie offen er ist",
@@ -122,7 +123,7 @@ export default {
         alt: "Das Dashboard auf einem Handy",
         text: "Das Dashboard funktioniert in jedem Handy-Browser. Es gibt eine Android-App, und auf dem iPhone kannst du es zum Home-Bildschirm hinzufügen.",
         list: ["**Benachrichtigungen** bei Abstürzen, Beitritten und Updates auf dem Handy, in Discord, Telegram, Slack oder per E-Mail",
-          "**Discord-Bot** mit /status, /start, /restart, /whitelist und einer Chat-Brücke",
+          "**Discord-Bot** mit /status, /start, /restart, /whitelist, /appeal und einer Chat-Brücke",
           "**Schlafen und Wake-on-LAN,** damit der PC nicht den ganzen Tag laufen muss"] },
       { title: "Eine Statusseite für Spieler",
         alt: "Öffentliche Statusseite mit der Verfügbarkeit der letzten 30 Tage",
@@ -147,13 +148,18 @@ export default {
       ["Strecke der Woche", "Jeden Montag wird eine deiner Rennstrecken ausgewählt. Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen."],
       ["Reservierte Plätze", "Zusätzliche Plätze über Max. Spieler für dich, deine Admins und ausgewählte Freunde, damit sie auch bei vollem Server reinkommen. Niemand wird gekickt."],
       ["Discord-Rollenbelohnungen", "Der Discord-Bot gibt dem letzten Champion, den Saisonsiegern, Abzeichen-Besitzern oder den besten Spielern eine Rolle und nimmt sie später wieder weg."],
+      ["AFK-Kick", "Spieler, die sich eine Weile nicht bewegen und nicht schreiben, bekommen eine Warnung und verlassen dann den Server, damit auf einem vollen Server Platz für Leute ist, die spielen wollen. Das ist kein Bann."],
+      ["Regeln für Requisiten und Anhänger", "Begrenze Requisiten und Anhänger pro Spieler, oder sperre lange Sattelauflieger, während kleine Anhänger erlaubt bleiben."],
+      ["Abstimmung über Tag und Nacht", "Spieler tippen /vote day oder /vote night, oder du legst eines für den ganzen Server fest. Nur die Tageszeit ändert sich, nicht das Wetter."],
+      ["Kopfgelder", "Spieler setzen Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie."],
+      ["Wochenbericht", "Einmal pro Woche geht eine kurze Zusammenfassung deiner Server an deine Benachrichtigungen: wie viele gespielt haben, die vollste Zeit, Meldungen, Abstürze und Backups."],
     ],
 
     secTitle: "Sicherheit",
     secSub: "Dein Server ist ein Computer in deinem Heimnetz, deshalb ist das wichtig.",
     security: [
-      ["Schlüssel sind verschlüsselt", "Dein AuthKey, Tokens und Passwörter werden nie im Klartext gespeichert."],
-      ["Getrennte Benutzer unter Linux", "Spielserver und Dashboard laufen jeweils als eigener, eingeschränkter Benutzer."],
+      ["Schlüssel sind verschlüsselt", "Unter Windows und Linux werden dein AuthKey und deine Tokens verschlüsselt gespeichert. Dein Dashboard-Passwort wird nur als Hash gespeichert, also kann es niemand zurücklesen. Wenn du es vergisst, setzt du es zurück."],
+      ["Getrennte Benutzer", "Unter Linux laufen Spielserver und Dashboard jeweils als eigener, eingeschränkter Benutzer. In Docker Compose laufen der Spielserver und seine Plugins ebenfalls als eigener Benutzer, getrennt vom Dashboard. Panels wie Pterodactyl lassen alles als ein Benutzer laufen."],
       ["Zwei-Schritt-Anmeldung", "Pflicht, bevor das Dashboard aus dem Internet erreichbar ist."],
       ["Bei jeder Änderung getestet", "Automatische Tests versuchen bei jedem Update, in jede Dashboard-Seite und das Spiel-Plugin einzubrechen."],
     ],
@@ -210,13 +216,20 @@ export default {
     runningRows: [
       ["Starten, stoppen, Karte wechseln", ["Wechsle die Karte aus einer Liste, statt ServerConfig.toml zu bearbeiten. Funktioniert in jedem Browser, auch auf dem Handy."]],
       ["Spieler und Banns", ["Kicken, stummschalten und bannen im Dashboard, in Discord oder per Chatbefehl. Dazu gibt es eine Einladungsliste und den Wartungsmodus."]],
+      ["Serverregeln", ["Schreibe bis zu 8 Regeln unter **Konfiguration → Serverregeln**. Neue Spieler sehen sie beim Beitreten und stimmen zu, indem sie `/accept` tippen; `/rules` zeigt sie noch einmal. Du kannst auch verhindern, dass neue Spieler ein Auto spawnen, bevor sie zugestimmt haben. Standardmäßig aus."]],
+      ["Banneinsprüche", ["Schalte **Spieler → Banneinsprüche** ein, und ein Spieler, der länger als einen Tag gebannt ist, sieht beim Beitrittsversuch einen kurzen Code. Er schickt ihn dir mit `/appeal` in deinem Discord (dafür brauchst du den Discord-Bot), oder er gibt ihn anders weiter und du tippst ihn ein. Du hebst den Bann auf, verkürzt ihn oder lehnst ab, mit einer kurzen Antwort, die der Spieler sieht. Es gibt kein Webformular. Standardmäßig aus."]],
+      ["AFK-Kick", ["Spieler, die ihr Auto nicht bewegen und nicht schreiben, bekommen nach einer Weile (3 bis 60 Minuten) eine Warnung im Chat und verlassen dann den Server (**Konfiguration → AFK-Kick**). Wähle nur bei vollem Server oder immer. Das ist kein Bann: Sie können sofort wieder beitreten. Admins im Spiel werden nie rausgeworfen, und Spieler in einem Rennen oder einem anderen Spiel nicht, solange es läuft. Standardmäßig aus.", "Ein Spieler mit einem Cheat oder einem veränderten Spiel kann Bewegung vortäuschen und bleiben."]],
+      ["Regeln für Requisiten und Anhänger", ["Unter **Konfiguration → Fahrzeugregeln** kannst du Requisiten und Anhänger pro Spieler begrenzen und lange Anhänger sperren (Sattelauflieger und die Dolly für Doppelanhänger), während kleine Anhänger und Wohnwagen erlaubt bleiben.", "Mod-Requisiten und -Anhänger zählen nur, wenn die Mod sagt, was sie sind; andere zählen als Autos."]],
       ["Reservierte Plätze", ["Halte ein paar zusätzliche Plätze über Max. Spieler frei, für dich, deine Admins und ausgewählte Freunde (**Konfiguration → Reservierte Plätze**). Ist der Server voll, kommen sie trotzdem rein, und alle anderen sehen, dass er voll ist. Wer schon spielt, wird nicht gekickt. Standardmäßig aus."]],
       ["Mods", ["Zieh ein Zip auf die Seite oder wähle eins aus dem BeamNG-Repository. Jede Mod wird auf Viren geprüft, bevor Spieler sie herunterladen.", "Teile deine ganze Mod-Liste mit einem kurzen Code, und der Server eines Freundes installiert dieselben Mods."]],
       ["Server-Stile", ["Wähle **Drift-Abend**, **Rennliga**, **Cruisen und Rollenspiel** oder **Derby** unter **Konfiguration → Server-Stile**. Ein Klick richtet Spiele, Rundentafeln, Credits, Fahrzeugregeln, Chatnachrichten und ein wöchentliches Event ein.", "Du siehst jede Änderung vorher, kannst abwählen, was du nicht willst, und sie 24 Stunden lang rückgängig machen. Es wird nichts heruntergeladen, außer du öffnest ein Modpack und wählst die Mods selbst aus."]],
       ["Lieferaufträge", ["Spieler bringen Fracht zwischen Orten, die du markierst, und bekommen Credits nach Entfernung (**Spiele → Lieferaufträge**). Admins markieren im Spiel mit `/job place` einen Ort, und Spieler nehmen mit `/job take` einen Auftrag an. Standardmäßig aus.", "Die Positionen kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel eine Lieferung vortäuschen. Das Tageslimit für Spiel-Credits hält das klein."]],
       ["Strecke der Woche", ["Jeden Montag wählt der Server eine deiner Rennstrecken aus (**Spiele → Strecke der Woche**). Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen, mit einem Sieger pro Autoklasse, wenn Autoklassen an sind. Standardmäßig aus.", "Du brauchst eingeschaltete Rundenzeiten und mindestens eine Rennstrecke. Rundenzeiten kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel trotzdem eine vortäuschen."]],
+      ["Kopfgelder", ["Spieler setzen mit `/bounty name credits` Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie; schnappt ihn niemand rechtzeitig, gehen die Credits zurück (**Spiele → Kopfgelder**). Eine Gebühr verschwindet aus dem Spiel, und Spieler können mit `/bounty off` ablehnen. Standardmäßig aus.", "Braucht Credits (Geld und Garage) sowie Cops und Räuber. Kopfgelder erzeugen keine neuen Credits: Sie bewegen sie nur von einem Spieler zum anderen, und Gäste machen nie mit."]],
+      ["Tag und Nacht", ["Spieler stimmen mit `/vote day` oder `/vote night` ab, und mehr als die Hälfte muss zustimmen; Admins im Spiel nutzen `/sky`, oder du stellst immer Tag oder immer Nacht ein (**Konfiguration → Tag und Nacht**). Standardmäßig aus.", "Nur die Tageszeit ändert sich, und nur für Spieler, deren Spiel die kleine Hilfs-Mod geladen hat. Es gibt keine Wetterabstimmung: Das Spiel kann Regen und Nebel nur auf manchen Karten machen, und der Server kann nicht erkennen, ob es geklappt hat."]],
       ["Discord-Rollenbelohnungen", ["Der Discord-Bot gibt Spielern, die es verdient haben, eine Rolle in deinem Discord: dem letzten Champion, den Siegern der letzten Saison, allen mit einem Abzeichen oder den besten Spielern einer Bestenliste. Er nimmt die Rolle wieder weg, wenn der Grund endet.", "Nur der Besitzer kann das einrichten (**Einstellungen → Discord-Rollenbelohnungen**). Der Bot braucht die Berechtigung Rollen verwalten, und nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen. In Discord ändert sich nichts, bis du die Vorschau ansiehst und es einschaltest."]],
       ["Backups und Benachrichtigungen", ["Sichere deine Konfiguration und stelle sie wieder her. Bekomme eine Nachricht in Discord, per E-Mail, Telegram oder aufs Handy, wenn der Server abstürzt."]],
+      ["Wochenbericht", ["Einmal pro Woche, an dem Tag und zu der Stunde, die du wählst, geht eine kurze Zusammenfassung an dieselben Stellen wie deine Benachrichtigungen: wie viele Leute gespielt haben, die vollste Zeit, Spielermeldungen, Abstürze, Backups und Updates (**Einstellungen → Wochenbericht**, nur für den Besitzer). Standardmäßig aus.", "Spielernamen bleiben weg, außer du schaltest sie ein. Ohne eingerichteten Benachrichtigungskanal wird der Bericht nur auf der Karte aufbewahrt."]],
     ],
     closing: "Herunterladen, starten und den Schritten folgen. Die meisten sind nach etwa fünf Minuten online. Wenn du hängen bleibst, helfen die Hilfe-Seite und die Community.",
     footnote: "Auf einem Mac mit Apple Silicon getestet; Intel-Macs sind weniger getestet.",
@@ -268,6 +281,11 @@ export default {
       ["server-style", "start", "Wie richte ich schnell einen Drift-, Renn-, Roleplay- oder Derby-Server ein?", [
         "Nutze **Konfiguration → Server-Stile**. Wähle **Drift-Abend**, **Rennliga**, **Cruisen und Rollenspiel** oder **Derby** und klicke auf **Vorschau**. Du siehst jede Änderung vorher: Spiele, Rundentafeln, Credits, Fahrzeugregeln, Chatnachrichten und ein wöchentliches Event. Wähle ab, was du nicht willst, und wende die Änderungen dann an.",
         "Mit **Rückgängig** auf derselben Karte kannst du es 24 Stunden lang zurücknehmen. Die Chatzeilen sind auf Englisch; du kannst sie danach ändern. Es wird nichts heruntergeladen: Die Karte schlägt Modpacks vor, und du öffnest ein Modpack und wählst die Mods selbst aus."]],
+      ["server-rules", "start", "Wie zeige ich neuen Spielern meine Serverregeln?", [
+        { ol: ["**Konfiguration → Serverregeln**: Schreibe deine Regeln, eine pro Zeile (bis zu 8, jede bis zu 150 Zeichen).",
+          "Schalte **Neuen Spielern die Regeln zeigen** ein und klicke auf **Regeln speichern**."] },
+        "Neue Spieler sehen die Regeln beim Beitreten und stimmen zu, indem sie `/accept` tippen. Jeder kann `/rules` tippen, um sie noch einmal zu sehen. Spieler, die noch nicht zugestimmt haben, bekommen alle 2 Minuten eine Erinnerung, 3 Mal pro Besuch.",
+        "**Kein Auto, bis sie zustimmen** verhindert, dass neue Spieler ein Auto spawnen, bevor sie `/accept` tippen. Admins und Spieler, die schon früher zugestimmt haben, sind nicht betroffen. Wenn du die Regeln wirklich änderst, kannst du alle bitten, noch einmal zuzustimmen. Gäste stimmen bei jedem Besuch neu zu, weil für sie nichts gespeichert wird."]],
 
       ["not-in-server-list", "join", "Mein Server erscheint nicht in der BeamMP-Serverliste", [
         { ol: ["**Konfiguration → AuthKey** muss ausgefüllt sein.",
@@ -290,6 +308,11 @@ export default {
       ["server-full", "join", "Mein Server ist voll und meine Admins oder Freunde kommen nicht rein", [
         "Schalte **Konfiguration → Reservierte Plätze** ein. Es hält ein paar zusätzliche Plätze über Max. Spieler für die Leute frei, die du auswählst: deine Admins im Spiel, dein Dashboard-Team, ausgewählte Freunde und Spieler, die ihren BeamMP-Namen in deinem Discord verknüpft haben und eine Rolle haben, die du bestimmst. Ist der Server voll, kommen nur sie noch rein. Wer schon spielt, wird nicht gekickt, und es wirkt sofort, ohne Neustart.",
         "Solange ein reservierter Platz belegt ist, zeigt die Serverliste mehr Spieler als das Maximum (zum Beispiel 17/16). Reservierte Plätze bringen niemanden an Banns, Wartungsmodus, Einladungsliste oder „Nur Discord-Mitglieder“ vorbei, und Gäste bekommen nie einen. Prüfe bei einem gemieteten Server zuerst das Spielerlimit deines Anbieters."]],
+      ["afk", "join", "Abwesende Spieler (AFK) belegen die Plätze auf meinem vollen Server", [
+        "Schalte **Konfiguration → AFK-Kick** ein. Ein Spieler, der sein Auto nicht bewegt und nicht schreibt, solange du eingestellt hast (3 bis 60 Minuten), bekommt 1 Minute vorher eine Warnung im Chat und verlässt dann den Server. Das ist kein Bann: Er kann sofort wieder beitreten. Es wirkt sofort, ohne Neustart.",
+        { ul: ["**Wann:** **Nur wenn der Server voll ist** wirft Spieler nur raus, solange alle Plätze belegt sind. **Immer** wirft sie auch raus, wenn Plätze frei sind.",
+          "**Nie rausgeworfen:** Admins im Spiel, Spieler in einem Rennen, bei Cops und Räubern, in einem Partyspiel oder in einem Lieferauftrag, solange es läuft, und, wenn du **Leute mit reserviertem Platz behalten** an lässt, alle mit einem reservierten Platz."] },
+        "Ein Spieler mit einem Cheat oder einem veränderten Spiel kann Bewegung vortäuschen und bleiben."]],
       ["password", "join", "Wie setze ich ein Passwort auf meinen Server / mache ihn nur für Freunde?", [
         "BeamMP hat kein Beitrittspasswort, deshalb nutzt EasyServer eine **Einladungsliste**:",
         { ol: ["**Konfiguration → Wer beitreten darf**: Liste einschalten und die BeamMP-Namen deiner Freunde eintragen, einen pro Zeile.",
@@ -318,16 +341,21 @@ export default {
         { ul: ["**Jetzt:** **Übersicht → Karte**, eine wählen, bestätigen. Der Server startet auf der neuen Karte neu.",
           "**Abstimmung:** **Konfiguration → Kartenabstimmung**, die erlaubten Karten ankreuzen. Spieler tippen `/vote` in den Spielchat.",
           "**Automatisch:** **Konfiguration → Kartenrotation** (alle 1-24 Stunden) oder **Konfiguration → Events** („Freitags-Drift-Abend“)."] }]],
+      ["day-night", "mods", "Können Spieler über Tag oder Nacht abstimmen? Und über Regen?", [
+        "Ja, für Tag und Nacht: Schalte **Konfiguration → Tag und Nacht** ein. Spieler tippen `/vote day` oder `/vote night`, die anderen tippen `/yes`, und mehr als die Hälfte der Spieler online muss zustimmen. Gäste können nicht abstimmen. Admins im Spiel können `/sky day`, `/sky night` oder `/sky normal` nutzen, und du kannst für den ganzen Server **Immer Tag** oder **Immer Nacht** einstellen.",
+        "Die Zeit steht still, solange es eingestellt ist, damit alle dasselbe Licht sehen. Es läuft über eine kleine Hilfs-Mod, die Spieler beim Beitreten herunterladen; ein Spieler, dessen Spiel sie nicht geladen hat, sieht die normale Zeit der Karte.",
+        "Wetter gibt es nicht: Das Spiel kann Regen und Nebel nur auf manchen Karten machen, und der Server kann nicht erkennen, ob es geklappt hat."]],
 
       ["forgot-password", "dash", "Ich habe das Dashboard-Passwort vergessen / mein Handy für die Zwei-Schritt-Anmeldung verloren", [
         { ul: ["**Windows:** Doppelklick auf **Reset-Dashboard-Login.bat** im EasyServer-Ordner.",
           "**Linux:** `sudo beammp reset-login`"] },
-        "Öffne dann das Dashboard **auf dem Server-Computer** und wähle ein neues Passwort. Die Zwei-Schritt-Anmeldung ist dann aus, richte sie mit deinem neuen Handy wieder ein."]],
+        "Öffne dann das Dashboard **auf dem Server-Computer** und wähle ein neues Passwort. Die Zwei-Schritt-Anmeldung ist dann aus, richte sie mit deinem neuen Handy wieder ein.",
+        "EasyServer kann dir das alte Passwort nicht zeigen: Seit 1.24 speichert es nur einen Hash davon, der sich nicht zurück in das Passwort verwandeln lässt. Zurücksetzen ist der einzige Weg."]],
       ["connection-reset", "dash", "Der Browser sagt „Verbindung zurückgesetzt“ oder „nicht sicher“", [
         "**„Verbindung zurückgesetzt“:** HTTPS ist an, aber du hast eine `http://`-Adresse geöffnet. Nimm `https://`, oder aktualisiere auf 1.12.1 oder neuer, das leitet dich automatisch um.",
         "**„Nicht sicher“ / Zertifikatswarnung:** beim ersten Mal normal. Dein Dashboard erstellt sein eigenes Zertifikat, deshalb kennt der Browser es noch nicht. Vergleiche den Fingerabdruck unter **Einstellungen** mit dem in der Browserwarnung und fahre dann fort. Die Android-App merkt ihn sich für dich."]],
       ["phone", "dash", "Kann ich den Server vom Handy oder von unterwegs steuern?", [
-        "**Zu Hause:** Öffne `http://<Server-IP>:30815` auf dem Handy, oder installiere die Android-App (**BeamMP-EasyServer.apk** aus dem [neuesten Release]({LATEST})) und scanne den QR-Code unter **Einstellungen → Handy-App**. iPhone: Safari → Teilen → Zum Home-Bildschirm.",
+        "**Zu Hause:** Öffne `http://<Server-IP>:30815` auf dem Handy, oder installiere die Android-App (**BeamMP-EasyServer.apk** aus dem [neuesten Release]({LATEST})) und scanne den QR-Code unter **Einstellungen → Handy-App**. Aktualisierst du die App? Deinstalliere zuerst die alte EasyServer-App, installiere dann die neue Datei und scanne den Code noch einmal. iPhone: Safari → Teilen → Zum Home-Bildschirm.",
         "**Von überall:** HTTPS und Zwei-Schritt-Anmeldung einschalten, ein Passwort mit 12+ Zeichen nehmen, dann **Einstellungen → Zugriff aus dem Internet** und Port **30815 (TCP)** weiterleiten."]],
       ["stay-logged-in", "dash", "Kann es mein Passwort merken, damit ich mich nicht jedes Mal anmelden muss?", [
         "Ja (ab Version 1.12.1). Schalte auf der Anmeldeseite **Auf diesem Gerät angemeldet bleiben** ein. Das Gerät meldet sich dann bis 30 Tage nach dem letzten Besuch von selbst an, auch nach Neustarts. Auch der Passwortmanager deines Browsers bietet an, das Passwort zu speichern.",
@@ -336,6 +364,11 @@ export default {
         "**Einstellungen → Benutzer & Rollen**: Name, Rolle, Passwort → **Hinzufügen**.",
         { ul: ["**Zuschauer**: ansehen, nichts ändern", "**Moderator**: kicken, stummschalten, bannen, Einladungsliste, Neustart, Wartung", "**Admin**: alles außer Benutzern, Passwörtern und Internetzugang"] },
         "Nur für die Moderation im Spiel trägst du ihre BeamMP-Namen unter **Konfiguration → Moderation & Anti-Bot → Admins** ein. Dann können sie `/kick`, `/ban` und `/mute` im Spielchat nutzen."]],
+      ["ban-appeal", "dash", "Kann ein gebannter Spieler mich bitten, den Bann aufzuheben?", [
+        "Ja, wenn du **Spieler → Banneinsprüche → Gebannte Spieler Einspruch einlegen lassen** einschaltest. Ein Spieler, der länger als einen Tag (oder für immer) gebannt ist, sieht dann beim Beitrittsversuch einen kurzen Code. Kicks, kurze Banns und die Anti-Bot-Prüfungen geben keinen Code.",
+        { ul: ["**Mit dem Discord-Bot:** Der Spieler tippt `/appeal` mit dem Code in deinem Discord. Der Einspruch erscheint auf der Karte.",
+          "**Ohne den Bot:** Der Spieler schickt dir den Code auf anderem Weg, und du tippst ihn in das Feld **Einspruchscode** und klickst auf **Suchen**. Trage unter **Wo man dich erreicht** ein, wo er dich erreicht (zum Beispiel deine Discord-Einladung)."] },
+        "Klicke dann auf **Entbannen**, **Verkürzen…** oder **Ablehnen**, mit einer kurzen Antwort, die der Spieler sieht. Es gibt kein Webformular."]],
 
       ["discord-bot", "discord", "Wie richte ich den Discord-Bot ein?", [
         { ol: ["[discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**.",
@@ -357,12 +390,21 @@ export default {
         "Nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen: Sie geben im Spiel `/discord` ein und dann in deinem Discord `/link` mit dem Code. Der Bot nimmt eine Rolle weg, wenn der Grund endet. Er erstellt oder löscht nie Rollen, lehnt Rollen mit Moderator-Rechten ab und nimmt nur Rollen zurück, die er selbst vergeben hat."]],
       ["alerts", "discord", "Kann ich eine Benachrichtigung bekommen, wenn der Server abstürzt oder jemand beitritt?", [
         "Ja, auf dem Handy (kostenlose **ntfy**-App, **Einstellungen → Handy-App**), in Discord, Telegram, Slack und anderen Apps oder per E-Mail. Was du hörst, wählst du unter **Benachrichtige mich über**. **Konfiguration → Beitritts-Benachrichtigungen** meldet, wenn ausgewählte Spieler beitreten."]],
+      ["weekly-report", "discord", "Kann ich eine wöchentliche Zusammenfassung meines Servers bekommen?", [
+        "Ja. Schalte **Einstellungen → Wochenbericht** ein (nur der Besitzer sieht ihn) und wähle Tag und Stunde. Einmal pro Woche geht eine kurze Zusammenfassung an dieselben Stellen wie deine Benachrichtigungen: wie viele Leute gespielt haben, die vollste Zeit, Spielermeldungen, Abstürze, Backups und Updates. **Jetzt einen Test senden** zeigt, wie er aussieht.",
+        "Richte zuerst mindestens einen Benachrichtigungskanal ein (Discord, E-Mail, die Handy-App, Telegram oder einen Webhook); ohne einen wird der Bericht nur auf der Karte aufbewahrt. Spielernamen sind aus, außer du schaltest sie ein, und der Bericht nennt nie, wer gemeldet oder gebannt wurde. Wenn deine Discord-Benachrichtigungen im selben Kanal landen wie deine Community-Beiträge, sehen die Spieler den Bericht auch."]],
 
       ["crash-lag", "trouble", "Der Server stürzt ständig ab oder ruckelt", [
         { ol: ["**Protokolle → Das ganze Protokoll erklären** listet jeden Fehler in verständlichen Worten auf, auch kaputte Mods und zu wenig Arbeitsspeicher.",
           "**Zustand** zeigt Arbeitsspeicher und Festplatte, und **Einstellungen → Computerauslastung** hat 24-Stunden-Diagramme.",
           "Auf einem älteren Computer das Preset **Schwacher Computer** nehmen, die maximale Autozahl senken und den Leichtmodus einschalten."] },
         "Ein abgestürzter Server startet von selbst neu, und du bekommst Bescheid, wenn Absturz-Benachrichtigungen an sind."]],
+      ["props-trailers", "trouble", "Spieler spawnen zu viele Requisiten oder lange Anhänger", [
+        "Nutze **Konfiguration → Fahrzeugregeln**:",
+        { ul: ["**Requisiten pro Spieler** und **Anhänger pro Spieler** setzen ein Limit (0 heißt kein Limit). Bei 1 Anhänger werden auch Doppelanhänger gestoppt, weil die Dolly als Anhänger zählt.",
+          "**Lange Anhänger blockieren** blockiert Sattelauflieger: Kofferauflieger, Tankwagen, Flachbetten, Kipper und die Dolly. Kleine Anhänger und Wohnwagen bleiben erlaubt.",
+          "**Requisiten blockieren** blockiert alle Requisiten."] },
+        "Die Limits zählen, was jeder Spieler gespawnt hat; der Server kann nicht sehen, an welches Auto ein Anhänger gehängt ist. Mod-Requisiten und -Anhänger zählen nur, wenn die Mod sagt, was sie sind, andere zählen als Autos. Um alle Fahrzeuge zusammen zu begrenzen, nutze **Autos pro Spieler** in den Servereinstellungen (braucht einen Neustart)."]],
       ["undo", "trouble", "Ich habe eine Einstellung geändert, und jetzt ist etwas kaputt", [
         "**Konfiguration → Was hat sich geändert?** hält die letzten 40 Versionen deiner Konfiguration fest, mit wer was geändert hat. **Mit jetzt vergleichen** zeigt den Unterschied, und **Wiederherstellen** geht zurück. Dein AuthKey bleibt erhalten, und du kannst das Rückgängigmachen rückgängig machen."]],
       ["sleep", "trouble", "Muss der Computer rund um die Uhr laufen?", [
@@ -381,6 +423,15 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.24": [
+      ["AFK-Kick", "Spieler, die sich eine Weile nicht bewegen und nicht schreiben, bekommen eine Warnung und verlassen dann den Server, damit auf einem vollen Server Platz für Leute ist, die spielen wollen. Das ist kein Bann, und es ist aus, bis du es einschaltest."],
+      ["Wochenbericht", "Einmal pro Woche geht eine kurze Zusammenfassung deiner Server an dieselben Stellen wie deine Benachrichtigungen: wie viele Leute gespielt haben, die vollste Zeit, Meldungen, Abstürze, Backups und Updates."],
+      ["Serverregeln und Banneinsprüche", "Neue Spieler sehen deine Regeln und stimmen mit /accept zu. Ein gebannter Spieler bekommt einen Code und kann dich mit /appeal in deinem Discord bitten, den Bann aufzuheben, oder den Code auf anderem Weg an dich weitergeben."],
+      ["Limits für Requisiten und Anhänger", "Begrenze Requisiten und Anhänger pro Spieler und sperre lange Sattelauflieger, während kleine Anhänger und Wohnwagen erlaubt bleiben."],
+      ["Abstimmung über Tag und Nacht", "Spieler stimmen über Tag oder Nacht ab, oder du legst eines für den ganzen Server fest. Nur die Tageszeit ändert sich: Es gibt kein Wetter."],
+      ["Kopfgelder", "Spieler setzen Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie."],
+      ["Standardmäßig sicherer", "Dein Dashboard-Passwort wird jetzt nur noch als Hash gespeichert, also kann es niemand zurücklesen. In Docker Compose laufen der Spielserver und seine Plugins als eigener Benutzer, getrennt vom Dashboard."],
+    ],
     "1.23": [
       ["Beitreten ohne Portweiterleitung", "Wenn dein Router keinen Port öffnen kann, gibt ein optionaler Tunnel über playit.gg (ein Bezahlplan von playit.gg) deinem Server eine eigene Adresse. Die Karte zeigt ihn neben der Portweiterleitung, damit du wählen kannst."],
       ["Server-Stile", "Ein Klick richtet einen ganzen Server zum Driften, Rennen, Cruisen oder für Derby ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."],
@@ -492,7 +543,7 @@ export default {
   privacy: {
     h1: "Datenschutzerklärung",
     lead: "Was BeamMP EasyServer, diese Website und der Discord-Anmeldehelfer mit personenbezogenen Daten machen, in einfachen Worten. Kurz gesagt: EasyServer läuft auf deinem eigenen Computer und schickt nichts über dich oder deine Spieler an uns.",
-    updated: "Zuletzt aktualisiert: 2. Dezember 2026. Frühere Fassungen findest du im Verlauf des Projekts auf GitHub.",
+    updated: "Zuletzt aktualisiert: 3. Dezember 2026. Frühere Fassungen findest du im Verlauf des Projekts auf GitHub.",
     contents: "Auf dieser Seite",
     sections: [
       ["short", "Die Kurzfassung", [
@@ -520,7 +571,7 @@ export default {
       ["software", "Die EasyServer-Software auf deinem Computer", [
         "EasyServer speichert seine Daten in einem eigenen Ordner auf dem Computer, auf dem es läuft (zum Beispiel `C:\\BeamMP-Server\\EasyServer\\data` unter Windows oder `/opt/beammp-server/.easyserver` unter Linux). Dazu gehören:",
         { ul: [
-          "**Spieleraktivität**: Namen von Spielern, die beigetreten sind oder den Server verlassen haben, Kicks, Banns, Stummschaltungen samt Grund, Rennen, Rundenzeiten, Drift-Punkte, Lieferungen, Runden der Strecke der Woche, Abzeichen, Kartenabstimmungen und Meldungen. Das Ereignisprotokoll wird gekürzt, wenn es 20 MB erreicht; Rekorde und Bestenlisten bleiben, bis du sie zurücksetzt.",
+          "**Spieleraktivität**: Namen von Spielern, die beigetreten sind oder den Server verlassen haben, Kicks, Banns, Stummschaltungen samt Grund, Rennen, Rundenzeiten, Drift-Punkte, Lieferungen, Runden der Strecke der Woche, Abzeichen, Kartenabstimmungen, wer den Serverregeln zugestimmt hat, Kopfgelder, Spieler, die wegen Abwesenheit rausgeworfen wurden (AFK-Kick), und Meldungen. Das Ereignisprotokoll wird gekürzt, wenn es 20 MB erreicht; Rekorde und Bestenlisten bleiben, bis du sie zurücksetzt.",
           "**Credits und Autos** (nur wenn der Besitzer Geld und Garage einschaltet): Die Credits und freigeschalteten Autos jedes Spielers werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert, und der Besitzer kann die Daten eines Spielers löschen oder alle zurücksetzen.",
           "**Herausforderungen, Titel und Rundenzeiten je Klasse** (nur wenn der Besitzer sie einschaltet): Der Herausforderungsfortschritt und die Summen jedes Spielers, die Chat-Titel und Namensfarben, die er besitzt und trägt, und seine besten Rundenzeiten je Autoklasse werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert. Der Besitzer kann sie entfernen oder alle zurücksetzen.",
           "**Chatverlauf**: standardmäßig eingeschaltet, damit du moderieren kannst. Er wird bei 5 MB gekürzt und kann im Dashboard geleert oder in der Konfiguration ausgeschaltet werden.",
@@ -538,6 +589,8 @@ export default {
           "**Discord** (Webhooks, Bot, Chat-Brücke, Beitrittsmeldungen, Event-Ankündigungen, Wochenrückblicke): sendet die Nachrichten, die du auswählst, an deinen Discord-Server. Sie können Spielernamen, Chat, Statistiken, Bann-Gründe und, wenn du es einschaltest, die Serveradresse enthalten.",
           "**Nur Discord-Mitglieder**: Wenn ein Spieler seinen BeamMP-Namen mit `/link` verknüpft, speichert das Dashboard seine Discord-Benutzer-ID, seinen Benutzernamen und seine Rollen neben diesem Namen und prüft alle 15 Minuten, ob er noch in deinem Discord ist. Spieler können die Verknüpfung mit `/unlink` entfernen; du kannst sie auf der Konfigurationsseite entfernen.",
           "**Discord-Rollenbelohnungen**: Der Bot gibt Spielern, die sie verdient haben, Rollen in deinem Discord und nimmt sie später wieder weg. Das Dashboard führt eine Liste, welche Belohnungsrolle er welchem Discord-Konto gegeben hat (Discord-Benutzer-IDs und BeamMP-Namen), nur auf deinem Computer. Nur Spieler, die ihren Discord verknüpft haben, bekommen Rollen.",
+          "**Banneinsprüche**: Wenn ein gebannter Spieler Einspruch einlegt, speichert das Dashboard seinen Einspruchstext, den Bann und, bei einem Einspruch mit `/appeal` in Discord, den Discord-Namen des Absenders. Es bleibt auf deinem Computer: die neuesten 200 Einsprüche, keiner älter als 180 Tage.",
+          "**Wochenbericht**: eine Zusammenfassung, die an die eingerichteten Benachrichtigungskanäle geht. Sie enthält nur Zahlen, außer du schaltest Spielernamen ein; dann nennt sie die 3 Spieler, die am meisten gespielt haben, und neue Spieler.",
           "**Event-Anmeldung und Erinnerungen** (nur wenn der Besitzer die Anmeldung für Events einschaltet): Ein Spieler, der `/event join` eingibt, bleibt mit seinem Spielernamen bis 12 Stunden nach dem Event auf der Liste dieses Events; ein Name, den das Team des Servers von einer Liste nimmt, wird für dieses Event gemerkt, damit er nicht wieder hinzugefügt werden kann. Eine Erinnerung in Discord nutzt dieselbe Verknüpfung wie oben (`/event link` im Spiel, dann `/link` in Discord). Wenn der Besitzer Events zusätzlich in der Events-Liste von Discord zeigt und die Leute erinnert, die dort auf Interessiert geklickt haben, werden deren Discord-Benutzer-IDs nur im Arbeitsspeicher des Dashboards gehalten und nie auf die Festplatte geschrieben.",
           "**Benachrichtigungen** per E-Mail (dein eigener Mailserver), Telegram, ntfy oder einen eigenen Webhook: der Text der Benachrichtigung, der Spielernamen enthalten kann.",
           "**Google-Drive-Kopien**: Nächtliche Backups gehen in einen Ordner in deinem eigenen Google Drive. EasyServer verlangt nur Zugriff auf die Dateien, die es selbst erstellt (die Berechtigung `drive.file`), liest die E-Mail-Adresse deines Google-Kontos, um anzuzeigen, welches Konto verbunden ist, und nutzt diesen Zugriff nur, um seine Backups zu speichern, aufzulisten und wiederherzustellen. Es liest deine anderen Dateien nicht, gibt Google-Daten an niemanden weiter und nutzt sie nicht für Werbung. Die Verwendung von Informationen aus Google-APIs durch EasyServer folgt der [Nutzerdatenrichtlinie der Google-API-Dienste](https://developers.google.com/terms/api-services-user-data-policy), einschließlich der Anforderungen zur eingeschränkten Nutzung (Limited Use). Du kannst die Verbindung jederzeit im Dashboard oder in deinem Google-Konto trennen.",

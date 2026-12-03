@@ -230,6 +230,8 @@ function DayNight() {
   const [d, again, v, dErr] = useLoad("/api/sky");
   if (!d) return <CardWait err={dErr} retry={again} />;
   const word = w => SKY_WORD[w] || SKY_WORD.day;
+  // Never set up: votes and both choices start ticked, so the main switch and one Save are enough the first time.
+  const fresh = !d.on && !d.votes && !d.admin && !d.day && !d.night && d.fixed === "off";
   const nowLine = () => {
     const n = d.now;
     if (n && n.until > 0) return n.by === "vote" ? `Right now: ${word(n.set)}, set by a vote, until ${clock(n.until)}.` : `Right now: ${word(n.set)}, set by an admin, until ${clock(n.until)}.`;
@@ -249,11 +251,11 @@ function DayNight() {
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     {d.on && !d.mod && <Warn>{"The helper mod isn't in place yet. Restart the server so players get it."}</Warn>}
     <Toggle id="sk_on" on={d.on} title="Day and night">{"Uses the small helper mod players already download for the in-game tools and games"}</Toggle>
-    <Toggle id="sk_votes" on={d.votes} title="Let players vote">{`Players type /vote night or /vote day, others type /yes. More than half of the players online must agree.`}</Toggle>
+    <Toggle id="sk_votes" on={d.votes || fresh} title="Let players vote">{`Players type /vote night or /vote day, others type /yes. More than half of the players online must agree.`}</Toggle>
     <div className="f"><span>{"Choices"}</span>
       <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_day" defaultChecked={d.day} /> {"Day (noon)"}</label>
-        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_night" defaultChecked={d.night} /> {"Night (midnight)"}</label>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_day" defaultChecked={d.day || fresh} /> {"Day (noon)"}</label>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_night" defaultChecked={d.night || fresh} /> {"Night (midnight)"}</label>
       </div>
       <small>{"Votes and the admin command can only pick what's ticked."}</small></div>
     <div className="grid g3" style={{ gap: 12, margin: "4px 0 8px" }}>

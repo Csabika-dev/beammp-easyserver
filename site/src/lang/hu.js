@@ -111,6 +111,7 @@ export default {
         alt: "Játékosstatisztika: játékosok naponta, a legforgalmasabb órák és a heti áttekintés",
         text: "Játékosok naponta, a legforgalmasabb órák, heti hőtérkép, legaktívabb játékosok, szerverrekordok és azok a pályák, amiken tényleg maradnak az emberek.",
         list: ["**Kirúgás, némítás és kitiltás** a vezérlőpultból, Discordból vagy a játék chatjéből",
+          "**Szerverszabályok és kitiltási fellebbezések:** az új játékosok a /accept paranccsal elfogadják a szabályaidat, a kitiltott játékosok pedig kérhetik, hogy oldd fel a kitiltást",
           "**Karbantartási mód** bezárja a szervert, amíg dolgozol rajta",
           "**Csapatfiókok** a segítő barátoknak, csak azokkal a jogokkal, amiket te adsz"] },
       { title: "Döntsd el, mennyire legyen nyitott",
@@ -122,7 +123,7 @@ export default {
         alt: "A vezérlőpult telefonon",
         text: "A vezérlőpult bármilyen telefonos böngészőben működik. Van Android app, iPhone-on pedig a kezdőképernyőre teheted.",
         list: ["**Értesítések** összeomlásról, csatlakozásokról és frissítésekről telefonon, Discordon, Telegramon, Slacken vagy e-mailben",
-          "**Discord bot** /status, /start, /restart, /whitelist parancsokkal és chathíddal",
+          "**Discord bot** /status, /start, /restart, /whitelist, /appeal parancsokkal és chathíddal",
           "**Alvás és Wake-on-LAN,** hogy ne kelljen egész nap mennie a gépnek"] },
       { title: "Állapotoldal a játékosoknak",
         alt: "Nyilvános állapotoldal 30 napos rendelkezésre állással",
@@ -147,13 +148,18 @@ export default {
       ["A hét pályája", "Minden hétfőn kiválasztunk egy versenypályát. A vasárnap éjszakáig elért legjobb kör krediteket és jelvényt nyer."],
       ["Fenntartott helyek", "Extra helyek a Max. játékos fölött neked, az adminjaidnak és a kiválasztott barátoknak, hogy akkor is beférjenek, ha a szerver tele van. Senkit nem rúg ki."],
       ["Discord-szerepjutalmak", "A Discord bot rangot ad az utolsó bajnoknak, a szezon győzteseinek, a jelvénytulajdonosoknak vagy a legjobb játékosoknak, és később visszaveszi."],
+      ["AFK-kirúgás", "Aki egy ideig nem mozog és nem chatel, figyelmeztetést kap, aztán kilép a szerverről, így a tele szerveren van hely azoknak, akik játszani akarnak. Ez nem kitiltás."],
+      ["Kellék- és utánfutószabályok", "Korlátozhatod a kellékek és az utánfutók számát játékosonként, vagy letilthatod a hosszú félpótkocsikat, miközben a kis utánfutók engedélyezettek maradnak."],
+      ["Nappal-éjszaka szavazás", "A játékosok beírják: /vote day vagy /vote night, vagy te rögzítesz egyet az egész szervernek. Csak a napszak változik, az időjárás nem."],
+      ["Fejpénzek", "A játékosok krediteket tesznek egy másik játékosra. Aki a zsaruk és rablók játékban elfogja őt, mint zsaru, megkapja őket."],
+      ["Heti jelentés", "Hetente egyszer egy rövid összefoglaló megy a szervereidről az értesítéseidhez: hányan játszottak, mikor volt a legtöbb játékos, jelentések, összeomlások és mentések."],
     ],
 
     secTitle: "Biztonság",
     secSub: "A szervered egy gép az otthoni hálózatodon, úgyhogy ez fontos.",
     security: [
-      ["A kulcsok titkosítva vannak", "Az AuthKey, a tokenek és a jelszavak sosem kerülnek tárolásra sima szövegként."],
-      ["Külön felhasználók Linuxon", "A játékszerver és a vezérlőpult is saját, korlátozott felhasználóként fut."],
+      ["A kulcsok titkosítva vannak", "Windowson és Linuxon az AuthKey és a tokenek titkosítva vannak tárolva. A vezérlőpult jelszavát csak hash formában őrizzük, így senki nem tudja visszaolvasni. Ha elfelejted, visszaállítod."],
+      ["Külön felhasználók", "Linuxon a játékszerver és a vezérlőpult is saját, korlátozott felhasználóként fut. Docker Compose-ban a játékszerver és a pluginjai is saját felhasználóként futnak, a vezérlőpulttól külön. Az olyan panelek, mint a Pterodactyl, mindent egyetlen felhasználóként futtatnak."],
       ["Kétlépcsős bejelentkezés", "Kötelező, mielőtt a vezérlőpult elérhető lenne az internetről."],
       ["Minden változtatásnál tesztelve", "Automatikus tesztek próbálnak betörni minden vezérlőpult-oldalra és a játékpluginba minden frissítésnél."],
     ],
@@ -210,13 +216,20 @@ export default {
     runningRows: [
       ["Indítás, leállítás, pályaváltás", ["Listából válthatsz pályát a ServerConfig.toml szerkesztése helyett. Bármilyen böngészőben működik, telefonon is."]],
       ["Játékosok és kitiltások", ["Kirúgás, némítás és kitiltás a vezérlőpultból, Discordból vagy chatparanccsal. Van meghívólista és karbantartási mód is."]],
+      ["Szerverszabályok", ["Írj fel legfeljebb 8 szabályt a **Konfiguráció → Szerverszabályok** alatt. Az új játékosok belépéskor látják őket, és a `/accept` beírásával elfogadják; a `/rules` újra megmutatja őket. Azt is megteheted, hogy az új játékosok addig nem rakhatnak le autót, amíg el nem fogadják. Alapból ki van kapcsolva."]],
+      ["Kitiltási fellebbezések", ["Kapcsold be a **Játékosok → Kitiltási fellebbezések** funkciót, és az a játékos, akit egy napnál hosszabbra tiltottak ki, egy rövid kódot lát, amikor megpróbál belépni. A kódot a `/appeal` paranccsal küldi el neked a Discordodon (ehhez kell a Discord bot), vagy más úton adja át, és te beírod. Feloldod a kitiltást, lerövidíted vagy elutasítod, egy rövid válasszal, amit a játékos lát. Nincs webes űrlap. Alapból ki van kapcsolva."]],
+      ["AFK-kirúgás", ["Aki egy ideig (3-60 percig) nem mozgatja az autóját és nem chatel, figyelmeztetést kap a chatben, aztán kilép a szerverről (**Konfiguráció → AFK-kirúgás**). Választhatod, hogy csak akkor, ha a szerver tele van, vagy mindig. Ez nem kitiltás: azonnal újra be tudnak lépni. A játékbeli adminokat soha nem teszi ki, és aki versenyben vagy másik játékban van, azt addig nem, amíg az tart. Alapból ki van kapcsolva.", "Aki csalóprogramot vagy módosított játékot használ, hamisíthat mozgást, és bennmaradhat."]],
+      ["Kellék- és utánfutószabályok", ["A **Konfiguráció → Járműszabályok** alatt korlátozhatod a kellékek és az utánfutók számát játékosonként, és letilthatod a hosszú utánfutókat (félpótkocsik és a dupla pótkocsi dollyja), miközben a kis utánfutók és a lakókocsik engedélyezettek maradnak.", "A modos kellékek és utánfutók csak akkor számítanak annak, ha a mod megmondja, mik ők; a többi autónak számít."]],
       ["Fenntartott helyek", ["Tarts fenn néhány extra helyet a Max. játékos fölött neked, az adminjaidnak és a kiválasztott barátoknak (**Konfiguráció → Fenntartott helyek**). Ha a szerver tele van, ők akkor is be tudnak lépni, mindenki más pedig látja, hogy tele van. Aki már játszik, azt senki nem rúgja ki. Alapból ki van kapcsolva."]],
       ["Modok", ["Húzz egy zipet az oldalra, vagy válassz egyet a BeamNG tárolóból. Mindegyiket átnézi a vírusellenőrző, mielőtt a játékosok letöltenék.", "Oszd meg az egész modlistádat egy rövid kóddal, és egy barátod szervere ugyanazokat telepítheti."]],
       ["Szerverstílusok", ["Válaszd a **Drift-est**, **Versenyliga**, **Cirkálás és szerepjáték** vagy **Derbi** stílust a **Konfiguráció → Szerverstílusok** alatt. Egy kattintás beállítja a játékokat, a köridő-táblákat, a krediteket, a járműszabályokat, a chatüzeneteket és egy heti eseményt.", "Előbb látod az összes változtatást, kipipálhatod, amit nem kérsz, és 24 óráig visszavonhatod. Semmi nem töltődik le, hacsak nem nyitsz meg egy modcsomagot, és te magad nem jelölöd ki a modokat."]],
       ["Szállítási munkák", ["A játékosok árut visznek az általad megjelölt helyek között, és távolság szerint kreditet kapnak (**Játékok → Szállítási munkák**). Az adminok a játékban a `/job place` paranccsal jelölnek meg egy helyet, a játékosok pedig a `/job take` paranccsal vállalnak munkát. Alapból ki van kapcsolva.", "A pozíciók a játékosok saját játékából jönnek, ezért egy módosított játékkal hamisítani lehet egy szállítást. A játékok napi kreditkorlátja ezt kicsin tartja."]],
       ["A hét pályája", ["Minden hétfőn a szerver kiválaszt egyet a versenypályáid közül (**Játékok → A hét pályája**). A vasárnap éjszakáig elért legjobb kör krediteket és jelvényt nyer, autókategóriánként egy győztessel, ha az autókategóriák be vannak kapcsolva. Alapból ki van kapcsolva.", "Be kell kapcsolni a köridőket, és kell legalább egy versenypálya. A köridők a játékosok saját játékából jönnek, ezért egy módosított játékkal még mindig lehet hamisítani egyet."]],
+      ["Fejpénzek", ["A játékosok a `/bounty név kredit` paranccsal krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket; ha senki nem teszi meg időben, a kreditek visszamennek (**Játékok → Fejpénzek**). Egy díj kikerül a játékból, és a játékosok a `/bounty off` paranccsal nemet mondhatnak. Alapból ki van kapcsolva.", "Kreditek kellenek hozzá (Pénz és garázs), és a zsaruk és rablók. A fejpénzek nem hoznak létre új krediteket: csak az egyik játékostól a másikhoz mozgatják őket, és a vendégek soha nem vesznek részt benne."]],
+      ["Nappal és éjszaka", ["A játékosok a `/vote day` vagy `/vote night` paranccsal szavaznak, és több mint a felüknek egyet kell érteni; a játékbeli adminok a `/sky` parancsot használják, vagy te beállítod, hogy mindig nappal vagy mindig éjszaka legyen (**Konfiguráció → Nappal és éjszaka**). Alapból ki van kapcsolva.", "Csak a napszak változik, és csak azoknál a játékosoknál, akiknek a játéka betöltötte a kis segédmodot. Időjárás-szavazás nincs: a játék csak néhány pályán tud esőt és ködöt csinálni, és a szerver nem tudja megmondani, sikerült-e."]],
       ["Discord-szerepjutalmak", ["A Discord bot rangot ad a Discordodon azoknak a játékosoknak, akik kiérdemelték: az utolsó bajnoknak, a múlt szezon győzteseinek, mindenkinek, akinek van jelvénye, vagy egy ranglista legjobb játékosainak. Visszaveszi a rangot, ha az ok megszűnik.", "Csak a tulajdonos állíthatja be (**Beállítások → Discord-szerepjutalmak**). A botnak kell a Rangok kezelése jogosultság, és csak azok a játékosok kapnak rangot, akik összekötötték a Discordjukat. A Discordon semmi nem változik, amíg meg nem nézed az előnézetet, és be nem kapcsolod."]],
       ["Mentések és értesítések", ["Mentsd és állítsd vissza a konfigurációt. Kapj üzenetet Discordon, e-mailben, Telegramon vagy telefonon, ha a szerver összeomlik."]],
+      ["Heti jelentés", ["Hetente egyszer, a megadott napon és órában egy rövid összefoglaló megy ugyanoda, ahová az értesítéseid: hányan játszottak, mikor volt a legtöbb játékos, játékosjelentések, összeomlások, mentések és frissítések (**Beállítások → Heti jelentés**, csak a tulajdonosnak). Alapból ki van kapcsolva.", "A játékosok nevei kimaradnak, hacsak be nem kapcsolod őket. Ha nincs értesítési csatorna beállítva, a jelentés csak a kártyán marad meg."]],
     ],
     closing: "Töltsd le, indítsd el, és kövesd a lépéseket. A legtöbben kb. öt perc alatt online vannak. Ha elakadsz, a Súgó oldal és a közösség segít.",
     footnote: "Apple Silicon Macen tesztelve; Intel Maceken kevesebbet teszteltük.",
@@ -269,6 +282,11 @@ export default {
       ["server-style", "start", "Hogyan állítok be gyorsan drift-, verseny-, szerepjáték- vagy derbyszervert?", [
         "Használd a **Konfiguráció → Szerverstílusok** részt. Válaszd a **Drift-est**, **Versenyliga**, **Cirkálás és szerepjáték** vagy **Derbi** stílust, és nyomd meg az **Előnézet** gombot. Előbb látod az összes változtatást: a játékokat, a köridő-táblákat, a krediteket, a járműszabályokat, a chatüzeneteket és egy heti eseményt. Pipáld ki, amit nem kérsz, aztán alkalmazd a változtatásokat.",
         "24 óráig visszavonhatod az ugyanazon a kártyán lévő **Visszavonás** gombbal. A chatsorok angolul vannak; utólag szerkesztheted őket. Semmi nem töltődik le: a kártya modcsomagokat javasol, te pedig megnyitsz egy csomagot, és magad jelölöd ki a modokat."]],
+      ["server-rules", "start", "Hogyan mutatom meg a szerverszabályaimat az új játékosoknak?", [
+        { ol: ["**Konfiguráció → Szerverszabályok**: írd fel a szabályaidat, soronként egyet (legfeljebb 8, egyenként legfeljebb 150 karakter).",
+          "Kapcsold be a **Szabályok mutatása az új játékosoknak** opciót, és nyomd meg a **Szabályok mentése** gombot."] },
+        "Az új játékosok belépéskor látják a szabályokat, és a `/accept` beírásával elfogadják. Bárki beírhatja a `/rules` parancsot, hogy újra lássa őket. Akik még nem fogadták el, 2 percenként kapnak emlékeztetőt, egy látogatás alatt 3-szor.",
+        "A **Nincs autó az elfogadásig** megakadályozza, hogy az új játékosok autót rakjanak le, amíg be nem írják: `/accept`. Az adminokat és azokat, akik korábban már elfogadták, ez nem érinti. Ha tényleg megváltoztatod a szabályokat, kérheted, hogy mindenki újra elfogadja. A vendégek minden látogatáskor újra elfogadják, mert róluk semmi nem mentődik."]],
 
       ["not-in-server-list", "join", "A szerverem nem jelenik meg a BeamMP szerverlistán", [
         { ol: ["A **Konfiguráció → AuthKey** legyen kitöltve.",
@@ -291,6 +309,11 @@ export default {
       ["server-full", "join", "Tele van a szerverem, és az adminjaim vagy barátaim nem tudnak belépni", [
         "Kapcsold be a **Konfiguráció → Fenntartott helyek** funkciót. Néhány extra helyet tart fenn a Max. játékos fölött az általad választott embereknek: a játékbeli adminjaidnak, a vezérlőpult-csapatodnak, kiválasztott barátoknak, és azoknak a játékosoknak, akik összekötötték a BeamMP nevüket a Discordodon, és megvan náluk egy általad választott rang. Ha a szerver tele van, csak ők tudnak még belépni. Aki már játszik, azt senki nem rúgja ki, és azonnal működik, újraindítás nélkül.",
         "Amíg egy fenntartott hely használatban van, a szerverlista a maximumnál több játékost mutat (például 17/16). A fenntartott helyek nem visznek át a kitiltásokon, a karbantartáson, a meghívólistán és a Csak Discord-tagok szabályon, és vendég sosem kap ilyet. Bérelt szervernél előbb nézd meg a tárhelyszolgáltatód játékoskorlátját."]],
+      ["afk", "join", "Az épp távol lévő (AFK) játékosok foglalják a helyeket a tele szerveremen", [
+        "Kapcsold be a **Konfiguráció → AFK-kirúgás** funkciót. Aki a beállított ideig (3-60 percig) nem mozgatja az autóját és nem chatel, 1 perccel előtte figyelmeztetést kap a chatben, aztán kilép a szerverről. Ez nem kitiltás: azonnal újra be tudnak lépni. Azonnal működik, újraindítás nélkül.",
+        { ul: ["**Mikor:** a **Csak ha a szerver megtelt** csak akkor teszi ki a játékosokat, amikor minden hely foglalt. A **Mindig** akkor is, ha vannak szabad helyek.",
+          "**Soha nem teszi ki:** a játékbeli adminokat, a versenyben lévő játékosokat, a zsaruk és rablók, egy partijáték vagy egy szállítási munka résztvevőit, amíg az tart, és ha bekapcsolva hagyod **A fenntartott hellyel rendelkezők maradjanak** opciót, mindenkit, akinek van fenntartott helye."] },
+        "Aki csalóprogramot vagy módosított játékot használ, hamisíthat mozgást, és bennmaradhat."]],
       ["password", "join", "Hogyan teszek jelszót a szerverre / hogyan lesz csak a barátoké?", [
         "A BeamMP-ben nincs csatlakozási jelszó, ezért az EasyServer **meghívólistát** használ helyette:",
         { ol: ["**Konfiguráció → Ki csatlakozhat**: kapcsold be a listát, és írd be a barátaid BeamMP nevét, soronként egyet.",
@@ -320,15 +343,21 @@ export default {
           "**Szavazás:** **Konfiguráció → Pályaszavazás**, jelöld be az engedélyezett pályákat. A játékosok beírják a játék chatjébe: `/vote`.",
           "**Automatikusan:** **Konfiguráció → Pályarotáció** (1-24 óránként) vagy **Konfiguráció → Események** („péntek esti drift”)."] }]],
 
+      ["day-night", "mods", "Szavazhatnak a játékosok nappalra vagy éjszakára? És az esőről?", [
+        "Nappalra és éjszakára igen: kapcsold be a **Konfiguráció → Nappal és éjszaka** funkciót. A játékosok beírják: `/vote day` vagy `/vote night`, a többiek: `/yes`, és az online játékosok több mint felének egyet kell értenie. A vendégek nem szavazhatnak. A játékbeli adminok használhatják a `/sky day`, `/sky night` vagy `/sky normal` parancsot, és beállíthatod a **Mindig nappal** vagy **Mindig éjszaka** opciót az egész szervernek.",
+        "Amíg be van állítva, az idő áll, így mindenki ugyanazt a fényt látja. Egy kis segédmodon át működik, amit a játékosok belépéskor letöltenek; az a játékos, akinek a játéka nem töltötte be, a pálya megszokott idejét látja.",
+        "Időjárást nem kínálunk: a játék csak néhány pályán tud esőt és ködöt csinálni, és a szerver nem tudja megmondani, sikerült-e."]],
+
       ["forgot-password", "dash", "Elfelejtettem a vezérlőpult jelszavát / elveszett a telefonom a kétlépcsős belépéshez", [
         { ul: ["**Windows:** kattints duplán a **Reset-Dashboard-Login.bat** fájlra az EasyServer mappában.",
           "**Linux:** `sudo beammp reset-login`"] },
-        "Utána nyisd meg a vezérlőpultot **a szervergépen**, és válassz új jelszót. A kétlépcsős belépés kikapcsol, úgyhogy állítsd be újra az új telefonoddal."]],
+        "Utána nyisd meg a vezérlőpultot **a szervergépen**, és válassz új jelszót. A kétlépcsős belépés kikapcsol, úgyhogy állítsd be újra az új telefonoddal.",
+        "Az EasyServer nem tudja megmutatni a régi jelszót: az 1.24-es verzió óta csak a hash-ét őrzi, amiből nem lehet visszacsinálni a jelszót. Csak a visszaállítás segít."]],
       ["connection-reset", "dash", "A böngésző azt írja: „a kapcsolat alaphelyzetbe állt” vagy „nem biztonságos”", [
         "**„A kapcsolat alaphelyzetbe állt”:** be van kapcsolva a HTTPS, de `http://` címet nyitottál meg. Használd a `https://` címet, vagy frissíts 1.12.1-re vagy újabbra, ami magától átirányít.",
         "**„Nem biztonságos” / tanúsítványfigyelmeztetés:** első alkalommal normális. A vezérlőpult saját tanúsítványt készít, ezért a böngésző még nem ismeri. Hasonlítsd össze a **Beállítások** alatt látható ujjlenyomatot a böngésző figyelmeztetésében lévővel, aztán folytasd. Az Android app megjegyzi helyetted."]],
       ["phone", "dash", "Kezelhetem a szervert telefonról, vagy otthonon kívülről?", [
-        "**Otthon:** nyisd meg a `http://<szerver-ip>:30815` címet a telefonodon, vagy telepítsd az Android appot (**BeamMP-EasyServer.apk** a [legújabb kiadásból]({LATEST})), és olvasd be a QR-kódot a **Beállítások → Telefonos app** résznél. iPhone: Safari → Megosztás → Főképernyőhöz adás.",
+        "**Otthon:** nyisd meg a `http://<szerver-ip>:30815` címet a telefonodon, vagy telepítsd az Android appot (**BeamMP-EasyServer.apk** a [legújabb kiadásból]({LATEST})), és olvasd be a QR-kódot a **Beállítások → Telefonos app** résznél. Frissíted az appot? Előbb töröld a régi EasyServer appot, aztán telepítsd az új fájlt, és olvasd be újra a kódot. iPhone: Safari → Megosztás → Főképernyőhöz adás.",
         "**Bárhonnan:** kapcsold be a HTTPS-t és a kétlépcsős belépést, használj legalább 12 karakteres jelszót, aztán **Beállítások → Elérés az internetről**, és továbbítsd a **30815-ös (TCP)** portot."]],
       ["stay-logged-in", "dash", "Megjegyezheti a jelszavam, hogy ne kelljen mindig belépnem?", [
         "Igen (1.12.1-es verziótól). Kapcsold be a **Maradjak bejelentkezve ezen az eszközön** opciót a belépő oldalon. Az az eszköz ezután az utolsó látogatástól számított 30 napig magától belép, újraindítás után is. A böngésződ jelszókezelője is felajánlja a jelszó mentését.",
@@ -337,6 +366,12 @@ export default {
         "**Beállítások → Felhasználók és szerepek**: név, szerep, jelszó → **Hozzáadás**.",
         { ul: ["**Néző**: nézelődhet, nem változtathat semmit", "**Moderátor**: kirúgás, némítás, kitiltás, meghívólista, újraindítás, karbantartás", "**Admin**: minden, kivéve a felhasználókat, a jelszavakat és az internetes elérést"] },
         "Ha csak játékon belül moderálnának, add hozzá a BeamMP nevüket a **Konfiguráció → Moderáció és antibot → Adminok** résznél. Ezután használhatják a `/kick`, `/ban` és `/mute` parancsot a játék chatjében."]],
+
+      ["ban-appeal", "dash", "Kérheti egy kitiltott játékos, hogy oldjam fel a kitiltást?", [
+        "Igen, ha bekapcsolod a **Játékosok → Kitiltási fellebbezések → A kitiltott játékosok fellebbezhetnek** opciót. Az a játékos, akit egy napnál hosszabbra (vagy örökre) tiltottak ki, egy rövid kódot lát, amikor megpróbál belépni. A kirúgások, a rövid kitiltások és az antibot ellenőrzések nem adnak kódot.",
+        { ul: ["**A Discord bottal:** a játékos a kóddal beírja a `/appeal` parancsot a Discordodon. A fellebbezés megjelenik a kártyán.",
+          "**Bot nélkül:** a játékos más úton elküldi neked a kódot, te pedig beírod a **Fellebbezési kód** mezőbe, és megnyomod a **Keresés** gombot. A **Hol érhetnek el** alatt add meg, hol érhetnek el (például a Discord meghívód)."] },
+        "Aztán nyomd meg a **Kitiltás feloldása**, **Lerövidítés…** vagy **Elutasítás** gombot, egy rövid válasszal, amit a játékos lát. Nincs webes űrlap."]],
 
       ["discord-bot", "discord", "Hogyan állítom be a Discord botot?", [
         { ol: ["[discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**.",
@@ -359,11 +394,21 @@ export default {
       ["alerts", "discord", "Kaphatok értesítést, ha összeomlik a szerver vagy valaki csatlakozik?", [
         "Igen, telefonon (ingyenes **ntfy** app, **Beállítások → Telefonos app**), Discordon, Telegramon, Slacken és más appokban, vagy e-mailben. Azt, hogy miről kapsz hírt, az **Értesíts, ha** résznél választhatod ki. A **Konfiguráció → Csatlakozási értesítések** jelez, ha kiválasztott játékosok csatlakoznak."]],
 
+      ["weekly-report", "discord", "Kaphatok heti összefoglalót a szerveremről?", [
+        "Igen. Kapcsold be a **Beállítások → Heti jelentés** funkciót (csak a tulajdonos látja), és válaszd ki a napot és az órát. Hetente egyszer egy rövid összefoglaló megy ugyanoda, ahová az értesítéseid: hányan játszottak, mikor volt a legtöbb játékos, játékosjelentések, összeomlások, mentések és frissítések. A **Teszt küldése most** megmutatja, hogyan néz ki.",
+        "Előbb állíts be legalább egy értesítési csatornát (Discord, e-mail, telefonos app, Telegram vagy webhook); anélkül a jelentés csak a kártyán marad meg. A játékosok nevei ki vannak kapcsolva, hacsak be nem kapcsolod őket, és a jelentés soha nem sorolja fel, kit jelentettek vagy tiltottak ki. Ha a Discord-értesítéseid ugyanabba a csatornába mennek, mint a közösségi bejegyzéseid, a játékosok is látják a jelentést."]],
+
       ["crash-lag", "trouble", "A szerver folyton összeomlik vagy laggol", [
         { ol: ["A **Naplók → A teljes napló magyarázata** érthető nyelven felsorol minden hibát, a hibás modokat és a memóriahiányt is.",
           "Az **Állapot** mutatja a memóriát és a lemezt, a **Beállítások → A gép terhelése** pedig 24 órás grafikonokat ad.",
           "Régebbi gépen használd a **Gyenge gép** előbeállítást, csökkentsd a maximális autószámot, és kapcsold be a könnyű módot."] },
         "Az összeomlott szerver magától újraindul, és szól is, ha be vannak kapcsolva az összeomlási értesítések."]],
+      ["props-trailers", "trouble", "A játékosok túl sok kelléket vagy hosszú utánfutót raknak le", [
+        "Használd a **Konfiguráció → Járműszabályok** részt:",
+        { ul: ["A **Kellékek játékosonként** és az **Utánfutók játékosonként** korlátot állít (a 0 azt jelenti, hogy nincs korlát). 1 utánfutónál a dupla pótkocsit is megállítja, mert a dolly utánfutónak számít.",
+          "A **Hosszú utánfutók letiltása** letiltja a félpótkocsikat: a zárt dobozos, a tartály-, a platós, a billenős pótkocsikat és a dollyt. A kis utánfutók és a lakókocsik engedélyezettek maradnak.",
+          "A **Kellékek letiltása** minden kelléket letilt."] },
+        "A korlátok azt számolják, amit az egyes játékosok leraktak; a szerver nem látja, melyik autóhoz van egy utánfutó csatlakoztatva. A modos kellékek és utánfutók csak akkor számítanak annak, ha a mod megmondja, mik ők, a többi autónak számít. Az összes jármű együttes korlátozásához használd az **Autók játékosonként** beállítást a szerverbeállításokban (újraindítás kell hozzá)."]],
       ["undo", "trouble", "Átállítottam valamit, és most valami nem működik", [
         "A **Konfiguráció → Mi változott?** megőrzi a konfiguráció utolsó 40 verzióját, azzal együtt, ki mit változtatott. Az **Összehasonlítás a mostanival** mutatja a különbséget, a **Visszaállítás** pedig visszalép. Az AuthKey megmarad, és a visszavonást is visszavonhatod."]],
       ["sleep", "trouble", "Éjjel-nappal mennie kell a gépnek?", [
@@ -435,6 +480,15 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.24": [
+      ["AFK-kirúgás", "Aki egy ideig nem mozog és nem chatel, figyelmeztetést kap, aztán kilép a szerverről, így a tele szerveren van hely azoknak, akik játszani akarnak. Ez nem kitiltás, és addig ki van kapcsolva, amíg be nem kapcsolod."],
+      ["Heti jelentés", "Hetente egyszer egy rövid összefoglaló megy a szervereidről ugyanoda, ahová az értesítéseid: hányan játszottak, mikor volt a legtöbb játékos, jelentések, összeomlások, mentések és frissítések."],
+      ["Szerverszabályok és kitiltási fellebbezések", "Az új játékosok látják a szabályaidat, és a /accept paranccsal elfogadják. A kitiltott játékos kódot kap, és a Discordodon a /appeal paranccsal kérheti, hogy oldd fel a kitiltást, vagy más úton adhatja át neked a kódot."],
+      ["Kellék- és utánfutókorlátok", "Korlátozhatod a kellékek és az utánfutók számát játékosonként, és letilthatod a hosszú félpótkocsikat, miközben a kis utánfutók és a lakókocsik engedélyezettek maradnak."],
+      ["Nappal-éjszaka szavazás", "A játékosok nappalra vagy éjszakára szavaznak, vagy te beállítasz egyet az egész szervernek. Csak a napszak változik: időjárás nincs."],
+      ["Fejpénzek", "A játékosok krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket."],
+      ["Biztonságosabb alapból", "A vezérlőpult jelszavát mostantól csak hash formában őrizzük, így senki nem tudja visszaolvasni. Docker Compose-ban a játékszerver és a pluginjai saját felhasználóként futnak, a vezérlőpulttól külön."],
+    ],
     "1.23": [
       ["Csatlakozás porttovábbítás nélkül", "Ha a routered nem tud portot nyitni, egy választható alagút a playit.gg-n át (az ő fizetős csomagjuk) saját címet ad a szerverednek. A kártya a porttovábbítás mellett mutatja, így te döntesz."],
       ["Szerverstílusok", "Egy kattintással beállítasz egy egész szervert driftre, versenyre, cirkálásra vagy derbire. Minden változást előre látsz, és 24 óráig visszavonhatod."],
@@ -493,7 +547,7 @@ export default {
   privacy: {
     h1: "Adatvédelmi tájékoztató",
     lead: "Mit kezel a BeamMP EasyServer, ez a weboldal és a Discord-bejelentkezési segéd személyes adatként, egyszerű szavakkal. A lényeg: az EasyServer a saját számítógépeden fut, és semmit nem küld rólad vagy a játékosaidról nekünk.",
-    updated: "Utolsó frissítés: 2026. december 2. A korábbi változatok a projekt GitHubon látható előzményeiben vannak.",
+    updated: "Utolsó frissítés: 2026. december 3. A korábbi változatok a projekt GitHubon látható előzményeiben vannak.",
     contents: "Ezen az oldalon",
     sections: [
       ["short", "A lényeg", [
@@ -521,7 +575,7 @@ export default {
       ["software", "Az EasyServer szoftver a számítógépeden", [
         "Az EasyServer az adatait a saját mappájában tartja azon a számítógépen, amelyik futtatja (például `C:\\BeamMP-Server\\EasyServer\\data` Windowson vagy `/opt/beammp-server/.easyserver` Linuxon). Ide tartozik:",
         { ul: [
-          "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, szállítások, a hét pályájának körei, jelvények, pályaszavazatok és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
+          "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, szállítások, a hét pályájának körei, jelvények, pályaszavazatok, hogy ki fogadta el a szerverszabályokat, fejpénzek, a távolléti (AFK) kirúgással kitett játékosok és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
           "**Kreditek és autók** (csak ha a tulajdonos bekapcsolja a Pénz és garázs funkciót): minden játékos kreditjeit és feloldott autóit játékosnév szerint a tulajdonos saját szerverén tároljuk, és a tulajdonos törölheti egy játékos adatait, vagy nullázhat mindenkit.",
           "**Kihívások, címek és kategóriánkénti köridők** (csak ha a tulajdonos bekapcsolja őket): minden játékos kihívásainak állása és összesítései, a birtokolt és viselt chatcímei és névszínei, valamint autókategóriánkénti legjobb köridői játékosnév szerint a tulajdonos saját szerverén vannak tárolva. A tulajdonos eltávolíthatja őket, vagy nullázhat mindenkit.",
           "**Chatelőzmények**: alapból be vannak kapcsolva, hogy moderálhass. 5 MB-nál megvágódnak, és a vezérlőpultban törölhetők vagy a konfigurációban kikapcsolhatók.",
@@ -539,6 +593,8 @@ export default {
           "**Discord** (webhookok, bot, chathíd, belépési értesítések, eseményhirdetések, heti összefoglalók): a kiválasztott üzeneteket küldi a Discord szerveredre. Ezek tartalmazhatnak játékosneveket, chatet, statisztikákat, kitiltási okokat és, ha bekapcsolod, a szerver címét.",
           "**Csak Discord-tagok**: amikor egy játékos a `/link` paranccsal összeköti a BeamMP nevét, a vezérlőpult a név mellett megőrzi a Discord felhasználói azonosítóját, felhasználónevét és rangjait, és 15 percenként ellenőrzi, hogy még a Discordodon van-e. A játékosok a `/unlink` paranccsal törölhetik az összekötést; te a Konfiguráció oldalon törölheted.",
           "**Discord-szerepjutalmak**: a bot rangokat ad a Discordodon azoknak a játékosoknak, akik kiérdemelték, és később visszaveszi őket. A vezérlőpult listát vezet arról, hogy melyik jutalomrangot melyik Discord-fióknak adta (Discord felhasználói azonosítók és BeamMP nevek), csak a te gépeden. Csak azok a játékosok kapnak rangot, akik összekötötték a Discordjukat.",
+          "**Kitiltási fellebbezések**: amikor egy kitiltott játékos fellebbez, a vezérlőpult megőrzi a fellebbezés szövegét, a kitiltást, és a Discordon a `/appeal` paranccsal küldött fellebbezésnél a küldő Discord-nevét. A te gépeden marad: a legutóbbi 200 fellebbezés, egyik sem régebbi 180 napnál.",
+          "**Heti jelentés**: az általad beállított értesítési csatornákra küldött összefoglaló. Csak számokat tartalmaz, hacsak be nem kapcsolod a játékosneveket; akkor megnevezi a 3 legtöbbet játszó játékost és az új játékosokat.",
           "**Eseményjelentkezés és értesítések** (csak ha a tulajdonos bekapcsolja az események jelentkezését): az a játékos, aki beírja, hogy `/event join`, játékosnév szerint rajta marad az esemény listáján az esemény utáni 12 óráig; azt a nevet, amelyet a szerver csapata levesz egy listáról, megjegyzi az adott eseményhez, hogy ne lehessen újra felvenni. A Discordos értesítés ugyanazt az összekötést használja, mint fent (`/event link` a játékban, aztán `/link` a Discordon). Ha a tulajdonos az eseményeket a Discord Események listájában is megmutatja, és értesíti azokat, akik ott az Érdekel gombra kattintottak, azok Discord felhasználói azonosítói csak a vezérlőpult memóriájában vannak, és soha nem kerülnek lemezre.",
           "**Értesítések** e-mailben (a saját levelezőszervereden), Telegramon, ntfyn vagy egyéni webhookon: az értesítés szövege, amely tartalmazhat játékosneveket.",
           "**Google Drive-másolatok**: az éjszakai mentések a saját Google Drive-od egyik mappájába kerülnek. Az EasyServer csak a saját maga létrehozta fájlokhoz kér hozzáférést (a `drive.file` jogosultság), beolvassa a Google-fiókod e-mail-címét, hogy megmutassa, melyik fiók van összekötve, és ezt a hozzáférést csak a mentései mentésére, listázására és visszaállítására használja. Nem olvassa a többi fájlodat, nem oszt meg Google-adatot senkivel, és nem használja hirdetésekre. Az EasyServer a Google API-któl kapott információk használatában követi a [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy) szabályzatot, beleértve a Limited Use követelményeket. Bármikor lecsatlakozhatsz a vezérlőpultban vagy a Google-fiókodban.",

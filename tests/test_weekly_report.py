@@ -136,7 +136,9 @@ class Window(unittest.TestCase):
         for t in (D.now(), int(time.mktime((2026, 3, 30, 8, 0, 0, 0, 0, -1))),
                   int(time.mktime((2026, 10, 25, 20, 0, 0, 0, 0, -1)))):
             today = time.strftime("%Y-%m-%d", time.localtime(t))
-            week_ago = time.strftime("%Y-%m-%d", time.localtime(t - 7 * DAY + 7200))
+            lt = time.localtime(t)                                         # (noon keeps the date right late in the
+            noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, -1))   # evening and at clock changes)
+            week_ago = time.strftime("%Y-%m-%d", time.localtime(noon - 7 * DAY))
             for day in range(7):
                 key, due = D.weekly_plan(t, {"day": day, "hour": 9})
                 self.assertRegex(key, r"^\d{4}-\d{2}-\d{2}$")

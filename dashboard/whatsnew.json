@@ -1,175 +1,175 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.23",
+ "version": "1.24",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.23",
+   "title": "New in 1.24",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Join without port forwarding",
-     "If your router can't open a port, an optional tunnel through playit.gg (a paid plan of theirs) gives your server an address of its own. The card puts it side by side with port forwarding, so you choose."
+     "AFK kick",
+     "Players who stand still and don't chat get a warning, then leave the server, so a full server has room for people who want to play. It's not a ban."
     ],
     [
-     "Server styles",
-     "One click sets up a whole server for drifting, racing, cruising or derby. You see every change first and can undo it for 24 hours."
+     "Weekly report",
+     "Once a week a short summary of your servers comes to your phone, Discord, Telegram or email: players, busiest time, reports, crashes, backups and updates."
     ],
     [
-     "Delivery jobs",
-     "Players carry cargo from one place to another for credits. You mark the places and the pay comes from the distance."
+     "Server rules and ban appeals",
+     "New players see your rules and agree with /accept. Banned players get a code to ask you to lift the ban, through Discord or by hand."
     ],
     [
-     "Track of the week",
-     "Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge."
+     "Prop and trailer limits",
+     "Allow a few props and trailers per player instead of none, and block long semi-trailers while small trailers stay allowed."
     ],
     [
-     "Discord role rewards",
-     "The bot gives a Discord role to champions, season winners and leaderboard leaders, and takes it back when the reason ends."
+     "Day and night votes",
+     "Players vote for day or night, admins set it with /sky, or you fix one for the whole server. Everyone sees the same light."
     ],
     [
-     "Reserved places",
-     "Keep a few places free for you and your friends when the server is full. Nobody who is playing is kicked."
+     "Bounties",
+     "Players put credits on another player's head. The cop who busts that player in cops and robbers collects them."
     ],
     [
-     "Security fixes",
-     "Two security tests found problems, most of them also in older versions. They are fixed in this version, so please update."
+     "Safer by default",
+     "The owner password is now stored only as a hash, and in Docker server plugins can no longer read the dashboard's files."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.23",
+   "title": "Neu in 1.24",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Beitreten ohne Portweiterleitung",
-     "Wenn dein Router keinen Port öffnen kann, gibt ein optionaler Tunnel über playit.gg (ein Bezahlplan von playit.gg) deinem Server eine eigene Adresse. Die Karte zeigt ihn neben der Portweiterleitung, damit du wählen kannst."
+     "AFK-Kick",
+     "Spieler, die sich eine Weile nicht bewegen und nicht schreiben, bekommen eine Warnung und verlassen dann den Server, damit auf einem vollen Server Platz für Leute ist, die spielen wollen. Das ist kein Bann, und es ist aus, bis du es einschaltest."
     ],
     [
-     "Server-Stile",
-     "Ein Klick richtet einen ganzen Server zum Driften, Rennen, Cruisen oder für Derby ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."
+     "Wochenbericht",
+     "Einmal pro Woche geht eine kurze Zusammenfassung deiner Server an dieselben Stellen wie deine Benachrichtigungen: wie viele Leute gespielt haben, die vollste Zeit, Meldungen, Abstürze, Backups und Updates."
     ],
     [
-     "Lieferaufträge",
-     "Spieler bringen Fracht von einem Ort zum anderen und bekommen Credits. Du markierst die Orte, und die Bezahlung richtet sich nach der Entfernung."
+     "Serverregeln und Banneinsprüche",
+     "Neue Spieler sehen deine Regeln und stimmen mit /accept zu. Ein gebannter Spieler bekommt einen Code und kann dich mit /appeal in deinem Discord bitten, den Bann aufzuheben, oder den Code auf anderem Weg an dich weitergeben."
     ],
     [
-     "Strecke der Woche",
-     "Jeden Montag wählt der Server eine deiner Rennstrecken. Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen."
+     "Limits für Requisiten und Anhänger",
+     "Begrenze Requisiten und Anhänger pro Spieler und sperre lange Sattelauflieger, während kleine Anhänger und Wohnwagen erlaubt bleiben."
     ],
     [
-     "Discord-Rollenbelohnungen",
-     "Der Bot gibt Champions, Saisonsiegern und den Besten der Bestenlisten eine Discord-Rolle und nimmt sie wieder weg, wenn der Grund endet."
+     "Abstimmung über Tag und Nacht",
+     "Spieler stimmen über Tag oder Nacht ab, oder du legst eines für den ganzen Server fest. Nur die Tageszeit ändert sich: Es gibt kein Wetter."
     ],
     [
-     "Reservierte Plätze",
-     "Halte ein paar Plätze für dich und deine Freunde frei, wenn der Server voll ist. Wer schon spielt, wird nicht gekickt."
+     "Kopfgelder",
+     "Spieler setzen Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie."
     ],
     [
-     "Sicherheitskorrekturen",
-     "Zwei Sicherheitstests haben Probleme gefunden, die meisten davon auch in älteren Versionen. Sie sind in dieser Version behoben, also bitte aktualisieren."
+     "Standardmäßig sicherer",
+     "Dein Dashboard-Passwort wird jetzt nur noch als Hash gespeichert, also kann es niemand zurücklesen. In Docker Compose laufen der Spielserver und seine Plugins als eigener Benutzer, getrennt vom Dashboard."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.23",
+   "title": "Novedades de 1.24",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Entrar sin reenviar puertos",
-     "Si tu router no puede abrir un puerto, un túnel opcional a través de playit.gg (un plan de pago de playit.gg) da a tu servidor una dirección propia. La tarjeta lo muestra junto al reenvío de puertos, para que elijas tú."
+     "Expulsión por AFK",
+     "Los jugadores que no se mueven ni escriben durante un rato reciben un aviso y luego salen del servidor, así que un servidor lleno tiene sitio para quien quiere jugar. No es un baneo, y está desactivado hasta que lo actives."
     ],
     [
-     "Estilos de servidor",
-     "Un clic prepara un servidor entero para drift, carreras, paseo o derbi. Ves cada cambio antes y puedes deshacerlo durante 24 horas."
+     "Informe semanal",
+     "Una vez por semana, un resumen corto de tus servidores llega a los mismos sitios que tus avisos: cuánta gente jugó, la hora con más gente, informes, cierres, copias de seguridad y actualizaciones."
     ],
     [
-     "Encargos de reparto",
-     "Los jugadores llevan carga de un lugar a otro y ganan créditos. Tú marcas los lugares y el pago depende de la distancia."
+     "Reglas del servidor y apelaciones de baneo",
+     "Los jugadores nuevos ven tus reglas y aceptan con /accept. Un jugador baneado recibe un código y puede pedirte que levantes el baneo con /appeal en tu Discord, o pasarte el código de otra forma."
     ],
     [
-     "Circuito de la semana",
-     "Cada lunes el servidor elige uno de tus circuitos. La mejor vuelta hasta el domingo por la noche gana créditos y una insignia."
+     "Límites de props y remolques",
+     "Limita los props y los remolques por jugador, y bloquea los semirremolques largos mientras los remolques pequeños y las caravanas siguen permitidos."
     ],
     [
-     "Recompensas de roles de Discord",
-     "El bot da un rol de Discord a los campeones, a los ganadores de temporada y a los primeros de las clasificaciones, y se lo quita cuando termina el motivo."
+     "Votos de día y noche",
+     "Los jugadores votan día o noche, o fijas una de las dos para todo el servidor. Solo cambia la hora del día: no hay clima."
     ],
     [
-     "Plazas reservadas",
-     "Guarda unas plazas libres para ti y tus amigos cuando el servidor está lleno. No se expulsa a nadie que esté jugando."
+     "Recompensas",
+     "Los jugadores ponen créditos a otro jugador. Un policía que atrapa a ese jugador en policías y ladrones se los lleva."
     ],
     [
-     "Correcciones de seguridad",
-     "Dos pruebas de seguridad encontraron problemas, la mayoría también en versiones anteriores. Están corregidos en esta versión, así que actualiza, por favor."
+     "Más seguro por defecto",
+     "La contraseña de tu panel ahora se guarda solo como hash, así que nadie puede leerla. En Docker Compose, el servidor del juego y sus plugins funcionan con su propio usuario, aparte del panel."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.23 újdonságai",
+   "title": "Az 1.24 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Csatlakozás porttovábbítás nélkül",
-     "Ha a routered nem tud portot nyitni, egy választható alagút a playit.gg-n át (az ő fizetős csomagjuk) saját címet ad a szerverednek. A kártya a porttovábbítás mellett mutatja, így te döntesz."
+     "AFK-kirúgás",
+     "Aki egy ideig nem mozog és nem chatel, figyelmeztetést kap, aztán kilép a szerverről, így a tele szerveren van hely azoknak, akik játszani akarnak. Ez nem kitiltás, és addig ki van kapcsolva, amíg be nem kapcsolod."
     ],
     [
-     "Szerverstílusok",
-     "Egy kattintással beállítasz egy egész szervert driftre, versenyre, cirkálásra vagy derbire. Minden változást előre látsz, és 24 óráig visszavonhatod."
+     "Heti jelentés",
+     "Hetente egyszer egy rövid összefoglaló megy a szervereidről ugyanoda, ahová az értesítéseid: hányan játszottak, mikor volt a legtöbb játékos, jelentések, összeomlások, mentések és frissítések."
     ],
     [
-     "Szállítási munkák",
-     "A játékosok rakományt visznek egyik helyről a másikra, és kreditet kapnak érte. A helyeket te jelölöd ki, a fizetés a távolságtól függ."
+     "Szerverszabályok és kitiltási fellebbezések",
+     "Az új játékosok látják a szabályaidat, és a /accept paranccsal elfogadják. A kitiltott játékos kódot kap, és a Discordodon a /appeal paranccsal kérheti, hogy oldd fel a kitiltást, vagy más úton adhatja át neked a kódot."
     ],
     [
-     "A hét pályája",
-     "A szerver minden hétfőn kiválasztja az egyik versenypályádat. A vasárnap éjjelig leggyorsabb kör kreditet és kitűzőt nyer."
+     "Kellék- és utánfutókorlátok",
+     "Korlátozhatod a kellékek és az utánfutók számát játékosonként, és letilthatod a hosszú félpótkocsikat, miközben a kis utánfutók és a lakókocsik engedélyezettek maradnak."
     ],
     [
-     "Discord-szerepjutalmak",
-     "A bot Discord-szerepet ad a bajnokoknak, a szezon győzteseinek és a ranglisták élén állóknak, és visszaveszi, ha az ok megszűnik."
+     "Nappal-éjszaka szavazás",
+     "A játékosok nappalra vagy éjszakára szavaznak, vagy te beállítasz egyet az egész szervernek. Csak a napszak változik: időjárás nincs."
     ],
     [
-     "Fenntartott helyek",
-     "Tarts szabadon néhány helyet magadnak és a barátaidnak, amikor a szerver tele van. Senkit nem rúg ki, aki már játszik."
+     "Fejpénzek",
+     "A játékosok krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket."
     ],
     [
-     "Biztonsági javítások",
-     "Két biztonsági teszt hibákat talált, a legtöbbet a régebbi verziókban is. Ebben a verzióban javítva vannak, ezért kérjük, frissíts."
+     "Biztonságosabb alapból",
+     "A vezérlőpult jelszavát mostantól csak hash formában őrizzük, így senki nem tudja visszaolvasni. Docker Compose-ban a játékszerver és a pluginjai saját felhasználóként futnak, a vezérlőpulttól külön."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.23",
+   "title": "Nowości w 1.24",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Dołącz bez przekierowania portów",
-     "Jeśli twój router nie może otworzyć portu, opcjonalny tunel przez playit.gg (ich płatny plan) daje twojemu serwerowi własny adres. Karta pokazuje go obok przekierowania portów, więc to ty wybierasz."
+     "Wyrzucanie za AFK",
+     "Gracze, którzy przez jakiś czas nie ruszają się ani nie piszą, dostają ostrzeżenie, a potem wychodzą z serwera, więc na pełnym serwerze jest miejsce dla tych, którzy chcą grać. To nie jest ban i jest wyłączone, dopóki tego nie włączysz."
     ],
     [
-     "Style serwera",
-     "Jedno kliknięcie ustawia cały serwer do driftu, wyścigów, przejażdżek albo derby. Każdą zmianę widzisz wcześniej i możesz ją cofnąć przez 24 godziny."
+     "Raport tygodniowy",
+     "Raz w tygodniu krótkie podsumowanie twoich serwerów trafia w te same miejsca co twoje powiadomienia: ilu ludzi grało, najbardziej oblegana pora, zgłoszenia, awarie, kopie zapasowe i aktualizacje."
     ],
     [
-     "Zlecenia dostaw",
-     "Gracze wiozą ładunek z jednego miejsca do drugiego i dostają za to kredyty. Ty oznaczasz miejsca, a zapłata zależy od odległości."
+     "Zasady serwera i odwołania od banów",
+     "Nowi gracze widzą twoje zasady i zgadzają się przez /accept. Zbanowany gracz dostaje kod i może poprosić cię o zdjęcie bana przez /appeal na twoim Discordzie albo przekazać ci kod inaczej."
     ],
     [
-     "Trasa tygodnia",
-     "W każdy poniedziałek serwer wybiera jedną z twoich tras wyścigowych. Najlepsze okrążenie do niedzieli w nocy wygrywa kredyty i odznakę."
+     "Limity rekwizytów i przyczep",
+     "Ogranicz rekwizyty i przyczepy na gracza i zablokuj długie naczepy, a małe przyczepy i kampery zostaną dozwolone."
     ],
     [
-     "Nagrody w rolach Discord",
-     "Bot daje rolę na Discordzie mistrzom, zwycięzcom sezonu i liderom rankingów, a zabiera ją, gdy powód się kończy."
+     "Głosowanie na dzień i noc",
+     "Gracze głosują na dzień albo noc, albo ustawiasz jedno dla całego serwera. Zmienia się tylko pora dnia: nie ma pogody."
     ],
     [
-     "Zarezerwowane miejsca",
-     "Zachowaj kilka wolnych miejsc dla siebie i znajomych, gdy serwer jest pełny. Nikt, kto już gra, nie jest wyrzucany."
+     "Nagrody za głowę",
+     "Gracze stawiają kredyty na głowę innego gracza. Policjant, który złapie go w trybie policjanci i złodzieje, je dostaje."
     ],
     [
-     "Poprawki bezpieczeństwa",
-     "Dwa testy bezpieczeństwa znalazły problemy, większość także w starszych wersjach. W tej wersji są poprawione, więc zaktualizuj."
+     "Bezpieczniej od początku",
+     "Hasło do panelu jest teraz trzymane tylko jako skrót (hash), więc nikt nie może go odczytać. W Docker Compose serwer gry i jego pluginy działają jako osobny użytkownik, oddzielnie od panelu."
     ]
    ]
   }

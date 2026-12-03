@@ -111,6 +111,7 @@ export default {
         alt: "Statystyki graczy: gracze dziennie, najbardziej oblegane godziny i przegląd tygodnia",
         text: "Gracze dziennie, najbardziej oblegane godziny, tygodniowa mapa cieplna, najaktywniejsi gracze, rekordy serwera i mapy, na których ludzie naprawdę zostają.",
         list: ["**Wyrzucaj, wyciszaj i banuj** z panelu, Discorda lub czatu w grze",
+          "**Zasady serwera i odwołania od banów:** nowi gracze zgadzają się na twoje zasady przez /accept, a zbanowani gracze mogą poprosić cię o zdjęcie bana",
           "**Tryb konserwacji** zamyka serwer, gdy nad nim pracujesz",
           "**Konta zespołu** dla pomagających znajomych, tylko z uprawnieniami, które im dasz"] },
       { title: "Zdecyduj, jak bardzo jest otwarty",
@@ -122,7 +123,7 @@ export default {
         alt: "Panel na telefonie",
         text: "Panel działa w każdej przeglądarce na telefonie. Jest aplikacja na Androida, a na iPhonie możesz dodać go do ekranu głównego.",
         list: ["**Powiadomienia** o awariach, dołączeniach i aktualizacjach na telefon, Discord, Telegram, Slack lub e-mail",
-          "**Bot Discord** z /status, /start, /restart, /whitelist i mostem czatu",
+          "**Bot Discord** z /status, /start, /restart, /whitelist, /appeal i mostem czatu",
           "**Usypianie i Wake-on-LAN,** żeby komputer nie musiał chodzić cały dzień"] },
       { title: "Strona statusu dla graczy",
         alt: "Publiczna strona statusu z dostępnością z 30 dni",
@@ -147,13 +148,18 @@ export default {
       ["Trasa tygodnia", "W każdy poniedziałek wybierana jest jedna z twoich tras wyścigowych. Najlepsze okrążenie do niedzieli wieczorem wygrywa kredyty i odznakę."],
       ["Zarezerwowane miejsca", "Dodatkowe miejsca ponad Maks. graczy dla ciebie, twoich adminów i wybranych znajomych, żeby weszli, gdy serwer jest pełny. Nikt nie jest wyrzucany."],
       ["Nagrody w rolach Discord", "Bot Discord daje rolę ostatniemu mistrzowi, zwycięzcom sezonu, posiadaczom odznak albo najlepszym graczom i później ją zabiera."],
+      ["Wyrzucanie za AFK", "Gracze, którzy przez jakiś czas nie ruszają się ani nie piszą, dostają ostrzeżenie, a potem wychodzą z serwera, więc na pełnym serwerze jest miejsce dla tych, którzy chcą grać. To nie jest ban."],
+      ["Zasady dla rekwizytów i przyczep", "Ogranicz rekwizyty i przyczepy na gracza albo zablokuj długie naczepy, a małe przyczepy zostaną dozwolone."],
+      ["Głosowanie na dzień i noc", "Gracze wpisują /vote day albo /vote night, albo ustawiasz jedno dla całego serwera. Zmienia się tylko pora dnia, nie pogoda."],
+      ["Nagrody za głowę", "Gracze stawiają kredyty na innego gracza. Policjant, który złapie go w trybie policjanci i złodzieje, je dostaje."],
+      ["Raport tygodniowy", "Raz w tygodniu krótkie podsumowanie twoich serwerów trafia do twoich powiadomień: ilu graczy grało, najbardziej oblegana pora, zgłoszenia, awarie i kopie zapasowe."],
     ],
 
     secTitle: "Bezpieczeństwo",
     secSub: "Twój serwer to komputer w domowej sieci, więc to ważne.",
     security: [
-      ["Klucze są szyfrowane", "Twój AuthKey, tokeny i hasła nigdy nie są zapisywane zwykłym tekstem."],
-      ["Osobni użytkownicy na Linuksie", "Serwer gry i panel działają każdy jako osobny, ograniczony użytkownik."],
+      ["Klucze są szyfrowane", "W Windows i Linuksie twój AuthKey i tokeny są zapisane zaszyfrowane. Hasło do panelu jest trzymane tylko jako skrót (hash), więc nikt nie może go odczytać. Jeśli je zapomnisz, ustawiasz nowe."],
+      ["Osobni użytkownicy", "W Linuksie serwer gry i panel działają każdy jako osobny, ograniczony użytkownik. W Docker Compose serwer gry i jego pluginy też działają jako osobny użytkownik, oddzielnie od panelu. Panele takie jak Pterodactyl uruchamiają wszystko jako jeden użytkownik."],
       ["Logowanie dwuetapowe", "Wymagane, zanim panel będzie dostępny z internetu."],
       ["Testowany przy każdej zmianie", "Automatyczne testy przy każdej aktualizacji próbują włamać się na każdą stronę panelu i do pluginu gry."],
     ],
@@ -210,13 +216,20 @@ export default {
     runningRows: [
       ["Start, stop, zmiana mapy", ["Zmieniaj mapę z listy zamiast edytować ServerConfig.toml. Działa w każdej przeglądarce, także na telefonie."]],
       ["Gracze i bany", ["Wyrzucaj, wyciszaj i banuj z panelu, z Discorda albo komendą na czacie. Jest też lista zaproszonych i tryb konserwacji."]],
+      ["Zasady serwera", ["Napisz do 8 zasad w **Konfiguracja → Zasady serwera**. Nowi gracze widzą je przy dołączaniu i zgadzają się, wpisując `/accept`; `/rules` pokazuje je ponownie. Możesz też nie pozwalać nowym graczom wystawić auta, dopóki się nie zgodzą. Domyślnie wyłączone."]],
+      ["Odwołania od banów", ["Włącz **Gracze → Odwołania od banów**, a gracz zbanowany na ponad dobę widzi krótki kod, gdy próbuje dołączyć. Wysyła go tobie przez `/appeal` na twoim Discordzie (potrzebny jest bot Discord) albo przekazuje inaczej, a ty wpisujesz go w panelu. Odbanowujesz, skracasz bana albo odrzucasz, z krótką odpowiedzią, którą gracz widzi. Nie ma formularza w sieci. Domyślnie wyłączone."]],
+      ["Wyrzucanie za AFK", ["Gracze, którzy przez jakiś czas (3 do 60 minut) nie ruszają auta i nie piszą na czacie, dostają ostrzeżenie na czacie, a potem wychodzą z serwera (**Konfiguracja → Wyrzucanie za AFK**). Wybierz: tylko gdy serwer jest pełny albo zawsze. To nie jest ban: mogą od razu dołączyć ponownie. Admini w grze nigdy nie są wyrzucani, a gracze w wyścigu albo innej grze nie są wyrzucani, dopóki ona trwa. Domyślnie wyłączone.", "Gracz z cheatem albo zmienioną grą może udawać ruch i zostać."]],
+      ["Zasady dla rekwizytów i przyczep", ["W **Konfiguracja → Zasady pojazdów** możesz ograniczyć rekwizyty i przyczepy na gracza oraz zablokować długie przyczepy (naczepy i dolly do podwójnych przyczep), a małe przyczepy i kampery zostają dozwolone.", "Mody rekwizytów i przyczep liczą się tylko wtedy, gdy mod mówi, czym są; pozostałe liczą się jako auta."]],
       ["Zarezerwowane miejsca", ["Zostaw kilka dodatkowych miejsc ponad Maks. graczy dla siebie, twoich adminów i wybranych znajomych (**Konfiguracja → Zarezerwowane miejsca**). Gdy serwer jest pełny, oni nadal mogą wejść, a wszyscy inni widzą, że jest pełny. Nikt, kto już gra, nie jest wyrzucany. Domyślnie wyłączone."]],
       ["Mody", ["Przeciągnij zip na stronę albo wybierz mod z repozytorium BeamNG. Każdy jest skanowany antywirusem, zanim gracze go pobiorą.", "Udostępnij całą listę modów krótkim kodem, a serwer znajomego zainstaluje ten sam zestaw."]],
       ["Style serwera", ["Wybierz **Wieczór driftu**, **Ligę wyścigową**, **Przejażdżki i roleplay** albo **Derby** w **Konfiguracja → Style serwera**. Jedno kliknięcie ustawia gry, tablice okrążeń, kredyty, zasady pojazdów, wiadomości na czacie i cotygodniowe wydarzenie.", "Najpierw widzisz każdą zmianę, odznaczasz to, czego nie chcesz, i możesz ją cofnąć przez 24 godziny. Nic nie jest pobierane, chyba że sam otworzysz paczkę modów i zaznaczysz mody."]],
       ["Zlecenia dostaw", ["Gracze wożą ładunek między miejscami, które oznaczysz, i dostają kredyty za dystans (**Gry → Zlecenia dostaw**). Admini oznaczają miejsce w grze przez `/job place`, a gracze biorą zlecenie przez `/job take`. Domyślnie wyłączone.", "Pozycje pochodzą z gier samych graczy, więc zmodyfikowana gra może sfałszować dostawę. Dzienny limit kredytów z gier ogranicza tę szkodę."]],
       ["Trasa tygodnia", ["W każdy poniedziałek serwer wybiera jedną z twoich tras wyścigowych (**Gry → Trasa tygodnia**). Najlepsze okrążenie do niedzieli wieczorem wygrywa kredyty i odznakę, z jednym zwycięzcą na klasę aut, gdy klasy aut są włączone. Domyślnie wyłączone.", "Musisz mieć włączone czasy okrążeń i co najmniej jedną trasę wyścigową. Czasy okrążeń pochodzą z gier samych graczy, więc zmodyfikowana gra nadal może jeden sfałszować."]],
+      ["Nagrody za głowę", ["Gracze stawiają kredyty na głowę innego gracza przez `/bounty nazwa kredyty`. Policjant, który złapie tego gracza w trybie policjanci i złodzieje, je dostaje; jeśli nikt nie zdąży, kredyty wracają (**Gry → Nagrody za głowę**). Opłata znika z gry, a gracze mogą odmówić przez `/bounty off`. Domyślnie wyłączone.", "Potrzebne są kredyty (Kredyty i garaż) oraz policjanci i złodzieje. Nagrody za głowę nie tworzą nowych kredytów: tylko przenoszą je od jednego gracza do drugiego, a goście nigdy w nich nie uczestniczą."]],
+      ["Dzień i noc", ["Gracze głosują przez `/vote day` albo `/vote night` i więcej niż połowa musi się zgodzić, admini w grze używają `/sky`, albo ustawiasz zawsze dzień lub zawsze noc (**Konfiguracja → Dzień i noc**). Domyślnie wyłączone.", "Zmienia się tylko pora dnia i tylko u graczy, których gra wczytała mały mod pomocniczy. Nie ma głosowania na pogodę: gra potrafi robić deszcz i mgłę tylko na niektórych mapach, a serwer nie wie, czy się udało."]],
       ["Nagrody w rolach Discord", ["Bot Discord daje rolę na twoim Discordzie graczom, którzy na nią zasłużyli: ostatniemu mistrzowi, zwycięzcom ostatniego sezonu, wszystkim z odznaką albo najlepszym graczom tablicy wyników. Zabiera rolę, gdy powód mija.", "Tylko właściciel może to ustawić (**Ustawienia → Nagrody w rolach Discord**). Bot potrzebuje uprawnienia Zarządzanie rolami, a role dostają tylko gracze, którzy połączyli swój Discord. Na Discordzie nic się nie zmienia, dopóki nie obejrzysz podglądu i tego nie włączysz."]],
       ["Kopie zapasowe i powiadomienia", ["Twórz kopię konfiguracji i przywracaj ją. Dostań wiadomość na Discordzie, e-mailem, na Telegramie albo na telefon, gdy serwer padnie."]],
+      ["Raport tygodniowy", ["Raz w tygodniu, w dzień i o godzinie, które wybierzesz, krótkie podsumowanie trafia w te same miejsca co twoje powiadomienia: ilu ludzi grało, najbardziej oblegana pora, zgłoszenia graczy, awarie, kopie zapasowe i aktualizacje (**Ustawienia → Raport tygodniowy**, tylko właściciel). Domyślnie wyłączone.", "Nazwy graczy są pomijane, chyba że je włączysz. Gdy nie ustawiono żadnego kanału powiadomień, raport jest tylko zachowany na karcie."]],
     ],
     closing: "Pobierz, uruchom i idź za krokami. Większość osób jest online po około pięciu minutach. Jeśli utkniesz, pomoże strona Pomoc i społeczność.",
     footnote: "Przetestowano na Macu z Apple Silicon; Maki z Intelem są mniej przetestowane.",
@@ -268,6 +281,11 @@ export default {
       ["server-style", "start", "Jak szybko ustawić serwer driftu, wyścigów, roleplayu albo derby?", [
         "Użyj **Konfiguracja → Style serwera**. Wybierz **Wieczór driftu**, **Ligę wyścigową**, **Przejażdżki i roleplay** albo **Derby** i naciśnij **Podgląd**. Najpierw widzisz każdą zmianę: gry, tablice okrążeń, kredyty, zasady pojazdów, wiadomości na czacie i cotygodniowe wydarzenie. Odznacz to, czego nie chcesz, potem zastosuj zmiany.",
         "Możesz to cofnąć przez 24 godziny przyciskiem **Cofnij** na tej samej karcie. Wiadomości na czacie są po angielsku; możesz je potem edytować. Nic nie jest pobierane: karta podpowiada paczki modów, a ty sam otwierasz paczkę i zaznaczasz mody."]],
+      ["server-rules", "start", "Jak pokazać zasady serwera nowym graczom?", [
+        { ol: ["**Konfiguracja → Zasady serwera**: wpisz zasady, po jednej w linii (do 8, każda do 150 znaków).",
+          "Włącz **Pokaż zasady nowym graczom** i naciśnij **Zapisz zasady**."] },
+        "Nowi gracze widzą zasady przy dołączaniu i zgadzają się, wpisując `/accept`. Każdy może wpisać `/rules`, żeby zobaczyć je ponownie. Gracze, którzy się nie zgodzili, dostają przypomnienie co 2 minuty, 3 razy podczas wizyty.",
+        "**Bez auta, dopóki nie wyrażą zgody** nie pozwala nowym graczom wystawić auta, dopóki nie wpiszą `/accept`. To nie dotyczy adminów ani graczy, którzy zgodzili się wcześniej. Gdy naprawdę zmienisz zasady, możesz poprosić wszystkich o ponowną zgodę. Goście zgadzają się znowu przy każdej wizycie, bo dla nich nic nie jest zapisywane."]],
 
       ["not-in-server-list", "join", "Mojego serwera nie ma na liście serwerów BeamMP", [
         { ol: ["**Konfiguracja → AuthKey** musi być wypełnione.",
@@ -290,6 +308,11 @@ export default {
       ["server-full", "join", "Mój serwer jest pełny, a admini albo znajomi nie mogą wejść", [
         "Włącz **Konfiguracja → Zarezerwowane miejsca**. Zostawia kilka dodatkowych miejsc ponad Maks. graczy dla wybranych osób: twoich adminów w grze, twojego zespołu w panelu, wybranych znajomych i graczy, którzy połączyli nazwę BeamMP na twoim Discordzie i mają wybraną przez ciebie rolę. Gdy serwer jest pełny, tylko oni nadal mogą wejść. Nikt, kto już gra, nie jest wyrzucany, a działa to od razu, bez restartu.",
         "Gdy zarezerwowane miejsce jest zajęte, lista serwerów pokazuje więcej graczy niż maksimum (na przykład 17/16). Zarezerwowane miejsca nie przepuszczają nikogo obok banów, konserwacji, listy zaproszonych ani trybu Discord tylko dla członków, a goście nigdy ich nie dostają. Na wynajętym serwerze najpierw sprawdź limit graczy u hostingodawcy."]],
+      ["afk", "join", "Gracze, którzy są nieobecni (AFK), zajmują miejsca na moim pełnym serwerze", [
+        "Włącz **Konfiguracja → Wyrzucanie za AFK**. Gracz, który nie rusza auta i nie pisze na czacie przez ustawiony czas (3 do 60 minut), dostaje ostrzeżenie na czacie minutę wcześniej, a potem wychodzi z serwera. To nie jest ban: może od razu dołączyć ponownie. Działa od razu, bez restartu.",
+        { ul: ["**Kiedy:** **Tylko gdy serwer jest pełny** wyrzuca graczy tylko wtedy, gdy wszystkie miejsca są zajęte. **Zawsze** wyrzuca ich też, gdy są wolne miejsca.",
+          "**Nigdy nie są wyrzucani:** admini w grze, gracze w wyścigu, w policjantach i złodziejach, w grze imprezowej albo w zleceniu dostawy, dopóki trwa, oraz, jeśli zostawisz włączone **Nie wyrzucaj osób z zarezerwowanym miejscem**, wszyscy z zarezerwowanym miejscem."] },
+        "Gracz z cheatem albo zmienioną grą może udawać ruch i zostać."]],
       ["password", "join", "Jak ustawić hasło na serwerze / zrobić go tylko dla znajomych?", [
         "BeamMP nie ma hasła do dołączania, więc EasyServer używa zamiast niego **listy zaproszonych**:",
         { ol: ["**Konfiguracja → Kto może dołączyć**: włącz listę i wpisz nazwy znajomych z BeamMP, po jednej w linii.",
@@ -318,16 +341,21 @@ export default {
         { ul: ["**Teraz:** **Przegląd → Mapa**, wybierz, potwierdź. Serwer restartuje się na nowej mapie.",
           "**Głosowanie:** **Konfiguracja → Głosowanie na mapę**, zaznacz dozwolone mapy. Gracze wpisują `/vote` na czacie w grze.",
           "**Automatycznie:** **Konfiguracja → Rotacja map** (co 1-24 godziny) albo **Konfiguracja → Wydarzenia** („Piątkowy wieczór driftu”)."] }]],
+      ["day-night", "mods", "Czy gracze mogą głosować na dzień albo noc? A na deszcz?", [
+        "Tak, na dzień i noc: włącz **Konfiguracja → Dzień i noc**. Gracze wpisują `/vote day` albo `/vote night`, inni wpisują `/yes`, a więcej niż połowa graczy online musi się zgodzić. Goście nie mogą głosować. Admini w grze mogą użyć `/sky day`, `/sky night` albo `/sky normal`, a dla całego serwera możesz ustawić **Zawsze dzień** albo **Zawsze noc**.",
+        "Czas stoi w miejscu, dopóki jest ustawiony, więc wszyscy widzą to samo światło. Działa to przez mały mod pomocniczy, który gracze pobierają przy dołączaniu; gracz, którego gra go nie wczytała, widzi zwykły czas mapy.",
+        "Pogody nie ma: gra potrafi robić deszcz i mgłę tylko na niektórych mapach, a serwer nie wie, czy się udało."]],
 
       ["forgot-password", "dash", "Zapomniałem hasła do panelu / zgubiłem telefon do logowania dwuetapowego", [
         { ul: ["**Windows:** kliknij dwukrotnie **Reset-Dashboard-Login.bat** w folderze EasyServer.",
           "**Linux:** `sudo beammp reset-login`"] },
-        "Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło. Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie."]],
+        "Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło. Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie.",
+        "EasyServer nie może pokazać starego hasła: od wersji 1.24 trzyma tylko jego skrót (hash), którego nie da się zamienić z powrotem na hasło. Jedyna droga to reset."]],
       ["connection-reset", "dash", "Przeglądarka pisze „połączenie zresetowane” albo „niezabezpieczona”", [
         "**„Połączenie zresetowane”:** HTTPS jest włączony, ale otworzyłeś adres `http://`. Użyj `https://` albo zaktualizuj do 1.12.1 lub nowszej, która przekierowuje sama.",
         "**„Niezabezpieczona” / ostrzeżenie o certyfikacie:** za pierwszym razem to normalne. Panel tworzy własny certyfikat, więc przeglądarka go jeszcze nie zna. Porównaj odcisk pokazany w **Ustawieniach** z tym w ostrzeżeniu przeglądarki i kontynuuj. Aplikacja na Androida zapamięta go za ciebie."]],
       ["phone", "dash", "Czy mogę zarządzać serwerem z telefonu albo spoza domu?", [
-        "**W domu:** otwórz `http://<ip-serwera>:30815` na telefonie albo zainstaluj aplikację na Androida (**BeamMP-EasyServer.apk** z [najnowszego wydania]({LATEST})) i zeskanuj kod QR w **Ustawienia → Aplikacja na telefon**. iPhone: Safari → Udostępnij → Do ekranu początkowego.",
+        "**W domu:** otwórz `http://<ip-serwera>:30815` na telefonie albo zainstaluj aplikację na Androida (**BeamMP-EasyServer.apk** z [najnowszego wydania]({LATEST})) i zeskanuj kod QR w **Ustawienia → Aplikacja na telefon**. Aktualizujesz aplikację? Najpierw odinstaluj starą aplikację EasyServer, potem zainstaluj nowy plik i zeskanuj kod jeszcze raz. iPhone: Safari → Udostępnij → Do ekranu początkowego.",
         "**Z dowolnego miejsca:** włącz HTTPS i logowanie dwuetapowe, użyj hasła z 12+ znaków, potem **Ustawienia → Dostęp z internetu** i przekieruj port **30815 (TCP)**."]],
       ["stay-logged-in", "dash", "Czy może zapamiętać hasło, żebym nie logował się za każdym razem?", [
         "Tak (od wersji 1.12.1). Włącz **Nie wylogowuj mnie na tym urządzeniu** na stronie logowania. To urządzenie loguje się wtedy samo przez 30 dni od ostatniej wizyty, także po restartach. Menedżer haseł w przeglądarce też zaproponuje zapisanie hasła.",
@@ -336,6 +364,11 @@ export default {
         "**Ustawienia → Użytkownicy i role**: nazwa, rola, hasło → **Dodaj**.",
         { ul: ["**Widz**: patrzy, niczego nie zmienia", "**Moderator**: wyrzuca, wycisza, banuje, lista zaproszonych, restart, konserwacja", "**Admin**: wszystko oprócz użytkowników, haseł i dostępu z internetu"] },
         "Tylko do moderacji w grze dodaj ich nazwy z BeamMP w **Konfiguracja → Moderacja i antybot → Admini**. Wtedy mogą używać `/kick`, `/ban` i `/mute` na czacie w grze."]],
+      ["ban-appeal", "dash", "Czy zbanowany gracz może poprosić mnie o zdjęcie bana?", [
+        "Tak, jeśli włączysz **Gracze → Odwołania od banów → Pozwól zbanowanym graczom się odwoływać**. Gracz zbanowany na ponad dobę (albo na zawsze) widzi wtedy krótki kod, gdy próbuje dołączyć. Wyrzucenia, krótkie bany i kontrole antybota nie dają kodu.",
+        { ul: ["**Z botem Discord:** gracz wpisuje `/appeal` z kodem na twoim Discordzie. Odwołanie pojawia się na karcie.",
+          "**Bez bota:** gracz wysyła ci kod inną drogą, a ty wpisujesz go w polu **Kod odwołania** i naciskasz **Znajdź**. Dodaj, jak można się z tobą skontaktować (na przykład zaproszenie na Discorda), w **Jak się z tobą skontaktować**."] },
+        "Potem naciśnij **Odbanuj**, **Skróć…** albo **Odrzuć**, z krótką odpowiedzią, którą gracz widzi. Nie ma formularza w sieci."]],
 
       ["discord-bot", "discord", "Jak skonfigurować bota Discord?", [
         { ol: ["[discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**.",
@@ -357,12 +390,21 @@ export default {
         "Role dostają tylko gracze, którzy połączyli swój Discord: wpisują w grze `/discord`, a potem `/link` z kodem na twoim Discordzie. Bot zabiera rolę, gdy powód mija. Nigdy nie tworzy ani nie usuwa ról, odmawia ról z uprawnieniami moderatora i zabiera tylko role, które sam dał."]],
       ["alerts", "discord", "Czy mogę dostać powiadomienie, gdy serwer padnie albo ktoś dołączy?", [
         "Tak, na telefon (darmowa aplikacja **ntfy**, **Ustawienia → Aplikacja na telefon**), na Discorda, Telegrama, Slacka i inne aplikacje albo e-mailem. O czym chcesz wiedzieć, wybierasz w **Powiadamiaj mnie o**. **Konfiguracja → Powiadomienia o dołączeniu** daje znać, gdy dołączą wybrani gracze."]],
+      ["weekly-report", "discord", "Czy mogę dostawać tygodniowe podsumowanie serwera?", [
+        "Tak. Włącz **Ustawienia → Raport tygodniowy** (widzi go tylko właściciel) i wybierz dzień i godzinę. Raz w tygodniu krótkie podsumowanie trafia w te same miejsca co twoje powiadomienia: ilu ludzi grało, najbardziej oblegana pora, zgłoszenia graczy, awarie, kopie zapasowe i aktualizacje. **Wyślij test teraz** pokazuje, jak wygląda.",
+        "Najpierw ustaw co najmniej jeden kanał powiadomień (Discord, e-mail, aplikację na telefon, Telegram albo webhook); bez niego raport jest tylko zachowany na karcie. Nazwy graczy są wyłączone, dopóki ich nie włączysz, a raport nigdy nie wymienia, kto został zgłoszony ani zbanowany. Jeśli twoje powiadomienia na Discordzie idą na ten sam kanał co posty dla społeczności, gracze też zobaczą raport."]],
 
       ["crash-lag", "trouble", "Serwer ciągle pada albo laguje", [
         { ol: ["**Logi → Wyjaśnij cały log** wypisuje każdy błąd prostym językiem, w tym zepsute mody i brak pamięci.",
           "**Stan** pokazuje pamięć i dysk, a **Ustawienia → Obciążenie komputera** ma wykresy z 24 godzin.",
           "Na starszym komputerze użyj presetu **Słaby komputer**, zmniejsz maksymalną liczbę aut i włącz tryb lekki."] },
         "Serwer po awarii uruchamia się sam, a ty dostajesz wiadomość, jeśli powiadomienia o awariach są włączone."]],
+      ["props-trailers", "trouble", "Gracze wystawiają za dużo rekwizytów albo długich przyczep", [
+        "Użyj **Konfiguracja → Zasady pojazdów**:",
+        { ul: ["**Rekwizytów na gracza** i **Przyczep na gracza** ustawiają limit (0 oznacza brak limitu). Przy 1 przyczepie zatrzymywane są też podwójne przyczepy, bo dolly liczy się jako przyczepa.",
+          "**Blokuj długie przyczepy** blokuje naczepy: furgony, cysterny, platformy, wywrotki i dolly. Małe przyczepy i kampery zostają dozwolone.",
+          "**Blokuj rekwizyty** blokuje wszystkie rekwizyty."] },
+        "Limity liczą to, co każdy gracz wystawił; serwer nie widzi, do którego auta jest podpięta przyczepa. Mody rekwizytów i przyczep liczą się tylko wtedy, gdy mod mówi, czym są, pozostałe liczą się jako auta. Żeby ograniczyć wszystkie pojazdy razem, użyj **Aut na gracza** w ustawieniach serwera (wymaga restartu)."]],
       ["undo", "trouble", "Zmieniłem ustawienie i teraz coś nie działa", [
         "**Konfiguracja → Co się zmieniło?** przechowuje 40 ostatnich wersji konfiguracji, razem z tym, kto co zmienił. **Porównaj z obecną** pokazuje różnicę, a **Przywróć** cofa zmiany. AuthKey zostaje, a cofnięcie też możesz cofnąć."]],
       ["sleep", "trouble", "Czy komputer musi chodzić 24/7?", [
@@ -435,6 +477,15 @@ export default {
   },
 
   whatsNew: {
+    "1.24": [
+      ["Wyrzucanie za AFK", "Gracze, którzy przez jakiś czas nie ruszają się ani nie piszą, dostają ostrzeżenie, a potem wychodzą z serwera, więc na pełnym serwerze jest miejsce dla tych, którzy chcą grać. To nie jest ban i jest wyłączone, dopóki tego nie włączysz."],
+      ["Raport tygodniowy", "Raz w tygodniu krótkie podsumowanie twoich serwerów trafia w te same miejsca co twoje powiadomienia: ilu ludzi grało, najbardziej oblegana pora, zgłoszenia, awarie, kopie zapasowe i aktualizacje."],
+      ["Zasady serwera i odwołania od banów", "Nowi gracze widzą twoje zasady i zgadzają się przez /accept. Zbanowany gracz dostaje kod i może poprosić cię o zdjęcie bana przez /appeal na twoim Discordzie albo przekazać ci kod inaczej."],
+      ["Limity rekwizytów i przyczep", "Ogranicz rekwizyty i przyczepy na gracza i zablokuj długie naczepy, a małe przyczepy i kampery zostaną dozwolone."],
+      ["Głosowanie na dzień i noc", "Gracze głosują na dzień albo noc, albo ustawiasz jedno dla całego serwera. Zmienia się tylko pora dnia: nie ma pogody."],
+      ["Nagrody za głowę", "Gracze stawiają kredyty na głowę innego gracza. Policjant, który złapie go w trybie policjanci i złodzieje, je dostaje."],
+      ["Bezpieczniej od początku", "Hasło do panelu jest teraz trzymane tylko jako skrót (hash), więc nikt nie może go odczytać. W Docker Compose serwer gry i jego pluginy działają jako osobny użytkownik, oddzielnie od panelu."],
+    ],
     "1.23": [
       ["Dołącz bez przekierowania portów", "Jeśli twój router nie może otworzyć portu, opcjonalny tunel przez playit.gg (ich płatny plan) daje twojemu serwerowi własny adres. Karta pokazuje go obok przekierowania portów, więc to ty wybierasz."],
       ["Style serwera", "Jedno kliknięcie ustawia cały serwer do driftu, wyścigów, przejażdżek albo derby. Każdą zmianę widzisz wcześniej i możesz ją cofnąć przez 24 godziny."],
@@ -493,7 +544,7 @@ export default {
   privacy: {
     h1: "Polityka prywatności",
     lead: "Prostymi słowami: co BeamMP EasyServer, ta strona i pomocnik logowania przez Discord robią z danymi osobowymi. W skrócie: EasyServer działa na twoim własnym komputerze i nie wysyła do nas nic o tobie ani o twoich graczach.",
-    updated: "Ostatnia aktualizacja: 2 grudnia 2026. Wcześniejsze wersje są w historii projektu na GitHubie.",
+    updated: "Ostatnia aktualizacja: 3 grudnia 2026. Wcześniejsze wersje są w historii projektu na GitHubie.",
     contents: "Na tej stronie",
     sections: [
       ["short", "W skrócie", [
@@ -521,7 +572,7 @@ export default {
       ["software", "Oprogramowanie EasyServer na twoim komputerze", [
         "EasyServer trzyma swoje dane we własnym folderze na komputerze, na którym działa (na przykład `C:\\BeamMP-Server\\EasyServer\\data` w Windows lub `/opt/beammp-server/.easyserver` w Linuksie). Należą do nich:",
         { ul: [
-          "**Aktywność graczy**: nazwy graczy, którzy dołączyli lub wyszli, wyrzucenia, bany, wyciszenia i ich powody, wyścigi, czasy okrążeń, wyniki driftu, dostawy, okrążenia w trasie tygodnia, odznaki, głosy na mapy i zgłoszenia. Dziennik zdarzeń jest przycinany, gdy osiągnie 20 MB; rekordy i tablice wyników są trzymane, dopóki ich nie zresetujesz.",
+          "**Aktywność graczy**: nazwy graczy, którzy dołączyli lub wyszli, wyrzucenia, bany, wyciszenia i ich powody, wyścigi, czasy okrążeń, wyniki driftu, dostawy, okrążenia w trasie tygodnia, odznaki, głosy na mapy, kto zgodził się na zasady serwera, nagrody za głowę, gracze wyrzuceni za nieobecność (wyrzucanie za AFK) i zgłoszenia. Dziennik zdarzeń jest przycinany, gdy osiągnie 20 MB; rekordy i tablice wyników są trzymane, dopóki ich nie zresetujesz.",
           "**Kredyty i auta** (tylko jeśli właściciel włączy Kredyty i garaż): kredyty i odblokowane auta każdego gracza są zapisane pod nazwą gracza na własnym serwerze właściciela, a właściciel może usunąć dane jednego gracza lub zresetować wszystkich.",
           "**Wyzwania, tytuły i czasy okrążeń według klas** (tylko jeśli właściciel je włączy): postęp i sumy wyzwań każdego gracza, tytuły na czacie i kolory nazw, które posiada i nosi, oraz jego najlepsze czasy okrążeń w każdej klasie aut są zapisane pod nazwą gracza na własnym serwerze właściciela. Właściciel może je usunąć lub zresetować wszystkich.",
           "**Historia czatu**: domyślnie włączona, żebyś mógł moderować. Jest przycinana przy 5 MB i można ją wyczyścić w panelu lub wyłączyć w konfiguracji.",
@@ -539,6 +590,8 @@ export default {
           "**Discord** (webhooki, bot, most czatu, alerty o dołączeniu, ogłoszenia wydarzeń, tygodniowe podsumowania): wysyła wybrane przez ciebie wiadomości na twój serwer Discord. Mogą zawierać nazwy graczy, czat, statystyki, powody banów i, jeśli to włączysz, adres serwera.",
           "**Discord tylko dla członków**: gdy gracz połączy swoją nazwę BeamMP przez `/link`, panel trzyma jego ID, nazwę i role z Discorda obok tej nazwy i co 15 minut sprawdza, czy nadal jest na twoim Discordzie. Gracze mogą usunąć połączenie przez `/unlink`; ty możesz je usunąć na stronie Konfiguracja.",
           "**Nagrody w rolach Discord**: bot daje role na twoim Discordzie graczom, którzy na nie zasłużyli, i później je zabiera. Panel trzyma listę, którą rolę nagrody dał któremu kontu Discord (ID użytkowników Discorda i nazwy BeamMP), tylko na twoim komputerze. Role dostają tylko gracze, którzy połączyli swój Discord.",
+          "**Odwołania od banów**: gdy zbanowany gracz się odwołuje, panel trzyma tekst odwołania, bana i, przy odwołaniu wysłanym przez `/appeal` na Discordzie, nazwę nadawcy z Discorda. Zostaje to na twoim komputerze: najnowsze 200 odwołań, żadne starsze niż 180 dni.",
+          "**Raport tygodniowy**: podsumowanie wysyłane na kanały powiadomień, które ustawisz. Zawiera tylko liczby, chyba że włączysz nazwy graczy; wtedy wymienia 3 graczy, którzy grali najwięcej, i nowych graczy.",
           "**Zapisy na wydarzenia i pingi** (tylko jeśli właściciel włączy zapisy na wydarzenia): gracz, który wpisze `/event join`, jest trzymany na liście tego wydarzenia pod nazwą gracza do 12 godzin po wydarzeniu; nazwa, którą zespół serwera zdejmie z listy, jest zapamiętywana dla tego wydarzenia, żeby nie dało się jej dodać ponownie. Ping na Discordzie używa tego samego połączenia co wyżej (`/event link` w grze, potem `/link` na Discordzie). Jeśli właściciel pokazuje też wydarzenia na liście Wydarzeń na Discordzie i pinguje osoby, które kliknęły tam „Zainteresowany”, ich ID z Discorda są trzymane tylko w pamięci panelu i nigdy nie są zapisywane na dysku.",
           "**Powiadomienia** e-mailem (twój własny serwer pocztowy), przez Telegram, ntfy lub własny webhook: tekst powiadomienia, który może zawierać nazwy graczy.",
           "**Kopie na Google Drive**: nocne kopie zapasowe trafiają do folderu na twoim własnym Google Drive. EasyServer prosi tylko o dostęp do plików, które sam tworzy (uprawnienie `drive.file`), odczytuje e-mail twojego konta Google, by pokazać, które konto jest połączone, i używa tego dostępu wyłącznie do zapisywania, wyświetlania i przywracania swoich kopii. Nie czyta twoich pozostałych plików, nie udostępnia danych Google nikomu ani nie używa ich do reklam. Wykorzystanie informacji otrzymanych z API Google przez EasyServer jest zgodne z [Polityką danych użytkownika usług API Google](https://developers.google.com/terms/api-services-user-data-policy), w tym z wymogami ograniczonego użycia (Limited Use). Możesz się odłączyć w dowolnej chwili w panelu lub na swoim koncie Google.",

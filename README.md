@@ -35,9 +35,13 @@ No config files and no command line needed. The installer downloads the newest o
 - **🎨 Server styles** - one click sets up a server for drifting, racing, cruising and roleplay, or derby: games, lap boards, credits, vehicle rules, chat messages and a weekly event. You see every change first and can undo it for 24 hours.
 - **🎟️ Reserved places** (off by default) - when the server is full, your admins and chosen friends can still join. Nobody who is playing is kicked.
 - **🌐 Public player pages** (off by default) - each player can turn on their own page with stats, badges and best times, and share the link.
-- **🚗 Vehicle rules** - block props, big physics props, trailers or any car; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
+- **🎯 Bounties** (off by default) - players put credits on another player's head; the cop who busts that player in cops and robbers gets them.
+- **🌙 Day and night votes** (off by default) - players vote for day or night, admins set it with `/sky`, or you fix one for the whole server.
+- **💤 AFK kick** (off by default) - players who stand still and don't chat get a warning, then leave the server, so a full server has room for people who want to play.
+- **📜 Server rules and ban appeals** (off by default) - new players see your rules and agree with `/accept`; banned players get a code to ask you to lift the ban.
+- **🚗 Vehicle rules** - block props, big physics props, trailers, long trailers or any car; limit props and trailers per player; heavy mod cars are found automatically; stop spawn spam. Presets: Racing, Roleplay, No chaos.
 - **🔌 Server plugins** - install community plugins (CareerMP, freeRoamMP, BeamJoy …) from their authors' GitHub pages in a few clicks, turn them off and on, see their errors.
-- **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a Discord bot with `/status`, `/start`, `/join`, and Discord roles for your champions and top players (off by default).
+- **🔔 Notifications & Discord** - crashes, joins and updates on Discord, email, phone or Telegram; a weekly report of your servers (off by default); a Discord bot with `/status`, `/start`, `/join`, and Discord roles for your champions and top players (off by default).
 - **📅 Events with sign-up** (off by default) - players sign up in the game with `/event join`, and only they get a ping on Discord when it starts. Events show in Discord's Events list, and an event can run a derby and a race by itself.
 - **💾 Safe by default** - automatic backups (with the credits, challenges and events too), encrypted keys, two-step login, a team with roles (admin / moderator / viewer or your own), invite links, per-server access, Sign in with Discord and internet logins with two-step login.
 - **💸 Free** - open source, no ads, no account.
@@ -64,7 +68,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
 - [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac) · [Docker and Pterodactyl](#docker-and-pterodactyl)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, moderation, anti-bot, reserved places, events, tournaments, credits, challenges, delivery jobs, track of the week, privacy
+- [Feature reference](#feature-reference) - cars & chat, day and night, moderation, anti-bot, AFK kick, server rules, ban appeals, reserved places, vehicle rules, events, tournaments, credits, challenges, delivery jobs, track of the week, bounties, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -76,15 +80,15 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 |---|---|
 | **Overview** | Status, who's online, uptime, start / stop / restart, switch the map in one click, **Copy invite** (a ready-to-paste Discord message with the address) |
 | **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server, **import a BeamMP server you already run** |
-| **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
+| **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, **day and night votes**, **server rules**, **AFK kick**, **prop and trailer limits**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, **mod updates** (by hand, while nobody plays, or always), **"may be broken" warnings**, share codes and .zip modpacks |
-| **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **maintenance mode** |
-| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **ban appeals**, **maintenance mode** |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **bounties**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker, **automatic port forwarding (UPnP)** and **Join without port forwarding** (a tunnel through playit.gg, off by default) |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
 | **Notifications** | Crashes, updates, blocked mods, failed logins, joins, health problems ... sent to Discord, email, phone, Telegram or any webhook if you like |
-| **Settings** | Alerts, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, **Discord role rewards**, phone app, **public status page**, sleep & wake-up |
+| **Settings** | Alerts, **weekly report**, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, **Discord role rewards**, phone app, **public status page**, sleep & wake-up |
 
 In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Turkish, Russian, Czech and Italian - the game chat too (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you click "Open port automatically" (and closed again when you turn it off).
 
@@ -162,7 +166,7 @@ beammp status      is it running?
 beammp logs        live server console (Ctrl+C to leave)
 beammp restart     restart (also: start / stop)
 beammp config      edit name, map, key... then auto-restart
-beammp dashboard   dashboard address and password
+beammp dashboard   dashboard address (and how to reset a forgotten password)
 beammp reset-login new dashboard password, turns off two-step login (lost phone)
 beammp mods        list mods
 beammp addmod F    add mod .zip file(s)
@@ -280,7 +284,7 @@ On a panel the whole server runs as the panel's one user, so server plugins are 
 
 Pull the new image: `docker compose pull && docker compose up -d`, or on Pterodactyl pick the image on the **Startup** tab and restart the server (ask your host if a restart doesn't fetch the new one). The dashboard can't update itself in the Docker version. Going back to an older image is not supported (the dashboard may have upgraded its data files).
 
-Images from before 1.24 can't read the dashboard's files once 1.24 has given them their own user. To go back anyway, first give everything back to uid 1000: `docker run --rm -v beammp-data:/home/container --entrypoint chown ghcr.io/csabika-dev/beammp-easyserver:1.24 -R 1000:1000 /home/container`.
+Images from before 1.24 can't read the dashboard's files once 1.24 has given them their own user. To go back anyway, first give everything back to uid 1000. Find the volume's real name with `docker volume ls` (Docker Compose puts the folder name in front, for example `myserver_beammp-data`), then run `docker run --rm -v <that name>:/home/container --entrypoint chown ghcr.io/csabika-dev/beammp-easyserver:1.24 -R 1000:1000 /home/container`. With a folder instead of a volume, run `sudo chown -R 1000:1000` on that folder.
 
 The BeamMP server itself is updated on the dashboard's **Updates** page. To stay on one BeamMP version, set `BEAMMP_SERVER_VERSION` to it, for example `3.9.3` (Docker Compose: a line in `.env`; Pterodactyl: **BeamMP server version** on the Startup tab). The container downloads that version at its next start, and the dashboard's Update button is off until you set it back to `latest`.
 
@@ -294,9 +298,9 @@ Extra servers (run another container instead), UPnP, the firewall and flood prot
 - Tick **Remember this device** when you log in on your own computer: if someone keeps guessing your password, logins pause, but remembered devices still get in.
 - Forgot the password or lost the two-step phone: set `EASY_RESET_LOGIN=1` and start the container again. Docker Compose: add the line `EASY_RESET_LOGIN=1` to `.env` (and a new `EASY_OWNER_PASSWORD` if you forgot the old one), then run `docker compose up -d`. Pterodactyl: set **Reset dashboard login** to `1` and restart the server. Then log in with `EASY_OWNER_PASSWORD`, set up two-step login again, and set it back to `0` the same way. Every remembered device is logged out. It works once per switch-on; restarting again with it still on does not reset again.
 - Team accounts (**Settings → Users**) are made with an invite link, and every account needs two-step login: they set it up when they open the link. If someone loses their phone, delete the account and invite them again.
-- **Docker Compose, or `docker run` without `--user`:** the BeamMP server and its plugins run as one user (uid 1000) and the dashboard as another (uid 1001). A server plugin can't read the dashboard's files, your login or its saved keys. It can still read the AuthKey, because the BeamMP server needs it (the same as on Linux). For this the container starts as root and keeps only the six rights listed under `cap_add` in `docker-compose.yml`; it never runs the game server or the dashboard as root. An old compose file without `cap_add` makes the container stop and say what to add.
+- **Docker Compose, or `docker run` without `--user`:** the BeamMP server and its plugins run as one user (uid 1000) and the dashboard as another (uid 1001). A server plugin can't read the dashboard's files, your login or its saved keys. It can still read the AuthKey, because the BeamMP server needs it (the same as on Linux). For this the container starts as root. With `docker-compose.yml` it keeps only the six rights listed under `cap_add`. A plain `docker run` keeps Docker's usual rights unless you add `--cap-drop ALL` and those six with `--cap-add`. It never runs the game server or the dashboard as root. An old compose file without `cap_add` makes the container stop and say what to add.
 - **Pterodactyl and other panels, or `docker run --user`:** everything runs as one user, so a server plugin can read the dashboard's saved keys and your login (password and two-step secret). Only install server plugins you trust. Panel users who can change this server's files can add a plugin, so they can read them too. **Health → Server plugins** shows which of the two you have. A panel that starts the container as root without those six rights also keeps one user, as before 1.24. Kubernetes with `runAsNonRoot`: also set `runAsUser: 1000` and `runAsGroup: 1000`.
-- **Coming from a version before 1.24, or from `--user`:** until then, server plugins could read everything. If you ran plugins you don't fully trust, change your owner password and your bot and email keys after the update, and delete the folder `.easyserver/tls` (the dashboard makes a new certificate).
+- **Coming from a version before 1.24, or from `--user`:** until then, server plugins could read everything. If you ran plugins you don't fully trust, after the update start the container once with `EASY_RESET_LOGIN=1` and a new `EASY_OWNER_PASSWORD` (see above: this also removes the two-step secret and every remembered device), set up two-step login again, look through **Settings → Users** for accounts you didn't make, and ask team members to change their passwords. Also change your bot and email keys, and delete the folder `.easyserver/tls` (the dashboard makes a new certificate).
 - Your keys are saved unencrypted inside the server's data folder (`.easyserver/secrets.container`); panel backups don't include them (Pterodactyl). With separate users (Docker Compose), only the container's main program can read that file.
 - Anyone who can change files of this server in the panel, or see its Startup settings, can take over its dashboard. Only give that access to people you trust.
 
@@ -523,6 +527,19 @@ The helper only moves or repairs the player's own car, and only when the server 
 </details>
 
 <details>
+<summary id="day-and-night"><b>Day and night votes</b></summary>
+
+**Config → Day and night** (off by default; nothing is written while it is off, and `/vote` stays a map vote):
+1. Turn on **Day and night**, then choose what may happen: **Let players vote**, the **Admin command**, and the **Choices** (**Day (noon)**, **Night (midnight)**). The first time, the vote and both choices are already ticked; the admin command is not.
+2. Pick **How long it lasts** (15 minutes, 30 minutes, 1 hour or until the server restarts), the **Wait between votes** (2 to 15 minutes) and the **Fewest players for a vote** (1 by default). Optional: a **Fixed setting**, *Always day* or *Always night*. Votes and admins can change it for a while, then it comes back. Press **Save**.
+3. It uses the same tiny helper mod as `/tp` and `/repair`. If the card says the helper mod isn't in place yet, restart the server once so players get it.
+
+In the game: `/vote night` or `/vote day` starts a vote, others type `/yes`. More than half of the logged-in players online must agree within 60 seconds. Guests can't vote and don't count. No vote can start during a race, cops and robbers, a party game or a vote kick. In-game admins type `/sky day`, `/sky night` or `/sky normal`; anyone can type `/sky` to see what is on.
+
+Every game then shows noon or midnight and the clock stands still, so everyone sees the same light. Only the time of day changes: cars, physics and positions are never touched. Weather (rain, fog) isn't offered: the game can only make it on some maps, and the server can't tell if it worked. The server can't see each player's screen: a player whose game didn't load the helper mod sees the map's normal time. Not tried in a real game yet.
+</details>
+
+<details>
 <summary><b>Moderate players: kick, mute, ban and in-game admins</b></summary>
 
 - **Players → Online now & moderation**: **Mute 10 min**, **Kick** or **Ban…** (1 hour to forever, with a reason the player sees). Unban under **Banned players**. Send a message to everyone in the game chat.
@@ -531,7 +548,30 @@ The helper only moves or repairs the player's own car, and only when the server 
 - **Reports:** players type `/report name what happened`; it shows up under **Players → Reports** with the chat before it, and as an alert. **Vote kick** (`/votekick name reason`, then `/yes`) can be turned on for when no admin is online.
 - **Chat history:** **Players → Chat history** - search by word or player, click a message to see the conversation around it.
 - **Chat filter, anti-spam and anti-bot** are on the same card - see the [feature reference](#moderation--anti-bot-config-and-players-pages).
+- **Ban appeals** and **server rules:** see the next guide.
 - Every ban, kick and mute (from the dashboard, Discord or the game) is in **Logs → Activity log**.
+</details>
+
+<details>
+<summary id="server-rules-and-ban-appeals"><b>Server rules and ban appeals</b></summary>
+
+Both are off by default, and nothing is written while they are off. The game plugin must be current: run the installer's Update once (the card says so if the plugin is missing).
+
+**Server rules (Config → Server rules):**
+1. Type your rules, one per line (up to 8, each up to 150 characters). They are sent exactly as you write them, not translated.
+2. Turn on **Show the rules to new players** and press **Save rules**.
+3. A player who hasn't agreed gets the rules a few seconds after joining, then a reminder every 2 minutes, 3 times a visit. They agree with `/accept`; `/rules` shows the rules again. Guests see them too, but agree again on every visit.
+4. Optional: **No car until they agree**. New players can't spawn a car until they type `/accept`. Admins can always spawn, players who already have a car keep it, and nobody is kicked for not agreeing.
+
+The card shows how many players agreed. After a real change, tick **Ask everyone to agree again** (not needed for typo fixes).
+
+**Ban appeals (Players → Ban appeals):**
+1. Turn on **Let banned players appeal** and press **Save**. Optional: **Where to reach you** (up to 80 characters, for example your Discord invite), shown to banned players.
+2. A player with a ban that has more than a day left (or is forever) sees a short code when they try to join. Kicks, short bans and the anti-bot checks get no code, and guests never get one.
+3. With the Discord bot, the player types `/appeal` in your Discord with the code and a short text (10 to 400 characters, one appeal per ban); only they see the reply. Without the bot, they have to give you the code another way: type it in the **Appeal code** box and press **Find**. There is no web form.
+4. Moderators and up answer with **Unban**, **Shorten…** (ends in 1 hour, 1 day or 7 days) or **Refuse**, with an optional short answer (up to 120 characters). The player sees it the next time they try to join, or with `/appeal` in Discord.
+
+You get a "Ban appeal from …" notification (without the appeal text), at most one per server every 15 minutes. Appeals stay on this computer (the newest 200, none older than 180 days) and are not in backups or exports. A banned player no longer sees who banned them, only the reason.
 </details>
 
 <details>
@@ -558,6 +598,19 @@ Moderators can do this too.
 It only matters when the server is full. Then everyone else is told "The server is full", and a reserved player gets in and sees a private chat line about it. Nobody who is already playing is kicked. While a reserved place is used, the server list shows for example 11/10. A reserved place doesn't get anyone past bans, maintenance, the name filter, anti-bot, the invite list or Discord members only, and guests never get one.
 
 Limits: your BeamMP-Server must tell the plugin its player limit and let a player past it. If yours is too old, the card and Health tell you to update it (Updates page). It hasn't been tried on every BeamMP-Server version yet. If you rent your server, check your host's rules about the number of players first.
+</details>
+
+<details>
+<summary id="afk-kick"><b>AFK kick (make room on a full server)</b></summary>
+
+**Config → AFK kick** (off by default; works right away, no restart):
+1. Turn on **Drop players who are away** and set **Away for (minutes)**: no car movement and no chat for this long (10 by default, 3 to 60).
+2. **When**: **Only when the server is full** (the default) or **Always**. "Only when full" needs a BeamMP-Server that tells the plugin its player limit; if yours doesn't, nobody is dropped and the card tells you.
+3. **Keep people with a reserved place** (on by default) keeps everyone who has a [reserved place](#reserved-places), while reserved places are on. **Send an alert when someone is dropped** uses the **Moderation** switch under Settings → Notifications. Press **Save**.
+
+A player gets a warning in the chat 1 minute before. Moving the car 5 m or typing in the chat keeps them on ("Welcome back"). A player with no car counts as away unless they chat. Then they leave the server, and everyone sees one line about it. It's not a ban: they can join again right away. At most one player is dropped every 30 seconds, and every drop is in the activity log.
+
+Never dropped: in-game admins (not guests using an admin's name), players in a race, cops and robbers, a party game or a delivery job, and players who are still being asked to agree to the [server rules](#server-rules-and-ban-appeals) with **No car until they agree** on. Someone with a changed game can fake movement and stay. Not the same as **Remove abandoned cars** under Cars & chat, which only removes the car. Not tried on a live server yet.
 </details>
 
 <details>
@@ -639,6 +692,18 @@ Good to know: the pay counts toward the daily limit for games. With credits off,
 Good to know: lap times come from the players' own games. Laps where the car's clock ran slow, or that are faster than any car, don't count, but a modified game can still fake a time: **Remove** takes a player's laps off this week's board. The map is never switched by itself: the chat says so, and the card has **Switch to this map**. If the server is off over Monday, the week is closed when it starts again; a week closed more than 8 days late pays no prizes. These weekly prizes are the only way solo laps pay credits.
 </details>
 
+<details>
+<summary id="bounties"><b>Bounties</b></summary>
+
+**Games → Bounties** (off by default; nothing is saved while it is off):
+1. Bounties need **credits** (Games → Money and garage) and **cops and robbers**. The card warns you if one of them is off.
+2. Turn on **Players can place bounties** and press **Save**. You can change the least and most bounty (50 and 500 credits), the fee (10%), the hours before a bounty comes back (72), the open bounties per player and on one player (3 each), the most credits one player can collect a day (500) and the fewest players in the game (3, guests don't count).
+3. In the game, `/bounty Bob 100` shows the cost; typing the same again within 30 seconds places it. The fee leaves the game, the rest sits on Bob. The cop who busts Bob in cops and robbers gets it, and everyone sees a line in the chat. Nobody collects it in time? The credits (not the fee) go back to the player who placed it.
+4. `/bounties` lists the open bounties, `/bounty cancel Bob` takes your own back (the fee stays gone), `/bounty off` means nobody can put a bounty on you (and gives back the ones already on you), `/bounty on` undoes that.
+
+Good to know: bounties never make credits, they only move them from one player to another. A player can put a bounty on the same player once a day, and a cop can collect a bounty placed by the same player once a day. The player who placed a bounty never collects it, and a bounty placed after a game began counts from the next game. Guests never take part. Players never see who placed a bounty; moderators do, and can **Remove** one or all on a player (the credits go back). Turning bounties off gives every open bounty back. If you give new players starting credits, keep them low: extra accounts become worth more. Not tried in a real game yet.
+</details>
+
 ### Your team
 
 <details>
@@ -682,7 +747,7 @@ Good to know: lap times come from the players' own games. Laps where the car's c
 
 For **Show events in Discord's Events list** (Config → Events) the bot also needs **Create Events**: click **Add the bot to your Discord** again and pick the same server (the link asks for it), or in Discord open **Server Settings → Roles →** the bot's role and turn on **Create Events**.
 
-Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` and `/join` (everyone), `/link` and `/unlink` (players, for event sign-up pings, **Discord members only** and role rewards; they are there only while one of those is on. A link code works once; a BeamMP name already linked to another Discord account must be unlinked there first), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
+Commands: `/status`, `/events`, `/top`, `/player`, `/leaderboard`, `/results` and `/join` (everyone), `/link` and `/unlink` (players, for event sign-up pings, **Discord members only** and role rewards; they are there only while one of those is on. A link code works once; a BeamMP name already linked to another Discord account must be unlinked there first), `/appeal` (banned players, only while [ban appeals](#server-rules-and-ban-appeals) are on), `/start`, `/stop`, `/restart`, `/sleep` and `/whitelist` (people with **Manage Server**, or the Discord users you allow). **Chat bridge**: the game chat appears in the channel and messages from the channel appear in the game.
 
 **Join alerts:** **Config → Join alerts** posts when chosen players join ("Dani just joined - 3/8 online") and can ping a role.
 </details>
@@ -715,6 +780,18 @@ All alert channels use the same **Notify me about** switches (Settings). Securit
 - **Slack, Teams, Mattermost, Rocket.Chat, Google Chat, Home Assistant, n8n, Zapier ...:** create an *incoming webhook* in that app, paste its address under **Any app with a webhook**, turn it on → **Send test**.
 - **Email:** **Settings → Email** - your provider's SMTP server. Gmail / Outlook need an *app password* from your account's security settings.
 - **Discord:** see the Discord guide above.
+</details>
+
+<details>
+<summary id="weekly-report"><b>Weekly report</b></summary>
+
+**Settings → Weekly report** (only the owner; off by default):
+1. Set up at least one alert channel first (Discord, email, the phone app, Telegram or a webhook). The report goes to the ones that are on.
+2. Turn on **Send me a weekly report**, pick the **Day** and **Time** (Monday 09:00 by default, this computer's clock; in Docker the container's clock, UTC unless your panel sets TZ) and press **Save**. **Send a test now** sends one at once.
+
+The report covers the last 7 full days of each server: how many people played and how many were new, the busiest time, the most played map, games and laps, player reports, kicks and bans, how long the server was online and its crashes, plus backups and waiting updates. The card shows a preview and the last report. It shows only numbers unless you tick **Show player names** (then the 3 players who played most and the new players). It never lists who was reported or banned.
+
+If the computer was asleep or off at the planned time, the report goes out when it is back, at most a day late; it is never sent twice in one week. The Notifications page only gets a short note that it was sent, because every team member can read that page. If your Discord alerts go to a channel your players read, the card warns you. How it looks in real Discord, Telegram, ntfy and email hasn't been checked yet.
 </details>
 
 <details>
@@ -789,7 +866,7 @@ Each server runs on its own - one crashing doesn't affect the others - and one B
 
 Then forward port **30815 (TCP)** on your router. Wrong passwords lock the visitor out for 15 minutes and notify you. Users other than the owner still only work from home.
 
-Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Windows: double-click `Reset-Dashboard-Login.bat` (it also turns off Join without port forwarding), then open the dashboard on the server computer.
+Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Mac: `limactl shell easyserver -- sudo beammp reset-login` in Terminal. Windows: double-click `Reset-Dashboard-Login.bat` (it also turns off Join without port forwarding), then open the dashboard on the server computer.
 </details>
 
 <details>
@@ -807,7 +884,7 @@ Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Window
 <details>
 <summary><b>Backups and moving to a new computer</b></summary>
 
-- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, invite list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups, mod packs, reserved places, delivery jobs and track of the week, at 03:30, optionally with mods. Not in them: keys and passwords, the tunnel's key and addresses, Discord role rewards and a server style's undo. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone; you're asked whether the backup's alert and email settings come back too).
+- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, invite list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups, mod packs, reserved places, delivery jobs, track of the week, bounties, day and night, AFK kick, server rules (and who agreed) and the ban appeal settings, at 03:30, optionally with mods. Not in them: keys and passwords, the tunnel's key and addresses, Discord role rewards, a server style's undo, and the ban appeals themselves. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone; you're asked whether the backup's alert and email settings come back too).
 - **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **+ mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again. Your own alert and email settings stay, unless you tick **Also take the alert and email settings from the file** (only for a file you made yourself).
 - **A plain BeamMP server** (not EasyServer): see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
 </details>
@@ -827,6 +904,7 @@ All of this runs in the small EasyServerStats plugin on the server, so players d
   - `/tag drift` - shows `[DRIFT]` in front of your chat messages (you choose which tags exist); `/tag off` removes it
   - `/top` - server records: top speed, distance driven and the longest drive without a reset; `/top me` for your own
   - `/help` lists the commands that are on
+- **Day and night** (off by default; Config → Day and night): players vote with `/vote day` or `/vote night` and `/yes`, in-game admins use `/sky day|night|normal`, or you fix *Always day* / *Always night*. Every game shows noon or midnight and the clock stands still, for 15 minutes to until the restart. Uses the helper mod; no weather. See [Day and night votes](#day-and-night).
 
 ### Moderation & anti-bot (Config and Players pages)
 
@@ -844,12 +922,16 @@ All of this runs in the small EasyServerStats plugin on the server, so players d
   - **Max players from one internet connection** (your own network is never limited)
   - **Max new players per minute:** above it, new joins pause for 2 minutes and you get a security alert
 - **Reserved places** (off by default; Config → Reserved places): 1 to 5 places on top of Max players for your in-game admins, your dashboard team, friends you list and, with the Discord bot, a Discord role. Used only when the server is full; nobody is kicked, and the checks above still come first. See [Keep places free for your people](#reserved-places).
+- **AFK kick** (off by default; Config → AFK kick): players with no car movement and no chat for 10 minutes (3 to 60) leave the server, with a warning in the chat 1 minute before. Only while the server is full, unless you choose Always. Admins, people with a reserved place and players in a game or delivery job are never dropped. Not a ban. See [AFK kick](#afk-kick).
+- **Server rules** (off by default; Config → Server rules): up to 8 rules shown to new players, who agree with `/accept`; `/rules` shows them again. Optionally no car until they agree. Nobody is kicked for not agreeing.
+- **Ban appeals** (off by default; Players → Ban appeals): bans with more than a day left get a code. Players appeal with `/appeal` in your Discord (needs the bot) or give you the code another way; moderators unban, shorten or refuse. See [Server rules and ban appeals](#server-rules-and-ban-appeals).
 
 ### Vehicle rules (Config page)
 
 Also runs in the EasyServerStats plugin: no restart, nothing for players to download. Off until you turn it on or pick a preset (*Anything goes*, *No chaos*, *Racing*, *Roleplay*).
 
 - **Block props** (cones, barrels, ramps …), **big physics props** (crushers, spinners, shipping containers, bridges - the usual cause of server-wide lag) and **trailers**, or **any car by name**. **Only these cars** turns it around for one-make racing.
+- **Fewer props and trailers, not none** (each off by default): **Props per player** (0 to 20) and **Trailers per player** (0 to 10), where 0 means no limit; 1 trailer also stops double trailers, because the dolly counts as a trailer. **Block long trailers** refuses semi-trailers (dry vans, tankers, flatbeds, dump trailers and the dolly); small trailers and caravans stay allowed. The limits only refuse new ones and never remove what is already out; changing a car into a prop or trailer over the limit is refused, and BeamMP then removes that vehicle (the player is told). The server can't see which car a trailer is hooked to: it counts what each player spawned. Mod props and trailers count only if the mod says what they are. Not tried in a real game yet.
 - **Heavy mod cars are found automatically:** EasyServer counts the nodes and beams of every car in your mods and marks very complex ones. Prop and trailer mods are recognised too, and new mods are covered as soon as you add them.
 - **Seconds between spawns** and **max spawns per minute** stop spawn spam.
 - A blocked spawn is refused before anyone sees the car, and the player gets a chat message saying why. Admins can be exempt.
@@ -879,6 +961,7 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **Lap times per car class** (off by default; Games → Car classes): every track gets a board for each car class next to the board for all cars. Players use `/laps <track> <class>` and `/class`. With classes on, a lap only counts when it is driven in the same car from start to finish. A new class record is told to everyone. Profiles and public player pages list best lap times by class. Guests' times only go on the board for all cars.
 - **Delivery jobs** (off by default; Games → Delivery jobs): admins mark delivery places with `/job place <name>` (none are built in; at least 2 per map). Players take a job with `/job take`, drive the cargo there in the same car within the time limit, and get credits for the straight-line distance (25 a km, at least 10, at most 200 by default), counted toward the daily limit for games. Two challenges and the **Courier** badge go with it. Positions come from each player's game, so a modified game can fake a delivery up to the limits. See [Delivery jobs](#delivery-jobs).
 - **Track of the week** (off by default; Games → Track of the week, needs lap times): every Monday one of your race tracks is picked, and the best laps by Sunday night win 250, 100 and 50 credits (you set them) outside the daily limits, plus the **Weekly winner** and **Track master** badges. A board pays only with at least 3 drivers. Players use `/totw`. The public leaderboard shows it, naming only players with a public page. See [Track of the week](#track-of-the-week).
+- **Bounties** (off by default; Games → Bounties, needs credits and cops and robbers): players put credits on another player's head with `/bounty name credits`; the cop who busts that player gets them. A 10% fee leaves the game; an uncollected bounty comes back after 72 hours. Bounties only move credits, with daily limits per pair of players and per collector (500 by default). See [Bounties](#bounties).
 - **Public player pages** (off by default): one page per player, only after they type `/profile on`. The optional **public leaderboard page** lists only players who have a page. Pages are shown in the visitor's language. Like the status page, they open from outside your home network only when internet access to the dashboard is on.
 
 ### Privacy
@@ -890,6 +973,8 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **Event sign-up:** the start post in Discord never puts a BeamMP name next to a Discord mention, so the channel can't tell which Discord account belongs to which player. The link from `/event link` is kept on your computer; `/unlink` in Discord undoes it. Who clicked **Interested** in Discord is only kept in memory, never on disk. Viewers see only how many signed up.
 - **Public player pages** never show addresses, Discord names, bans, reports, notes or chat, only what's listed under [Let players get a public page](#games-for-your-players).
 - **Discord role rewards:** the dashboard keeps a list of which role it gave to which Discord account (account numbers and BeamMP names) on this computer only. Discord's audit log shows each change as "BeamMP EasyServer role reward: ...".
+- **Weekly report:** only numbers unless you tick **Show player names**, and it never names who was reported or banned. It goes only to your own alert channels; a Discord channel your players read would show it to them too.
+- **Ban appeals:** the appeal texts stay on this computer and are never exported. The alert about a new appeal doesn't contain the text.
 - **Alert links:** while Hide my IP or the tunnel is on, the dashboard links in alerts use your home network address (so they open only at home), and the player-page links players get don't hold your home IP.
 
 ---
@@ -913,7 +998,9 @@ To turn on VirusTotal, make a free account at [virustotal.com](https://www.virus
 
 ## 🔐 Your keys are encrypted
 
-Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token**, your **ntfy topics** and your **dashboard password** are never stored in plain text, and never in `ServerConfig.toml`. They are encrypted, not hashed, so the dashboard password can be shown again (`beammp dashboard` on Linux).
+Your **BeamMP AuthKey**, your **VirusTotal key**, your **Discord bot token**, your **DuckDNS token** and your **ntfy topics** are never stored in plain text, and never in `ServerConfig.toml`.
+
+Your **dashboard password** is not kept at all: only a salted hash of it (PBKDF2), in the same key store (a password from the installer or a reset-login tool is changed into a hash about 10 minutes after the dashboard starts). So nobody, EasyServer included, can show the password again. Forgot it? Set a new one with the reset-login tool (Linux `sudo beammp reset-login`, Windows `Reset-Dashboard-Login.bat`, Docker `EASY_RESET_LOGIN=1`). If you ever go back to EasyServer 1.23 or older by hand, password logins there say "Wrong password": a remembered device still gets in, or use the reset-login tool.
 
 - **Windows:** encrypted with Windows' own DPAPI, tied to your Windows account. The file is useless on any other PC or account, but programs running under your Windows account can unlock it.
 - **Linux:** AES-256 encrypted (`/var/lib/beammp-easyserver/secrets.enc`). The unlock key is a separate root-only file in `/etc/beammp-easyserver`.
@@ -928,7 +1015,6 @@ So you can share or back up your server folder and `ServerConfig.toml` without l
 
 Ideas for future versions (not built yet):
 
-- **More game-side rules**: blocking heavy props and articulated trailers, using the same helper mod as `/tp` and `/repair`
 - **Plugin ecosystem**: let developers add their own pages and tools to the dashboard
 - Mod download statistics
 
@@ -937,7 +1023,7 @@ Suggestions are welcome; open an issue.
 ## How it's built (security)
 
 - Linux: the game server runs as `beammp` and the dashboard as `beammp-dash`. Each can only touch its own files. The few admin jobs (start/stop, updates, saving encrypted keys, firewall) go through a tiny root helper that only accepts a fixed list of actions.
-- Keys are encrypted at rest (AES-256 on Linux, DPAPI on Windows) and only decrypted in memory.
+- Keys are encrypted at rest (AES-256 on Linux, DPAPI on Windows) and only decrypted in memory. Dashboard passwords (the owner's and every team account's) are kept only as a salted PBKDF2 hash. A password set by the installer or a reset-login tool is turned into a hash about 10 minutes after the dashboard starts.
 - The dashboard uses only Python's standard library: no third-party packages to keep updated.
 - Root (and the installer) never opens files inside the server folder by name: they are read and written as the `beammp` user, so a hacked game server or a bad Lua plugin can't use links to reach system files.
 - Dashboard login: 5 wrong passwords lock an address for 15 minutes (IPv6 counts per /64), plus a limit for the whole network, for the internet and for the server computer itself (all its local addresses together). Logins are checked one at a time and every answer takes the same short time. With two-step login on, a failed login never tells whether the password part was right, and a used code can't be used again. Other websites can't send logins to your dashboard.
