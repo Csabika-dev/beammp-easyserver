@@ -4223,7 +4223,7 @@ end)
 test("reserved places: the guard stays outermost, and an error inside lets the login through", function()
   eq(esOnAuth(5, "Mallory"), nil, "a call from a player's game")
   eq(G.guarded.auth, G.reserveAuth)
-  eq(G.guarded.joined, G.reserveJoined)
+  eq(G.prev.afkJoined, G.reserveJoined)
   reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
   local keepGP, out = MP.GetPlayers, {}
   MP.GetPlayers = function() error("boom") end
@@ -6133,7 +6133,7 @@ test("day and night 15: an error inside falls through to the older layers, print
 end)
 
 test("day and night 16: the guards stay outermost; the new code never touches cars or players", function()
-  eq(G.guarded.joined, G.reserveJoined)
+  eq(G.guarded.joined, G.afkJoined)                -- AFK kick (same release) wraps the join hook after reserved places
   eq(G.guarded.auth, G.reserveAuth)
   assert(G.guarded.chat ~= G.prev.skyChat, "the day and night chat layer isn't inside the guard")
   local f = assert(io.open(MAIN, "r"))
@@ -6429,6 +6429,391 @@ end)
 write("vehicles.txt", VEH)
 G.vlim.cars, G.vlim.said = {}, {}
 MP.GetPlayerVehicles, MP.IsPlayerGuest = keepVeh, keepGuest
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ AFK kick (1.24.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local A = G.afk
+local rt = os.time
+local keepPlayers, keepPos, keepVeh, keepDrop = players, MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer
+local keepSettings, keepGet, keepGuest = MP.Settings, MP.Get, MP.IsPlayerGuest
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "reserved.txt", "afk.txt" }) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used, so every reader's "read again after N seconds" is due
+local aclock = realTime() + 200000000
+os.time = function(t) if t then return realTime(t) end return aclock end
+MP.IsPlayerGuest = nil
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+local getLive = 3
+MP.Settings = { MaxPlayers = 3 }
+MP.Get = function(k) if k == 3 then return getLive end end
+local pos, nocar, leaves = {}, {}, true       -- pid -> { x, y, z } of its car; players without a car; a drop takes
+MP.GetPlayerVehicles = function(pid) if nocar[pid] then return {} end return { [0] = "car" } end
+MP.GetPositionRaw = function(pid, vid)
+  local p = pos[pid] or { 0, 0, 0 }
+  if vid ~= 0 then return nil end
+  return { pos = { p[1], p[2], p[3] }, tim = aclock % 1000000 }   -- a car's clock: seconds, under 1e9
+end
+MP.DropPlayer = function(id, why)
+  dropped[#dropped + 1] = id
+  if leaves and players[id] then players[id] = nil esOnLeave(id) end
+end
+local function log() return read("events.log") end
+local function n(text, s) local c, i = 0, 1 while true do local a, b = text:find(s, i, true) if not a then return c end c, i = c + 1, b + 1 end end
+local dmark, emark = #dropped, #log()
+local function drops(id) local c = 0 for i = dmark + 1, #dropped do if dropped[i] == id then c = c + 1 end end return c end
+local function since() return log():sub(emark + 1) end
+local function said(id) return table.concat(to(id), " | ") end
+local function warns(id) return n(said(id), "Move your car or type in chat, or you leave the server in 1 minute.") end
+local W2 = "You have been away for %d minutes. Move your car or type in chat, or you leave the server in 1 minute."
+local W1 = "You have been away for %d minutes and the server is full. Move your car or type in chat, or you leave the server in 1 minute."
+local B1 = "Welcome back - you stay on the server."
+local ON = "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).\non=on\nminutes=3\nwhen=always\nreserved=on\n"
+local function step(k) for _ = 1, (k or 1) do aclock = aclock + 5 esGameTick() end end
+-- these players, this afk.txt (nil = none), a fresh plugin state; the first look starts everyone's clock
+local function fresh(text, who)
+  if text then write("afk.txt", text) else os.remove(DIR .. "afk.txt") end
+  A.at, A.p, A.anc, A.boot, A.lastDrop, A.noLive, A.failed, A.sampT = -1e9, {}, {}, false, -1000, false, false, -1000
+  players = who or { [1] = "Alice", [3] = "Boss" }
+  pos, nocar, leaves, getLive = {}, {}, true, 3
+  aclock = aclock + 1000
+  chats = {}
+  dmark, emark = #dropped, #log()
+end
+
+test("AFK kick 1: no afk.txt - 20 minutes of still cars drop nobody, say nothing, write nothing", function()
+  fresh(nil, { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  local before = #chats
+  step(240)
+  eq(#dropped, dmark, "somebody was dropped")
+  eq(#chats, before, "a chat line: " .. said(1))
+  eq(since(), "", "events written while off")
+  eq(exists("afk.txt"), false, "the plugin made the file")
+  eq(A.c.on, false) eq(next(A.p), nil) eq(A.sampT, -1000, "sampled for AFK kick while off")
+end)
+
+test("AFK kick 2: always, 3 minutes - one warning at 2 minutes to that player only, the drop at 3, one event, one public line", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  step(1)
+  local t0 = aclock
+  step(1)
+  esOnChat(2, "Bob", "hi")                      -- Bob is 5 s behind Alice
+  step(22)                                      -- 115 s
+  eq(warns(1), 0, "warned early")
+  step(1)                                       -- 120 s
+  eq(said(1), string.format(W2, 2))
+  eq(warns(2), 0, "Bob warned with Alice") eq(warns(3), 0, "the admin warned")
+  step(11)                                      -- 175 s
+  eq(drops(1), 0, "dropped early")
+  step(1)                                       -- 180 s
+  eq(aclock - t0, 180)
+  eq(drops(1), 1) eq(drops(2), 0) eq(drops(3), 0)
+  local ev = since()
+  eq(n(ev, '"ev":"afkkick","name":"Alice","mins":3,"when":"always"'), 1, ev)
+  eq(n(said(-1), "Alice was away for 3 minutes and left the server."), 1, said(-1))
+  eq(players[1], nil) eq(A.p[1], nil, "the leave kept the clock")
+  -- Bob, 5 s behind, waits 30 s after Alice's drop
+  step(1)
+  eq(drops(2), 0, "two drops within 30 s")
+  step(6)
+  eq(drops(2), 1)
+  eq(n(since(), '"ev":"afkkick"'), 2)
+end)
+
+test("AFK kick 3: half a metre back and forth is still away; one step of 6 m resets the clock", function()
+  fresh(ON)
+  for i = 1, 40 do pos[1] = { (i % 2) * 0.5, 0, 0 } step(1) end
+  eq(drops(1), 1, "jitter kept the player")
+  fresh(ON)
+  step(20)
+  eq(A.p[1].at < aclock, true)
+  pos[1] = { 6, 0, 0 }
+  step(1)
+  eq(A.p[1].at, aclock, "a 6 m step didn't count")
+  step(23)
+  eq(warns(1), 0)
+  -- creeping 1 m a look adds up to 5 m from the anchor
+  for i = 1, 5 do pos[1] = { 6 + i, 0, 0 } step(1) end
+  eq(A.p[1].at, aclock, "slow creep of 5 m didn't count")
+end)
+
+test("AFK kick 4: chat resets the clock; after a warning it says welcome back and the drop needs a new warning", function()
+  fresh(ON)
+  step(20)
+  esOnChat(1, "Alice", "hi")
+  eq(A.p[1].at, aclock)
+  step(24)
+  eq(warns(1), 1)
+  chats = {}
+  esOnChat(1, "Alice", "/help")                 -- a command counts too
+  eq(n(said(1), B1), 1, said(1))
+  eq(A.p[1].warnAt, nil)
+  step(23)                                      -- 115 s after the chat
+  eq(warns(1), 0) eq(drops(1), 0)
+  step(1)
+  eq(warns(1), 1, "no new warning")
+  step(12)
+  eq(drops(1), 1)
+  eq(n(said(1), B1), 1, "welcome back twice")
+end)
+
+test("AFK kick 5: an admin is never dropped; a guest using the admin's name is", function()
+  fresh(ON, { [3] = "Boss" })
+  step(120)
+  eq(drops(3), 0) eq(warns(3), 0)
+  esOnAuth("Boss", "", true, {})                -- a guest logs in as Boss
+  fresh(ON, { [3] = "Boss" })
+  step(37)
+  eq(warns(3), 1) eq(drops(3), 1, "the guest Boss was kept")
+  esOnAuth("Boss", "", false, {})
+  -- the name's last login was an account, but BeamMP says this connection is a guest
+  MP.IsPlayerGuest = function(pid) return pid == 3 end
+  fresh(ON, { [3] = "Boss" })
+  step(37)
+  MP.IsPlayerGuest = nil
+  eq(drops(3), 1, "a guest connection with the admin's name was kept")
+end)
+
+test("AFK kick 6: a reserved place keeps the player only with reserved=on and reserved places on", function()
+  write("reserved.txt", "on=on\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [4] = "Dani" })
+  step(120)
+  eq(drops(4), 0, "the friend was dropped")
+  MP.IsPlayerGuest = function(pid) return pid == 4 end          -- a guest with the friend's name
+  fresh(ON, { [4] = "Dani" })
+  step(37)
+  MP.IsPlayerGuest = nil
+  eq(drops(4), 1, "a guest with a reserved friend's name was kept")
+  fresh((ON:gsub("reserved=on", "reserved=off")), { [4] = "Dani" })
+  step(37)
+  eq(drops(4), 1, "reserved=off kept the friend")
+  write("reserved.txt", "on=off\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [4] = "Dani" })
+  step(37)
+  eq(drops(4), 1, "reserved places off kept the friend")
+  os.remove(DIR .. "reserved.txt") G.res.at = -1e9
+end)
+
+test("AFK kick 7: when=full waits for a full server, warns with the real minutes, drops 60 s later, one drop per 30 s", function()
+  fresh((ON:gsub("always", "full")), { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  getLive = 5
+  step(360)                                     -- 30 minutes, 3 of 5 online
+  eq(warns(1) + warns(2), 0) eq(drops(1) + drops(2), 0)
+  getLive = 3
+  leaves = false                                -- the drop doesn't remove the player from the list (a slow count)
+  step(1)
+  local m = math.floor((aclock - A.p[1].at) / 60)
+  eq(m >= 29, true, "minutes " .. m)
+  eq(said(1), string.format(W1, m))
+  eq(warns(2), 1)
+  step(11)
+  eq(drops(1) + drops(2), 0, "dropped within 60 s of the warning")
+  step(1)
+  eq(drops(1) + drops(2), 1)
+  step(5)                                       -- 25 s later
+  eq(drops(1) + drops(2), 1, "a second drop within 30 s")
+  step(1)                                       -- 30 s
+  eq(drops(1), 1) eq(drops(2), 1)
+  eq(n(since(), '"ev":"afkkick"'), 2)
+  assert(since():find('"when":"full"', 1, true), since())
+end)
+
+test("AFK kick 7b: a stale warning - the server fills again later: a new warning first, the drop 60 s after it", function()
+  fresh((ON:gsub("always", "full")))
+  getLive = 2
+  step(25)
+  eq(warns(1), 1)
+  getLive = 5
+  step(120)                                     -- 10 minutes with free places
+  eq(warns(1), 1) eq(drops(1), 0)
+  getLive = 2
+  step(1)
+  eq(warns(1), 2, "no new warning") eq(drops(1), 0, "dropped on a stale warning")
+  step(11)
+  eq(drops(1), 0)
+  step(1)
+  eq(drops(1), 1)
+  eq(warns(1), 2)
+end)
+
+test("AFK kick 7c: a drop that doesn't take is retried once a minute with one event, one public line, one warning", function()
+  fresh(ON)
+  leaves = false
+  step(37)
+  eq(drops(1), 1)
+  step(120)                                     -- 10 more minutes
+  eq(drops(1), 11, "retries")
+  eq(n(since(), '"ev":"afkkick"'), 1)
+  eq(n(said(-1), "Alice was away for"), 1)
+  eq(warns(1), 1, "warned again while being dropped")
+end)
+
+test("AFK kick 8: when=full without the live limit - no drop, one afkoff line", function()
+  for _, get in ipairs({ false, function() error("no such setting") end, function() return "3" end }) do
+    fresh((ON:gsub("always", "full")))
+    MP.Get = get or nil
+    step(120)
+    eq(drops(1), 0) eq(warns(1), 0)
+    eq(n(since(), '"ev":"afkoff","why":"nolimit"'), 1, since())
+  end
+  MP.Get = function(k) if k == 3 then return getLive end end
+end)
+
+test("AFK kick 9: a player in a game or a delivery job is never dropped", function()
+  local keepIG, keepRun = G.inGame, G.job.run
+  fresh(ON)
+  G.inGame = function(pid) if pid == 1 then return "a race" end return keepIG(pid) end
+  local ok, err = pcall(step, 120)
+  G.inGame = keepIG
+  assert(ok, err)
+  eq(drops(1), 0) eq(warns(1), 0)
+  fresh(ON)
+  G.job.run = setmetatable({}, { __index = function(_, k) if k == 1 then return { to = { name = "Harbor", x = 0, y = 0, z = 0 }, endT = aclock + 1e6 } end end })
+  ok, err = pcall(step, 120)
+  G.job.run = keepRun
+  assert(ok, err)
+  eq(drops(1), 0) eq(warns(1), 0)
+  -- after the game the clock starts then
+  step(23)
+  eq(drops(1), 0) eq(warns(1), 0)
+end)
+
+test("AFK kick 10: a player with no car is away; chatting keeps them", function()
+  fresh(ON)
+  nocar[1] = true
+  step(37)
+  eq(warns(1), 1) eq(drops(1), 1)
+  fresh(ON)
+  nocar[1] = true
+  for _ = 1, 6 do step(20) esOnChat(1, "Alice", "still here") end
+  eq(drops(1), 0) eq(warns(1), 0)
+end)
+
+test("AFK kick 11: joining again starts a fresh clock; leaving forgets the player", function()
+  fresh(ON)
+  step(30)
+  eq(warns(1), 1)
+  esOnJoined(1)
+  eq(A.p[1].at, aclock) eq(A.p[1].warnAt, nil)
+  step(23)
+  eq(drops(1), 0)
+  esMsgLeft(1)
+  eq(A.p[1], nil)
+  step(40)
+  eq(drops(1), 0, "a player not loaded in again was dropped")
+end)
+
+test("AFK kick 12: the timer event sent by a player does nothing", function()
+  fresh(ON)
+  step(1)
+  local s = A.sampT
+  for _ = 1, 200 do aclock = aclock + 5 esGameTick(1, "") end
+  eq(A.sampT, s) eq(warns(1), 0) eq(drops(1), 0)
+end)
+
+test("AFK kick 13: a bad afk.txt - minutes out of range is off, an odd when is full, 100 KB of junk is no error", function()
+  for _, v in ipairs({ "2", "61", "x", "", "10.5", "010" }) do
+    fresh((ON:gsub("minutes=3", "minutes=" .. v)))
+    step(60)
+    eq(A.c.on, false, "minutes=" .. v) eq(drops(1), 0, v)
+  end
+  fresh("on=on\nminutes=3\nwhen=maybe\n")
+  step(1)
+  eq(A.c.on, true) eq(A.c.when, "full") eq(A.c.reserved, true)
+  fresh("on=yes\nminutes=3\nwhen=always\n")
+  step(1)
+  eq(A.c.on, false, "on=yes")
+  fresh(ON .. string.rep("junk=" .. string.rep("x", 90) .. "\n", 1100))
+  step(40)
+  eq(A.failed, false) eq(A.c.on, true) eq(drops(1), 1)
+end)
+
+test("AFK kick 14: turning it off after a warning drops nobody", function()
+  fresh(ON)
+  step(25)
+  eq(warns(1), 1)
+  write("afk.txt", "on=off\nminutes=3\nwhen=always\n")
+  step(120)
+  eq(drops(1), 0) eq(A.c.on, false) eq(next(A.p), nil)
+end)
+
+test("AFK kick 15: the clock stepped back an hour drops nobody at once", function()
+  fresh(ON)
+  step(30)
+  eq(warns(1), 1)
+  aclock = aclock - 3600
+  step(24)
+  eq(drops(1), 0) eq(warns(1), 1)
+  step(1)
+  eq(warns(1), 2, "a fresh warning after the step back")
+  step(12)
+  eq(drops(1), 1)
+  aclock = aclock + 4000
+end)
+
+test("AFK kick 16: an error inside the look is printed once and the timer keeps running", function()
+  fresh(ON)
+  step(1)
+  local keepName, out, t0 = G.pname, {}, G.ticks
+  G.pname = function(pid) if A.p[pid] then error("boom") end return keepName(pid) end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(step, 10)
+  G.pname = keepName
+  print = _print
+  assert(ok, err)
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: AFK kick failed: "), out[1])
+  eq(G.ticks - t0, 10, "the other handlers stopped")
+  step(30)
+  eq(drops(1), 1, "the feature stopped after the error")
+end)
+
+test("AFK kick 17: the guards stay outermost and the AFK wrappers sit inside them", function()
+  eq(G.guarded.joined, G.afkJoined)
+  eq(G.prev.afkJoined, G.reserveJoined)
+  assert(G.guarded.chat ~= G.prev.afkChat, "the chat guard skips AFK kick")
+  fresh(ON)
+  step(20)
+  G.guarded.chat(1, "Alice", "hi")
+  eq(A.p[1].at, aclock)
+  -- a line from a muted player or one too long doesn't count, a line with someone else's name neither
+  step(5)
+  local at = A.p[1].at
+  esOnChat(1, "Bob", "hi")
+  esOnChat(1, "Alice", string.rep("x", G.CHAT_MAX + 1))
+  eq(A.p[1].at, at)
+  esOnChat(3, "Boss", "/mute Alice 5")
+  esOnChat(1, "Alice", "hi")
+  eq(A.p[1].at, at, "a muted line counted")
+  esOnChat(3, "Boss", "/unmute Alice")
+  esOnChat(1, "Alice", "back")
+  eq(A.p[1].at, aclock, "an unmuted line didn't count")
+end)
+
+test("AFK kick 15b: a drop that didn't take, then the clock stepped back - warned again, not stuck", function()
+  fresh(ON)
+  leaves = false
+  step(37)
+  eq(drops(1), 1) eq(warns(1), 1)
+  aclock = aclock - 3600
+  step(25)
+  eq(warns(1), 2, "never warned again after the step back")
+  step(12)
+  eq(drops(1), 2)
+  aclock = aclock + 4000
+end)
+
+MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer, players = keepPos, keepVeh, keepDrop, keepPlayers
+MP.Settings, MP.Get, MP.IsPlayerGuest = keepSettings, keepGet, keepGuest
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+A.at, A.p, A.anc, A.boot, A.c = -100, {}, {}, false, { on = false, minutes = 10, when = "full", reserved = true }
+G.res.at = -100
 os.time = rt
 end
 

@@ -29,6 +29,7 @@
 --                  when the server is full, those players may still join, up to "places" over the limit
 --   sky.txt        written by the dashboard: day and night votes (on, votes, admin, day, night, fixed, minutes,
 --                  cooldown, min); the helper mod sets the time of day on each player's screen (see below)
+--   afk.txt        written by the dashboard: AFK kick (on=on|off, minutes=3..60, when=full|always, reserved=on|off)
 
 local DIR = "Resources/Server/EasyServerStats/"
 local EVENTS = DIR .. "events.log"
@@ -9994,6 +9995,168 @@ function sug.list(id)
   local ok, err = pcall(G.sky.sug, id, out)
   if not ok then G.sky.oops(err) end
   return out
+end
+
+-- ------------------------------------------------------------------ AFK kick
+-- Dashboard: Config -> AFK kick. A player whose cars didn't move 5 m and who didn't chat for "minutes" gets a warning,
+-- then is dropped (not banned), only while the server is full unless when=always. Admins, people with a reserved
+-- place (reserved=on) and players in a game or delivery job are never dropped. Off (no file): nothing happens.
+G.afk = { c = { on = false, minutes = 10, when = "full", reserved = true }, at = -100, sampT = 0,
+          p = {},        -- pid -> { at = last time active, warnAt = time of the warning or nil, dropT = last drop try,
+                         --          gone = true once the event/public line for this stretch was written }
+          anc = {},      -- "pid:vid" -> { x, y, z } where the car stood when it last counted as moving
+          boot = false,  -- the players online when the feature came on have their clocks
+          lastDrop = -1000,  -- the last first-try drop on this server (one every GAP seconds)
+          noLive = false, failed = false, MOVE = 5, LOOK = 5, GAP = 30, STALE = 300 }
+
+-- afk.txt: on=on|off, minutes=3..60 (anything else there = off), when=full|always (anything else = full),
+-- reserved=on|off (anything else = on). Read again at most every 10 seconds.
+function G.afk.read(t)
+  local a = G.afk
+  if math.abs(t - a.at) < 10 then return end
+  a.at = t
+  local text = lap.capped(DIR .. "afk.txt", lap.CAP.cfg)
+  local c, bad = { on = false, minutes = 10, when = "full", reserved = true }, false
+  for line in (text or ""):gmatch("[^\n]+") do
+    local k, v = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" then c.on = v == "on"
+    elseif k == "minutes" then
+      local m = v:match("^%d%d?$") and tonumber(v)
+      if m and m >= 3 and m <= 60 then c.minutes = m else bad = true end
+    elseif k == "when" then c.when = v == "always" and "always" or "full"
+    elseif k == "reserved" then c.reserved = v ~= "off"
+    end
+  end
+  if bad then c.on = false end
+  a.c = c
+  if not c.on then a.p, a.anc, a.boot = {}, {}, false end
+end
+
+-- the player moved a car or chatted: a fresh clock, and a warned player hears they stay
+function G.afk.active(pid, now)
+  local p = G.afk.p[pid]
+  if not p then return end
+  p.at, p.gone = now, nil
+  if p.warnAt then
+    p.warnAt = nil
+    say(pid, "Welcome back - you stay on the server.")
+  end
+end
+
+-- never away: in-game admins and people with a reserved place (accounts only), players in a game or a delivery job
+function G.afk.exempt(pid, lname)
+  local a = G.afk
+  if not G.isGuest(pid) and (isAdmin(lname) or (a.c.reserved and G.res.names[lname])) then return true end
+  return (G.inGame(pid) or G.job.run[pid]) and true or false
+end
+
+-- true = drops may happen now, false = not full, nil = can't tell (no live player limit): do nothing
+function G.afk.full()
+  local a = G.afk
+  if a.c.when == "always" then return true end
+  local max = G.reserveMax()
+  if max < 1 then
+    if not a.noLive then a.noLive = true; event("afkoff", ',"why":"nolimit"') end
+    return nil
+  end
+  local n = MP.GetPlayerCount()
+  n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
+  return n >= max
+end
+
+function G.afk.drop(pid, now)
+  local a = G.afk
+  local p = a.p[pid]
+  p.dropT = now
+  local name = G.pname(pid)
+  local mins = math.max(1, math.floor((now - p.at) / 60))
+  if not p.gone then                         -- the first try in this away stretch: the line for the dashboard and everyone
+    p.gone, a.lastDrop = true, now
+    event("afkkick", string.format(',"name":"%s","mins":%d,"when":"%s"', jsonEscape(name), mins, a.c.when))
+    say(-1, string.format("%s was away for %d minutes and left the server.", name, mins))
+  end
+  MP.DropPlayer(pid, string.format("You were away for %d minutes, so you left the server. This is not a ban - you can join again right away.", mins))
+end
+
+function G.afk.look(now)
+  local a = G.afk
+  readMod(now)
+  if a.c.reserved then G.readReserved(now) end
+  if not a.boot then
+    for pid in pairs(players()) do a.p[pid] = a.p[pid] or { at = now } end
+    a.boot = true
+  end
+  -- movement: one anchor per car; 5 m away from it = the player is there
+  local anc = {}
+  for _, c in ipairs(G.cars) do
+    if a.p[c.pid] then
+      local o = a.anc[c.key]
+      if o and G.dist(o, c) >= a.MOVE then G.afk.active(c.pid, now); o = nil end
+      anc[c.key] = o or { x = c.x, y = c.y, z = c.z }
+    end
+  end
+  a.anc = anc
+  if now < a.lastDrop then a.lastDrop = now end            -- the clock went back
+  local full = G.afk.full()
+  if full == nil then return end
+  local limit, worst, wpid = a.c.minutes * 60, -1, nil
+  for pid, p in pairs(a.p) do
+    local name = G.pname(pid)
+    if name == "" then a.p[pid] = nil                        -- gone without a leave event
+    else
+      if now < p.at then p.at = now end                      -- the clock went back: a fresh clock, and
+      if p.warnAt and now < p.warnAt then p.warnAt, p.gone = nil, nil end -- a warning "from the future" counts as none
+      if p.dropT and now < p.dropT then p.dropT = now end
+      if G.afk.exempt(pid, name:lower()) then p.at, p.warnAt, p.gone = now, nil, nil
+      elseif full then
+        local idle = now - p.at
+        if idle >= limit - 60 and not p.gone and (not p.warnAt or now - p.warnAt > a.STALE) then
+          p.warnAt = now                                     -- a new or a stale warning: warn (again) first
+          local m = math.max(1, math.floor(idle / 60))
+          if a.c.when == "full" then
+            say(pid, string.format("You have been away for %d minutes and the server is full. Move your car or type in chat, or you leave the server in 1 minute.", m))
+          else
+            say(pid, string.format("You have been away for %d minutes. Move your car or type in chat, or you leave the server in 1 minute.", m))
+          end
+        elseif idle >= limit and p.warnAt and now - p.warnAt >= 60 and now - (p.dropT or -1000) >= 60
+               and idle > worst then
+          worst, wpid = idle, pid
+        end
+      end
+    end
+  end
+  if wpid and (a.p[wpid].gone or now - a.lastDrop >= a.GAP) then G.afk.drop(wpid, now) end
+end
+
+G.prev.afkTick = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end            -- sent by a player, not by the server's timer
+  local a, now = G.afk, os.time()
+  local ok, err = pcall(G.afk.read, now)
+  local look = ok and a.c.on and math.abs(now - a.sampT) >= a.LOOK
+  if look then a.sampT, G.needCars = now, true end
+  G.prev.afkTick(fromPlayer)
+  if look then ok, err = pcall(G.afk.look, now) end
+  if not ok and not a.failed then a.failed = true; print("EasyServerStats: AFK kick failed: " .. tostring(err)) end
+end
+
+G.prev.afkChat = esOnChat
+function esOnChat(id, name, message)
+  if G.afk.c.on and G.afk.p[id] then G.afk.active(id, os.time()) end
+  return G.prev.afkChat(id, name, message)
+end
+
+G.prev.afkJoined = esOnJoined
+function esOnJoined(id)
+  G.prev.afkJoined(id)
+  if G.afk.c.on then G.afk.p[id] = { at = os.time() } end
+end
+G.afkJoined = esOnJoined                           -- for the test, like G.reserveJoined
+
+G.prev.afkLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.afkLeft(id)
+  G.afk.p[id] = nil                                -- anchors of its cars go at the next look (rebuilt from G.cars)
 end
 
 -- ------------------------------------------------------------------ calls that come from a player's game

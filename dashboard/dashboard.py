@@ -2295,6 +2295,66 @@ def reserved_status():
             "no_limit": bool(off) and max(off) > max(grants, default=0)}
 
 
+# ----------------------------------------------------------------------------- AFK kick (1.24)
+# A player whose cars didn't move and who didn't chat for "minutes" gets a warning, then is dropped (not banned) by
+# the game plugin, only while the server is full unless when=always. The settings live in inst.meta["afk"] once the
+# owner saved the card; afk.txt is only written once the feature was turned on. "alert" stays in the dashboard.
+AFK_DEFAULTS = {"on": False, "minutes": 10, "when": "full", "reserved": True, "alert": False}
+AFK_LOCK = threading.Lock()             # one writer of afk.txt at a time
+
+
+def afk_cfg(inst):
+    """This server's AFK kick settings; a value of the wrong type (a hand-edited servers.json) is the default."""
+    m = inst.meta.get("afk")
+    d = dict(AFK_DEFAULTS)
+    if not isinstance(m, dict):
+        return d
+    for k, dv in AFK_DEFAULTS.items():
+        v = m.get(k, dv)
+        if k == "minutes":
+            ok = type(v) is int and 3 <= v <= 60
+        elif k == "when":
+            ok = v in ("full", "always")
+        else:
+            ok = isinstance(v, bool)
+        if ok:
+            d[k] = v
+    return d
+
+
+def afk_text(cfg):
+    """The text of afk.txt (alert is the dashboard's own: never written)."""
+    return "\n".join(["# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+                      "on=%s" % ("on" if cfg["on"] else "off"), "minutes=%d" % cfg["minutes"], "when=%s" % cfg["when"],
+                      "reserved=%s" % ("on" if cfg["reserved"] else "off")]) + "\n"
+
+
+def write_afk(inst):
+    """afk.txt for the game plugin. Never created while the feature is off (turning it off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "afk.txt")
+    with AFK_LOCK:                      # the settings are read inside: the newest save always writes last
+        cfg = afk_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = afk_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def afk_status(cfg):
+    """What the plugin's events of the last 7 days say about AFK kick on the selected server: how many players were
+    dropped, and whether "only when full" can't work because the plugin couldn't read the live Max players (its
+    newest "afkoff"/"nolimit" event is newer than the newest drop). Reads only."""
+    evs = read_events(now() - 7 * 86400)
+    drops = [e["t"] for e in evs if e.get("ev") == "afkkick"]
+    off = [e["t"] for e in evs if e.get("ev") == "afkoff" and e.get("why") == "nolimit"]
+    return {"dropped_7d": len(drops),
+            "no_limit": bool(cfg["on"] and cfg["when"] == "full" and off and max(off) > max(drops, default=0))}
+
+
 def dlink_new_code_how():
     """How a player gets a new link code right now: ("join", []) while a server has "Discord members only" on
     (trying to join gives one), else ("cmd", the chat commands that give one: /discord with role rewards on,
@@ -5595,6 +5655,7 @@ def recap_channels():
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
                   "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin", "job")
+PROFILE_EVENTS += ("afkkick",)          # AFK kick (1.24): "left after N minutes away"
 
 
 def player_profile(name):
@@ -5634,6 +5695,11 @@ def player_profile(name):
             paid = _eco_int(e.get("paid"), 0, JOB_N_MAX) if ok and not isinstance(e.get("paid"), bool) else 0
             item.update({"from": frm, "to": to, "m": m, "paid": paid or 0, "ok": ok,
                          "why": "" if ok else (e.get("why") if e.get("why") in ("fast", "drive") else "")})
+            hist.append(item)
+            continue
+        if ev == "afkkick":                       # AFK kick (1.24): only the minutes, checked; nothing else copied
+            m = e.get("mins")
+            item["mins"] = m if type(m) is int and 1 <= m <= 100000 else 0
             hist.append(item)
             continue
         if ev == "chal":                          # a completed challenge: its kind lets the page name it
@@ -10222,6 +10288,7 @@ GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signu
 GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
+GAMES_SKIP |= {"afk.txt"}             # 1.24 AFK kick: rebuilt from the settings
 GAMES_MAX = 64 * 1024 ** 2
 # 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
 # garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
@@ -10238,6 +10305,7 @@ _IMPORT_GAMES_LOCK = threading.Lock()
 EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events", "event_signup", "event_discord", "timed_msgs", "mod_sets",
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
                     "maintenance", "desc_modsize", "reserved")
+EXPORT_META_KEYS += ("afk",)            # AFK kick (1.24); afk.txt itself is rebuilt on import (GAMES_SKIP)
 
 
 # the dashboard settings an export carries - and so the only ones an import may set. The alert and email ones
@@ -10451,6 +10519,8 @@ def _import_meta_value(k, v, skipped):
         msg = clean_msg(c["message"])[:200] if isinstance(c["message"], str) else ""
         return {"on": c["on"] is True, "message": msg or "The server is in maintenance - back soon!",
                 "allow": allow, "since": since, "kick": c["kick"] is not False}
+    if k == "afk":                      # AFK kick (1.24): bad values fall back to the defaults
+        return afk_cfg(m) if isinstance(v, dict) else None
     if k == "reserved":
         if not isinstance(v, dict):
             return None
@@ -10549,7 +10619,8 @@ def import_server_data(z, names, report):
     for what, fn in (("signup.txt", lambda: write_signup_txt(inst)), ("chatlang.tsv", lambda: ensure_chat_lang(inst)),
                      ("discord.txt", lambda: write_dgate(inst)),
                      ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
-                     ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst))):
+                     ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst)),
+                     ("afk.txt", lambda: "afk" in upd and write_afk(inst))):          # AFK kick (1.24)
         try:
             fn()
         except Exception as e:      # noqa: BLE001
@@ -21810,6 +21881,7 @@ _PG_EXACT["/api/sky"] = "config"
 ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
 _PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
                   "/api/styles/undo": "config"})
+_PG_EXACT["/api/afk"] = "config"        # AFK kick (1.24): GET for every role (like /api/moderation), POST "Server config"
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -22375,6 +22447,7 @@ ACTION_LABELS = {
 ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
+ACTION_LABELS["/api/afk"] = "Changed AFK kick"         # AFK kick (1.24)
 ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
 ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
 # track of the week (1.23)
@@ -24418,6 +24491,7 @@ class App:
                     S["ev_pos"] += len(raw)
                     chunk = raw.decode("utf-8", "replace")
                 joined, denied, modmsgs, bots, refused, chat, reports = [], [], [], 0, [], [], []
+                afk, afk_n = [], 0                      # AFK kick (1.24): who was dropped (at most 20 names), how many
                 for line in plugin_lines(chunk):
                     try:
                         e = json.loads(line)
@@ -24469,6 +24543,13 @@ class App:
                         S.setdefault("lp_handed", {})[e["code"]] = e["t"]    # linkpool_tick takes it out of the pool
                     elif e.get("ev") == "botkick":
                         bots += 1
+                    elif e.get("ev") == "afkkick":      # AFK kick (1.24): its own event, not a moderator's "kick"
+                        n, mins = clean_player_name(e.get("name")), e.get("mins")
+                        mins = mins if type(mins) is int and 1 <= mins <= 100000 else 0
+                        activity("AFK kick", "Dropped %s after %d minutes away" % (n, mins), "game", server=inst.id)
+                        afk_n += 1
+                        if len(afk) < 20:
+                            afk.append(n)
                     elif e.get("ev") == "refused" and e.get("why") in ("banned", "guest", "name", "per_ip"):
                         refused.append("%s (%s)" % (clean_player_name(e.get("name")), {"banned": "banned", "guest": "guest",
                                        "name": "name not allowed", "per_ip": "too many from one IP"}[e["why"]]))
@@ -24493,6 +24574,11 @@ class App:
                             (["Refused: " + ", ".join(refused[:15])] if refused else [])
                     self.notifier.add("moderation", "Anti-bot / bans blocked %d join%s" % (bots + len(refused), "" if bots + len(refused) == 1 else "s"),
                                       "\n".join(parts), "info", send=False)
+                if afk:                                 # AFK kick (1.24): sent out only with the card's alert box
+                    self.notifier.add("moderation", ("%s left after being away" % afk[0]) if afk_n == 1
+                                      else "%d players left after being away" % afk_n,
+                                      "Dropped for being away: %s. They can join again any time." % ", ".join(afk),
+                                      "info", send=afk_cfg(inst)["alert"])
                 if denied:
                     names = [n + (" (guest)" if g else "") for n, g in denied]
                     links = [n for n, g in denied if not g]
@@ -26549,6 +26635,39 @@ class Handler(BaseHTTPRequestHandler):
                                  "info", send=False)
         self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed." +
                         (" Players already online stay connected." if cur["on"] and not cfg["on"] else "")})
+
+    # ---------- AFK kick (1.24): Config -> AFK kick. GET for every role (no player names in it), POST for admins
+    # (custom roles: "Server config"). GET writes nothing; POST never creates afk.txt while the feature is off.
+    def get_afk(self, q):
+        inst = I()
+        cfg = afk_cfg(inst)
+        self.send(200, dict(cfg, max=APP.max_players(), reserved_on=reserved_cfg(inst)["on"],
+                            plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")), **afk_status(cfg)))
+
+    def post_afk(self, q):
+        b, inst = self.body_json(), I()
+        cur = afk_cfg(inst)
+        minutes = b.get("minutes", cur["minutes"])
+        if type(minutes) is not int or not 3 <= minutes <= 60:
+            return self.fail(400, "Pick between 3 and 60 minutes")
+        when = b.get("when", cur["when"])
+        if when not in ("full", "always"):
+            return self.fail(400, "Pick when from the list")
+        cfg = {"on": bool(b.get("on", cur["on"])), "minutes": minutes, "when": when,
+               "reserved": bool(b.get("reserved", cur["reserved"])), "alert": bool(b.get("alert", cur["alert"]))}
+        set_server_meta(inst.id, afk=cfg)
+        write_afk(inst)
+        if cfg["on"] != cur["on"]:
+            if cfg["on"] and cfg["when"] == "full":
+                APP.notifier.add("server", "AFK kick turned on", "Players who are away for %d minutes now leave %s when it is full." % (
+                    cfg["minutes"], inst.name), "info", send=False)
+            elif cfg["on"]:
+                APP.notifier.add("server", "AFK kick turned on", "Players who are away for %d minutes now leave %s." % (
+                    cfg["minutes"], inst.name), "info", send=False)
+            else:
+                APP.notifier.add("server", "AFK kick turned off", "%s no longer drops players who are away." % inst.name,
+                                 "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
 
     def post_authkey(self, q):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))

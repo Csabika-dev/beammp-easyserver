@@ -373,6 +373,7 @@ const evText = h => {
     case "chal": return chalHist(h);
     case "totwwin": return totwHist(h);
     case "job": return jobHist(h);
+    case "afkkick": return `Left the server after ${h.mins} minutes away (AFK kick)`; // AFK kick (1.24): plain info, not red
     case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
       : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;
     case "moneyop": {

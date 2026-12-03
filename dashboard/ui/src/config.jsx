@@ -723,6 +723,43 @@ function Moderation() {
   </div>);
 }
 
+/* ---------------- AFK kick (1.24): players who stand still are warned, then dropped. Every role sees the card
+   (no player names in it); only admins and custom roles with "Server config" can save. */
+function AfkKick() {
+  const [d, again, v, dErr] = useLoad("/api/afk");
+  const [when, setWhen] = useState(null);
+  useEffect(() => { setWhen(null); }, [v]);
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const w = when ?? d.when;
+  const save = () => {
+    const on = chk("afk_on"), m = Number(val("afk_min")), wh = val("afk_when");
+    if (on && !d.on && !confirm(`Drop players who are away for ${m} minutes${wh === "full" ? " while the server is full" : ""}?\n\n• They get a warning in the chat 1 minute before\n• In-game admins are never dropped\n• It's not a ban - they can join again right away\n\nContinue?`)) return;
+    post("/api/afk", { on, minutes: m, when: wh, reserved: chk("afk_res"), alert: chk("afk_alert") }, 5000, again);
+  };
+  const n = d.dropped_7d;
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="AFK kick" on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} />
+    <p className="small muted">{"Players who don't move their car and don't chat for a while get a warning in the chat, then leave the server, so the places on a full server go to people who want to play. It's not a ban: they can join again right away. Works right away, no restart."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && d.no_limit && <Warn>{"AFK kick waits for a full server, but this BeamMP-Server doesn't tell the plugin its player limit, so nobody is dropped. Choose \"Always\" or update BeamMP-Server on the Updates page."}</Warn>}
+    <Toggle id="afk_on" on={d.on} title="Drop players who are away">{"Off by default. They get a warning in the chat 1 minute before."}</Toggle>
+    <div className="grid g2" style={{ gap: 12, margin: "4px 0 8px" }}>
+      <label className="f" style={{ margin: 0 }}><span>Away for (minutes)</span><input type="number" id="afk_min" min={3} max={60} defaultValue={d.minutes} /><small>{"No car movement and no chat for this long. 3 to 60 minutes."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>When</span><select id="afk_when" defaultValue={d.when} onChange={e => setWhen(e.target.value)}>
+        <option value="full">Only when the server is full</option><option value="always">Always</option></select>
+        <small>{w === "full" ? `Only while all ${d.max} places are taken, so a new player can get in. On a server with free places nobody is dropped.`
+          : "Also when there are free places. Then away players don't keep the computer awake or hold up a restart that waits for an empty server."}</small></label>
+    </div>
+    <Toggle id="afk_res" on={d.reserved} title="Keep people with a reserved place">{"Everyone who has a reserved place under Config → Reserved places (friends, your team, a Discord role) is never dropped. In-game admins are never dropped either."}{!d.reserved_on && <><br />{"Reserved places are off right now, so only the in-game admins are kept."}</>}</Toggle>
+    <Toggle id="afk_alert" on={d.alert} title="Send an alert when someone is dropped">{"Uses the \"Moderation\" switch under Settings → Notifications. Every drop is in the activity log either way."}</Toggle>
+    <p className="small muted">{"Players in a race, cops and robbers, a party game or a delivery job are never dropped while it runs. A player with no car counts as away too, unless they chat."}</p>
+    <p className="small muted">{"Not the same as \"Remove abandoned cars\" under Cars & chat, which only removes the car."}</p>
+    <p className="small muted">{"Someone with a cheat or a changed game can fake movement and stay. Nobody can use this to drop another player."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{!n ? "Nobody was dropped in the last 7 days." : n === 1 ? "Dropped 1 player in the last 7 days." : `Dropped ${n} players in the last 7 days.`}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
 /* ---------------- cars & chat */
 function CarsChat() {
   const [ex, again, v, exErr] = useLoad("/api/extras");
@@ -843,6 +880,7 @@ export function Config({ reload }) {
       <Messages />
       <Events />
       <Moderation />
+      <AfkKick />{/* AFK kick (1.24) */}
       <CarsChat />
       <JoinAlerts />
     </div>
