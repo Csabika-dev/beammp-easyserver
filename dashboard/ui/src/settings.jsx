@@ -5,6 +5,7 @@ import * as L from "./legacy.js";
 import { Ip } from "./pages.jsx";
 import { $, S, val, chk, Toggle, useLoad, PageWait } from "./ui.jsx";
 import { Supporter, Phone, DiscordBot, DiscordRewards, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
+import { WeeklyReport } from "./settings-cards.jsx";   // 1.24 weekly report
 import { Power } from "./power.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
@@ -239,6 +240,7 @@ export function Settings({ reload }) {
     </div>
     <div className="row" style={{ margin: "16px 0 30px" }}><button className="btn primary" onClick={() => saveNotif(false).catch(e => L.toast(e.message))}>Save notification settings</button></div>
 
+    {owner && <WeeklyReport />}{/* 1.24 weekly report (owner only) */}
     <Phone />
     {lv >= 1 && <DiscordBot />}
     {lv >= 1 && owner && <DiscordRewards />}

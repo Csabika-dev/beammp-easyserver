@@ -60,6 +60,7 @@ export const PLACES = [
   ["notifications", "Notifications", "alerts messages"],
   ["settings", "Settings", "dashboard settings"],
   ["settings", "Notifications on Discord, email, phone", "discord webhook email ntfy telegram"],
+  ["settings", "Weekly report", "weekly summary report email discord players week"],   // 1.24 weekly report
   ["settings", "Security alerts", "attacks password guessing"],
   ["settings", "Access from the internet", "remote https phone outside"],
   ["settings", "Hide your IP (DDoS protection)", "relay ip ddos hide my ip guard"],

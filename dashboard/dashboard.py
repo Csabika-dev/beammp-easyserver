@@ -277,6 +277,8 @@ DEFAULT_SETTINGS = {
     "easy_auto_update": False,     # install new Stable EasyServer versions by themselves
     "easy_auto_hour": 4,           # ...between this hour and 3 hours later (local time), when nobody is playing
     "easy_auto_ack": 0,            # when the owner ticked "I understand" in the risk dialog
+    # 1.24 weekly report: the owner's weekly summary (Settings card). Changed only through /api/weeklyreport.
+    "weekly_report": {"on": False, "day": 0, "hour": 9, "names": False},
 }
 SECURITY_FILE = os.path.join(DATA_DIR, "security.json")
 GUARD_FILE = os.path.join(DATA_DIR, "guard.json")                 # what the guard knows (blocked, good players)
@@ -1795,12 +1797,13 @@ class Notifier:
         self.s, self.sec = settings, secrets_
         self.items = read_json(NOTIF_FILE, [])
 
-    def add(self, kind, title, message, level="info", send=True, everywhere=False):
+    def add(self, kind, title, message, level="info", send=True, everywhere=False, prefix=True):
+        """prefix=False (1.24 weekly report): no "[server name]" before the title even with several servers."""
         inst = I()
         with LOCK:
             many = len(INSTANCES) > 1
         item = {"id": uuid.uuid4().hex[:12], "t": now(), "kind": kind,
-                "title": ("[%s] %s" % (inst.name, title)) if many else title,
+                "title": ("[%s] %s" % (inst.name, title)) if many and prefix else title,
                 "message": message, "level": level, "read": False, "delivery": [],
                 "server": inst.id, "server_name": inst.name}
         with LOCK:
@@ -5650,6 +5653,528 @@ def recap_channels():
     if APP.settings.get("webhook_enabled") and APP.secrets.has("CUSTOM_WEBHOOK"):
         out.append("webhook")
     return out
+
+
+# ----------------------------------------------------------------------------- 1.24 weekly report (to the owner)
+# A short summary of every server once a week on the owner's own alert channels. Not the community recap above.
+# Off by default: while off nothing is counted or stored. Like every alert that goes out, the text is English.
+# Every time call gets its time explicitly and "now" is always now(), so a test that patches D.now sees one clock.
+WEEKLY_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+WEEKLY_MAX = 3500                  # characters of the body (under every channel's limit, with room for the title)
+WEEKLY_CRASH_KEEP = 10 * 86400     # a late report's window can start ~9 days before it goes out
+WEEKLY_CRASH_MAX = 50              # crash times kept per server
+
+
+def _wk_int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def weekly_cfg():
+    """The owner's weekly report settings, cleaned: on, day (0 = Monday), hour (0-23), names."""
+    v = APP.settings.get("weekly_report") if APP else None
+    d = {"on": False, "day": 0, "hour": 9, "names": False}
+    if isinstance(v, dict):
+        d["on"] = v.get("on") is True
+        d["names"] = v.get("names") is True
+        if _wk_int(v.get("day"), 0, 6):
+            d["day"] = v["day"]
+        if _wk_int(v.get("hour"), 0, 23):
+            d["hour"] = v["hour"]
+    return d
+
+
+def _weekly_midnight(t, days=0):
+    lt = time.localtime(t)
+    return int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + days, 0, 0, 0, 0, 0, -1)))
+
+
+def weekly_window(day_t):
+    """(t0, t1): local midnight 7 days before day_t's date and day_t's own local midnight (167 or 169 hours in a
+    daylight-saving week)."""
+    return _weekly_midnight(day_t, -7), _weekly_midnight(day_t)
+
+
+def weekly_plan(t, cfg):
+    """(key, due) of the current period: its planned day is the latest date <= today with weekday cfg["day"];
+    key = that date as YYYY-MM-DD, due = that day at cfg["hour"]:00 local time."""
+    lt = time.localtime(t)
+    y, m, d = lt.tm_year, lt.tm_mon, lt.tm_mday - (lt.tm_wday - cfg["day"]) % 7
+    key = time.strftime("%Y-%m-%d", time.localtime(int(time.mktime((y, m, d, 12, 0, 0, 0, 0, -1)))))
+    return key, int(time.mktime((y, m, d, cfg["hour"], 0, 0, 0, 0, -1)))
+
+
+def weekly_hours(sec):
+    """25 min / 4.5 h / 2 h / 23 h (not fmt_hours, which is defined twice and always gives a decimal)."""
+    sec = max(0, sec)
+    if sec < 3600:
+        return "%d min" % min(59, max(1, int(sec / 60.0 + 0.5)))
+    h = sec / 3600.0
+    if h < 10:
+        s = "%.1f" % h
+        return (s[:-2] if s.endswith(".0") else s) + " h"
+    return "%d h" % int(h + 0.5)
+
+
+def _weekly_day(t):
+    lt = time.localtime(t)
+    return "%d %s" % (lt.tm_mday, WEEKLY_MONTHS[lt.tm_mon - 1])
+
+
+def _weekly_dates(t0, t1):
+    """The local dates (YYYY-MM-DD, as uptime.json keeps them) from t0 up to t1."""
+    out, lt = [], time.localtime(t0)
+    for i in range(14):
+        noon = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + i, 12, 0, 0, 0, 0, -1)))
+        if noon >= t1:
+            break
+        out.append(time.strftime("%Y-%m-%d", time.localtime(noon)))
+    return out
+
+
+def _weekly_uptime():
+    d = read_json(UPTIME_FILE, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _uptime_pair(c):
+    return isinstance(c, list) and len(c) == 2 and all(_wk_int(x, 0, 10 ** 6) for x in c)
+
+
+def _weekly_field(x, esc=None):
+    """A map, track, server name or version in one report line: no line breaks or direction marks (a track called
+    "x\\nServer: online 100%" must not forge a line)."""
+    s = _ODD_FIELD_RE.sub(" ", str(x)).strip()[:40]
+    return esc(s) if esc else s
+
+
+def _weekly_name(n, esc=None):
+    s = clean_player_name(n)[:32]
+    return esc(s) if esc else s
+
+
+def weekly_server(inst, t0, t1, names=False):
+    """The numbers of one server's report block for [t0, t1). Puts the thread's previous server back."""
+    prev = getattr(_TL, "inst", None)
+    use_server(inst.id)
+    try:
+        return _weekly_server(inst, t0, t1)
+    finally:
+        _TL.inst = prev
+
+
+def _weekly_server(inst, t0, t1):
+    evs = read_events(t0 - 90 * 86400)          # "new" = not seen in the 90 days before (as retention() counts)
+    sessions, samples = event_sessions(evs, t1)
+    first = {}
+    for n, a, _ in sessions:
+        k = n.lower()
+        if k not in first or a < first[k]:
+            first[k] = a
+    week = [(n, max(a, t0), min(b, t1)) for n, a, b in sessions if b > t0 and a < t1]
+    per, shown = {}, {}
+    for n, a, b in week:
+        k = n.lower()
+        per[k] = per.get(k, 0) + (b - a)
+        shown.setdefault(k, n)
+    new = sorted((k for k in per if t0 <= first[k] < t1), key=lambda k: first[k])
+    best = None
+    for t, n in samples:
+        if t0 <= t < t1 and n > 0 and (best is None or n > best[1]):
+            best = (t, n)
+    # the most played map: like per_map_stats (left as it is), over this window only
+    tl = map_timeline(inst)
+    maps = {}
+    for i, (ta, m) in enumerate(tl):
+        tb = tl[i + 1][0] if i + 1 < len(tl) else now()
+        if not (_wk_int(ta, 0, 10 ** 11) and _wk_int(tb, 0, 10 ** 11)):
+            continue
+        a, b = max(ta, t0), min(tb, t1)
+        for _, sa, sb in week:
+            ov = min(sb, b) - max(sa, a)
+            if ov > 0:
+                maps[str(m)] = maps.get(str(m), 0) + ov
+    top_map = max(maps.items(), key=lambda kv: kv[1]) if maps else None
+    races = cnr = party = laps = kicks = 0
+    tracks, banned = {}, set()
+    for e in evs:
+        if not t0 <= e["t"] < t1:
+            continue
+        ev = e.get("ev")
+        if ev == "race":
+            races += 1
+        elif ev == "cnr":
+            cnr += 1
+        elif ev == "party":
+            party += 1
+        elif ev == "lap":
+            laps += 1
+            if e.get("track") not in (None, ""):
+                tr = str(e.get("track"))[:40]
+                tracks[tr] = tracks.get(tr, 0) + 1
+        elif ev == "kick":
+            kicks += 1
+        elif ev == "ban":
+            if e.get("by") == "vote kick":       # a passed vote kick (10 minutes): the plugin logs it as a ban
+                kicks += 1
+            elif e.get("name"):
+                banned.add(clean_player_name(e["name"]).lower())    # as the monitor saves it into the bans file
+        # any other event (votekick = a vote was started, afkkick = dropped for being away ...) is not moderation here
+    for b in read_bans():
+        # a passed vote kick is saved as a 10-minute ban "in game: vote kick": counted above as a kick, not a ban
+        if t0 <= b["at"] < t1 and b["by"] != "in game: vote kick":
+            banned.add(clean_player_name(b["name"]).lower())
+    reps = load_reports(inst)
+    run = watched = 0
+    srv = _weekly_uptime().get(inst.id)
+    if isinstance(srv, dict):
+        for k in _weekly_dates(t0, t1):
+            c = srv.get(k)
+            if _uptime_pair(c):
+                run += c[0]
+                watched += c[1]
+    with LOCK:
+        wc = APP.state.get("weekly_crash") if APP else None
+        wc = wc if isinstance(wc, dict) else {}
+        ts = wc.get("t") if isinstance(wc.get("t"), dict) else {}
+        ts = list(ts.get(inst.id) or []) if isinstance(ts.get(inst.id), list) else []
+        since = wc.get("since")
+    ups = getattr(APP, "mod_updates", None)      # only set once a mod check ran since the dashboard started
+    return {"players": len(per), "new": len(new), "seconds": sum(per.values()),
+            "top": [(shown[k], s) for k, s in sorted(per.items(), key=lambda kv: -kv[1])[:3]],
+            "new_names": [shown[k] for k in new], "busiest": best, "map": top_map,
+            "races": races, "cnr": cnr, "party": party, "laps": laps,
+            "track": max(tracks, key=tracks.get) if tracks else None,
+            "reports_new": sum(1 for r in reps if _wk_int(r.get("t"), t0, t1 - 1)),
+            "reports_open": sum(1 for r in reps if r.get("open") is True),
+            "kicks": kicks, "bans": len(banned),
+            "running": run, "watched": watched, "pct": min(100, run * 100 // watched) if watched else None,
+            "off_all_week": watched > 0 and run == 0 and not week,
+            "crashes": sum(1 for x in ts if _wk_int(x, t0, t1 - 1)),
+            "crash_since": since if _wk_int(since, t0 + 1, t1 - 1) else None,
+            "mods": sum(1 for u in ((ups.get(inst.id) or {}) if isinstance(ups.get(inst.id), dict) else {}).values()
+                        if isinstance(u, dict) and u.get("update")) if isinstance(ups, dict) else None}
+
+
+def weekly_computer(t0, t1):
+    """The [This computer] part: backups (None when nightly backups are off), updates waiting, and the minutes this
+    computer didn't watch the servers (asleep, off, or the dashboard not running)."""
+    out = {"backups": None, "updates": [], "off_min": 0}
+    if APP.settings.get("backup_on"):
+        bs = [b for b in list_backups() if t0 <= b["t"] < t1]
+        out["backups"] = {"days": len({time.strftime("%Y-%m-%d", time.localtime(b["t"])) for b in bs}),
+                          "newest": bs[0]["t"] if bs else None}
+    if APP.settings.get("update_check"):
+        up = APP.updates if isinstance(APP.updates, dict) else {}
+        if up.get("latest") and up.get("installed") and newer(up["latest"], up["installed"]):
+            out["updates"].append(("BeamMP", up["latest"]))
+        if up.get("easy_latest") and newer(up["easy_latest"], EASY_VERSION):
+            out["updates"].append(("EasyServer", up["easy_latest"]))
+    d = _weekly_uptime()
+    main = d.get("main") if isinstance(d.get("main"), dict) else {}
+    have = [k for k, c in main.items() if _uptime_pair(c)]
+    start = min(have) if have else None             # a dashboard installed mid-week: not the days before it
+    off = 0
+    for k in _weekly_dates(t0, t1):
+        if start is None or k < start:
+            continue
+        off += 1440 - max([srv[k][1] for srv in d.values() if isinstance(srv, dict) and _uptime_pair(srv.get(k))] or [0])
+    out["off_min"] = max(0, off)
+    return out
+
+
+def _weekly_server_lines(s, names, esc=None):
+    if s["off_all_week"]:
+        return ["Server: off all week"]
+    out = []
+    if not s["players"]:
+        out.append("Players: nobody played this week")
+    elif s["new"]:
+        out.append("Players: %d (%d new), %s played in total" % (s["players"], s["new"], weekly_hours(s["seconds"])))
+    else:
+        out.append("Players: %d, %s played in total" % (s["players"], weekly_hours(s["seconds"])))
+    if names and s["players"]:
+        out.append("Most time: %s" % ", ".join("%s %s" % (_weekly_name(n, esc), weekly_hours(sec)) for n, sec in s["top"]))
+    if names and s["new"]:
+        nn = s["new_names"]
+        out.append("New players: %s" % ", ".join(_weekly_name(n, esc) for n in nn[:5]) +
+                   ((" and %d more" % (len(nn) - 5)) if len(nn) > 5 else ""))
+    if s["busiest"]:
+        t, n = s["busiest"]
+        lt = time.localtime(t)
+        out.append(("Busiest: %s around %02d:00, %d player at once" if n == 1 else
+                    "Busiest: %s around %02d:00, %d players at once") % (RECAP_DAYS[lt.tm_wday], lt.tm_hour, n))
+    if s["map"] and s["map"][1] > 0:
+        out.append("Most played map: %s (%s played)" % (_weekly_field(s["map"][0].replace("_", " "), esc),
+                                                        weekly_hours(s["map"][1])))
+    games = []
+    if s["races"]:
+        games.append("1 race" if s["races"] == 1 else "%d races" % s["races"])
+    if s["cnr"]:
+        games.append("1 cops and robbers game" if s["cnr"] == 1 else "%d cops and robbers games" % s["cnr"])
+    if s["party"]:
+        games.append("1 party game" if s["party"] == 1 else "%d party games" % s["party"])
+    if s["laps"]:
+        tr = _weekly_field(s["track"], esc) if s["track"] else ""
+        games.append(("1 lap" if s["laps"] == 1 else "%d laps" % s["laps"]) + ((" (most on %s)" % tr) if tr else ""))
+    if games:
+        out.append("Games: %s" % ", ".join(games))
+    reps = ([("%d new" % s["reports_new"])] if s["reports_new"] else []) + \
+           ([("%d still open" % s["reports_open"])] if s["reports_open"] else [])
+    if reps:
+        out.append("Player reports: %s" % ", ".join(reps))
+    mod = ([("1 kick in the game" if s["kicks"] == 1 else "%d kicks in the game" % s["kicks"])] if s["kicks"] else []) + \
+          ([("1 new ban" if s["bans"] == 1 else "%d new bans" % s["bans"])] if s["bans"] else [])
+    if mod:
+        out.append("Moderation: %s" % ", ".join(mod))
+    if s["pct"] is None:
+        out.append("Server: no data (the computer was asleep or off all week)")
+    else:
+        line = "Server: online %d%% of the time" % s["pct"]
+        if s["crashes"]:
+            line += ", 1 crash" if s["crashes"] == 1 else ", %d crashes" % s["crashes"]
+            if s["crash_since"]:
+                line += " since %s" % RECAP_DAYS[time.localtime(s["crash_since"]).tm_wday]
+        out.append(line)
+    if s["mods"]:
+        out.append("Mod updates waiting: %d" % s["mods"])
+    return out
+
+
+def _weekly_short(name, s):
+    """One server's block in one line, for a report that would be too long."""
+    if s is None:
+        return "[%s] couldn't read this server's data" % name
+    if s["off_all_week"]:
+        return "[%s] off all week" % name
+    if s["pct"] is None:
+        return ("[%s] %d player, no data" if s["players"] == 1 else "[%s] %d players, no data") % (name, s["players"])
+    return ("[%s] %d player, online %d%%" if s["players"] == 1 else "[%s] %d players, online %d%%") % (
+        name, s["players"], s["pct"])
+
+
+def _weekly_computer_lines(c, esc=None):
+    out = []
+    b = c["backups"]
+    if b is not None:
+        if b["days"]:
+            lt = time.localtime(b["newest"])
+            out.append("Backups: made on %d of 7 days, newest %s %02d:%02d" % (b["days"], RECAP_DAYS[lt.tm_wday],
+                                                                              lt.tm_hour, lt.tm_min))
+        else:
+            out.append("Backups: none this week - check Settings → Backups")
+    ups = [("BeamMP %s is ready to install" if what == "BeamMP" else "EasyServer %s is out") % _weekly_field(v, esc)
+           for what, v in c["updates"]]
+    if ups:
+        out.append("Updates: %s" % "; ".join(ups))
+    if c["off_min"] >= 120:            # one daylight-saving hour never shows
+        out.append(("Dashboard off: about %s" if CONTAINER else "Computer asleep or off: about %s") %
+                   weekly_hours(c["off_min"] * 60))
+    return out
+
+
+def _weekly_fits(body, max_bytes):
+    return len(body) <= WEEKLY_MAX and (max_bytes is None or len(body.encode("utf-8")) <= max_bytes)
+
+
+def weekly_text(t0, t1, names, test=False, max_bytes=None, esc=None):
+    """(title, body) of the report for [t0, t1). esc: an escaper for each text field (discord_escape for the Discord
+    copy; the length rules apply after it). max_bytes: also keep the body under this many UTF-8 bytes (ntfy)."""
+    title = "Weekly report: %s - %s" % (_weekly_day(t0), _weekly_day(t1 - 1)) + (" (test)" if test else "")
+    with LOCK:
+        insts = list(INSTANCES.values())
+    insts.sort(key=lambda i: i.id != "main")         # main first, the others in INSTANCES order
+    prev = getattr(_TL, "inst", None)
+    blocks = []
+    try:
+        for inst in insts:
+            name = _weekly_field(inst.name, esc)
+            try:
+                s = weekly_server(inst, t0, t1, names)
+                lines = _weekly_server_lines(s, names, esc)
+            except Exception as e:                   # one broken file: this server's line says so, the others go on
+                log_throttled("weekly report %s: %s" % (inst.id, short_err(e)))
+                s, lines = None, ["Server: couldn't read this server's data"]
+            blocks.append({"lines": lines, "full": "\n".join(["[%s]" % name] + lines), "short": _weekly_short(name, s),
+                           "weight": s["seconds"] if s else -1})
+        try:
+            comp = _weekly_computer_lines(weekly_computer(t0, t1), esc)
+        except Exception as e:
+            log_throttled("weekly report %s: %s" % ("computer", short_err(e)))
+            comp = []
+    finally:
+        _TL.inst = prev                              # not use_server("main"): a request stays on its own server
+    if len(blocks) == 1:
+        body = "\n".join(blocks[0]["lines"] + comp)
+    else:
+        comp_txt = "\n".join(["[This computer]"] + comp) if comp else None
+
+        def render(modes):
+            out = [b["full"] if m == "full" else b["short"] for b, m in zip(blocks, modes) if m != "drop"]
+            k = modes.count("drop")
+            if k:
+                out.append("...and 1 more server - see the dashboard." if k == 1 else
+                           "...and %d more servers - see the dashboard." % k)
+            return "\n\n".join(out + ([comp_txt] if comp_txt else []))
+        modes = ["full"] * len(blocks)
+        body = render(modes)
+        if not _weekly_fits(body, max_bytes):
+            top = max(range(len(blocks)), key=lambda i: blocks[i]["weight"])     # the busiest keeps its block
+            modes = ["full" if i == top else "short" for i in range(len(blocks))]
+            body = render(modes)
+            for i in range(len(blocks) - 1, -1, -1):
+                if _weekly_fits(body, max_bytes):
+                    break
+                if modes[i] == "short":
+                    modes[i] = "drop"
+                    body = render(modes)
+    lines = body.split("\n")                         # last resort (never with the fields' caps): whole lines off the end
+    while len(lines) > 1 and not _weekly_fits("\n".join(lines), max_bytes):
+        lines.pop()
+    body = "\n".join(lines)
+    while body and not _weekly_fits(body, max_bytes):
+        body = body[:-1]
+    return title, body
+
+
+def weekly_count_crash(iid):
+    """A real crash of server iid (called by the monitor, once per pass). Writes nothing while the report is off;
+    keeps 10 days and at most 50 per server; never breaks the monitor."""
+    try:
+        if not APP or not weekly_cfg()["on"]:
+            return
+        t = now()
+        with LOCK:
+            wc = APP.state.get("weekly_crash")
+            wc = dict(wc) if isinstance(wc, dict) else {}
+            if not _wk_int(wc.get("since"), 0, 10 ** 11):
+                wc["since"] = t
+            old = wc.get("t") if isinstance(wc.get("t"), dict) else {}
+            keep = {}
+            for k, v in old.items():
+                if k in INSTANCES and isinstance(v, list):
+                    keep[k] = [x for x in v if _wk_int(x, 0, 10 ** 11) and 0 <= t - x < WEEKLY_CRASH_KEEP]
+            if iid in INSTANCES:
+                keep[iid] = (keep.get(iid, []) + [t])[-WEEKLY_CRASH_MAX:]
+            wc["t"] = keep
+            APP.state["weekly_crash"] = wc
+        APP.save_state()
+    except Exception as e:
+        log_throttled("weekly report crash count: %s" % short_err(e))
+
+
+# 1.24 weekly report, sending: the owner's alert channels (those whose own "send to" switch is on and that are set
+# up, as Notifier._deliver), then a SHORT note on the Notifications page (every role reads that list and it goes into
+# diagnostic reports, so it never holds the report's numbers or names; the full text stays on the owner's card).
+WEEKLY_LOCK = threading.Lock()      # one report or test at a time
+WEEKLY_PREVIEW = {}                 # (t0, names) -> (made at, title, body): the card's preview, 60 s, memory only
+WEEKLY_TEST_T = [0]                 # when the last test was sent (one a minute)
+
+
+def weekly_channels():
+    """The alert channels the report goes to, in sending order: switched on AND set up (as Notifier._deliver with
+    everywhere=False)."""
+    s, sec = APP.settings, APP.secrets
+    out = []
+    if s.get("ntfy_enabled") and sec.has("NTFY_TOPIC"):
+        out.append("phone")
+    if s.get("discord_enabled") and sec.has("DISCORD_WEBHOOK"):
+        out.append("Discord")
+    if s.get("telegram_enabled") and sec.has("TELEGRAM_TOKEN") and s.get("telegram_chat"):
+        out.append("Telegram")
+    if s.get("webhook_enabled") and sec.has("CUSTOM_WEBHOOK"):
+        out.append("webhook")
+    if s.get("email_enabled") and s.get("smtp_host") and s.get("smtp_to"):
+        out.append("email")
+    return out
+
+
+def weekly_join(xs):
+    """"a", "a and b", "a, b and c"."""
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if xs else ""
+
+
+def weekly_send(t0, t1, names, test=False):
+    """Builds the report for [t0, t1) and sends it to every channel of weekly_channels(), each in its own try (never
+    retried). -> {"where": [labels], "failed": ["label: error"], "title", "body"}"""
+    chans = weekly_channels()
+    title, body = weekly_text(t0, t1, names, test)
+    body_phone = weekly_text(t0, t1, names, test, max_bytes=3900)[1] if "phone" in chans else None
+    body_dc = weekly_text(t0, t1, names, test, esc=discord_escape)[1] if "Discord" in chans else None
+    senders = {
+        "phone": lambda: ntfy_send(title, body_phone, "info", dashboard_url(None, notify=True)),
+        "Discord": lambda: APP.notifier.send_discord(title, body_dc, "info", footer="BeamMP EasyServer"),
+        "Telegram": lambda: telegram_send("%s\n%s" % (title, body), level="info"),
+        "webhook": lambda: custom_webhook_send(title, body, "info", "weekly", ""),
+        "email": lambda: APP.notifier.send_email(title, body),
+    }
+    where, failed, bad = [], [], []
+    for label in chans:
+        try:
+            senders[label]()
+            where.append(label)
+        except Exception as e:            # the senders keep tokens and webhook addresses out of their errors
+            failed.append("%s: %s" % (label, short_err(e)))
+            bad.append(label)
+    note = ("Sent to %s. Read it under Settings → Weekly report." % weekly_join(where)) if where else \
+        "Read it under Settings → Weekly report."
+    if bad:
+        note += " These didn't work: %s." % weekly_join(bad)
+    prev = getattr(_TL, "inst", None)
+    use_server("main")                    # the report covers every server: the note has no "[server]" prefix
+    try:
+        item = APP.notifier.add("weekly", title, note, "info", send=False, prefix=False)
+        with LOCK:
+            item["delivery"] = where + ["%s failed" % x for x in bad]
+            APP.notifier._save()
+    except Exception as e:
+        log_throttled("weekly report note: %s" % short_err(e))
+    finally:
+        _TL.inst = prev
+    return {"where": where, "failed": failed, "title": title, "body": body}
+
+
+def weekly_preview(names):
+    """The card's preview: the 7 full days before today, kept 60 s (GET writes nothing)."""
+    t = now()
+    t0, t1 = weekly_window(t)
+    hit = WEEKLY_PREVIEW.get((t0, names))
+    if hit and 0 <= t - hit[0] < 60:
+        return hit[1], hit[2]
+    title, body = weekly_text(t0, t1, names)
+    if len(WEEKLY_PREVIEW) > 8:
+        WEEKLY_PREVIEW.clear()
+    WEEKLY_PREVIEW[(t0, names)] = (t, title, body)
+    return title, body
+
+
+def weekly_state():
+    """state.json's record of the scheduled report ({} when there is none)."""
+    with LOCK:
+        st = APP.state.get("weekly_report") if APP else None
+        return dict(st) if isinstance(st, dict) else {}
+
+
+def weekly_next(t, cfg):
+    """The next planned moment while on: this period's, if not reached and not done yet, else a week later."""
+    key, due = weekly_plan(t, cfg)
+    if t < due and weekly_state().get("key") != key:
+        return due
+    lt = time.localtime(due)
+    return int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 7, cfg["hour"], 0, 0, 0, 0, -1)))
+
+
+def weekly_shared_discord(chans):
+    """Discord alerts go to the webhook the community posts use (chat bridge, status message, events, recap,
+    results): players there see the report too."""
+    if "Discord" not in chans:
+        return False
+    s = APP.settings
+    if s.get("discord_bridge") or s.get("discord_status_msg") or s.get("event_ads"):
+        return True
+    with LOCK:
+        insts = list(INSTANCES.values())
+    return any(recap_cfg(i)["on"] or results_post_cfg(i)["on"] for i in insts)
 
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
@@ -21715,9 +22240,12 @@ OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugi
                "/api/migrate", "/api/migrate/upload", "/api/discordroles",
                # running a third-party program, like plugin installs: never grantable to a custom role (not in _PG_EXACT)
                "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key", "/api/tunnel/remove", "/api/tunnel/address"}
+# 1.24 weekly report: it covers every server, can list player names and goes to the owner's own channels
+OWNER_WRITE |= {"/api/weeklyreport", "/api/weeklyreport/test"}
 # owner-only pages (import a BeamMP server; Discord role rewards: they give roles in the owner's Discord and show
 # Discord user names): never grantable to another role
 OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
+OWNER_GET |= {"/api/weeklyreport"}      # 1.24 weekly report (owner only, see OWNER_WRITE)
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
              "/api/tunnel", "/api/tunnel/test"}
@@ -22469,6 +22997,9 @@ ACTION_LABELS["/api/tunnel/remove"] = "Removed the playit.gg program"
 ACTION_LABELS["/api/tunnel/address"] = "Changed the tunnel addresses"
 # day and night votes (1.24.0)
 ACTION_LABELS["/api/sky"] = "Changed day and night votes"
+# 1.24 weekly report
+ACTION_LABELS["/api/weeklyreport"] = "Changed the weekly report"
+ACTION_LABELS["/api/weeklyreport/test"] = "Sent a test weekly report"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -22837,6 +23368,7 @@ class App:
                              ("duckdns", self.duck_tick), ("resources", self.resource_tick),
                              ("discord status", self.status_msg_tick), ("mod updates", self.mod_update_tick),
                              ("broken mods", self.modwarn_tick), ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
+                             ("weekly report", self.weekly_report_tick),      # 1.24 weekly report (only reads; sends in a thread)
                              ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
                              ("easyserver update", self.easy_update_tick)):
@@ -24234,6 +24766,47 @@ class App:
                 sys.stderr.write("event pings: %s\n" % short_err(ex))
                 return
 
+    def weekly_report_tick(self):
+        """1.24 weekly report: at most one scheduled report per period. The period is remembered BEFORE anything is
+        sent (a crash or restart mid-send never sends twice); more than 24 h late, or one sent less than 6 days
+        before: that week is skipped. Building and sending run in a thread, so the monitor never waits on them."""
+        cfg = weekly_cfg()
+        if not cfg["on"]:
+            return                                      # off: nothing, no state
+        t = now()
+        key, due = weekly_plan(t, cfg)
+        st = weekly_state()
+        if t < due or st.get("key") == key:
+            return
+        if WEEKLY_LOCK.locked():
+            return                                      # a test is being sent: look again in 10 s
+        last = st.get("t") if _wk_int(st.get("t"), 0, 10 ** 11) else None
+        recent = last is not None and 0 <= t - last < 6 * 86400    # (a last in the future: the clock went back)
+        late = t - due > 86400
+        with LOCK:
+            self.state["weekly_report"] = {"key": key, "t": last if (recent or late) else t,
+                                           "skipped": "late" if late else "recent" if recent else "",
+                                           "where": [], "failed": []}
+        self.save_state()                               # remembered first: never sent twice
+        if recent or late:
+            return
+        t0, t1 = weekly_window(due)                     # a late report still covers the days before its planned day
+
+        def run():
+            try:
+                with WEEKLY_LOCK:
+                    r = weekly_send(t0, t1, cfg["names"])
+                with LOCK:
+                    cur = self.state.get("weekly_report")
+                    # (a save during the send may have marked a new period: the record is still this send's)
+                    if isinstance(cur, dict) and (cur.get("key") == key or cur.get("t") == t):
+                        cur.update(where=r["where"], failed=r["failed"], text=r["title"] + "\n\n" + r["body"])
+                self.save_state()
+            except Exception as e:
+                sys.stderr.write("weekly report: %s\n" % short_err(e))
+        self.weekly_thread = threading.Thread(target=run, name="weekly-report", daemon=True)
+        self.weekly_thread.start()
+
     def _recap_tick(self, inst):
         """The weekly recap (Games page), once a week at the hour the owner picked."""
         cfg = recap_cfg(inst)
@@ -24443,14 +25016,19 @@ class App:
         with LOCK:
             expected = srv.expected_stop
         if not IS_WIN:
+            crashed = False                      # 1.24 weekly report: one count per pass, also for restarts + failed
             if st["restarts"] > S["restarts"]:
+                crashed = True
                 self.notifier.add("crash", "Server crashed",
                                   "The BeamMP server crashed and was restarted automatically. "
                                   "Check the Logs page for the reason.", "error")
             if st["state"] == "failed" and last["state"] != "failed":
+                crashed = True
                 self.notifier.add("crash", "Server crashed and is down",
                                   "The server keeps crashing and was stopped. Check the Logs page.", "error")
             S["restarts"] = st["restarts"]
+            if crashed:
+                weekly_count_crash(inst.id)      # 1.24 weekly report (writes nothing while the report is off)
         if last["state"] == "running" and st["state"] in ("stopped", "failed"):
             if expected:
                 with LOCK:
@@ -24459,6 +25037,7 @@ class App:
                 self.notifier.add("crash", "Server crashed",
                                   "The BeamMP server closed unexpectedly." +
                                   (" Restarting it..." if self.settings.get("auto_restart") else ""), "error")
+                weekly_count_crash(inst.id)      # 1.24 weekly report (writes nothing while the report is off)
                 if self.settings.get("auto_restart"):
                     srv._win_start()
             elif st["state"] == "stopped":
@@ -28090,6 +28669,77 @@ class Handler(BaseHTTPRequestHandler):
         set_server_meta(I().id, recap=cfg)
         self.send(200, {"ok": True, "note": ("Saved - it's posted every %s at %02d:00." % (RECAP_DAYS[cfg["day"]], cfg["hour"])) if cfg["on"] else "Saved - the weekly recap is off."})
 
+    # ---------- 1.24 weekly report to the owner (owner only: OWNER_GET / OWNER_WRITE). GET writes nothing.
+    def get_weeklyreport(self, q):
+        cfg = weekly_cfg()
+        t = now()
+        chans = weekly_channels()
+        title, body = weekly_preview(cfg["names"])
+        st = weekly_state()
+        self.send(200, dict(cfg, days=list(RECAP_DAYS), channels=chans, shared_discord=weekly_shared_discord(chans),
+                            names_public=any(c in chans for c in ("Discord", "Telegram", "webhook")),
+                            now=t, container=bool(CONTAINER), preview={"title": title, "text": body},
+                            last=st or None, next=weekly_next(t, cfg) if cfg["on"] else None))
+
+    def post_weeklyreport(self, q):
+        b = self.body_json()
+        old = weekly_cfg()
+        cfg = dict(old)
+        for k in ("on", "names"):
+            if k in b:
+                cfg[k] = b[k] is True
+        for k, hi in (("day", 6), ("hour", 23)):
+            if k in b:
+                if not _wk_int(b[k], 0, hi):
+                    return self.fail(400, "Pick a day and an hour from the lists")
+                cfg[k] = b[k]
+        APP.settings.update({"weekly_report": cfg})
+        if cfg["on"] and (not old["on"] or (cfg["day"], cfg["hour"]) != (old["day"], old["hour"])):
+            # saving never sends: a period whose planned moment is already past counts as done ("Send a test now"
+            # is there for an at-once look); before it, nothing is stored and the report goes at the planned moment
+            t = now()
+            key, due = weekly_plan(t, cfg)
+            changed = False
+            with LOCK:
+                if not old["on"]:                       # the crash counter starts again from here
+                    APP.state["weekly_crash"] = {"since": t, "t": {}}
+                    changed = True
+                st = APP.state.get("weekly_report")
+                st = dict(st) if isinstance(st, dict) else {}
+                if t >= due and st.get("key") != key:
+                    # the earlier send time stays, so the 6-day rule still holds after a change of day
+                    st.update(key=key, skipped="")
+                    st.setdefault("t", None)
+                    st.setdefault("where", [])
+                    st.setdefault("failed", [])
+                    APP.state["weekly_report"] = st
+                    changed = True
+            if changed:
+                APP.save_state()
+        self.send(200, {"ok": True, "note": ("Saved - the report goes out every %s at %02d:00." % (
+            RECAP_DAYS[cfg["day"]], cfg["hour"])) if cfg["on"] else "Saved - the weekly report is off."})
+
+    def post_weeklyreport_test(self, q):
+        t = now()
+        if 0 <= t - WEEKLY_TEST_T[0] < 60:
+            return self.fail(429, "Wait a minute before sending another test")
+        if not WEEKLY_LOCK.acquire(blocking=False):
+            return self.fail(409, "A report is being sent right now - try again in a minute")
+        try:
+            WEEKLY_TEST_T[0] = t
+            r = weekly_send(*weekly_window(t), weekly_cfg()["names"], test=True)
+        finally:
+            WEEKLY_LOCK.release()
+        if r["where"]:
+            note = "Test report sent to %s." % weekly_join(r["where"])
+        elif not r["failed"]:
+            note = "No alert channel is on, so the test went only to the Notifications page. The preview below shows the text."
+        else:
+            note = ""
+        if r["failed"]:
+            note = (note + " These didn't work: %s." % "; ".join(r["failed"])).strip()
+        self.send(200, {"ok": True, "note": note, "where": r["where"], "failed": r["failed"]})
+
     # ---------- player profiles
     def get_players_profile(self, q):
         name = str(q.get("name") or "").strip()[:64]
@@ -31544,6 +32194,7 @@ class Handler(BaseHTTPRequestHandler):
         for k in [k for k in s if k.startswith("tunnel_")]:
             del s[k]
         s["tunnel_active"] = tunnel_active()
+        s.pop("weekly_report", None)            # 1.24 weekly report: owner only, the card has its own GET
         if not self._may_do("POST", "/api/settings"):
             # the owner's addresses and accounts: only for who may change these settings (the Settings page)
             for k in PRIVATE_SETTINGS:
