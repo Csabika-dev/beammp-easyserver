@@ -5722,5 +5722,460 @@ L.map = keep.map
 os.time = rt
 end
 
+-- ------------------------------------------------------------------ day and night votes (1.24.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local S = G.sky
+local rt, keepPlayers, keepGuest, keepDropped = os.time, players, MP.IsPlayerGuest, #dropped
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "mapvote.txt", "sky.txt", "reserved.txt", "allowlist.txt", "bans.txt" }) do
+  local f0 = io.open(DIR .. f, "r")
+  keepFiles[f] = f0 and f0:read("a") or false
+  if f0 then f0:close() end
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used, so every reader's "read again after N seconds" is due
+local sclock = realTime() + 300000000
+os.time = function(t) if t then return realTime(t) end return sclock end
+local function later(s) sclock = sclock + s end
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function count(text, pat) local n = 0 for _ in text:gmatch(pat) do n = n + 1 end return n end
+local function has(list, line) for _, x in ipairs(list) do if x == line then return true end end return false end
+local function skyEv(id) local n = 0 for _, c in ipairs(client) do if c.ev == "esSky" and (id == nil or c.id == id) then n = n + 1 end end return n end
+local function skyTo(id) for i = #client, 1, -1 do if client[i].ev == "esSky" and client[i].id == id then return client[i].data end end end
+local function tick(n) for _ = 1, n or 1 do later(1) esModTick() end end
+local function sky(text) write("sky.txt", text) S.at = -100 end
+local function fresh(text)             -- no vote, nothing active, nothing on screen, no waits
+  if text then sky(text) else os.remove(DIR .. "sky.txt") S.at = -100 end
+  S.vote, S.active, S.sent, S.known = nil, nil, nil, true
+  S.lastPass, S.lastFail, S.failedBy, S.helloAt, S.adminAt, S.failed = -1e9, -1e9, {}, {}, -1e9, false
+  later(11)                            -- moderation.txt and sky.txt are read again
+  S.read(sclock)
+  chats, client = {}, {}
+end
+local function mark() return #read("events.log") end
+local function since(m) return read("events.log"):sub(m + 1) end
+-- the plugin's command list table is a local there: found through a global function that uses it
+local sug
+for _, fn in pairs(_G) do
+  if type(fn) == "function" and not sug then
+    for i = 1, 255 do
+      local n, v = debug.getupvalue(fn, i)
+      if n == nil then break end
+      if n == "sug" and type(v) == "table" and type(v.list) == "function" then sug = v break end
+    end
+  end
+end
+assert(sug, "the command list table wasn't found")
+local ALL = "on=on\nvotes=on\nadmin=on\nday=on\nnight=on\nfixed=off\nminutes=30\ncooldown=5\nmin=1\n"
+MP.IsPlayerGuest = function(pid) return pid == 9 end
+write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\nspam=off\nvotekick=on\nvotekick_min=3\n")
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+later(11)
+esOnAuth("Boss", "", false, {})        -- the real admin account
+
+test("day and night 1: no sky.txt changes nothing - /vote, /yes, /sky and the ticks as in 1.23.0", function()
+  fresh(nil)
+  S.known = false                      -- as just after the plugin loaded
+  local m = mark()
+  eq(esOnChat(1, "Alice", "/vote night"), 1)
+  eq(table.concat(to(1), "|"), "Map voting is turned off on this server.")
+  for _, line in ipairs({ "/sky", "/sky night", "/yes", "/vote day" }) do
+    chats = {}
+    local r1 = esOnChat(1, "Alice", line)
+    local a = table.concat(to(1), "|") .. "#" .. table.concat(to(-1), "|")
+    chats = {}
+    local r2 = G.prev.skyChat(1, "Alice", line)
+    eq(r1, r2, line)
+    eq(a, table.concat(to(1), "|") .. "#" .. table.concat(to(-1), "|"), line)
+    assert(not a:find("Now:", 1, true) and not a:find("time of day", 1, true), a)
+  end
+  tick(20)
+  eq(skyEv(), 0, "esSky sent")
+  eq(since(m), "", "events written")
+  eq(exists("sky.txt"), false, "the plugin made the file")
+  for _, x in ipairs(sug.list(1)) do assert(x.c ~= "sky", "/sky in the command list") end
+  eq(S.known, false)
+end)
+
+test("day and night 2: one logged-in player alone: the vote passes at once, every game gets night, one event without names", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  players = { [1] = "Alice", [9] = "Guesty" }
+  local m = mark()
+  eq(esOnChat(1, "Alice", "/vote night"), 1)
+  eq(skyTo(1), "night") eq(skyTo(9), "night") eq(skyEv(), 2)
+  local ev = since(m)
+  eq(count(ev, '"ev":"sky"'), 1, ev)
+  assert(ev:find('"set":"night","by":"vote","until":' .. (sclock + 1800), 1, true), ev)
+  assert(not ev:find("Alice", 1, true), "a name in the event")
+  assert(has(to(-1), "Vote passed - it's night now for 30 minutes."), table.concat(to(-1), "|"))
+  client = {}
+  tick(3)
+  eq(skyEv(), 0, "sent again")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 3: 2 of 3 logged-in players pass it; a guest can't vote and isn't counted", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [9] = "Guesty" }
+  esOnChat(1, "Alice", "/vote night")
+  assert(has(to(-1), "Alice wants night. Type /yes to agree - 2 votes needed within 60 seconds."), table.concat(to(-1), "|"))
+  assert(S.vote, "no vote running") eq(skyEv(), 0)
+  esOnChat(1, "Alice", "/yes")
+  eq(to(1)[#to(1)], "You already voted.")
+  esOnChat(9, "Guesty", "/yes")
+  eq(to(9)[#to(9)], "Guests can't vote - log in with your BeamMP account.")
+  esOnChat(9, "Guesty", "/vote night")
+  eq(to(9)[#to(9)], "Guests can't vote - log in with your BeamMP account.")
+  eq(G.sky.count(), 1) assert(S.vote, "a guest ended the vote")
+  esOnChat(2, "Bob", "/yes")
+  eq(S.vote, nil) eq(S.active.choice, "night") eq(S.active.by, "vote")
+  assert(has(to(-1), "Vote passed - it's night now for 30 minutes."), table.concat(to(-1), "|"))
+  eq(skyEv(), 4)
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 4: a vote ends after 60 s; the starter waits 2 min, everyone 1 min", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  esOnChat(1, "Alice", "/vote night")
+  later(30) esModTick()
+  assert(S.vote, "ended early")
+  later(31) esModTick()
+  eq(S.vote, nil)
+  assert(has(to(-1), "The vote for night failed (1/2 votes)."), table.concat(to(-1), "|"))
+  eq(skyEv(), 0)
+  esOnChat(2, "Bob", "/vote night")
+  eq(to(2)[#to(2)], "A vote just ended - try again in a minute.")
+  later(61)
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[#to(1)], "Your last vote failed - you can start another in 1 min.")
+  esOnChat(2, "Bob", "/vote night")
+  assert(S.vote and S.vote.by == "bob", "Bob couldn't start one")
+end)
+
+test("day and night 5: a word that isn't ticked, and votes turned off", function()
+  fresh("on=on\nvotes=on\nnight=on\nday=off\nmin=1\n")
+  esOnChat(1, "Alice", "/vote day")
+  eq(to(1)[1], "Day isn't allowed on this server.")
+  fresh("on=on\nvotes=off\nadmin=on\nnight=on\nday=on\n")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[1], "Day and night votes are turned off on this server.")
+  eq(S.vote, nil) eq(skyEv(), 0)
+  fresh("on=on\nvotes=on\nday=on\n")
+  esOnChat(1, "Alice", "/vote Night")
+  eq(to(1)[1], "Night isn't allowed on this server.")
+end)
+
+test("day and night 6: after a passed vote the next waits for the cooldown; an admin's /sky doesn't", function()
+  fresh(ALL)
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/vote night")              -- the same word counts as /yes
+  eq(S.active and S.active.choice, "night")
+  later(10)
+  chats = {}
+  esOnChat(1, "Alice", "/vote day")
+  eq(to(1)[1], "The time of day was changed recently - you can vote again in 5 min.")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[2], "It's already night.")
+  local m = mark()
+  esOnChat(3, "Boss", "/sky day")
+  assert(has(to(-1), "An admin set it to day."), table.concat(to(-1), "|"))
+  eq(skyTo(1), "day") eq(skyTo(3), "day")
+  eq(S.active.by, "admin")
+  assert(since(m):find('"ev":"sky","set":"day","by":"admin","until":' .. (sclock + 1800), 1, true), since(m))
+  eq(S.lastPass, sclock - 10, "the admin started the vote cooldown")
+end)
+
+test("day and night 7: the time runs out - back to normal, or to the fixed setting", function()
+  fresh("on=on\nvotes=on\nnight=on\nday=on\nminutes=15\nmin=1\n")
+  players = { [1] = "Alice" }
+  esOnChat(1, "Alice", "/vote night")
+  eq(skyTo(1), "night")
+  client, chats = {}, {}
+  later(899) esModTick()
+  eq(skyEv(), 0, "too early")
+  local m = mark()
+  later(1) esModTick()
+  eq(skyEv(), 1) eq(skyTo(1), "normal")
+  assert(has(to(-1), "Back to the normal time of day."), table.concat(to(-1), "|"))
+  local ev = since(m)
+  eq(count(ev, '"ev":"sky"'), 1) assert(ev:find('"set":"normal","by":"time"}', 1, true), ev)
+  tick(5)
+  eq(skyEv(), 1, "normal sent again")
+  -- the fixed setting comes back after a vote
+  fresh("on=on\nvotes=on\nnight=on\nday=on\nfixed=night\nminutes=15\nmin=1\n")
+  tick()
+  eq(skyTo(1), "night")
+  esOnChat(1, "Alice", "/vote day")
+  eq(skyTo(1), "day")
+  later(900) esModTick()
+  eq(skyTo(1), "night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 8: a fixed setting alone - sent on the first tick, to a player who says hello, not on joining", function()
+  fresh("on=on\nvotes=off\nadmin=off\nfixed=night\n")
+  local m = mark()
+  tick()
+  eq(skyTo(1), "night") eq(skyTo(2), "night") eq(skyTo(3), "night") eq(skyEv(), 3)
+  players[4] = "Dave"
+  client = {}
+  esOnJoined(4)
+  eq(skyEv(), 0, "sent on joining")
+  esToolsHello(4)
+  esToolsHello(4)
+  eq(skyEv(4), 1, "hello twice in a second") eq(skyTo(4), "night")
+  later(6)
+  esToolsHello(4)
+  eq(skyEv(4), 2)
+  esToolsHello("4") esToolsHello(77)
+  eq(skyEv(), 2, "a hello that isn't a player")
+  tick(3)
+  eq(skyEv(), 2)
+  eq(since(m), "", "the fixed setting wrote an event")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[#to(1)], "Day and night votes are turned off on this server.")
+  esMsgLeft(4) players[4] = nil
+end)
+
+test("day and night 9: turned off while night is on - normal once, then nothing", function()
+  fresh(ALL)
+  esOnChat(3, "Boss", "/sky night")
+  eq(skyTo(1), "night")
+  client = {}
+  sky("on=off\nvotes=on\nadmin=on\nday=on\nnight=on\n")
+  local m = mark()
+  tick()
+  eq(skyEv(), 3) eq(skyTo(1), "normal") eq(skyTo(2), "normal")
+  tick(15)
+  eq(skyEv(), 3, "sent again while off")
+  eq(since(m), "", "events written while off")
+  chats = {}
+  esToolsHello(1)
+  eq(skyEv(), 3, "a hello got something while off")
+  esOnChat(1, "Alice", "/vote night")
+  eq(table.concat(to(1), "|"), "Map voting is turned off on this server.")
+end)
+
+test("day and night 9b: after a reload with nothing on, the first tick puts every screen back to normal once", function()
+  fresh("on=on\nvotes=on\nnight=on\n")
+  S.sent, S.known = nil, false
+  tick()
+  eq(skyEv(), 3) eq(skyTo(1), "normal") eq(skyTo(3), "normal")
+  tick(5)
+  eq(skyEv(), 3)
+  esToolsHello(2)
+  eq(skyEv(), 3, "normal sent to a hello")
+end)
+
+test("day and night 10: never at the same time as a vote kick, so /yes is never for the wrong vote", function()
+  fresh(ALL)
+  players = { [1] = "Alice", [2] = "Bob", [4] = "Carol", [5] = "Dave", [6] = "Eve", [7] = "Fay" }
+  esOnChat(1, "Alice", "/votekick Dave trolling")
+  assert(table.concat(to(-1), "|"):find("started a vote to kick Dave", 1, true), table.concat(to(-1), "|"))
+  esOnChat(2, "Bob", "/vote night")
+  eq(to(2)[#to(2)], "A vote kick is running - try again after it ends.")
+  eq(S.vote, nil)
+  esMsgLeft(5) players[5] = nil              -- Dave leaves: the vote kick is over
+  later(11)
+  -- a sky vote runs, then a vote kick starts: the next tick stops the sky vote
+  esOnChat(1, "Alice", "/vote night")
+  assert(S.vote, "no sky vote")
+  esOnChat(2, "Bob", "/votekick Carol camping")
+  assert(table.concat(to(-1), "|"):find("started a vote to kick Carol", 1, true), table.concat(to(-1), "|"))
+  tick()
+  eq(S.vote, nil)
+  assert(has(to(-1), "The day and night vote was stopped - a vote kick started."), table.concat(to(-1), "|"))
+  chats = {}
+  esOnChat(6, "Eve", "/yes")
+  eq(table.concat(to(-1), "|"), "Eve voted to kick Carol (2/3). Type /yes to agree.")
+  eq(S.active, nil)
+  esMsgLeft(4) players[4] = nil              -- Carol leaves: that vote is over too
+  eq(#dropped, keepDropped, "somebody was kicked")
+  -- no vote kick: /yes counts for the sky vote
+  later(11)
+  chats = {}
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/yes")
+  assert(has(to(-1), "Bob agreed (2/3)."), table.concat(to(-1), "|"))
+  esOnChat(6, "Eve", "/yes")
+  eq(S.active and S.active.choice, "night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 11: no votes during a race; an admin's /sky still works", function()
+  fresh(ALL)
+  local keepRace = G.race
+  G.race = { state = "join" }
+  local ok, err = pcall(function()
+    esOnChat(1, "Alice", "/vote night")
+    eq(to(1)[1], "A race is on - vote for day or night after it ends.")
+    eq(S.vote, nil)
+    esOnChat(3, "Boss", "/sky night")
+    assert(has(to(-1), "An admin set it to night."), table.concat(to(-1), "|"))
+  end)
+  G.race = keepRace
+  assert(ok, err)
+  eq(skyTo(2), "night")
+end)
+
+test("day and night 12: /sky for players, a typo and a typo loop from an admin", function()
+  fresh(ALL)
+  esOnChat(1, "Alice", "/sky night")
+  eq(to(1)[1], "Only admins can set the time of day. Type /vote night to ask everyone.")
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[2], "Now: the map's normal time of day.")
+  eq(to(1)[3], "Type /vote day or /vote night to ask everyone.")
+  esOnChat(9, "Guesty", "/sky")
+  assert(to(9)[1]:find("^Now: "), tostring(to(9)[1]))
+  esOnChat(3, "Boss", "/sky storm")
+  eq(to(3)[1], "Use: /sky day, /sky night or /sky normal")
+  esOnChat(3, "Boss", "/sky day")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[#to(3)], "Wait a few seconds.")
+  eq(S.active.choice, "day")
+  chats = {}
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[1], "Now: day, set by an admin - back to normal in 30 min.")
+  later(5)
+  local m = mark()
+  esOnChat(3, "Boss", "/sky normal")
+  assert(has(to(-1), "An admin set the time of day back to normal."), table.concat(to(-1), "|"))
+  eq(skyTo(1), "normal") eq(S.active, nil)
+  assert(since(m):find('"ev":"sky","set":"normal","by":"admin"}', 1, true), since(m))
+  -- the admin command off: admins are players like everyone; votes off too: the shorter line
+  fresh("on=on\nvotes=off\nadmin=off\nday=on\nnight=on\nfixed=day\n")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[1], "Only admins can set the time of day.")
+  esOnChat(3, "Boss", "/sky")
+  eq(to(3)[2], "Now: always day on this server.")
+  eq(#to(3), 2, "the vote hint while votes are off")
+  -- until the server restarts
+  fresh("on=on\nadmin=on\nnight=on\nminutes=0\n")
+  esOnChat(3, "Boss", "/sky night")
+  later(100000) esModTick()
+  eq(S.active and S.active.choice, "night", "ran out")
+  chats = {}
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[1], "Now: night until the server restarts.")
+  -- only one word ticked: the hints name only that one
+  fresh("on=on\nvotes=on\nadmin=on\nday=on\n")
+  esOnChat(1, "Alice", "/sky day")
+  eq(to(1)[1], "Only admins can set the time of day. Type /vote day to ask everyone.")
+  esOnChat(1, "Alice", "/vote")
+  eq(to(1)[2], "Vote for the time of day: /vote day.")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[1], "Night isn't allowed on this server.")
+end)
+
+test("day and night 13: with the map vote on, /vote lists the maps and then the day and night line", function()
+  fresh(ALL)
+  write("mapvote.txt", "mode=on\nitaly\nutah\n")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carol", [5] = "Dave" }
+  eq(esOnChat(1, "Alice", "/vote"), 1)
+  local a = to(1)
+  eq(a[1], "Vote for the next map - type /vote and a number:")
+  eq(a[2], "1) italy   2) utah")
+  eq(a[3], "Vote for the time of day: /vote day or /vote night.")
+  eq(#a, 3)
+  chats = {}
+  esOnChat(1, "Alice", "/vote 1")
+  eq(table.concat(to(-1), "|"), "Alice voted for italy (1/3 votes). Type /vote to join in.")
+  eq(S.vote, nil)
+  local vote
+  for _, x in ipairs(sug.list(1)) do if x.c == "vote" then vote = x end end
+  eq(vote and vote.a, "number, map, day or night")
+  local skyc
+  for _, x in ipairs(sug.list(3)) do if x.c == "sky" then skyc = x end end
+  eq(skyc and skyc.a, "day, night or normal")
+  for _, x in ipairs(sug.list(1)) do if x.c == "sky" then skyc = x end end
+  eq(skyc.d, "See the time of day setting")
+  os.remove(DIR .. "mapvote.txt")
+  local n = 0
+  for _, x in ipairs(sug.list(1)) do if x.c == "vote" then n = n + 1 vote = x end end
+  eq(n, 1) eq(vote.a, "day or night") eq(vote.d, "Vote for day or night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 14: a hand-made 100 KB sky.txt full of junk, and odd values", function()
+  local junk = {}
+  for i = 1, 4000 do junk[#junk + 1] = "x" .. i .. "=\1\2 garbage " .. string.rep("z", 20) end
+  fresh("on=on\nvotes=on\nnight=on\nminutes=7\ncooldown=3\nmin=99\nfixed=storm\n" .. table.concat(junk, "\n") .. "\n")
+  local c = S.c
+  eq(c.on, true) eq(c.minutes, 30) eq(c.cooldown, 5) eq(c.min, 1) eq(c.fixed, "off") eq(c.day, false)
+  tick(2)
+  esOnChat(1, "Alice", "/vote night")
+  assert(S.vote, "no vote")
+  fresh("on=yes\nvotes=on\nnight=on\n")
+  eq(S.c.on, false)
+  fresh("on=on\nmin=20\nminutes=0\ncooldown=15\nfixed=day\n")
+  eq(S.c.min, 20) eq(S.c.minutes, 0) eq(S.c.cooldown, 15) eq(S.c.fixed, "day")
+end)
+
+test("day and night 15: an error inside falls through to the older layers, printed once", function()
+  fresh(ALL)
+  local keepCmd, out = G.sky.voteCmd, {}
+  G.sky.voteCmd = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(function()
+    eq(esOnChat(1, "Alice", "/vote night"), 1)
+    eq(to(1)[1], "Map voting is turned off on this server.")
+    esOnChat(2, "Bob", "/vote day")
+    eq(to(2)[1], "Map voting is turned off on this server.")
+  end)
+  print = _print
+  G.sky.voteCmd = keepCmd
+  assert(ok, err)
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: day and night failed: "), out[1])
+  S.failed = false
+end)
+
+test("day and night 16: the guards stay outermost; the new code never touches cars or players", function()
+  eq(G.guarded.joined, G.reserveJoined)
+  eq(G.guarded.auth, G.reserveAuth)
+  assert(G.guarded.chat ~= G.prev.skyChat, "the day and night chat layer isn't inside the guard")
+  local f = assert(io.open(MAIN, "r"))
+  local src = f:read("a")
+  f:close()
+  local a = src:find("-- ------------------------------------------------------------------ day and night", 1, true)
+  local b = src:find("-- ------------------------------------------------------------------ calls that come from a player's game", 1, true)
+  assert(a and b and a < b, "section markers")
+  local part = src:sub(a, b)
+  for _, bad in ipairs({ "RemoveVehicle", "DropPlayer", "esTpTo", "esRepair", "RegisterEvent", "CreateEventTimer",
+                         "function esExtraChat", "function esOnJoined", "setGravity", "TimeScale" }) do
+    assert(not part:find(bad, 1, true), bad .. " in the day and night code")
+  end
+end)
+
+test("day and night 17: a player who leaves takes their yes along, the vote goes on, and rejoining counts once", function()
+  fresh(ALL)
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carol", [5] = "Dave" }
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/yes")
+  eq(G.sky.count(), 2) eq(G.sky.needed(), 3)
+  esMsgLeft(2) players[2] = nil
+  assert(S.vote, "the vote ended when a player left")
+  eq(G.sky.count(), 1) eq(G.sky.needed(), 3)
+  esMsgLeft(1) players[1] = nil                -- the starter leaves too: the vote still runs
+  assert(S.vote, "the vote ended when the starter left")
+  players[2] = "Bob"                           -- Bob comes back and votes again: one vote, not two
+  esOnChat(2, "Bob", "/yes")
+  esOnChat(2, "Bob", "/yes")
+  eq(to(2)[#to(2)], "You already voted.")
+  eq(G.sky.count(), 1)
+  later(61) esModTick()
+  eq(S.vote, nil) eq(S.active, nil)
+  assert(has(to(-1), "The vote for night failed (1/3 votes)."), table.concat(to(-1), "|"))
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+os.time, players, MP.IsPlayerGuest = rt, keepPlayers, keepGuest
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+os.remove(DIR .. "sky.txt")
+S.at, S.vote, S.active, S.sent, S.known = -100, nil, nil, nil, false
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

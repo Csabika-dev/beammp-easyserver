@@ -27,6 +27,8 @@
 --                  everyone's progress (see below)
 --   reserved.txt   written by the dashboard: reserved places (on=on|off, places=1..5, admins=on|off, name=...):
 --                  when the server is full, those players may still join, up to "places" over the limit
+--   sky.txt        written by the dashboard: day and night votes (on, votes, admin, day, night, fixed, minutes,
+--                  cooldown, min); the helper mod sets the time of day on each player's screen (see below)
 
 local DIR = "Resources/Server/EasyServerStats/"
 local EVENTS = DIR .. "events.log"
@@ -9493,6 +9495,344 @@ function esOnJoined(id)
   end
 end
 G.reserveJoined = esOnJoined
+
+-- ------------------------------------------------------------------ day and night (Config -> Day and night)
+-- Players vote for day or night, an admin sets it, or the owner fixes one. The helper mod sets the time of day on
+-- each player's own screen (esSky); the clock stands still while one is active. Never touches cars or physics.
+-- No sky.txt (or on=off): nothing is sent and no command is answered here, so /vote is the map vote as before.
+--   sky.txt  written by the dashboard: on, votes, admin, day, night = on|off; fixed = off|day|night;
+--            minutes = 15|30|60|0 (0 = until the server restarts); cooldown = 2|5|10|15; min = 1..20
+G.sky = { at = -100, c = { on = false }, vote = nil, active = nil, sent = nil, known = false, lastPass = -1e9,
+          lastFail = -1e9, failedBy = {}, helloAt = {}, adminAt = -1e9, failed = false }
+G.SKY_WORDS = { day = true, night = true }
+G.SKY_VOTE_SECONDS = 60
+G.SKY_MINUTES = { ["15"] = 15, ["30"] = 30, ["60"] = 60, ["0"] = 0 }
+G.SKY_COOLDOWNS = { ["2"] = 2, ["5"] = 5, ["10"] = 10, ["15"] = 15 }
+
+-- an error in this section is printed once; chat then goes on to the older layers
+function G.sky.oops(err)
+  if G.sky.failed then return end
+  G.sky.failed = true
+  print("EasyServerStats: day and night failed: " .. tostring(err))
+end
+
+-- the owner's settings, read again at most every 10 s; anything odd = the default, and no file = off
+function G.sky.read(t)
+  local s = G.sky
+  if math.abs(t - s.at) < 10 then return s.c end
+  s.at = t
+  local c = { on = false, votes = false, admin = false, day = false, night = false, fixed = "off", minutes = 30,
+              cooldown = 5, min = 1 }
+  local text = lap.capped(DIR .. "sky.txt", lap.CAP.cfg)
+  for line in (text or ""):gmatch("[^\n]+") do
+    local k, v = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" or k == "votes" or k == "admin" or k == "day" or k == "night" then c[k] = v == "on"
+    elseif k == "fixed" then c.fixed = G.SKY_WORDS[v] and v or "off"
+    elseif k == "minutes" then c.minutes = G.SKY_MINUTES[v] or 30
+    elseif k == "cooldown" then c.cooldown = G.SKY_COOLDOWNS[v] or 5
+    elseif k == "min" then
+      local n = v:match("^%d%d?$") and tonumber(v)
+      c.min = (n and n >= 1 and n <= 20) and n or 1
+    end
+  end
+  s.c = c
+  return c
+end
+
+-- the word everyone should see now, or nil (the map's own time). Only reads: no line, no event.
+function G.sky.want(t)
+  local s = G.sky
+  if not s.c.on then return nil end
+  local a = s.active
+  if a and (a.untilT == 0 or t < a.untilT) then return a.choice end
+  if s.c.fixed ~= "off" then return s.c.fixed end
+  return nil
+end
+
+-- from the tick only: a vote's or an admin's choice whose time is up
+function G.sky.expire(t)
+  local a = G.sky.active
+  if a and a.untilT > 0 and t >= a.untilT then
+    G.sky.active = nil
+    say(-1, "Back to the normal time of day.")
+    event("sky", ',"set":"normal","by":"time"')
+  end
+end
+
+-- tell every game what to show, only when it changed (and once after the plugin loaded while on)
+function G.sky.push(t)
+  local s = G.sky
+  if not s.c.on and s.sent == nil then return end
+  if type(MP.TriggerClientEvent) ~= "function" then return end
+  local w = G.sky.want(t)
+  if w ~= s.sent or (s.c.on and not s.known) then
+    for pid in pairs(players()) do MP.TriggerClientEvent(pid, "esSky", w or "normal") end
+    s.sent, s.known = w, s.c.on
+  end
+end
+
+-- logged-in players online (guests can't vote and aren't counted)
+function G.sky.voters()
+  local n = 0
+  for pid in pairs(players()) do if not G.isGuest(pid) then n = n + 1 end end
+  return n
+end
+
+function G.sky.needed() return math.floor(G.sky.voters() / 2) + 1 end
+
+-- the yes votes of players still online
+function G.sky.count()
+  local v, n, on = G.sky.vote, 0, {}
+  if not v then return 0 end
+  for pid, nm in pairs(players()) do on[tostring(nm):lower()] = pid end
+  for lname in pairs(v.yes) do if on[lname] and not G.isGuest(on[lname]) then n = n + 1 end end
+  return n
+end
+
+function G.sky.check(t)
+  local s = G.sky
+  local v = s.vote
+  if not v then return end
+  local n, needed = G.sky.count(), G.sky.needed()
+  if n >= needed then
+    local untilT = s.c.minutes > 0 and t + s.c.minutes * 60 or 0
+    s.active = { choice = v.choice, untilT = untilT, by = "vote" }
+    s.lastPass, s.vote = t, nil
+    event("sky", ',"set":"' .. v.choice .. '","by":"vote","until":' .. untilT)
+    if untilT > 0 then say(-1, "Vote passed - it's " .. v.choice .. " now for " .. s.c.minutes .. " minutes.")
+    else say(-1, "Vote passed - it's " .. v.choice .. " now until the server restarts.") end
+    G.sky.push(t)
+  elseif t >= v.ends then
+    say(-1, "The vote for " .. v.choice .. " failed (" .. n .. "/" .. needed .. " votes).")
+    for k, x in pairs(s.failedBy) do if math.abs(t - x) >= 120 then s.failedBy[k] = nil end end
+    s.failedBy[v.by], s.lastFail, s.vote = t, t, nil
+  end
+end
+
+-- the hint after /vote alone and /sky alone: only the words this server allows (command words are never
+-- filled in, so a translation can't change what to type)
+function G.sky.hint(id, ask)
+  local c = G.sky.c
+  if ask then
+    say(id, (c.day and c.night) and "Vote for the time of day: /vote day or /vote night."
+      or c.night and "Vote for the time of day: /vote night." or "Vote for the time of day: /vote day.")
+  else
+    say(id, (c.day and c.night) and "Type /vote day or /vote night to ask everyone."
+      or c.night and "Type /vote night to ask everyone." or "Type /vote day to ask everyone.")
+  end
+end
+
+function G.sky.notAllowed(id, word)
+  say(id, word == "day" and "Day isn't allowed on this server." or "Night isn't allowed on this server.")
+end
+
+function G.sky.yesCmd(id, name, t)
+  local s = G.sky
+  if G.isGuest(id) then say(id, "Guests can't vote - log in with your BeamMP account.") return 1 end
+  local lname = name:lower()
+  if s.vote.yes[lname] then say(id, "You already voted.") return 1 end
+  s.vote.yes[lname] = true
+  local n, needed = G.sky.count(), G.sky.needed()
+  if n < needed then say(-1, U.clean(name, "") .. " agreed (" .. n .. "/" .. needed .. ").") end
+  G.sky.check(t)
+  return 1
+end
+
+function G.sky.voteCmd(id, name, word, t)
+  local s, c = G.sky, G.sky.c
+  local lname = name:lower()
+  if not c.votes then say(id, "Day and night votes are turned off on this server.") return 1 end
+  if c[word] ~= true then G.sky.notAllowed(id, word) return 1 end
+  if G.isGuest(id) then say(id, "Guests can't vote - log in with your BeamMP account.") return 1 end
+  if s.vote and s.vote.choice == word then return G.sky.yesCmd(id, name, t) end
+  if s.vote then say(id, "A vote for " .. s.vote.choice .. " is running - type /yes to agree or wait for it to end.") return 1 end
+  if G.sky.want(t) == word then
+    say(id, word == "day" and "It's already day." or "It's already night.") return 1
+  end
+  if vk then say(id, "A vote kick is running - try again after it ends.") return 1 end
+  local busy = G.busyWith()
+  if busy then say(id, busy .. " is on - vote for day or night after it ends.") return 1 end
+  local wait = c.cooldown * 60 - (t - s.lastPass)
+  if wait > 0 and t >= s.lastPass then
+    say(id, "The time of day was changed recently - you can vote again in " .. math.ceil(wait / 60) .. " min.") return 1
+  end
+  if t - s.lastFail < 60 and t >= s.lastFail then say(id, "A vote just ended - try again in a minute.") return 1 end
+  local f = s.failedBy[lname]
+  if f and t - f < 120 and t >= f then
+    say(id, "Your last vote failed - you can start another in " .. math.ceil((120 - (t - f)) / 60) .. " min.") return 1
+  end
+  if G.sky.voters() < c.min then say(id, "Day and night votes need at least " .. c.min .. " players online.") return 1 end
+  s.vote = { choice = word, yes = { [lname] = true }, by = lname, ends = t + G.SKY_VOTE_SECONDS }
+  say(-1, U.clean(name, "") .. " wants " .. word .. ". Type /yes to agree - " .. G.sky.needed() ..
+    " votes needed within 60 seconds.")
+  G.sky.check(t)
+  return 1
+end
+
+-- /sky: everyone may ask what's on; admins (when the owner allows it) set it without a vote
+function G.sky.adminCmd(id, name, arg, t)
+  local s, c = G.sky, G.sky.c
+  local a = trim(arg):lower()
+  if a == "" then
+    local w, act = G.sky.want(t), s.active
+    if w and act and act.choice == w and act.untilT > 0 then
+      local n = math.max(1, math.ceil((act.untilT - t) / 60))
+      if act.by == "vote" then say(id, "Now: " .. w .. ", set by a vote - back to normal in " .. n .. " min.")
+      else say(id, "Now: " .. w .. ", set by an admin - back to normal in " .. n .. " min.") end
+    elseif w and act and act.choice == w then say(id, "Now: " .. w .. " until the server restarts.")
+    elseif w then say(id, "Now: always " .. w .. " on this server.")
+    else say(id, "Now: the map's normal time of day.") end
+    if c.votes and (c.day or c.night) then G.sky.hint(id, false) end
+    return 1
+  end
+  if not c.admin or not isAdmin(name:lower()) then
+    if c.votes and (c.day or c.night) then
+      say(id, c.night and "Only admins can set the time of day. Type /vote night to ask everyone."
+        or "Only admins can set the time of day. Type /vote day to ask everyone.")
+    else
+      say(id, "Only admins can set the time of day.")
+    end
+    return 1
+  end
+  if a ~= "normal" and not G.SKY_WORDS[a] then say(id, "Use: /sky day, /sky night or /sky normal") return 1 end
+  if a ~= "normal" and c[a] ~= true then G.sky.notAllowed(id, a) return 1 end
+  if math.abs(t - s.adminAt) < 5 then say(id, "Wait a few seconds.") return 1 end
+  s.adminAt, s.vote = t, nil              -- a running vote is over, without a "failed" line
+  if a == "normal" then
+    s.active = nil
+    event("sky", ',"set":"normal","by":"admin"')
+    say(-1, "An admin set the time of day back to normal.")
+  else
+    local untilT = c.minutes > 0 and t + c.minutes * 60 or 0
+    s.active = { choice = a, untilT = untilT, by = "admin" }
+    event("sky", ',"set":"' .. a .. '","by":"admin","until":' .. untilT)
+    say(-1, "An admin set it to " .. a .. ".")
+  end
+  G.sky.push(t)
+  return 1
+end
+
+-- a chat line: a number when answered here, "map" for /vote alone with the map vote on (the older layer lists
+-- the maps, then the hint follows), nil for everything else (the older layers, unchanged)
+function G.sky.chat(id, name, message)
+  local t = os.time()
+  local c = G.sky.read(t)
+  if not c.on then return nil end
+  local cmd, arg = tostring(message or ""):match("^%s*/(%a+)%s*(.-)%s*$")
+  if not cmd then return nil end
+  cmd = cmd:lower()
+  name = tostring(name or "")
+  if cmd == "yes" then
+    if G.sky.vote and not vk then return G.sky.yesCmd(id, name, t) end
+    return nil
+  end
+  if cmd == "vote" then
+    local word = arg:lower()
+    if G.SKY_WORDS[word] then return G.sky.voteCmd(id, name, word, t) end
+    if arg == "" and c.votes and (c.day or c.night) then
+      if readVote() then return "map" end
+      G.sky.hint(id, true)
+      return 1
+    end
+    return nil
+  end
+  if cmd == "sky" then return G.sky.adminCmd(id, name, arg, t) end
+  return nil
+end
+
+function G.sky.tick(t)
+  local s = G.sky
+  local c = G.sky.read(t)
+  if not c.on then
+    s.vote, s.active = nil, nil             -- off: nothing is said or logged; the screens get "normal" once
+    G.sky.push(t)
+    return
+  end
+  if s.vote and vk then
+    s.vote = nil
+    say(-1, "The day and night vote was stopped - a vote kick started.")
+  elseif s.vote then
+    G.sky.check(t)
+  end
+  G.sky.expire(t)
+  G.sky.push(t)
+end
+
+-- a player whose helper mod just loaded gets what's on now (never "normal": nothing to put back)
+function G.sky.hello(id)
+  local s = G.sky
+  if type(id) ~= "number" or not MP.GetPlayerName(id) then return end
+  if not s.c.on or not s.sent or type(MP.TriggerClientEvent) ~= "function" then return end
+  local t = os.time()
+  if math.abs(t - (s.helloAt[id] or -1e9)) < 5 then return end
+  s.helloAt[id] = t
+  MP.TriggerClientEvent(id, "esSky", s.sent)
+end
+
+function G.sky.left(id)
+  local s = G.sky
+  s.helloAt[id] = nil
+  if s.vote then
+    local n = MP.GetPlayerName(id)
+    if n then s.vote.yes[tostring(n):lower()] = nil end
+  end
+end
+
+function G.sky.sug(id, out)
+  local c = G.sky.read(os.time())
+  if not c.on then return end
+  local function add(cm, a, d) out[#out + 1] = { c = cm, a = a, d = d } end
+  if c.votes and (c.day or c.night) then
+    local have
+    for _, x in ipairs(out) do if x.c == "vote" then have = x end end
+    if have then have.a = "number, map, day or night" else add("vote", "day or night", "Vote for day or night") end
+  end
+  if c.admin and isAdmin(G.pname(id):lower()) then add("sky", "day, night or normal", "Admin: set the time of day")
+  else add("sky", "", "See the time of day setting") end
+end
+
+G.prev.skyChat = esOnChat
+function esOnChat(id, name, message)
+  local ok, r = pcall(G.sky.chat, id, name, message)
+  if not ok then G.sky.oops(r) return G.prev.skyChat(id, name, message) end
+  if r == "map" then
+    r = G.prev.skyChat(id, name, message)
+    local ok2, err = pcall(G.sky.hint, id, true)
+    if not ok2 then G.sky.oops(err) end
+    return r
+  end
+  if r ~= nil then return r end
+  return G.prev.skyChat(id, name, message)
+end
+
+G.prev.skyTick = esModTick
+function esModTick()
+  G.prev.skyTick()
+  local ok, err = pcall(G.sky.tick, os.time())
+  if not ok then G.sky.oops(err) end
+end
+
+G.prev.skyHello = esToolsHello
+function esToolsHello(id)
+  G.prev.skyHello(id)
+  local ok, err = pcall(G.sky.hello, id)
+  if not ok then G.sky.oops(err) end
+end
+
+G.prev.skyLeft = esMsgLeft
+function esMsgLeft(id)
+  local ok, err = pcall(G.sky.left, id)       -- before the older layers: the player's name is still known
+  if not ok then G.sky.oops(err) end
+  G.prev.skyLeft(id)
+end
+
+G.prev.skySug = sug.list
+function sug.list(id)
+  local out = G.prev.skySug(id)
+  local ok, err = pcall(G.sky.sug, id, out)
+  if not ok then G.sky.oops(err) end
+  return out
+end
 
 -- ------------------------------------------------------------------ calls that come from a player's game
 -- A player's game can send the server an event with any name, and BeamMP then runs the handler

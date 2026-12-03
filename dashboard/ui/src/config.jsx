@@ -221,6 +221,57 @@ function MapVote() {
   </div>);
 }
 
+/* ---------------- day and night votes (1.24.0) */
+// Players vote for day or night, in-game admins set it, or the owner fixes one. The helper mod sets only the time of
+// day on each player's screen. Viewers see the card; the server refuses their Save with the role message.
+const SKY_WORD = { day: "day", night: "night" };
+const skyLasts = n => n === 0 ? "Until the server restarts" : n === 60 ? "1 hour" : `${n} minutes`;
+function DayNight() {
+  const [d, again, v, dErr] = useLoad("/api/sky");
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const word = w => SKY_WORD[w] || SKY_WORD.day;
+  const nowLine = () => {
+    const n = d.now;
+    if (n && n.until > 0) return n.by === "vote" ? `Right now: ${word(n.set)}, set by a vote, until ${clock(n.until)}.` : `Right now: ${word(n.set)}, set by an admin, until ${clock(n.until)}.`;
+    if (n) return `Right now: ${word(n.set)}, until the server restarts.`;
+    if (d.fixed !== "off") return `Right now: always ${word(d.fixed)}.`;
+    return "Right now: the map's own time.";
+  };
+  const save = () => {
+    const on = chk("sk_on");
+    if (on && !d.on && !confirm("Turn on day and night?\n\n• Players download a tiny helper mod when they join (already used by the in-game tools and games)\n• The time stands still while a vote, an admin or the fixed setting chose it\n• A restart may be needed before players get the mod\n\nContinue?")) return;
+    post("/api/sky", { on, votes: chk("sk_votes"), admin: chk("sk_admin"), day: chk("sk_day"), night: chk("sk_night"), fixed: val("sk_fixed"),
+      minutes: Number(val("sk_minutes")), cooldown: Number(val("sk_cooldown")), min: Number(val("sk_min")) }, 8000, again);
+  };
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Day and night" on={d.on} pill={d.on ? "On" : "Off"} />
+    <p className="small muted">{"Players can vote for day or night, or you can fix one for the whole server. The time stands still while it's set, so everyone sees the same light. Only the time of day changes - cars, physics and positions are never touched."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && !d.mod && <Warn>{"The helper mod isn't in place yet. Restart the server so players get it."}</Warn>}
+    <Toggle id="sk_on" on={d.on} title="Day and night">{"Uses the small helper mod players already download for the in-game tools and games"}</Toggle>
+    <Toggle id="sk_votes" on={d.votes} title="Let players vote">{`Players type /vote night or /vote day, others type /yes. More than half of the players online must agree.`}</Toggle>
+    <div className="f"><span>Choices</span>
+      <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_day" defaultChecked={d.day} /> {"Day (noon)"}</label>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_night" defaultChecked={d.night} /> {"Night (midnight)"}</label>
+      </div>
+      <small>{"Votes and the admin command can only pick what's ticked."}</small></div>
+    <div className="grid g3" style={{ gap: 12, margin: "4px 0 8px" }}>
+      <label className="f" style={{ margin: 0 }}><span>How long it lasts</span><select id="sk_minutes" defaultValue={d.minutes}>{d.minutes_choices.map(n => <option key={n} value={n}>{skyLasts(n)}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>Wait between votes</span><select id="sk_cooldown" defaultValue={d.cooldown}>{d.cooldown_choices.map(n => <option key={n} value={n}>{`${n} minutes`}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>Fewest players for a vote</span><input type="number" id="sk_min" min={1} max={20} defaultValue={d.min} /><small>{"Logged-in players online. Guests can't vote."}</small></label>
+    </div>
+    <Toggle id="sk_admin" on={d.admin} title="Admin command">{`In-game admins type /sky night, /sky day or /sky normal - no vote needed.`}</Toggle>
+    <label className="f" style={{ maxWidth: 420 }}><span>Fixed setting</span><select id="sk_fixed" defaultValue={d.fixed}>
+      <option value="off">{"None - the map's own time"}</option><option value="day">Always day</option><option value="night">Always night</option></select>
+      <small>{"Votes and admins can change it for a while, then it comes back."}</small></label>
+    {d.on && <p className="small" style={{ margin: "4px 0 0" }}><b>{nowLine()}</b></p>}
+    {d.on && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Rain and fog aren't offered: the game can only make them on some maps, and the server can't tell if it worked."}</p>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"The server can't see each player's screen. A player whose game didn't load the helper mod sees the map's normal time."}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
 /* ---------------- restarts & updates */
 function Restarts() {
   const [rs, again, v, rsErr] = useLoad("/api/restarts");
@@ -771,6 +822,7 @@ export function Config({ reload }) {
       <DiscordOnly />
       <ReservedPlaces />
       <MapVote />
+      <DayNight />
       <Restarts />
       <VehicleRules />
       <Tools />

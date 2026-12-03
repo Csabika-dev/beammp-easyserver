@@ -12342,7 +12342,8 @@ TOOLS_CLIENT_LUA = r"""-- BeamMP EasyServer in-game tools (client side).
 -- off the reset keys while the server has "repair with cooldown" or "no
 -- repairs" switched on. It also shows the server's chat commands as you type
 -- "/" in the chat, and the server's games on screen (race checkpoints, a lap
--- timer, cops and robbers above their cars). It does nothing on other servers
+-- timer, cops and robbers above their cars), and the time of day when the
+-- server's players vote for day or night. It does nothing on other servers
 -- or in single player.
 local M = {}
 
@@ -12905,6 +12906,35 @@ local function onRepair()
   pcall(function() mine:queueLuaCommand("obj:requestReset(RESET_PHYSICS)") end)
 end
 
+-- Day and night (esSky, 1.24.0): the server sends "day", "night" or "normal". Day and night stop the clock at noon or
+-- midnight on this screen; normal puts back the time this screen had when our setting started. Only the time of day:
+-- never the car, never physics. The server sends a word, never a number or code; anything else counts as "normal".
+local sky = { want = nil, saved = nil, T = { day = 0, night = 0.5 } }
+local function skyApply()
+  local env = core_environment
+  if type(env) ~= "table" or type(env.getTimeOfDay) ~= "function" or type(env.setTimeOfDay) ~= "function" then return end
+  local tod = env.getTimeOfDay()
+  if type(tod) ~= "table" then return end
+  if sky.want then
+    if not sky.saved then
+      local t = tonumber(tod.time)
+      if not t or t ~= t or t == math.huge or t == -math.huge then t = 0 end   -- not a number, NaN or endless: noon
+      sky.saved = { time = t - math.floor(t), play = tod.play == true }
+    end
+    tod.time, tod.play = sky.T[sky.want], false
+    env.setTimeOfDay(tod)
+  elseif sky.saved then
+    tod.time, tod.play = sky.saved.time, sky.saved.play
+    sky.saved = nil
+    env.setTimeOfDay(tod)
+  end
+end
+local function onSky(data)
+  sky.want = (type(data) == "string" and sky.T[data]) and data or nil   -- anything else (also "normal") = back to normal
+  local ok, err = pcall(skyApply)
+  if not ok and log then log("E", "easyserverTools", "time of day failed: " .. tostring(err)) end
+end
+
 local registered = false
 local function register()
   if registered or not AddEventHandler then return end
@@ -12917,6 +12947,7 @@ local function register()
   AddEventHandler("esTags", onTags)
   AddEventHandler("esLang", onLang)
   AddEventHandler("esDriftCfg", onDriftCfg)
+  AddEventHandler("esSky", onSky)            -- day and night (1.24.0)
 end
 
 M.onExtensionLoaded = function() register() end
@@ -12940,8 +12971,8 @@ M.onUiReady = function()
   if langJson ~= "{}" then pushLang() end
   if hud then pushHud() end
 end
-M.onExtensionUnloaded = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") end
-M.onClientEndMission = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") end
+M.onExtensionUnloaded = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
+M.onClientEndMission = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
 
 return M
 """
@@ -12993,6 +13024,83 @@ def tools_wanted(d):
     return bool(d["tp"] or d["repair"] != "free" or d.get("suggest", True))
 
 
+# ----------------------------------------------------------------------------- day and night (1.24.0)
+# sky.txt in STATS_DIR (Config -> Day and night), read the way the plugin reads it: "key=value" lines, a missing file
+# or anything but on=on is off. Written only by post_sky (/api/sky); never created for a server that never had it on.
+SKY_DEFAULTS = {"on": False, "votes": False, "admin": False, "day": False, "night": False, "fixed": "off",
+                "minutes": 30, "cooldown": 5, "min": 1}
+SKY_MINUTES = (15, 30, 60, 0)
+SKY_COOLDOWNS = (2, 5, 10, 15)
+
+
+def read_sky(inst=None):
+    inst = inst or I()
+    d = dict(SKY_DEFAULTS)
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "sky.txt"), 16384)):
+        m = re.fullmatch(r"([A-Za-z]+)=(.*)", line, re.S)
+        if not m:
+            continue
+        k, v = m.group(1), m.group(2).strip(" \t\r\n\f\v").translate(_LUA_LOWER)
+        if k in ("on", "votes", "admin", "day", "night"):
+            d[k] = v == "on"
+        elif k == "fixed":
+            d[k] = v if v in ("day", "night") else "off"
+        elif k in ("minutes", "cooldown", "min"):
+            n = int(v) if re.fullmatch(r"[0-9]{1,9}", v) else None     # "030" is 30, as Lua's tonumber reads it
+            if k == "minutes":
+                d[k] = n if n in SKY_MINUTES else 30
+            elif k == "cooldown":
+                d[k] = n if n in SKY_COOLDOWNS else 5
+            else:
+                d[k] = n if n is not None and 1 <= n <= 20 else 1
+    return d
+
+
+_SKY_LOCK = threading.Lock()            # sky.txt: one change at a time
+
+
+def sky_text(d):
+    """sky.txt for the settings d (each value clamped the way read_sky reads it back)."""
+    onoff = lambda k: "on" if d.get(k) is True else "off"
+    fixed = d.get("fixed") if d.get("fixed") in ("day", "night") else "off"
+    num = lambda k, ok, dflt: d.get(k) if type(d.get(k)) is int and ok(d.get(k)) else dflt
+    return ("# Managed by the BeamMP EasyServer dashboard (Config -> Day and night).\n"
+            "on=%s\nvotes=%s\nadmin=%s\nday=%s\nnight=%s\nfixed=%s\nminutes=%d\ncooldown=%d\nmin=%d\n"
+            % (onoff("on"), onoff("votes"), onoff("admin"), onoff("day"), onoff("night"), fixed,
+               num("minutes", lambda n: n in SKY_MINUTES, 30), num("cooldown", lambda n: n in SKY_COOLDOWNS, 5),
+               num("min", lambda n: 1 <= n <= 20, 1)))
+
+
+def write_sky(d, inst=None):
+    """sky.txt (the whole file), only from post_sky. A server that never had the feature on gets no file: it is
+    written when d turns it on, or when the file is already there (turning off writes on=off). True when written."""
+    inst = inst or I()
+    path = os.path.join(inst.STATS_DIR, "sky.txt")
+    if d.get("on") is not True and not os.path.exists(path):
+        return False
+    shared_write(path, sky_text(d))
+    return True
+
+
+def sky_now():
+    """What the plugin last set on this server, from the server's own log (not what each player's screen shows):
+    {"set": "day"|"night", "by": "vote"|"admin", "until": unix time or 0 = until the restart}, or None. Only events
+    after the newest "start" count (the plugin writes "start" when it loads, and a restart ends any setting)."""
+    cur = None
+    for e in read_events(now() - 7 * 86400):
+        ev = e.get("ev")
+        if ev == "start":
+            cur = None
+        elif ev == "sky":
+            cur = e
+    if not cur or cur.get("set") not in ("day", "night") or cur.get("by") not in ("vote", "admin"):
+        return None
+    until = cur.get("until")
+    if type(until) is not int or until < 0 or (until > 0 and until <= now()):
+        return None
+    return {"set": cur["set"], "by": cur["by"], "until": until}
+
+
 # ----------------------------------------------------------------------------- game chat language
 # What the plugin says in the chat (and the helper mod shows on screen), in the language the owner picks
 # (Config -> Welcome message & announcements). The translations are the "game" part of lang/xx.json;
@@ -13042,7 +13150,8 @@ def ensure_chat_lang(inst=None):
 
 
 def games_want_mod(inst):
-    """Races, cops and robbers and lap times are drawn on screen by the same mod."""
+    """Races, cops and robbers and lap times are drawn on screen by the same mod, delivery jobs use it, and it sets
+    the time of day for day and night votes."""
     sd = inst.STATS_DIR
     if re.search(r"^mode=on\s*$", shared_read(os.path.join(sd, "laps.txt"), 4096), re.M):
         return True
@@ -13052,6 +13161,8 @@ def games_want_mod(inst):
         if k in on:
             on[k] = v.strip() == "on"
     if any(on.values()):
+        return True
+    if read_sky(inst)["on"]:                  # day and night (1.24.0): the mod sets the time of day
         return True
     return read_jobs_cfg(inst)["on"]          # delivery jobs (1.23.0): the panel and the drop-off column
 
@@ -21654,6 +21765,8 @@ _PG_EXACT = {
     "/api/reserved": "players",
     "/api/jobs": "config", "/api/jobs/place": "config", "/api/jobs/reset": "config", "/api/jobs/odd": "players",
 }
+# day and night votes (1.24.0): saving is "Server config"; the GET is a viewer route (no names in it), so no group
+_PG_EXACT["/api/sky"] = "config"
 # server styles (1.23.0): admins, or a custom role with "Server config"; the list and the preview show settings and
 # the moderation state, so they are not for moderators and viewers either
 ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
@@ -22243,6 +22356,8 @@ ACTION_LABELS["/api/tunnel/download"] = "Downloaded the playit.gg program"
 ACTION_LABELS["/api/tunnel/key"] = "Saved the playit.gg secret key"
 ACTION_LABELS["/api/tunnel/remove"] = "Removed the playit.gg program"
 ACTION_LABELS["/api/tunnel/address"] = "Changed the tunnel addresses"
+# day and night votes (1.24.0)
+ACTION_LABELS["/api/sky"] = "Changed day and night votes"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -27502,6 +27617,48 @@ class Handler(BaseHTTPRequestHandler):
         if not totw_set_aside(I()):
             return self.fail(409, "The file isn't damaged - nothing was changed.")
         return self.send(200, {"ok": True, "note": "Started the track of the week again from zero."})
+
+    # ---------- day and night votes (Config -> Day and night, 1.24.0)
+    def get_sky(self, q):
+        """Every dashboard account: the settings, the choices and what the plugin last set (from events.log; no
+        player names in any of it). Writes nothing."""
+        inst = I()
+        d = read_sky(inst)
+        d.update({"minutes_choices": list(SKY_MINUTES), "cooldown_choices": list(SKY_COOLDOWNS), "now": sky_now(),
+                  "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                  "mod": os.path.exists(os.path.join(inst.CLIENT_DIR, TOOLS_MOD))})
+        self.send(200, d)
+
+    def post_sky(self, q):
+        """Admins: on/off, votes, the admin command, the two choices, the fixed setting, how long, the wait between
+        votes and the fewest players. A key that isn't sent keeps its value. Turning off always saves."""
+        b = self.body_json()
+        with _SKY_LOCK:
+            cfg = read_sky()
+            for k in ("on", "votes", "admin", "day", "night"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, ok in (("fixed", ("off", "day", "night")), ("minutes", SKY_MINUTES), ("cooldown", SKY_COOLDOWNS)):
+                if k in b:
+                    v = b[k]
+                    if isinstance(v, bool) or not isinstance(v, (str, int)) or v not in ok:     # False == 0: no bools
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = v
+            if "min" in b:
+                v = b["min"]
+                if type(v) is not int or not 1 <= v <= 20:
+                    return self.fail(400, "Pick between 1 and 20 players")
+                cfg["min"] = v
+            if cfg["on"]:
+                if not cfg["votes"] and not cfg["admin"] and cfg["fixed"] == "off":
+                    return self.fail(400, "Turn on votes, the admin command or a fixed setting first")
+                if (cfg["votes"] or cfg["admin"]) and not cfg["day"] and not cfg["night"]:
+                    return self.fail(400, "Tick day, night or both")
+            write_sky(cfg)
+        note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - day and night votes are off."
+        return self.send(200, {"ok": True, "note": note + self._games_mod_note()})
 
     # ---------- delivery jobs (Games -> Delivery jobs, 1.23.0)
     def get_jobs(self, q):

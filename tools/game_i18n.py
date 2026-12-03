@@ -48,7 +48,10 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "take or cancel", "place name", "Delivery jobs: carry cargo for credits",
          "Admin: add a delivery place where you are",
          # delivery jobs: the challenge titles and the badge, filled into the chat lines
-         "Make a delivery", "Make {} deliveries", "Courier", "make 25 deliveries"]
+         "Make a delivery", "Make {} deliveries", "Courier", "make 25 deliveries",
+         # day and night votes (1.24): the two words filled into the chat lines, and the /vote line of the
+         # command list when the map vote is on too
+         "day", "night", "number, map, day or night"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 
