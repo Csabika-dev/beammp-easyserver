@@ -501,6 +501,33 @@ function Messages() {
   </div>);
 }
 
+/* ---------------- server rules (1.24.0 rules and ban appeals): shown to new players, /accept agrees, /rules shows them */
+function ServerRules() {
+  const [d, again, v, dErr] = useLoad("/api/rules");
+  const [changed, setChanged] = useState(false);
+  useEffect(() => { setChanged(false); }, [v]);
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const typed = () => lines("ru_lines");
+  const save = () => {
+    const strict = chk("ru_strict");
+    if (strict && !d.strict && !confirm("Turn on \"No car until they agree\"?\n\n• New players can't spawn a car until they type /accept\n• Admins, and players who agreed before, are not affected\n• Players already driving keep their car\n\nContinue?")) return;
+    post("/api/rules", { on: chk("ru_on"), strict, lines: typed(), again: !!($("ru_again") && chk("ru_again")) }, 6000, again);
+  };
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Server rules" on={d.on} pill={d.on ? (d.strict ? "On · strict" : "On") : "Off"} />
+    <p className="small muted">{"Show your rules to new players when they join. They agree by typing /accept in the chat, and /rules shows them again at any time. Your text is sent exactly as you write it."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    <Toggle id="ru_on" on={d.on} title="Show the rules to new players">{"Players who haven't agreed get a reminder every 2 minutes, 3 times a visit."}</Toggle>
+    <label className="f"><span>{"Rules (one per line, up to 8, each up to 150 characters)"}</span><textarea id="ru_lines" rows={5} spellCheck={false} placeholder={"No ramming or blocking the road.\nBe nice in the chat.\nNo cheating or mod menus."} style={{ minHeight: 100 }} defaultValue={d.lines.join("\n")}
+      onChange={() => setChanged(d.lines.length > 0 && typed().join("\n") !== d.lines.join("\n"))} /></label>
+    <Toggle id="ru_strict" on={d.strict} title="No car until they agree">{"New players can't spawn a car until they type /accept. Admins can always spawn, and players who already have a car keep it."}</Toggle>
+    {changed && <Toggle id="ru_again" on={false} title="Ask everyone to agree again">{"For real changes to the rules. Leave it off for small fixes like typos."}</Toggle>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{`${d.agreed} players agreed to these rules.`}{d.older ? ` ${d.older} agreed to an older version.` : ""}</p>
+    <p className="small muted">{"Guests see the rules too, but nothing is saved for them: they agree again on every visit."}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save rules</button></div>
+  </div>);
+}
+
 /* ---------------- scheduled events */
 const LASTS = [30, 60, 90, 120, 180, 240, 360], ANNOUNCE = [[0, "Only when it starts"], [10, "10 min before"], [30, "30 min before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -878,6 +905,7 @@ export function Config({ reload }) {
       <Templates reloadPage={reloadPage} />
       <Rotation />
       <Messages />
+      <ServerRules />{/* 1.24.0 rules and ban appeals */}
       <Events />
       <Moderation />
       <AfkKick />{/* AFK kick (1.24) */}

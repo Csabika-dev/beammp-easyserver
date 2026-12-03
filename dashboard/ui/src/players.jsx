@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { useApi } from "./pages.jsx";
-import { Empty, PageWait } from "./ui.jsx";
+import { Empty, PageWait, Warn } from "./ui.jsx";
 import { ProfileHost, Who } from "./extras.jsx";
 
 const S = () => L.state();
@@ -114,6 +114,66 @@ function Reports({ onBan }) {
           : <span className="small muted">{`Handled by ${r.closed_by || "?"}`}</span>}</div>
       {r.chat && r.chat.length > 0 && <details style={{ marginTop: 6 }}><summary className="small">{`Chat before the report (${r.chat.length})`}</summary><div className="chatbox"><ChatRows lines={r.chat} /></div></details>}
     </div>) : <p className="small muted" style={{ margin: "8px 0 0" }}>No open reports.</p>}
+  </div>);
+}
+
+/* ---------------- ban appeals (1.24.0 rules and ban appeals): a banned player gets a code, appeals with it (Discord
+   /appeal or passed on by hand), a moderator answers. The appeal text is always shown as plain text. */
+// the settings: built-in owners and admins, or a custom role with "Players" (the server checks it again)
+const canSetAppeals = () => { const r = L.myRole(); if (r && r.perms) return r.perms.includes("players"); return ["owner", "admin"].includes((r ? r.role : S().SESSION.role) || "owner"); };
+const banUntil = until => until ? "until " + L.fmtTime(until) : "forever";
+function AppealAnswer({ name, onAnswer }) {
+  const [ans, setAns] = useState(""), [short, setShort] = useState(false);
+  return (<div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+    <input type="text" placeholder="Short answer the player sees (optional)" maxLength={120} style={{ maxWidth: 320 }} value={ans} onChange={e => setAns(e.target.value)} />
+    <button className="btn sm" onClick={() => confirm(`Unban ${name}? They can join again right away.`) && onAnswer({ action: "unban", answer: ans })}>Unban</button>
+    {short ? <select style={{ maxWidth: 170 }} value="" onChange={e => e.target.value && onAnswer({ action: "shorten", minutes: Number(e.target.value), answer: ans })}>
+      <option value="" disabled>Shorten…</option><option value="60">Ends in 1 hour</option><option value="1440">Ends in 1 day</option><option value="10080">Ends in 7 days</option></select>
+      : <button className="btn sm" onClick={() => setShort(true)}>Shorten…</button>}
+    <button className="btn sm danger" onClick={() => onAnswer({ action: "refuse", answer: ans })}>Refuse</button>
+  </div>);
+}
+let SHOW_ANSWERED = false;
+function Appeals({ onChanged }) {
+  const [d, , load] = useApi("/api/appeals", 0);
+  const [all, setAll] = useState(SHOW_ANSWERED), [f, setF] = useState(null);
+  const [code, setCode] = useState(""), [found, setFound] = useState(null);
+  useEffect(() => { if (d) setF({ on: !!d.on, contact: d.contact || "" }); }, [d]);
+  if (!d || !f) return null;          // also on a 403: an account that may not see appeals gets no card
+  const admin = canSetAppeals();
+  const save = async () => { try { const r = await L.api("/api/appeals", { json: f }); L.toast(r.note); load(); } catch (e) { L.toast(e.message, 6000); } };
+  const answer = async body => {
+    try { const r = await L.api("/api/appeals/answer", { json: body }); L.toast(r.note, 7000); setFound(null); setCode(""); load(); onChanged(); }
+    catch (e) { L.toast(e.message, 6000); }
+  };
+  const find = async () => {
+    const c = code.trim().toUpperCase(); if (!c) return;
+    try { const r = await L.api("/api/appeals?code=" + encodeURIComponent(c)); setFound({ ...(r.find || { none: true }), code: c }); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const list = d.items.filter(x => all || x.state === "open");
+  return (<div className="card" style={{ marginBottom: 16 }}>
+    <div className="row"><h2 style={{ margin: 0 }}>Ban appeals</h2>{d.open > 0 && <span className="badge warn">{`${d.open} open`}</span>}<span className="spacer" />
+      {d.items.length > 0 && <label className="small muted" style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={all} onChange={e => { SHOW_ANSWERED = e.target.checked; setAll(e.target.checked); }} /> Show handled</label>}</div>
+    <label className="toggle"><input type="checkbox" disabled={!admin} checked={f.on} onChange={e => setF({ ...f, on: e.target.checked })} /><span><b>{"Let banned players appeal"}</b><small>{"A banned player sees a short code when they try to join. With it they can ask you to lift the ban."}</small></span></label>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    <p className="small muted">{d.discord.ready ? "Players send their appeal with /appeal in your Discord." : "The Discord bot isn't set up, so players must send you their code another way. Set up the bot under Settings → Discord bot to get appeals here."}</p>
+    {d.discord.ready && !d.discord.online && <Warn>{"The Discord bot is offline right now, so /appeal doesn't work until it's back."}</Warn>}
+    <label className="f"><span>{"Where to reach you (optional, shown to banned players)"}</span><input type="text" maxLength={80} placeholder="discord.gg/yourserver" disabled={!admin} value={f.contact} onChange={e => setF({ ...f, contact: e.target.value })} /><small className="muted">Up to 80 characters, for example your Discord invite.</small></label>
+    <p className="small muted">Only bans longer than 1 day get a code. Kicks, short bans and the anti-bot checks don't.</p>
+    {admin && <div className="row" style={{ marginTop: 6 }}><button className="btn primary" onClick={save}>Save</button></div>}
+    <div className="row" style={{ gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+      <input type="text" placeholder="Appeal code" maxLength={12} spellCheck={false} style={{ maxWidth: 180 }} value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => { if (e.key === "Enter") find(); }} />
+      <button className="btn sm" onClick={find}>Find</button></div>
+    {found && (found.none ? <p className="small muted">No ban has this code (it may be over).</p>
+      : <div className="report"><div><b>{`${found.name} · banned ${banUntil(found.until)}`}</b></div><AppealAnswer key={found.code} name={found.name} onAnswer={b => answer({ ...b, code: found.code })} /></div>)}
+    {list.map(x => <div key={x.id} className={"report" + (x.state === "open" ? "" : " done")}>
+      <div><b>{x.name}</b> {"appealed"} <span className="muted small">{` · ${L.ago(x.t)}`}{x.from === "hand" ? " · code passed on by hand" : ` · via Discord (${x.who})`}</span></div>
+      {x.text && <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{x.text}</div>}
+      <div className="small muted">{`Ban: ${x.ban.reason || "no reason given"} · since ${L.fmtTime(x.ban.at)} · ${banUntil(x.ban.until)}`}</div>
+      {x.state === "open" ? <AppealAnswer name={x.name} onAnswer={b => answer({ ...b, id: x.id })} />
+        : <div className="small muted">{(x.state === "unbanned" ? `Unbanned by ${x.by}` : x.state === "shortened" ? `Made shorter by ${x.by}` : `Refused by ${x.by}`) + (x.answer ? ` · "${x.answer}"` : "")}</div>}
+    </div>)}
+    {!d.items.length && <p className="small muted" style={{ margin: "8px 0 0" }}>No appeals yet.</p>}
   </div>);
 }
 
@@ -243,6 +303,7 @@ export function Players({ reload }) {
       Statistics start once the server runs and someone plays. Send your friends the join info, or check the network if they can't get in.</Empty></div>}
     {!isViewer() && <Maintenance key={"m" + reload} />}
     {mod && <Reports key={"r" + reload} onBan={onBan} />}
+    {mod && <Appeals key={"a" + reload} onChanged={() => setTick(t => t + 1)} />}{/* 1.24.0 rules and ban appeals */}
     <Moderation d={d} bn={bn} ban={ban} setBan={setBan} reload={again} />
     {mod && <Chat key={"c" + reload} />}
     <div className="grid g4">

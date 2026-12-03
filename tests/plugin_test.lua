@@ -7579,5 +7579,424 @@ write("money.txt", keep.money) E.cfgAt = -1e9
 os.time = rt
 end
 
+-- ------------------------------------------------------------------ 1.24.0: rules and ban appeals (WP1 plugin)
+do
+local G = esTestG
+local R = G.rules
+local rt, keepPlayers = os.time, players
+local FILES = { "moderation.txt", "vehicles.txt", "bans.txt", "money.txt", "reserved.txt", "maintenance.txt",
+                "allowlist.txt", "rules.txt", "rulesok.tsv", "appeals.txt" }
+local keepFiles = {}
+for _, f in ipairs(FILES) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+local rclock = rt() + 300000000          -- past every clock above, so every reader reads again
+os.time = function(t) if t then return rt(t) end return rclock end
+local function later(s) rclock = rclock + s end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\nblock=Pigeon\n")
+write("money.txt", "on=off\n") G.eco.cfgAt = -1e9
+later(20)
+esOnAuth("Bob", "", false, {}) esOnAuth("Boss", "", false, {}) esOnAuth("Alice", "", false, {})
+local RULES = "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).\non=on\nv=1\nstrict=off\n" ..
+              "line=No ramming or blocking the road.\nline=Be nice in the ^1chat^r.\n"
+local function rules(text)
+  if text then write("rules.txt", text) else os.remove(DIR .. "rules.txt") end
+  R.at = -1e12
+end
+local function rfresh(text)              -- these rules, nobody agreed, nothing queued
+  os.remove(DIR .. "rulesok.tsv")
+  R.ok, R.guest, R.due, R.said, R.shown, R.sig = {}, {}, {}, {}, {}, ""
+  rules(text)
+  R.read(os.time())
+  R.due = {}
+  chats = {}
+end
+local function count(list, s) local n = 0 for _, c in ipairs(list) do if c == s then n = n + 1 end end return n end
+local function has(list, s) for _, c in ipairs(list) do if c:find(s, 1, true) then return true end end return false end
+local ACCEPT = "Type /accept to agree to the rules. /rules shows them again."
+local REMIND = "Please type /accept to agree to the server rules. /rules shows them."
+local STRICT = "Type /accept to agree to the server rules first, then spawn your car. /rules shows them."
+local function spy(ret)                  -- the layer inside the rules' chat layer, recording what reached it
+  local seen, keep = {}, G.prev.rulesChat
+  G.prev.rulesChat = function(id, name, message, cmd, arg) seen[#seen + 1] = { id, message, cmd } return ret end
+  return seen, function() G.prev.rulesChat = keep end
+end
+
+test("rules 1: no rules.txt - /rules and /accept go on untouched, nothing queued, written or blocked", function()
+  rfresh(nil)
+  eq(R.on, false)
+  local seen, undo = spy("X")
+  eq(esExtraChat(2, "Bob", "/rules", "rules", ""), "X")
+  eq(esExtraChat(2, "Bob", "/Accept", "Accept", ""), "X")
+  undo()
+  eq(#seen, 2) eq(seen[2][3], "Accept")
+  esOnJoined(2)
+  eq(next(R.due), nil, "queued while off")
+  R.tick(rclock + 10)
+  eq(has(to(2), "rules"), false)
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), G.prev.rulesSpawn(2, 2, spawnData(2, 2, "etk800")))
+  eq(esVehSpawn(2, 3, spawnData(2, 3, "etk800")) == 1, false)
+  esOnChat(2, "Bob", "/accept")
+  eq(exists("rulesok.tsv"), false, "rulesok.tsv made while off")
+  eq(exists("rules.txt"), false)
+end)
+
+test("rules 2: on - the rules 6 s after joining, as written, then 3 reminders 2 minutes apart", function()
+  rfresh(RULES)
+  local t = rclock
+  esOnJoined(2)
+  R.tick(t + 5)
+  eq(#to(2) > 0 and has(to(2), "Server rules:"), false, "the rules before 6 s")
+  R.tick(t + 7)
+  local out = to(2)
+  eq(out[1], "Server rules:")
+  eq(out[2], "No ramming or blocking the road.")
+  eq(out[3], "Be nice in the ^1chat^r.", "the owner's text as written")
+  eq(out[4], ACCEPT)
+  eq(#out, 4)
+  local n = {}
+  for _, s in ipairs({ 126, 127, 246, 247, 366, 367, 487, 700 }) do
+    chats = {}
+    R.tick(t + s)
+    n[#n + 1] = count(to(2), REMIND)
+  end
+  eq(table.concat(n, ","), "0,1,0,1,0,1,0,0")
+  eq(R.due[2], nil, "still queued after 3 reminders")
+end)
+
+test("rules 3: /accept writes one row, a second says already, a reload keeps it", function()
+  rfresh(RULES)
+  esOnJoined(2)
+  eq(esOnChat(2, "Bob", "/accept"), 1)
+  eq(to(2)[1], "Thanks for agreeing to the rules - have fun!")
+  eq(#to(2), 1, "the strict line while strict is off")
+  eq(read("rulesok.tsv"), "bob\t1\t" .. rclock .. "\n")
+  eq(R.due[2], nil, "reminders after agreeing")
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[1], "You already agreed to the rules.")
+  eq(read("rulesok.tsv"), "bob\t1\t" .. rclock .. "\n", "a second row")
+  R.ok = {}
+  R.load()
+  eq(R.ok.bob, 1)
+  eq(R.agreed(2), true)
+  chats = {}
+  esOnJoined(2)
+  R.tick(rclock + 10)
+  eq(#to(2) == 0 or not has(to(2), "Server rules:"), true, "shown again after agreeing")
+end)
+
+test("rules 4: a new version asks again, with 'changed'; /accept adds a v2 row", function()
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/accept")
+  chats = {}
+  rules(RULES:gsub("v=1", "v=2"))
+  local t = rclock
+  R.tick(t)
+  R.tick(t + 2)
+  local out = to(2)
+  eq(out[1], "The server rules changed:")
+  eq(out[#out], ACCEPT)
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  local text = read("rulesok.tsv")
+  eq(select(2, text:gsub("\n", "")), 2)
+  assert(text:find("bob\t2\t", 1, true), text)
+end)
+
+test("rules 5: strict - no car until /accept, once-in-10-s line, admins pass, blocked cars stay blocked, errors pass", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  esOnJoined(2)
+  R.tick(rclock + 7)
+  eq(to(2)[#to(2)], "You can spawn a car after you type /accept.")
+  chats = {}
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 1)
+  eq(esVehSpawn(2, 2, spawnData(2, 2, "etk800")), 1)
+  eq(count(to(2), STRICT), 1, "the line twice within 10 s")
+  later(10)
+  eq(esVehSpawn(2, 3, spawnData(2, 3, "etk800")), 1)
+  eq(count(to(2), STRICT), 2)
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "etk800")) == 1, false, "the admin was blocked")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "etk800")), 1, "Alice hasn't agreed either")
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[2], "You can spawn a car now.")
+  eq(esVehSpawn(2, 4, spawnData(2, 4, "etk800")) == 1, false, "blocked after /accept")
+  chats = {}
+  eq(esVehSpawn(2, 5, spawnData(2, 5, "pigeon")), 1, "a blocked model after /accept")
+  assert(has(to(2), "isn't allowed"), table.concat(to(2), " | "))
+  local keep = R.blocked
+  R.blocked = function() error("boom") end
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "etk800")) == 1, false, "an error blocked the car")
+  R.blocked = keep
+  eq(G.guarded.spawn, esTestG.guarded.spawn)
+  eq(esVehSpawn(1, "x", spawnData(1, 3, "etk800")), nil, "the guard still drops a forged call first")
+end)
+
+test("rules 6: a guest agrees for this visit only, nothing written", function()
+  rfresh(RULES)
+  esOnAuth("Bob", "", true, {})
+  eq(G.isGuest(2), true)
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[1], "Thanks for agreeing to the rules - have fun!")
+  eq(exists("rulesok.tsv"), false, "a row for a guest")
+  eq(R.agreed(2), true)
+  esMsgLeft(2)
+  eq(R.agreed(2), false)
+  esOnJoined(2)
+  assert(R.due[2], "a guest isn't asked again on the next visit")
+  esOnAuth("Bob", "", false, {})
+end)
+
+test("rules 7: odd rules.txt is off; long lines are cut whole, at most 8", function()
+  local many = "on=on\nstrict=on\n"
+  for i = 1, 50 do many = many .. "line=Rule " .. i .. "\n" end
+  local long = "line=a" .. string.rep("\195\169", 2500) .. "\n"        -- "é" x 2500: 5 KB
+  rfresh(many .. long .. "v=abc\n")
+  eq(R.on, false, "v=abc")
+  rfresh(long .. many .. "v=4\n")
+  eq(R.on, true)
+  eq(#R.lines, 8)
+  eq(#R.lines[1], 199, "cut at 200 bytes, the half letter dropped")
+  assert(utf8.len(R.lines[1]), "a broken letter at the end")
+  for _, l in ipairs(R.lines) do assert(#l <= 200) end
+  eq(R.lines[8], "Rule 7")
+  rfresh("on=on\nv=1\nline=   \n")
+  eq(R.on, false, "no line")
+  rfresh("on=yes\nv=1\nline=x\n")
+  eq(R.on, false, "on=yes")
+  rfresh("on=on\nv=0\nline=x\n")
+  eq(R.on, false, "v=0")
+end)
+
+test("rules 8: turned off after on - /rules goes on, strict stops, nothing written", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 1)
+  rules(RULES:gsub("on=on", "on=off"):gsub("strict=off", "strict=on"))
+  local seen, undo = spy(nil)
+  eq(esExtraChat(2, "Bob", "/rules", "rules", ""), nil)
+  esExtraChat(2, "Bob", "/accept", "accept", "")
+  undo()
+  eq(#seen, 2)
+  eq(esVehSpawn(2, 2, spawnData(2, 2, "etk800")) == 1, false, "strict still blocks while off")
+  eq(exists("rulesok.tsv"), false)
+  R.due[2] = { at = 0, full = true, left = 3 }
+  R.tick(rclock + 100)
+  eq(next(R.due), nil, "reminders while off")
+end)
+
+test("rules 9: nothing is sent while the anti-bot check runs; the rules come after it", function()
+  rfresh(RULES)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=on\n")
+  later(11)
+  players[4] = "Newbie"
+  esModJoin(4)
+  esOnJoined(4)
+  R.tick(rclock + 7)
+  R.tick(rclock + 13)
+  eq(has(to(4), "Server rules:"), false, "the rules during the bot check")
+  esModLeft(4)                       -- the check is over (pendingV cleared)
+  R.tick(rclock + 19)
+  eq(count(to(4), "Server rules:"), 1)
+  esMsgLeft(4)
+  players[4] = nil
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+  later(11)
+  esOnAuth("Boss", "", false, {})
+end)
+
+test("rules 10: /help lists /rules only while on, /accept only until agreed", function()
+  rfresh(nil)
+  esOnChat(2, "Bob", "/help")
+  eq(has(to(2), "/rules"), false)
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/help")
+  assert(has(to(2), "/rules  -  Show the server rules"), table.concat(to(2), " | "))
+  assert(has(to(2), "/accept  -  Agree to the server rules"))
+  esOnChat(2, "Bob", "/accept")
+  chats = {}
+  later(5)
+  esOnChat(2, "Bob", "/help")
+  assert(has(to(2), "/rules  -  Show the server rules"))
+  eq(has(to(2), "/accept"), false)
+end)
+
+test("rules 11: a big rulesok.tsv is loaded, compacted only while on; at most 20000 names", function()
+  rfresh(RULES)
+  local rows = {}
+  for i = 1, 85000 do rows[#rows + 1] = "p" .. (i % 1000) .. "\t1\t" .. (1764750000 + i) .. "\n" end
+  rows[#rows + 1] = "p7\t2\t1764900000\n"
+  rows[#rows + 1] = "bad row\n" .. "p8\tx\t1\n"
+  local big = table.concat(rows)
+  assert(#big > 1400000, #big)
+  rules(RULES:gsub("on=on", "on=off"))
+  R.read(os.time())
+  write("rulesok.tsv", big)
+  local size = #read("rulesok.tsv")
+  R.load()
+  eq(R.ok.p7, 2, "the last row wins")
+  eq(R.ok.p999, 1)
+  eq(#read("rulesok.tsv"), size, "rewritten while off")
+  rules(RULES)
+  R.read(os.time())
+  R.load()
+  local text = read("rulesok.tsv")
+  eq(select(2, text:gsub("\n", "")), 1000, "one row per name")
+  assert(text:find("p7\t2\t1764900000\n", 1, true))
+  R.load()
+  eq(R.ok.p7, 2) eq(R.ok.p0, 1)
+  rows = {}
+  for i = 1, 25000 do rows[#rows + 1] = "n" .. i .. "\t1\t" .. (1764750000 + i) .. "\n" end
+  write("rulesok.tsv", table.concat(rows))
+  R.load()
+  local n = 0
+  for _ in pairs(R.ok) do n = n + 1 end
+  eq(n, 20000)
+  eq(R.ok.n25000, 1) eq(R.ok.n5001, 1) eq(R.ok.n5000, nil, "an old name kept")
+  os.remove(DIR .. "rulesok.tsv")
+  R.ok = {}
+end)
+
+test("rules 12: /rules twice within 10 s shows one list", function()
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/rules")
+  eq(esOnChat(2, "Bob", "/rules"), 1)
+  eq(count(to(2), "Server rules:"), 1)
+  eq(count(to(2), ACCEPT), 1)
+  later(10)
+  esOnChat(2, "Bob", "/rules")
+  eq(count(to(2), "Server rules:"), 2)
+end)
+
+test("rules 12b: esModTick runs the reminders; an error is logged once and the tick goes on", function()
+  rfresh(RULES)
+  R.due[2] = { at = 0, full = true, left = 3 }
+  esModTick()
+  eq(count(to(2), "Server rules:"), 1)
+  local keep, out = R.tick, {}
+  R.tick = function() error("boom") end
+  R.failed = false
+  print = function(s) out[#out + 1] = s end
+  esModTick() esModTick()
+  print = _print
+  R.tick = keep
+  eq(#out, 1)
+  assert(out[1]:find("^EasyServerStats: server rules failed: "), out[1])
+end)
+
+local BAN = "You are banned from this server forever. Reason: cheating"      -- as before 1.24.0: no full stop after a reason
+local BANN = BAN .. "."                   -- with an appeal note after it
+local function ap(text) if text then write("appeals.txt", text) else os.remove(DIR .. "appeals.txt") end G.ap.at = -1e12 end
+
+test("ban note 13/14: only the reason column is shown; without appeals.txt the text is as before", function()
+  ap(nil)
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\nDave\t0\t\tBoss\t1764700000\nOld\t0\tthree columns\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  eq(esOnAuth("Dave", "", false, {}), "You are banned from this server forever.")
+  eq(esOnAuth("old", "", false, {}), "You are banned from this server forever. Reason: three columns")
+end)
+
+test("ban note 14b: a guest with a banned name never gets the code", function()
+  ap("on=on\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  eq(esOnAuth("Mallory", "", true, {}), BAN)
+  eq(esOnAuth("Mallory", "", false, {}), BANN .. " Appeal code: K7QM4ZP2 - send it to the server's team.")
+end)
+
+test("rules 14c: a line that isn't a command reaches the layer inside unchanged (2 stays 2, 1 at the guard)", function()
+  rfresh(RULES)
+  local seen, undo = spy(2)
+  eq(G.prev.looksChat(2, "Bob", "hello there", nil, nil), 2, "the rules' layer (just inside the titles)")
+  eq(esOnChat(2, "Bob", "hi all"), 1)
+  eq(esOnChat(2, "Bob", "/8ball"), 1)
+  undo()
+  eq(seen[1][2], "hello there") eq(seen[1][3], nil)
+  eq(seen[#seen][2], "/8ball") eq(seen[#seen][3], nil)
+end)
+
+test("ban note 15: every state and way to appeal", function()
+  local cases = {
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - use /appeal in the server's Discord." },
+    { "how=discord\ncontact=discord.gg/example\ncode=Mallory\tK7QM4ZP2\tnone\t\n",
+      " Appeal code: K7QM4ZP2 - use /appeal in the server's Discord (discord.gg/example)." },
+    { "how=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - send it to the server's team." },
+    { "how=hand\ncontact=a@b.c\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - send it to the server's team (a@b.c)." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\topen\t\n", " Your appeal (code K7QM4ZP2) is waiting for an answer." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\trefused\t\n", " Your appeal was refused." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\trefused\tPlease read the rules first.\n", " Your appeal was refused: Please read the rules first." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tshortened\t\n", " Your ban was made shorter after your appeal." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tshortened\tOne more chance.\n", " Your ban was made shorter after your appeal: One more chance." },
+  }
+  for i, c in ipairs(cases) do
+    ap("# Managed by the BeamMP EasyServer dashboard (Players -> Ban appeals). Keep it private.\non=on\n" .. c[1])
+    eq(esOnAuth("Mallory", "", false, {}), BANN .. c[2], "case " .. i)
+  end
+  ap("on=off\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "off")
+  ap("on=on\nhow=hand\ncode=Dave\tQ2W9ZZ4P\tnone\t\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "another name's code")
+end)
+
+test("ban note 16: odd appeals.txt lines are skipped, at most 5000 codes", function()
+  local t = { "on=on", "how=sideways", "contact=" .. string.rep("x", 200) .. "\1",
+              "code=Mallory\tK7QM4Z\tnone\t", "code=Mallory\tK7QM4ZP2\tgone\t", "code=Mallory\tK7QM4ZPI\tnone\t",
+              "code=\tK7QM4ZP2\tnone\t" }
+  for i = 1, 10000 do t[#t + 1] = string.format("code=P%d\tAAAA222%d\tnone\t\0\27x", i, i % 8 + 2) end
+  ap(table.concat(t, "\n") .. "\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "a bad code shown")
+  local n = 0
+  for _ in pairs(G.ap.codes) do n = n + 1 end
+  eq(n, 5000)
+  eq(G.ap.how, "hand")
+  eq(#G.ap.contact, 80)
+  write("bans.txt", "P3\t0\tx\n")
+  ap(table.concat(t, "\n") .. "\n")
+  local why = esOnAuth("P3", "", false, {})
+  eq(why, "You are banned from this server forever. Reason: x. Appeal code: AAAA2225 - send it to the server's team (" .. string.rep("x", 80) .. ").")
+  ap("on=on\ncode=Mallory\tK7QM4ZP2\trefused\t" .. string.rep("\208\175", 300) .. "\n")
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\n")
+  why = esOnAuth("Mallory", "", false, {})
+  local ans = why:match("refused: (.*)$")
+  eq(#ans, 480) assert(utf8.len(ans), "a broken letter")
+end)
+
+test("ban note 17: an error in the appeals reader still refuses, without a note", function()
+  ap("on=on\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  local keep = G.ap.read
+  G.ap.read = function() error("boom") end
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  G.ap.read = keep
+  ap(nil)
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  eq(exists("appeals.txt"), false)
+end)
+
+test("rules 5b: strict - a guest using an admin's name is blocked; nothing is written for that guest", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  esOnAuth("Boss", "", true, {})
+  eq(G.isGuest(3), true)
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "etk800")), 1, "a guest named Boss passed as an admin")
+  esOnChat(3, "Boss", "/accept")
+  eq(esVehSpawn(3, 2, spawnData(3, 2, "etk800")) == 1, false, "blocked after the guest's /accept")
+  eq(exists("rulesok.tsv"), false, "a row for a guest")
+  esMsgLeft(3)
+  later(11)
+  esOnAuth("Boss", "", false, {})
+  eq(esVehSpawn(3, 3, spawnData(3, 3, "etk800")) == 1, false, "the real admin was blocked")
+end)
+
+rfresh(nil)
+players = keepPlayers
+for _, f in ipairs(FILES) do
+  if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
+end
+G.eco.cfgAt = -1e9
+R.at, G.ap.at = -1e12, -1e12
+later(20)
+os.time = rt
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

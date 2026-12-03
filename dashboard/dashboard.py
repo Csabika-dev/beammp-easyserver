@@ -6638,9 +6638,9 @@ def add_report(inst, e):
     return item
 
 
-def read_bans():
+def read_bans(inst=None):
     out, t = [], now()
-    for line in plugin_lines(shared_read(I().BANS_FILE)):
+    for line in plugin_lines(shared_read((inst or I()).BANS_FILE)):
         p = line.split("\t")
         if len(p) >= 2 and p[1].isdigit():
             u = int(p[1])
@@ -6656,17 +6656,48 @@ def write_bans(bans):
                                         for b in bans[:5000]))
 
 
+# 1.24.0 rules and ban appeals: one read-and-rewrite of bans.txt at a time (the monitor saving an in-game ban, a
+# dashboard ban or unban, an appeal's "shorten"), so two saved at the same moment both stay. Never taken before
+# _APPEAL_LOCK: the order is always _APPEAL_LOCK, then _BANS_LOCK; appeals_sync runs after it is released.
+_BANS_LOCK = threading.Lock()
+
+
 def ban_player(name, until, reason, by):
-    bans = [b for b in read_bans() if b["name"].lower() != name.lower()]
-    bans.insert(0, {"name": name, "until": until, "reason": reason, "by": by, "at": now()})
-    write_bans(bans)
+    with _BANS_LOCK:
+        bans = [b for b in read_bans() if b["name"].lower() != name.lower()]
+        bans.insert(0, {"name": name, "until": until, "reason": reason, "by": by, "at": now()})
+        write_bans(bans)
+    _appeals_after_bans()
 
 
 def unban_player(name):
-    bans = read_bans()
-    hit = [b["name"] for b in bans if b["name"].lower() == name.lower()]
-    write_bans([b for b in bans if b["name"].lower() != name.lower()])
+    with _BANS_LOCK:
+        bans = read_bans()
+        hit = [b["name"] for b in bans if b["name"].lower() == name.lower()]
+        write_bans([b for b in bans if b["name"].lower() != name.lower()])
+    _appeals_after_bans()
     return hit[0] if hit else None
+
+
+def shorten_ban(name, until):
+    """1.24 ban appeals: a ban of this name now ends at until; reason, by and at stay (so its appeal code stays).
+    False when there is no such ban (any more)."""
+    with _BANS_LOCK:
+        bans = read_bans()
+        hit = [b for b in bans if b["name"].lower() == name.lower()]
+        for b in hit:
+            b["until"] = until
+        if hit:
+            write_bans(bans)
+    return bool(hit)
+
+
+def _appeals_after_bans():
+    """1.24 ban appeals: appeal codes follow a ban or unban right away. Never stops the ban (a cheap no-op while off)."""
+    try:
+        appeals_sync(I())
+    except Exception as e:      # noqa: BLE001
+        log_throttled("ban appeals %s: %s" % (I().id, short_err(e)))
 
 
 _ACTION_LOCK = threading.Lock()
@@ -6683,6 +6714,265 @@ def queue_action(action, name="", num="", text=""):
         seq = max([int(l.split("\t")[0]) for l in lines] or [0]) + 1
         lines = lines[-40:] + ["%d\t%d\t%s\t%s\t%s\t%s" % (seq, now(), action, clean(name), num, clean(text)[:300])]
         shared_write(I().ACTIONS_FILE, "\n".join(lines) + "\n")
+
+
+# ----------------------------------------------------------------------------- server rules (1.24.0 rules and ban appeals)
+# Config -> Server rules. The plugin shows the owner's rules to new players, /accept agrees (rulesok.tsv, written only
+# by the plugin), /rules shows them again; "strict" = no new car until /accept. rules.txt is never created while the
+# rules were never on. "v" is the rules' version: raised only when the owner ticks "Ask everyone to agree again".
+RULES_DEFAULTS = {"on": False, "strict": False, "lines": [], "v": 0}
+RULES_MAX, RULES_LEN, RULES_V_MAX = 8, 150, 1000000
+_RULES_LOCK = threading.Lock()          # one writer of rules.txt at a time (POST, upkeep, import)
+
+
+def rules_lines(raw):
+    """The rules as the card sends them (a list or one text): each cleaned like a chat message, empty ones dropped.
+    Not cut: the caller checks the count and the length."""
+    if isinstance(raw, list):
+        items = raw
+    else:                               # one text; anything else (a number, an object) is no rule at all
+        items = plugin_lines(raw.replace("\r\n", "\n")) if isinstance(raw, str) else []
+    return [x for x in (_ODD_FIELD_RE.sub(" ", s).strip() for s in items if isinstance(s, str)) if x]
+
+
+def rules_cfg(inst):
+    """This server's rules settings; a value of the wrong type (a hand-edited servers.json) is the default. "on" only
+    with at least one rule and a version (the plugin needs both)."""
+    m = inst.meta.get("rules")
+    d = json.loads(json.dumps(RULES_DEFAULTS))
+    if not isinstance(m, dict):
+        return d
+    if isinstance(m.get("lines"), list):
+        d["lines"] = [x[:RULES_LEN] for x in rules_lines(m["lines"])][:RULES_MAX]
+    v = m.get("v")
+    if type(v) is int and 0 <= v <= RULES_V_MAX:
+        d["v"] = v
+    d["strict"] = m.get("strict") is True
+    d["on"] = m.get("on") is True and bool(d["lines"]) and d["v"] >= 1
+    return d
+
+
+def rules_text(cfg):
+    """The text of rules.txt (the rules themselves only while they are on)."""
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+             "on=%s" % ("on" if cfg["on"] else "off"), "v=%d" % cfg["v"], "strict=%s" % ("on" if cfg["strict"] else "off")]
+    if cfg["on"]:
+        lines += ["line=" + x for x in cfg["lines"]]
+    return "\n".join(lines) + "\n"
+
+
+def write_rules(inst):
+    """rules.txt for the game plugin. Never created while the rules are off (turning them off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "rules.txt")
+    with _RULES_LOCK:                   # the settings are read inside: the newest save always writes last
+        cfg = rules_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = rules_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def rules_counts(inst, cfg=None):
+    """How many players agreed to these rules, and how many to an older version only (rulesok.tsv, written by the
+    plugin: lower-cased name<TAB>version<TAB>time; the last row of a name counts). Reads only."""
+    cfg = rules_cfg(inst) if cfg is None else cfg
+    last = {}
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "rulesok.tsv"), 2 * 1024 * 1024)):
+        m = re.fullmatch(r"([^\t]+)\t(\d{1,9})\t(\d{1,12})", line)
+        if m:
+            last[reserved_key(m.group(1))] = int(m.group(2))
+    return {"agreed": sum(1 for v in last.values() if cfg["v"] and v == cfg["v"]),
+            "older": sum(1 for v in last.values() if v < cfg["v"])}
+
+
+# ----------------------------------------------------------------------------- ban appeals (1.24.0 rules and ban appeals)
+# Players -> Ban appeals. A ban with more than a day left (or forever) gets an 8-character code (made here with
+# secrets, like the /link codes); the plugin reads appeals.txt and shows the code, or the answer, in the ban message.
+# The appeal itself comes from the Discord bot's /appeal (add_appeal) or the code passed on by hand (the answer route
+# with {"code"}). Nothing is written while appeals were never on. The store appeals-<id>.json stays on this computer
+# (not exported, like reports-<id>.json).
+APPEALS_DEFAULTS = {"on": False, "contact": ""}
+APPEAL_KEEP, APPEAL_DAYS, APPEAL_LEN, APPEAL_ANSWER_LEN, APPEAL_CONTACT_LEN = 200, 180, 400, 120, 80
+APPEAL_CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{8}")       # LINK_CODE_CHARS, 8 long (the /link codes are 6: never mixed up)
+APPEAL_CODES_MAX = 5000
+APPEAL_STATES = ("open", "unbanned", "shortened", "refused")
+APPEAL_MINUTES = (60, 1440, 10080)
+APPEALS_HEADER = "# Managed by the BeamMP EasyServer dashboard (Players -> Ban appeals). Keep it private."
+# re-entrant: the answer route holds it and calls unban_player, whose appeals_sync takes it again
+_APPEAL_LOCK = threading.RLock()
+_ZERO_WIDTH_RE = re.compile("[\u200b-\u200d]")          # not in ODD_CHARS: removed from appeal texts
+
+
+def appeal_text(raw, limit=APPEAL_LEN):
+    """A player's appeal as it is stored: one plain line, no control or bidi characters, no zero-width ones, no
+    [masked](links), runs of spaces as one, at most limit characters. Shown as text only (never HTML)."""
+    t = _ODD_FIELD_RE.sub(" ", str(raw if raw is not None else ""))
+    t = _ZERO_WIDTH_RE.sub("", t).replace("[", "(").replace("]", ")")
+    return re.sub(r"\s+", " ", t).strip()[:limit].strip()
+
+
+def appeals_cfg(inst):
+    """This server's ban appeal settings; a value of the wrong type (a hand-edited servers.json) is the default."""
+    m = inst.meta.get("appeals")
+    d = dict(APPEALS_DEFAULTS)
+    if isinstance(m, dict):
+        d["on"] = m.get("on") is True
+        if isinstance(m.get("contact"), str):
+            d["contact"] = _ODD_FIELD_RE.sub(" ", m["contact"]).strip()[:APPEAL_CONTACT_LEN].strip()
+    return d
+
+
+def appeals_discord_ready():
+    """Can players use /appeal? The Discord bot is turned on, has a server (guild) and a token."""
+    app = APP
+    return bool(app is not None and app.settings.get("discord_bot") and app.settings.get("discord_bot_guild")
+                and app.secrets.has("DISCORD_BOT_TOKEN"))
+
+
+def _appeals_path(inst):
+    return os.path.join(DATA_DIR, "appeals-%s.json" % inst.id)
+
+
+def load_appeals(inst):
+    """The store: {"v": 1, "codes": {code: {"name", "at"}}, "items": [newest first]}; damaged parts are left out."""
+    d = read_json(_appeals_path(inst), None)
+    out = {"v": 1, "codes": {}, "items": []}
+    if not isinstance(d, dict):
+        return out
+    codes = d.get("codes")
+    if isinstance(codes, dict):
+        for k, c in codes.items():
+            if APPEAL_CODE_RE.fullmatch(str(k)) and isinstance(c, dict) and isinstance(c.get("name"), str) \
+                    and type(c.get("at")) is int and len(out["codes"]) < APPEAL_CODES_MAX:
+                out["codes"][k] = {"name": c["name"][:64], "at": c["at"]}
+    items = d.get("items")
+    if isinstance(items, list):
+        out["items"] = [_appeal_item(x) for x in items if isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("code"), str)
+                        and isinstance(x.get("name"), str) and x.get("state") in APPEAL_STATES and type(x.get("t")) is int]
+    return out
+
+
+def _appeal_item(x):
+    """One stored appeal with every field the card and appeals.txt use, of the right type (a hand-edited or damaged
+    store never breaks the card)."""
+    s = lambda v, n: v[:n] if isinstance(v, str) else ""
+    i = lambda v: v if type(v) is int else 0
+    ban = x.get("ban") if isinstance(x.get("ban"), dict) else {}
+    return {"id": x["id"][:32], "code": x["code"][:16], "name": x["name"][:64], "t": x["t"],
+            "text": s(x.get("text"), APPEAL_LEN), "from": "hand" if x.get("from") == "hand" else "discord",
+            "who": s(x.get("who"), 64), "ban": {"until": i(ban.get("until")), "reason": s(ban.get("reason"), 200),
+                                              "by": s(ban.get("by"), 64), "at": i(ban.get("at"))},
+            "state": x["state"], "answer": s(x.get("answer"), APPEAL_ANSWER_LEN), "by": s(x.get("by"), 64),
+            "answered_at": i(x.get("answered_at")), "new_until": x["new_until"] if type(x.get("new_until")) is int else None}
+
+
+def save_appeals(inst, d):
+    """Saved with the newest APPEAL_KEEP items, none older than APPEAL_DAYS."""
+    old = now() - APPEAL_DAYS * 86400
+    d["items"] = [x for x in d["items"] if x["t"] >= old][:APPEAL_KEEP]
+    write_json(_appeals_path(inst), d)
+
+
+def _appeal_codes_in_use():
+    """Every appeal code of every server (also of old appeals): a new code is never one of them."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    used = set()
+    for i in insts:
+        if os.path.exists(_appeals_path(i)):
+            s = load_appeals(i)
+            used |= set(s["codes"]) | {x["code"] for x in s["items"]}
+    return used
+
+
+def _appeal_newest(store, code):
+    return next((x for x in store["items"] if x["code"] == code), None)
+
+
+def _ban_key(b):
+    return (b["name"].lower(), b["at"])
+
+
+def appeals_txt(inst, store, cfg):
+    """The text of appeals.txt (only made while appeals are on): how players appeal, the owner's contact text and
+    one line per code: name<TAB>code<TAB>state of its newest appeal (none/open/refused/shortened)<TAB>answer."""
+    lines = [APPEALS_HEADER, "on=on", "how=%s" % ("discord" if appeals_discord_ready() else "hand"),
+             "contact=" + cfg["contact"]]
+    for code, c in sorted(store["codes"].items(), key=lambda kv: (kv[1]["name"].lower(), kv[0]))[:APPEAL_CODES_MAX]:
+        it = _appeal_newest(store, code)
+        state = it["state"] if it and it["state"] in ("open", "refused", "shortened") else "none"
+        answer = _ODD_FIELD_RE.sub(" ", str(it.get("answer") or "")).strip()[:APPEAL_ANSWER_LEN] if it and state != "none" else ""
+        lines.append("code=%s\t%s\t%s\t%s" % (_ODD_FIELD_RE.sub(" ", c["name"]), code, state, answer))
+    return "\n".join(lines) + "\n"
+
+
+def appeals_sync(inst):
+    """Codes follow the bans, and appeals.txt follows the codes and answers. While off: nothing is written, except
+    on=off into an appeals.txt that is there. A code is made for a ban with more than a day left (or forever) and
+    stays as long as that ban (same name and time it was made) is in bans.txt. True when appeals.txt was written."""
+    if not os.path.isdir(inst.STATS_DIR):
+        return False
+    path = os.path.join(inst.STATS_DIR, "appeals.txt")
+    with _APPEAL_LOCK:
+        cfg = appeals_cfg(inst)
+        if not cfg["on"]:
+            if not os.path.exists(path):
+                return False
+            text = APPEALS_HEADER + "\non=off\n"
+        else:
+            bans, store, t = read_bans(inst), load_appeals(inst), now()
+            active = {_ban_key(b) for b in bans}
+            changed = False
+            for code, c in list(store["codes"].items()):
+                if _ban_key(c) not in active:
+                    del store["codes"][code]            # the ban ended or was lifted: its appeals stay
+                    changed = True
+            have, used = {_ban_key(c) for c in store["codes"].values()}, None
+            for b in bans:
+                if _ban_key(b) in have or not (b["until"] == 0 or b["until"] - t > 86400):
+                    continue
+                if len(store["codes"]) >= APPEAL_CODES_MAX:
+                    break
+                used = _appeal_codes_in_use() if used is None else used
+                code = ""
+                while not code or code in used:
+                    code = "".join(secrets.choice(LINK_CODE_CHARS) for _ in range(8))
+                used.add(code)
+                have.add(_ban_key(b))
+                store["codes"][code] = {"name": b["name"], "at": b["at"]}
+                changed = True
+            if changed:
+                save_appeals(inst, store)
+            text = appeals_txt(inst, store, cfg)
+        if shared_read(path, 1024 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def add_appeal(inst, code, text, who, frm="discord"):
+    """Store a new appeal for this code (the caller checked the limits: one per ban, the length, how many). The ban
+    is copied as it is now. None when the code has no ban (any more). For the Discord bot's /appeal (WP4)."""
+    with _APPEAL_LOCK:
+        if not appeals_cfg(inst)["on"]:
+            return None                 # nothing is written while off
+        store = load_appeals(inst)
+        c = store["codes"].get(code)
+        ban = next((b for b in read_bans(inst) if c and _ban_key(b) == _ban_key(c)), None)
+        if not ban:
+            return None
+        item = {"id": uuid.uuid4().hex[:12], "code": code, "name": ban["name"], "t": now(),
+                "text": appeal_text(text), "from": "hand" if frm == "hand" else "discord", "who": clean_player_name(who) if who else "",
+                "ban": {"until": ban["until"], "reason": ban["reason"], "by": ban["by"], "at": ban["at"]},
+                "state": "open", "answer": "", "by": "", "answered_at": 0, "new_until": None}
+        store["items"].insert(0, item)
+        save_appeals(inst, store)
+    appeals_sync(inst)
+    return item
 
 
 # ----------------------------------------------------------------------------- welcome message + announcements
@@ -10867,6 +11157,8 @@ GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
 GAMES_SKIP |= {"afk.txt"}             # 1.24 AFK kick: rebuilt from the settings
+GAMES_SKIP |= {"rules.txt"}           # 1.24 server rules: rebuilt from the settings (rulesok.tsv travels with the server)
+GAMES_SKIP |= {"appeals.txt"}         # 1.24 ban appeals: the codes, secret and rebuilt from this computer's store
 GAMES_MAX = 64 * 1024 ** 2
 # 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
 # garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
@@ -10884,6 +11176,8 @@ EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events"
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
                     "maintenance", "desc_modsize", "reserved")
 EXPORT_META_KEYS += ("afk",)            # AFK kick (1.24); afk.txt itself is rebuilt on import (GAMES_SKIP)
+EXPORT_META_KEYS += ("rules",)          # 1.24 server rules
+EXPORT_META_KEYS += ("appeals",)        # 1.24 ban appeals (the settings only: appeals-<id>.json stays here)
 
 
 # the dashboard settings an export carries - and so the only ones an import may set. The alert and email ones
@@ -11113,6 +11407,16 @@ def _import_meta_value(k, v, skipped):
             c["on"] = False             # on with nobody on the list: the card never saves it either
         return {"on": c["on"], "places": c["places"], "admins": c["admins"], "team": c["team"],
                 "friends": c["friends"], "role": c["role"]}
+    if k == "rules":                    # 1.24 server rules: as the card could save them, else off
+        if not isinstance(v, dict):
+            return None
+        c = rules_cfg(_MetaOnly(k, v))
+        return {"on": c["on"], "strict": c["strict"], "lines": c["lines"], "v": c["v"]}
+    if k == "appeals":                  # 1.24 ban appeals: on and the contact text, else off
+        if not isinstance(v, dict):
+            return None
+        c = appeals_cfg(_MetaOnly(k, v))
+        return {"on": c["on"], "contact": c["contact"]}
     if k in ("restart", "rotation"):
         if not isinstance(v, dict):
             return None
@@ -11198,7 +11502,9 @@ def import_server_data(z, names, report):
                      ("discord.txt", lambda: write_dgate(inst)),
                      ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
                      ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst)),
-                     ("afk.txt", lambda: "afk" in upd and write_afk(inst))):          # AFK kick (1.24)
+                     ("afk.txt", lambda: "afk" in upd and write_afk(inst)),           # AFK kick (1.24)
+                     ("rules.txt", lambda: "rules" in upd and write_rules(inst)),
+                     ("appeals.txt", lambda: "appeals" in upd and appeals_sync(inst))):     # 1.24 ban appeals
         try:
             fn()
         except Exception as e:      # noqa: BLE001
@@ -21156,6 +21462,10 @@ class DiscordBot:
         self._rw_forgot = 0                   # rw_forgot() at the start of this pass
         self.rw_pending = []                  # gives Discord made whose ledger write failed: (row, gid, forgot)
         self._rw_wstats, self._rw_want_key = {}, None
+        # Ban appeals /appeal (1.24.0 rules and ban appeals): in memory only, a restart forgets them
+        self.ap_tries = {}                    # Discord user id -> [times of /appeal in the last hour] (at most 1000 ids)
+        self.ap_all = collections.deque()     # times of the new appeals stored in the last hour (all servers)
+        self.ap_said = {}                     # server id -> time of the last "Ban appeal from" notification
 
     def info(self):
         s = self.app.settings
@@ -21381,7 +21691,15 @@ class DiscordBot:
              "contexts": [0], "options": [{"type": 3, "name": "code", "description": "The 6-letter code from the game",
                                            "required": True, "min_length": 6, "max_length": 6}]},
             {"name": "unlink", "description": "Unlink your BeamMP name from your Discord account", "type": 1, "contexts": [0]},
-        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) or rw_cfg()["on"] else [])
+        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) or rw_cfg()["on"] else []) + ([
+            # 1.24.0 rules and ban appeals: only while some server has ban appeals on; any member may use it
+            {"name": "appeal", "description": "Ask the server's team to lift your ban, with the code from the ban message",
+             "type": 1, "contexts": [0],
+             "options": [{"type": 3, "name": "code", "description": "The 8-letter appeal code", "required": True,
+                          "min_length": 8, "max_length": 8},
+                         {"type": 3, "name": "text", "description": "Why the ban should end (leave out to see the answer)",
+                          "required": False, "max_length": APPEAL_LEN}]},
+        ] if any(appeals_cfg(i)["on"] for i in insts) else [])
         # event sign-up pings linked names too, and role rewards give roles to linked names
 
     def sync_commands(self, token):
@@ -21469,6 +21787,13 @@ class DiscordBot:
                 user = member.get("user") or {}
                 msg = (self.do_link(uid, user.get("username") or who, member.get("roles") or [], str(opts.get("code") or ""))
                        if name == "link" else self.do_unlink(uid))
+                return discord_api("POST", cb, body={"type": 4, "data": {"content": msg, "flags": 64,
+                                                                         "allowed_mentions": {"parse": []}}})
+            if name == "appeal":       # 1.24.0 rules and ban appeals: a private answer to that member only
+                user = member.get("user") or {}
+                # the unique Discord handle, never the display name (that can be set to a team member's name)
+                handle = clean_player_name(user.get("username")) if user.get("username") else ""
+                msg = self.do_appeal(uid, "" if handle == "?" else handle, opts)
                 return discord_api("POST", cb, body={"type": 4, "data": {"content": msg, "flags": 64,
                                                                          "allowed_mentions": {"parse": []}}})
             if name == "join":
@@ -21605,6 +21930,91 @@ class DiscordBot:
         if gone:                       # any Discord member can send /unlink: only a real unlink wakes role rewards
             rw_wake_if_used(self)
         return ("Unlinked **%s**." % discord_escape(", ".join(gone))) if gone else "Your Discord isn't linked to a BeamMP name."
+
+    # ---------- ban appeals (1.24.0 rules and ban appeals)
+    @staticmethod
+    def appeal_status(it):
+        """The private reply about an appeal that was sent: its state and the team's answer (players' names and the
+        answer escaped, so they can't format, ping or hide links)."""
+        n = discord_escape(it["name"])
+        if it["state"] == "unbanned":
+            msg = "✅ Your appeal for **%s** was accepted. You can join again." % n
+        elif it["state"] == "shortened":
+            msg = "Your appeal for **%s**: the ban was made shorter. It ends %s." % (n, "<t:%d:R>" % int(it.get("new_until") or now()))
+        elif it["state"] == "refused":
+            msg = "❌ Your appeal for **%s** was refused." % n
+        else:
+            return "Your appeal for **%s** is waiting for an answer." % n
+        return msg + ("\nAnswer: %s" % discord_escape(it["answer"]) if it.get("answer") else "")
+
+    def do_appeal(self, uid, who, opts):
+        """/appeal <code> [text]: send one appeal for a ban (the code from the ban message), or see its answer. The
+        Discord user id is used only for the tries limit, in memory; who is the member's Discord user name."""
+        off = "Ban appeals are turned off on this server."
+        if not uid:                    # never count or store an appeal without a Discord account behind it
+            return off
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        insts = [i for i in insts if appeals_cfg(i)["on"]]
+        if not insts:
+            return off
+        here = I().id
+        try:
+            with _APPEAL_LOCK:
+                t = now()
+                # tries per Discord account: counted before the lookup, so guessing codes costs tries
+                tries = [x for x in self.ap_tries.pop(uid, []) if t - x < 3600]
+                if len(tries) >= 5:
+                    self.ap_tries[uid] = tries
+                    return "Too many tries. Try again in an hour."
+                while len(self.ap_tries) >= 1000:
+                    self.ap_tries.pop(next(iter(self.ap_tries)))         # the account not seen for the longest
+                self.ap_tries[uid] = tries + [t]
+                code = str(opts.get("code") or "").strip().upper()
+                if not APPEAL_CODE_RE.fullmatch(code):
+                    return "That doesn't look like an appeal code. It has 8 letters and numbers, like `K7QM4ZP2`."
+                inst = store = None
+                for i in insts:
+                    use_server(i.id)
+                    s = load_appeals(i)
+                    if code in s["codes"] or _appeal_newest(s, code):
+                        inst, store = i, s
+                        break
+                if not inst:
+                    return "❌ That code isn't known. Check it - or the ban may be over already."
+                text = appeal_text(opts.get("text"))
+                it, c = _appeal_newest(store, code), store["codes"].get(code)
+                if not text:
+                    if it:
+                        return self.appeal_status(it)
+                    return ("This code is for the ban of **%s**. To appeal, use /appeal again with the code and a short text."
+                            % discord_escape(c["name"]))
+                if it:
+                    return self.appeal_status(it) + " You can send only one appeal per ban."
+                if not c:
+                    return "This ban is over already - try to join the server again."
+                if len(text) < 10:
+                    return "Write a little more about why the ban should end (at least 10 letters)."
+                while self.ap_all and t - self.ap_all[0] >= 3600:
+                    self.ap_all.popleft()
+                if len(self.ap_all) >= 30:
+                    return "Appeals are busy right now. Try again later."
+                use_server(inst.id)            # the notifier files its item under I()
+                item = add_appeal(inst, code, text, who)
+                if not item:
+                    return "This ban is over already - try to join the server again."
+                self.ap_all.append(t)
+                tell = t - self.ap_said.get(inst.id, 0) >= 900
+                if tell:
+                    self.ap_said[inst.id] = t
+            if tell:                           # at most one per server every 15 minutes, never with the appeal text
+                self.app.notifier.add("report", "Ban appeal from %s" % clean_player_name(item["name"]),
+                                      "See Players -> Ban appeals in the dashboard.", "warning")
+            activity(who or "someone", "Sent a ban appeal for %s" % item["name"], "discord", server=inst.id)
+            return ("✅ Your appeal for **%s** was sent to the server's team. Try to join again later, or use /appeal "
+                    "with your code here to see the answer." % discord_escape(item["name"]))
+        finally:
+            use_server(here)
 
     def recheck_links(self, token):
         """Still in the Discord, and which roles? Someone who left or lost the role can't join any more."""
@@ -22502,10 +22912,12 @@ USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
 MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles",
            "/api/events/signups", "/api/reserved", "/api/jobs/odd"}   # what players wrote (and did), players' names: not for read-only viewers
+MOD_GET |= {"/api/appeals"}             # 1.24 ban appeals: players' words and names
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide",
              "/api/events/signups/remove"}
+MOD_WRITE |= {"/api/appeals/answer"}    # 1.24 ban appeals: moderators may answer (they can already ban and unban)
 VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/api/logs/explain", "/api/devices",
                 "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/2fa/disable",
                 "/api/me/discord/link", "/api/me/discord/unlink"}
@@ -22788,6 +23200,11 @@ MOD_GET.add("/api/bounties/list")
 MOD_WRITE.add("/api/bounties/remove")
 _PG_EXACT.update({"/api/bounties": "config", "/api/bounties/reset": "config", "/api/bounties/list": "players",
                   "/api/bounties/remove": "players"})
+# server rules (1.24.0 rules and ban appeals): GET for every role (the rules are no secret), POST for admins or a
+# custom role with "Server config"
+_PG_EXACT.update({"/api/rules": "config"})
+# ban appeals (1.24.0 rules and ban appeals): GET and answer for moderators, the settings for admins; custom roles: "Players"
+_PG_EXACT.update({"/api/appeals": "players", "/api/appeals/answer": "players"})
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -23386,6 +23803,11 @@ ACTION_LABELS["/api/sky"] = "Changed day and night votes"
 # 1.24 weekly report
 ACTION_LABELS["/api/weeklyreport"] = "Changed the weekly report"
 ACTION_LABELS["/api/weeklyreport/test"] = "Sent a test weekly report"
+# server rules (1.24.0 rules and ban appeals)
+ACTION_LABELS["/api/rules"] = "Changed the server rules"
+# ban appeals (1.24.0 rules and ban appeals)
+ACTION_LABELS["/api/appeals"] = "Changed ban appeals"
+ACTION_LABELS["/api/appeals/answer"] = "Answered a ban appeal ({action})"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -25413,7 +25835,7 @@ class App:
             # 1.22.1: each piece on its own, so one that fails (an unwritable file, a damaged value) doesn't
             # stop the others; the same line is logged at most once an hour
             moved = how = None
-            for step in ("timeline", "chat", "reserved", "light", "tools"):
+            for step in ("timeline", "chat", "reserved", "rules", "appeals", "light", "tools"):
                 try:
                     if step == "timeline":
                         if not map_timeline(inst):
@@ -25422,6 +25844,10 @@ class App:
                         ensure_chat_lang(inst)           # picks up translations that came with a dashboard update
                     elif step == "reserved":
                         write_reserved(inst)             # follows team changes (accounts, roles, an account's Discord link)
+                    elif step == "rules":
+                        write_rules(inst)                # 1.24 server rules: puts back a rules.txt that was changed or lost
+                    elif step == "appeals":
+                        appeals_sync(inst)               # 1.24 ban appeals: codes follow bans that end or drop below a day
                     elif online_names():                 # never pull mods away under players' feet
                         break
                     elif step == "light":
@@ -27733,6 +28159,139 @@ class Handler(BaseHTTPRequestHandler):
                 APP.notifier.add("server", "AFK kick turned off", "%s no longer drops players who are away." % inst.name,
                                  "info", send=False)
         self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    # ---------- server rules (1.24.0 rules and ban appeals): Config -> Server rules. GET for every role (the rules
+    # are no secret), POST for admins (custom roles: "Server config"). Nothing is written while never turned on.
+    def get_rules(self, q):
+        inst = I()
+        cfg = rules_cfg(inst)
+        self.send(200, dict(cfg, **rules_counts(inst, cfg), plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))))
+
+    def post_rules(self, q):
+        b, inst = self.body_json(), I()
+        cur = rules_cfg(inst)
+        new = rules_lines(b["lines"]) if "lines" in b else list(cur["lines"])
+        if len(new) > RULES_MAX:
+            return self.fail(400, "Use at most 8 rules")
+        if any(len(x) > RULES_LEN for x in new):
+            return self.fail(400, "Each rule can have at most 150 characters")
+        on = b.get("on", cur["on"]) is True
+        if on and not new:
+            return self.fail(400, "Write at least one rule first")
+        v, again = cur["v"], False
+        if on and v == 0:
+            v = 1                           # turned on the first time
+        elif b.get("again") is True and v >= 1 and new != cur["lines"] and v < RULES_V_MAX:
+            v, again = v + 1, True
+        cfg = {"on": on, "strict": b.get("strict", cur["strict"]) is True, "lines": new, "v": v}
+        set_server_meta(inst.id, rules=cfg)
+        write_rules(inst)
+        self.send(200, {"ok": True, "note": "Saved. Everyone is asked to agree to the rules again." if again and on
+                        else "Saved - works right away, no restart needed."})
+
+    # ---------- ban appeals (1.24.0 rules and ban appeals): Players -> Ban appeals. GET and the answers for
+    # moderators (custom roles: "Players"), the settings for admins. Nothing is written while never turned on.
+    def get_appeals(self, q):
+        inst = I()
+        cfg = appeals_cfg(inst)
+        with _APPEAL_LOCK:
+            store = load_appeals(inst)
+        bans = {_ban_key(b): b for b in read_bans(inst)}
+        named = {b["name"].lower(): b for b in bans.values()}
+        items = []
+        for x in store["items"][:100]:
+            b = named.get(x["name"].lower())
+            items.append(dict(x, ban_now={"until": b["until"]} if b else None))
+        find = None
+        if "code" in q:
+            code = str(q.get("code") or "").strip().upper()
+            c = store["codes"].get(code) if APPEAL_CODE_RE.fullmatch(code) else None
+            b = bans.get(_ban_key(c)) if c else None
+            it = _appeal_newest(store, code) if b else None
+            find = {"name": b["name"], "until": b["until"], "reason": b["reason"], "at": b["at"], "code": code,
+                    "item": it["id"] if it else None} if b else {"none": True}
+        bot = getattr(APP, "bot", None)
+        self.send(200, {"on": cfg["on"], "contact": cfg["contact"],
+                        "discord": {"ready": appeals_discord_ready(), "online": getattr(bot, "state", "") == "online"},
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                        "items": items, "open": sum(1 for x in store["items"] if x["state"] == "open"),
+                        "codes": len(store["codes"]), "find": find})
+
+    def post_appeals(self, q):
+        b, inst = self.body_json(), I()
+        cur = appeals_cfg(inst)
+        raw = b.get("contact", cur["contact"])
+        contact = _ODD_FIELD_RE.sub(" ", raw if isinstance(raw, str) else "").strip()
+        if len(contact) > APPEAL_CONTACT_LEN:
+            return self.fail(400, "The contact text can have at most 80 characters")
+        set_server_meta(inst.id, appeals={"on": b.get("on", cur["on"]) is True, "contact": contact})
+        appeals_sync(inst)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    def post_appeals_answer(self, q):
+        """Answer an appeal ({"id"}), or a ban found by its code ({"code"}: the code passed on by hand; an item
+        "from": "hand" is made for it). unban / shorten (ends in 1 hour, 1 day or 7 days, only if shorter) / refuse,
+        with an optional answer the player sees on their next join attempt."""
+        b, inst = self.body_json(), I()
+        action = b.get("action")
+        if action not in ("unban", "shorten", "refuse"):
+            return self.fail(400, "Pick unban, shorten or refuse")
+        minutes = b.get("minutes")
+        if action == "shorten" and (type(minutes) is not int or minutes not in APPEAL_MINUTES):
+            return self.fail(400, "Pick 1 hour, 1 day or 7 days")
+        raw = b.get("answer")
+        answer = _ODD_FIELD_RE.sub(" ", raw if isinstance(raw, str) else "").strip()
+        if len(answer) > APPEAL_ANSWER_LEN:
+            return self.fail(400, "The answer can have at most 120 characters")
+        by_code = "id" not in b and "code" in b
+        with _APPEAL_LOCK:
+            store = load_appeals(inst)
+            bans = read_bans(inst)
+            if by_code:
+                code = str(b.get("code") or "").strip().upper()
+                c = store["codes"].get(code) if APPEAL_CODE_RE.fullmatch(code) else None
+                ban = next((x for x in bans if c and _ban_key(x) == _ban_key(c)), None)
+                if not ban:
+                    return self.fail(400, "No ban has this code (it may be over)")
+                item = _appeal_newest(store, code)
+                if item is None:            # stored only once the answer is sure to go through
+                    item = {"id": uuid.uuid4().hex[:12], "code": code, "name": ban["name"], "t": now(), "text": "",
+                            "from": "hand", "who": "", "ban": {k: ban[k] for k in ("until", "reason", "by", "at")},
+                            "state": "open", "answer": "", "by": "", "answered_at": 0, "new_until": None}
+            else:
+                item = next((x for x in store["items"] if x["id"] == str(b.get("id") or "")), None)
+                if item is None:
+                    return self.fail(404, "No such appeal")
+            if item["state"] != "open":
+                return self.fail(400, "This appeal was already answered")
+            name, new = item["name"], None
+            ban = next((x for x in bans if x["name"].lower() == name.lower()), None)
+            if action == "shorten":
+                if not ban:
+                    return self.fail(400, "This ban is already over")
+                new = now() + minutes * 60
+                if not (ban["until"] == 0 or new < ban["until"]):
+                    return self.fail(400, "That isn't shorter than the ban now")
+                if not shorten_ban(name, new):
+                    return self.fail(400, "This ban is already over")
+                queue_action("unban", name)     # the plugin forgets an in-game ban it keeps in memory; bans.txt has the new end
+                note = "The ban of %s now ends %s." % (name, time.strftime("%a %d %b %H:%M", time.localtime(new)))
+                state = "shortened"
+            elif action == "unban":
+                name = unban_player(name) or name   # a ban that is already gone: still recorded as unbanned
+                queue_action("unban", name)
+                note, state = "%s can join again." % name, "unbanned"
+            else:
+                note, state = "Appeal refused. %s sees your answer when they try to join." % name, "refused"
+            store = load_appeals(inst)          # unban_player may have saved it (its code is gone now)
+            hit = next((x for x in store["items"] if x["id"] == item["id"]), None)
+            if hit is None:
+                store["items"].insert(0, item)  # the hand path's new item
+                hit = item
+            hit.update(state=state, answer=answer, by=getattr(_TL, "user", "owner"), answered_at=now(), new_until=new)
+            save_appeals(inst, store)
+            appeals_sync(inst)
+        self.send(200, {"ok": True, "note": note, "id": hit["id"]})
 
     def post_authkey(self, q):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))

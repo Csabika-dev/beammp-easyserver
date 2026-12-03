@@ -17,6 +17,7 @@ export const PLACES = [
   ["config", "Config history", "undo older version restore"],
   ["config", "Map rotation", "rotation change map automatically"],
   ["config", "Chat messages & announcements", "welcome message announce timed"],
+  ["config", "Server rules", "rules accept"],   // 1.24.0 rules and ban appeals
   ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
   ["config", "Moderation", "admins chat filter spam kick words vote kick reports"],
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
@@ -33,6 +34,7 @@ export const PLACES = [
   ["players", "Players", "statistics online who played"],
   ["players", "Ban a player", "ban unban kick mute"],
   ["players", "Reports", "/report complaints"],
+  ["players", "Ban appeals", "appeal code unban"],   // 1.24.0 rules and ban appeals
   ["players", "Chat history", "chat log search messages"],
   ["games", "Games", "games play fun minigames"],
   ["games", "Live map", "map positions where cars gps radar"],

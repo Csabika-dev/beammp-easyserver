@@ -30,6 +30,9 @@
 --   sky.txt        written by the dashboard: day and night votes (on, votes, admin, day, night, fixed, minutes,
 --                  cooldown, min); the helper mod sets the time of day on each player's screen (see below)
 --   afk.txt        written by the dashboard: AFK kick (on=on|off, minutes=3..60, when=full|always, reserved=on|off)
+--   rules.txt      written by the dashboard: server rules (on=on|off, v=version, strict=on|off, line=...)
+--   rulesok.tsv    who agreed to the rules: lower-case name<TAB>version<TAB>time (only while the rules are on)
+--   appeals.txt    written by the dashboard: ban appeals (on=, how=, contact=, code=name<TAB>code<TAB>state<TAB>answer)
 
 local DIR = "Resources/Server/EasyServerStats/"
 local EVENTS = DIR .. "events.log"
@@ -803,7 +806,7 @@ local function splitList(v, lower)
 end
 
 local function readMod(now)
-  if now - modRead < 10 then return end
+  if now >= modRead and now - modRead < 10 then return end   -- (a clock that stepped back reads again)
   modRead = now
   local f = U.open(MODFILE)
   if not f then return end
@@ -844,7 +847,8 @@ local function banFor(lname)
   if not f then return nil end
   local found = nil
   for line in f:lines() do
-    local n, u, r = line:match("^([^\t]+)\t(%d+)\t?(.*)$")
+    -- only the third column is the reason: the dashboard adds who banned and when (players must not see those)
+    local n, u, r = line:match("^([^\t]+)\t(%d+)\t?([^\t]*)")
     if n and trim(n):lower() == lname then
       u = tonumber(u)
       if u == 0 or u > now_() then found = { untilT = u, reason = r } end
@@ -927,7 +931,16 @@ function esModAuth(name, isGuest, identifiers)
   local b = banFor(lname)
   if b then
     event("refused", string.format(',"name":"%s","why":"banned"', jsonEscape(name)))
-    return "You are banned from this server " .. fmtUntil(b.untilT) .. (b.reason ~= "" and (". Reason: " .. b.reason) or ".")
+    -- 1.24.0 rules and ban appeals: the appeal code or the answer (U.banNote, the appeals section near the end).
+    -- A guest may use any name, so a guest is never shown a code.
+    local note = ""
+    if U.banNote and not isGuest then
+      local ok, s = pcall(U.banNote, lname)
+      if ok and type(s) == "string" then note = s end
+    end
+    -- the reason ends with a full stop only when a note follows it (without one the text is as it always was)
+    local stop = (note ~= "" and b.reason ~= "" and not b.reason:find("[%.!?]$")) and "." or ""
+    return "You are banned from this server " .. fmtUntil(b.untilT) .. (b.reason ~= "" and (". Reason: " .. b.reason .. stop) or ".") .. note
   end
   if mod.filter and badName(lname) then
     event("refused", string.format(',"name":"%s","why":"name"', jsonEscape(name)))
@@ -10879,6 +10892,304 @@ G.prev.afkLeft = esMsgLeft
 function esMsgLeft(id)
   G.prev.afkLeft(id)
   G.afk.p[id] = nil                                -- anchors of its cars go at the next look (rebuilt from G.cars)
+end
+
+-- ------------------------------------------------------------------ server rules (1.24.0 rules and ban appeals)
+-- Off until the owner switches it on (dashboard: Config -> Server rules). A player who hasn't agreed gets the
+-- owner's rules 6 s after joining (3 s after the welcome), then a short reminder every 2 minutes, 3 times a visit.
+-- /accept agrees (one row in rulesok.tsv; a guest only for this visit, nothing written), /rules shows them again.
+-- "strict": no new car until /accept (admins never blocked; a car already spawned stays). Never kicks anyone.
+-- Off (no file, or anything odd in it): /rules and /accept are passed on untouched and nothing is written.
+G.F.rules, G.F.rulesok = DIR .. "rules.txt", DIR .. "rulesok.tsv"
+G.rules = { at = -100, on = false, v = 0, strict = false, lines = {}, sig = "", failed = false,
+            ok = {}, guest = {}, due = {}, said = {}, shown = {}, loaded = false }
+
+-- a text cut to n bytes; a letter cut in half at the end is dropped
+function G.rules.cut(s, n)
+  if #s <= n then return s end
+  s = s:sub(1, n)
+  local lead = s:find("[\192-\255][\128-\191]*$")
+  if lead then
+    local b = s:byte(lead)
+    if #s - lead + 1 < (b >= 0xF0 and 4 or (b >= 0xE0 and 3 or 2)) then s = s:sub(1, lead - 1) end
+  end
+  return s
+end
+
+-- rules.txt, at most every 10 s. When the rules (on, version, strict) changed, every online player who hasn't
+-- agreed is shown them again 2 s later.
+function G.rules.read(t)
+  local R = G.rules
+  if math.abs(t - R.at) < 10 then return end
+  R.at = t
+  local on, v, strict, lines = false, nil, false, {}
+  for line in (lap.capped(G.F.rules, lap.CAP.cfg) or ""):gmatch("[^\n]+") do
+    local k, x = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" then on = trim(x) == "on"
+    elseif k == "v" then v = U.num(trim(x), 1, 1000000)
+    elseif k == "strict" then strict = trim(x) == "on"
+    elseif k == "line" and #lines < 8 then
+      x = trim(R.cut(trim(U.clean(x)), 200))
+      if x ~= "" then lines[#lines + 1] = x end
+    end
+  end
+  local oldV = R.on and R.v or 0
+  R.on = on and v ~= nil and #lines > 0
+  R.v, R.strict, R.lines = R.on and v or 0, R.on and strict, R.on and lines or {}
+  local sig = R.on and (R.v .. ":" .. tostring(R.strict)) or "off"
+  if sig == R.sig then return end
+  R.sig = sig
+  if not R.on then return end
+  for pid in pairs(players()) do
+    if not R.agreed(pid) then R.due[pid] = { at = t + 2, full = true, left = 3, changed = oldV > 0 and R.v > oldV } end
+  end
+end
+
+-- rulesok.tsv: the newest version each name agreed to. Read once; a file of 1 MB or more is rewritten with one row
+-- per name, only while the rules are on. Read from the end when it is over 2 MB (the newest rows count).
+function G.rules.load()
+  local R, cap = G.rules, 2 * 1024 * 1024
+  R.ok, R.loaded = {}, true
+  local f = io.open(G.F.rulesok, "rb")
+  if not f then return end
+  local size = f:seek("end") or 0
+  f:seek("set", math.max(0, size - cap))
+  local text = f:read(cap) or ""
+  f:close()
+  if size > cap then text = text:gsub("^[^\n]*\n", "", 1) end
+  local at, n = {}, 0
+  for line in text:gmatch("[^\n]+") do
+    local nm, v, tm = line:gsub("\r$", ""):match("^([^\t]+)\t(%d+)\t(%d+)$")
+    v = nm and U.num(v, 1, 1000000)
+    if v and #tm <= 12 then
+      nm = nm:lower()
+      if not at[nm] then n = n + 1 end
+      R.ok[nm], at[nm] = v, tonumber(tm)
+    end
+  end
+  if n > 20000 then              -- the oldest go
+    local all = {}
+    for nm, tm in pairs(at) do all[#all + 1] = { nm, tm } end
+    table.sort(all, function(a, b) return a[2] > b[2] end)
+    for i = 20001, #all do R.ok[all[i][1]], at[all[i][1]] = nil, nil end
+  end
+  if #text < 1024 * 1024 or not R.on then return end
+  local rows = {}
+  for nm, v in pairs(R.ok) do rows[#rows + 1] = nm .. "\t" .. v .. "\t" .. at[nm] .. "\n" end
+  local tmp = G.F.rulesok .. ".tmp"
+  local w = io.open(tmp, "wb")
+  if not w then return end
+  w:write(table.concat(rows))
+  w:close()
+  if os.rename(tmp, G.F.rulesok) then return end
+  os.remove(G.F.rulesok)
+  os.rename(tmp, G.F.rulesok)
+end
+
+function G.rules.agreed(pid)
+  local R = G.rules
+  if G.isGuest(pid) then return R.guest[pid] == R.v end
+  return R.ok[G.pname(pid):lower()] == R.v
+end
+
+-- the owner's lines go out as written (never translated); the plugin's own lines through say()
+function G.rules.show(id, changed)
+  local R = G.rules
+  say(id, changed and "The server rules changed:" or "Server rules:")
+  for _, line in ipairs(R.lines) do MP.SendChatMessage(id, line) end
+  if R.agreed(id) then return end
+  say(id, "Type /accept to agree to the rules. /rules shows them again.")
+  if R.strict then say(id, "You can spawn a car after you type /accept.") end
+end
+
+function G.rules.accept(id)
+  local R = G.rules
+  if R.agreed(id) then say(id, "You already agreed to the rules.") return end
+  if G.isGuest(id) then
+    R.guest[id] = R.v                        -- this visit only, nothing written for a guest
+  else
+    local lname = G.pname(id):lower()
+    if lname == "" then return end
+    R.ok[lname] = R.v
+    local f = io.open(G.F.rulesok, "a")      -- like verified.txt; if it can't be written it still counts until a restart
+    if f then f:write(lname, "\t", R.v, "\t", os.time(), "\n") f:close() end
+  end
+  R.due[id] = nil
+  say(id, "Thanks for agreeing to the rules - have fun!")
+  if R.strict then say(id, "You can spawn a car now.") end
+end
+
+-- true = answered here; false = the rules are off, the command belongs to the next layer
+function G.rules.cmd(id, c)
+  local R, t = G.rules, os.time()
+  R.read(t)
+  if not R.on then return false end
+  if c == "accept" then R.accept(id) return true end
+  if R.shown[id] and math.abs(t - R.shown[id]) < 10 then return true end
+  R.shown[id] = t
+  R.show(id, false)
+  return true
+end
+
+function G.rules.joined(id)
+  local R, t = G.rules, os.time()
+  R.read(t)
+  if R.on and not R.agreed(id) then R.due[id] = { at = t + 6, full = true, left = 3 } end
+end
+
+-- every second: the rules and the reminders that are due (they wait while the anti-bot check runs)
+function G.rules.tick(t)
+  local R = G.rules
+  R.read(t)
+  if not R.on then
+    if next(R.due) then R.due = {} end
+    return
+  end
+  for pid, d in pairs(R.due) do
+    if t >= d.at then
+      local n = MP.GetPlayerName(pid)
+      if n == nil or n == "" or R.agreed(pid) then R.due[pid] = nil
+      elseif pendingV[pid] then d.at = t + 5
+      elseif d.full then
+        R.show(pid, d.changed)
+        d.full, d.at = false, t + 120
+      elseif d.left > 0 then
+        say(pid, "Please type /accept to agree to the server rules. /rules shows them.")
+        d.left, d.at = d.left - 1, t + 120
+      else R.due[pid] = nil end
+    end
+  end
+end
+
+-- strict: may this player's new car be refused? (admins never; a guest using an admin's name is no admin)
+function G.rules.blocked(pid)
+  local R = G.rules
+  R.read(os.time())
+  return R.on and R.strict and not R.agreed(pid) and not isAdmin(G.pname(pid):lower())
+end
+
+-- ---- hooked into the handlers above. All of these are captured by the guard below (G.guarded).
+-- The join hook goes in just inside the reserved places' esOnJoined (which calls G.joinedBeforeReserved by name), so
+-- the guard keeps capturing that one as the outermost join layer.
+G.prev.rulesJoined = G.joinedBeforeReserved
+function G.joinedBeforeReserved(id)
+  G.prev.rulesJoined(id)
+  local ok, err = pcall(G.rules.joined, id)
+  if not ok and not G.rules.failed then G.rules.failed = true print("EasyServerStats: server rules failed: " .. tostring(err)) end
+end
+
+-- esTick calls esModTick by its global name every second (not an event a player's game can call)
+G.prev.rulesTick = esModTick
+function esModTick()
+  G.prev.rulesTick()
+  local ok, err = pcall(G.rules.tick, os.time())
+  if not ok and not G.rules.failed then G.rules.failed = true print("EasyServerStats: server rules failed: " .. tostring(err)) end
+end
+
+-- only /rules and /accept, and only while the rules are on; every other line (cmd is nil for one that isn't a
+-- command) goes on unchanged, with whatever the layers inside answer. The hook goes in just inside the titles'
+-- esExtraChat (which calls G.prev.looksChat by name), so that one stays the outermost chat layer.
+G.prev.rulesChat = G.prev.looksChat
+function G.prev.looksChat(id, name, message, cmd, arg)
+  if cmd then
+    local c = cmd:lower()
+    if c == "rules" or c == "accept" then
+      local ok, r = pcall(G.rules.cmd, id, c)
+      if ok and r then return 1 end
+    end
+  end
+  return G.prev.rulesChat(id, name, message, cmd, arg)
+end
+
+G.prev.rulesSug = sug.list
+function sug.list(id)
+  local out = G.prev.rulesSug(id)
+  local function add(c, a, d) out[#out + 1] = { c = c, a = a, d = d } end
+  local R = G.rules
+  local ok, agreed = pcall(function() R.read(os.time()) return R.on and R.agreed(id) end)
+  if ok and R.on then
+    add("rules", "", "Show the server rules")
+    if not agreed then add("accept", "", "Agree to the server rules") end
+  end
+  return out
+end
+
+G.prev.rulesLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.rulesLeft(id)
+  local R = G.rules
+  R.due[id], R.guest[id], R.said[id], R.shown[id] = nil, nil, nil, nil
+end
+
+-- strict: the outermost spawn layer inside the guard, so a refused car never reaches the vehicle rules, the
+-- credits, the laps or the jobs (no spawn counted, nothing charged). Any error lets the car through.
+G.prev.rulesSpawn = esVehSpawn
+function esVehSpawn(pid, vid, data, ...)
+  local ok, block = pcall(G.rules.blocked, pid)
+  if ok and block then
+    local t = os.time()
+    if math.abs(t - (G.rules.said[pid] or 0)) >= 10 then
+      G.rules.said[pid] = t
+      say(pid, "Type /accept to agree to the server rules first, then spawn your car. /rules shows them.")
+    end
+    return 1
+  end
+  return G.prev.rulesSpawn(pid, vid, data, ...)
+end
+
+G.rules.read(os.time())
+G.rules.load()                 -- after read: the file is only rewritten while the rules are on
+
+-- ------------------------------------------------------------------ ban appeals (1.24.0 rules and ban appeals)
+-- The dashboard makes the appeal codes (Players -> Ban appeals) and writes them with the answers to appeals.txt.
+-- The ban refusal (esModAuth, above G) adds the code or the answer through U.banNote. Never for a guest, never
+-- written by the plugin. Off (no file, or anything odd in it): the refusal is exactly as without this.
+G.ap = { at = -100, on = false, how = "hand", contact = "", codes = {} }
+G.AP_STATES = { none = true, open = true, refused = true, shortened = true }
+
+function G.ap.read(t)
+  local A = G.ap
+  if math.abs(t - A.at) < 10 then return end
+  A.at = t
+  local on, how, contact, codes, n = false, "hand", "", {}, 0
+  for line in (lap.capped(DIR .. "appeals.txt", lap.CAP.list) or ""):gmatch("[^\n]+") do
+    local k, x = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" then on = trim(x) == "on"
+    elseif k == "how" then how = trim(x) == "discord" and "discord" or "hand"
+    elseif k == "contact" then contact = trim(G.rules.cut(trim(U.plain(x)), 80))
+    elseif k == "code" and n < 5000 then
+      local nm, code, st, ans = x:match("^([^\t]+)\t([A-HJ-NP-Z2-9]+)\t(%a+)\t?(.*)$")
+      nm = nm and trim(nm):lower()
+      if nm and nm ~= "" and #code == 8 and G.AP_STATES[st] then
+        if not codes[nm] then n = n + 1 end
+        codes[nm] = { code = code, state = st, answer = trim(G.rules.cut(trim(U.plain(ans)), 480)) }
+      end
+    end
+  end
+  A.on, A.how, A.contact, A.codes = on, how, on and contact or "", on and codes or {}
+end
+
+-- what the ban refusal adds for this (lower-case) name: "" when appeals are off or the ban has no code.
+-- Fixed English like every login refusal.
+function U.banNote(lname)
+  G.ap.read(os.time())
+  local A = G.ap
+  local c = A.on and A.codes[lname]
+  if not c then return "" end
+  if c.state == "open" then return string.format(" Your appeal (code %s) is waiting for an answer.", c.code) end
+  if c.state == "refused" then
+    return c.answer ~= "" and string.format(" Your appeal was refused: %s", c.answer) or " Your appeal was refused."
+  end
+  if c.state == "shortened" then
+    return c.answer ~= "" and string.format(" Your ban was made shorter after your appeal: %s", c.answer)
+        or " Your ban was made shorter after your appeal."
+  end
+  if A.how == "discord" then
+    return A.contact ~= "" and string.format(" Appeal code: %s - use /appeal in the server's Discord (%s).", c.code, A.contact)
+        or string.format(" Appeal code: %s - use /appeal in the server's Discord.", c.code)
+  end
+  return A.contact ~= "" and string.format(" Appeal code: %s - send it to the server's team (%s).", c.code, A.contact)
+      or string.format(" Appeal code: %s - send it to the server's team.", c.code)
 end
 
 -- ------------------------------------------------------------------ calls that come from a player's game
