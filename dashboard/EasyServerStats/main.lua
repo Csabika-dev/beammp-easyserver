@@ -1676,14 +1676,19 @@ end
 --   on=on|off  cooldown=<seconds between spawns>  spam=<max spawns a minute, 0 = no limit>
 --   exempt=on|off (admins may spawn anything)  only=on|off (only the "allow=" cars)
 --   block=<model><TAB><reason>   allow=<model>
+--   maxprops=<0-20>  maxtrailers=<0-10> (props and trailers per player, 0 = no limit)
+--   kind=<model><TAB>prop|trailer (what counts against those limits; written only while a limit is set)
 -- A spawn or a swap to a blocked model is cancelled before anyone sees the car.
 -- Every spawn is logged (player + model) so the dashboard can list what is used here.
-local veh = { at = -100, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {} }
+local veh = { at = -100, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {},
+              maxprops = 0, maxtrail = 0, kind = {} }
 local vehLast, vehTimes, vehSpamSaid = {}, {}, {}
 
 local function readVeh(t)
   if t - veh.at < 10 then return end
-  local c = { at = t, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {} }
+  local c = { at = t, on = false, cooldown = 0, spam = 0, exempt = true, only = false, block = {}, allow = {},
+              maxprops = 0, maxtrail = 0, kind = {} }
+  local kinds = 0
   local f = U.open(VEHFILE)
   if f then
     for line in f:lines() do
@@ -1696,7 +1701,17 @@ local function readVeh(t)
       elseif k == "block" then
         local m, why = v:match("^([^\t]+)\t?(.*)$")
         if m and m ~= "" then c.block[m:lower()] = (why ~= "" and why) or "it's blocked here" end
-      elseif k == "allow" and v ~= "" then c.allow[v:lower()] = true end
+      elseif k == "allow" and v ~= "" then c.allow[v:lower()] = true
+      -- props and trailers per player (1.24.0): a whole number in range, else no limit
+      elseif k == "maxprops" then local n = tonumber(v); if n and n == math.floor(n) and n >= 0 and n <= 20 then c.maxprops = math.floor(n) end
+      elseif k == "maxtrailers" then local n = tonumber(v); if n and n == math.floor(n) and n >= 0 and n <= 10 then c.maxtrail = math.floor(n) end
+      elseif k == "kind" then
+        local m, what = v:match("^([^\t]+)\t(%a+)$")
+        if m and (what == "prop" or what == "trailer") and kinds < 3000 then
+          if not c.kind[m:lower()] then kinds = kinds + 1 end
+          c.kind[m:lower()] = what
+        end
+      end
     end
     f:close()
   end
@@ -1723,7 +1738,9 @@ local function vehCheck(pid, data, spawning)
   end
   if not veh.on then return 0 end
   if veh.exempt and name and isAdmin(tostring(name):lower()) then return 0 end
-  if veh.only or next(veh.block) ~= nil then
+  -- 1.24.0: a props or trailers per player limit is a rule about cars too, so an unreadable packet can't slip
+  -- past the count (G.vlim leaves those to this check)
+  if veh.only or next(veh.block) ~= nil or veh.maxprops > 0 or veh.maxtrail > 0 then
     -- a rule about cars is on: a packet that can't be read for certain, or a spawn that names no car, isn't allowed
     if not sure or (spawning and #models == 0) then
       say(pid, "This car can't be used here - the server couldn't tell which car it is.")
@@ -2845,6 +2862,151 @@ function G.guestNow(lname)
   local pid = G.pidOf(lname)
   if pid ~= nil then return G.isGuest(pid) end
   return guestName[lname] and true or false
+end
+
+-- ------------------------------------------------------------------ props and trailers per player (1.24.0)
+-- Prop and trailer rules (Config -> Vehicle rules, vehicles.txt maxprops/maxtrailers/kind). The server can't see
+-- what a trailer is hooked to: it counts what each player has spawned. Never removes a car that is already out;
+-- a refused swap is deleted by BeamMP itself (as for every refused edit), and the player is told. Wraps the
+-- vehicle rules (vehCheck) and the lap-class edit layer; the credits lock and the guards stay outside it.
+-- Only the model names the server reads for certain (U.car) are trusted; nothing from the helper mod.
+G.vlim = { cars = {}, said = {}, MAX = 200 }   -- cars[pid][tostring(vid)] = { prop = true } / { trailer = true } / {}
+function G.vlim.on() return veh.on and (veh.maxprops > 0 or veh.maxtrail > 0) end
+-- the kinds of the models a packet names (every one, see U.car): a prop and a trailer in one packet count as both
+function G.vlim.kinds(models)
+  local k = {}
+  for _, m in ipairs(models) do
+    local what = veh.kind[tostring(m):lower()]
+    if what then k[what] = true end
+  end
+  return k
+end
+function G.vlim.forget(pid, vid)
+  local mem = G.vlim.cars[pid]
+  if mem then mem[tostring(vid)] = nil end
+end
+-- props, trailers this player has out, not counting vehicle vid. Only what BeamMP still lists counts.
+function G.vlim.count(pid, vid)
+  local props, trailers = 0, 0
+  local mem = G.vlim.cars[pid] or {}
+  G.vlim.cars[pid] = mem
+  local ok, vs = pcall(MP.GetPlayerVehicles, pid)
+  if ok and vs == nil then vs = {} end              -- BeamMP returns nil for a player with no vehicles
+  if ok and type(vs) == "table" then
+    for key in pairs(mem) do                         -- forget the vids BeamMP no longer lists
+      if vs[tonumber(key)] == nil and vs[key] == nil then mem[key] = nil end
+    end
+  else                                               -- the call failed: count what is remembered
+    vs = {}
+    for key in pairs(mem) do vs[key] = false end
+  end
+  local skip = tostring(vid)
+  for v, raw in pairs(vs) do
+    local key = tostring(v)
+    if key ~= skip then
+      local k = mem[key]
+      if not k then                                  -- out before the plugin started or while the limits were off
+        k = {}
+        if type(raw) == "string" then
+          local ms, sure = U.car(raw)
+          if sure then k = G.vlim.kinds(ms) end
+        end
+        mem[key] = k                                 -- each vehicle's data text is read once
+      end
+      if k.prop then props = props + 1 end
+      if k.trailer then trailers = trailers + 1 end
+    end
+  end
+  return props, trailers
+end
+-- nil, or 1 after telling the player
+function G.vlim.check(pid, vid, data, spawning)
+  readVeh(os.time())
+  if not G.vlim.on() then return nil end
+  local name = MP.GetPlayerName(pid)
+  if veh.exempt and name and isAdmin(tostring(name):lower()) then return nil end
+  local ms, sure = U.car(data)
+  if not sure or #ms == 0 then return nil end     -- vehCheck refuses unreadable ones; an edit naming no car changes nothing
+  for _, m in ipairs(ms) do                        -- vehCheck answers with the block or "only these cars" reason
+    local key = m:lower()
+    if veh.block[key] or (veh.only and not veh.allow[key]) then return nil end
+  end
+  local k = G.vlim.kinds(ms)
+  if not (k.prop or k.trailer) then return nil end
+  local props, trailers = G.vlim.count(pid, vid)
+  local what
+  if k.prop and veh.maxprops > 0 and props >= veh.maxprops then
+    what = "prop"
+    if veh.maxprops == 1 then
+      say(pid, "This server allows 1 prop per player, and you already have one. Delete it first.")
+    else
+      say(pid, string.format("This server allows %d props per player, and you have that many. Delete one first.", veh.maxprops))
+    end
+  elseif k.trailer and veh.maxtrail > 0 and trailers >= veh.maxtrail then
+    what = "trailer"
+    if veh.maxtrail == 1 then
+      say(pid, "This server allows 1 trailer per player, and you already have one. Delete it first.")
+    else
+      say(pid, string.format("This server allows %d trailers per player, and you have that many. Delete one first.", veh.maxtrail))
+    end
+  end
+  if not what then return nil end
+  if not spawning then                             -- BeamMP deletes a vehicle whose edit was refused, with no event
+    say(pid, "That change wasn't allowed, so the server removed this vehicle.")
+    G.vlim.forget(pid, vid)
+  end
+  local t = os.time()
+  if G.vlim.said[pid] == nil or t - G.vlim.said[pid] >= 30 then
+    G.vlim.said[pid] = t
+    local jbm = ms[#ms]
+    for _, m in ipairs(ms) do if veh.kind[m:lower()] == what then jbm = m break end end
+    local why = what == "prop" and "the prop limit is reached" or "the trailer limit is reached"
+    event("vehblock", string.format(',"name":"%s","jbm":"%s","why":"%s"', jsonEscape(name), jsonEscape(jbm), why))
+  end
+  return 1
+end
+-- after an accepted spawn or edit: what the vehicle is now. Keeps nothing while the limits are unused.
+function G.vlim.remember(pid, vid, data, spawning)
+  if not G.vlim.on() then G.vlim.forget(pid, vid) return end
+  local ms, sure = U.car(data)
+  if not spawning and not (sure and #ms > 0) then return end   -- a paint edit: the vehicle is what it was
+  local mem, key = G.vlim.cars[pid] or {}, tostring(vid)
+  if mem[key] == nil then
+    local n = 0
+    for _ in pairs(mem) do n = n + 1 end
+    if n >= G.vlim.MAX then mem = {} end
+  end
+  G.vlim.cars[pid] = mem
+  mem[key] = sure and G.vlim.kinds(ms) or {}
+end
+function G.vlim.guard(pid, vid, data, spawning)  -- an error in the limits never blocks a spawn
+  local ok, r = pcall(G.vlim.check, pid, vid, data, spawning)
+  if not ok then print("EasyServerStats: the prop and trailer limits failed: " .. tostring(r)) return nil end
+  return r
+end
+G.prev.vlimSpawn, G.prev.vlimEdited = esVehSpawn, esVehEdited
+G.prev.vlimDeleted, G.prev.vlimLeft = esOnDeleted, esMsgLeft
+function esVehSpawn(pid, vid, data)
+  if G.vlim.guard(pid, vid, data, true) == 1 then return 1 end
+  local out = G.prev.vlimSpawn(pid, vid, data)
+  if out ~= 1 then pcall(G.vlim.remember, pid, vid, data, true) end
+  return out
+end
+function esVehEdited(pid, vid, data)
+  if G.vlim.guard(pid, vid, data, false) == 1 then return 1 end
+  local out = G.prev.vlimEdited(pid, vid, data)
+  if out == 1 then pcall(G.vlim.forget, pid, vid)  -- refused further in: BeamMP deletes the vehicle
+  else pcall(G.vlim.remember, pid, vid, data, false) end
+  return out
+end
+function esOnDeleted(pid, vid, ...)
+  local r = G.prev.vlimDeleted(pid, vid, ...)
+  pcall(G.vlim.forget, pid, vid)
+  return r
+end
+function esMsgLeft(id)
+  G.prev.vlimLeft(id)
+  G.vlim.cars[id], G.vlim.said[id] = nil, nil
 end
 
 -- Every game ends in one place and tells its result here, once. Championship points and credits

@@ -306,7 +306,8 @@ function VehicleRules() {
   const sugg = v.mods.filter(m => (m.heavy || m.kind !== "car") && !blockedSet.has(m.jbm.toLowerCase()));
   const Kind = ({ k }) => k === "unknown" ? null : <span className={"badge " + (/heavy/.test(k) ? "warn" : "")}>{k}</span>;
   const list = id => val(id).split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
-  const save = () => post("/api/vehicles", { on: chk("vr_on"), props: chk("vr_props"), heavyprops: chk("vr_hprops"), trailers: chk("vr_trail"), heavymods: chk("vr_hmods"), exempt: chk("vr_exempt"), only: chk("vr_only"), cooldown: val("vr_cd"), spam: val("vr_spam"), cars: list("vr_cars"), allow: list("vr_allow") }, 7000, again);
+  const save = () => post("/api/vehicles", { on: chk("vr_on"), props: chk("vr_props"), heavyprops: chk("vr_hprops"), trailers: chk("vr_trail"), heavymods: chk("vr_hmods"), exempt: chk("vr_exempt"), only: chk("vr_only"), cooldown: val("vr_cd"), spam: val("vr_spam"), cars: list("vr_cars"), allow: list("vr_allow"),
+    longtrailers: chk("vr_long"), maxprops: val("vr_mprops"), maxtrailers: val("vr_mtrail") }, 7000, again);   // prop and trailer rules (1.24)
   const block = (jbm, on) => post("/api/vehicles/block", { jbm, block: on }, 6000, again);
   return (<div className="card" style={{ marginTop: 16 }} key={ver}>
     <Head title="Vehicle rules: block props, heavy cars & spawn spam" on={r.on} pill={r.on ? `${v.blocked.length} blocked` : "Off"} />
@@ -317,11 +318,19 @@ function VehicleRules() {
     <Toggle id="vr_props" on={r.props} title="Block props">{`Cones, barrels, balls, ramps, walls … (${v.base.props.length} game props + prop mods)`}</Toggle>
     <Toggle id="vr_hprops" on={r.heavyprops} title="Block big physics props">Crushers, spinners, giant rollers, shipping containers, bridges - the usual cause of sudden server-wide lag</Toggle>
     <Toggle id="vr_trail" on={r.trailers} title="Block trailers">Caravans, flatbeds, tankers, dry vans …</Toggle>
+    {/* prop and trailer rules (1.24) */}
+    <Toggle id="vr_long" on={r.longtrailers} title="Block long trailers">Semi-trailers: dry vans, tankers, flatbeds, dump trailers and the dolly for double trailers. Small trailers and caravans stay allowed.</Toggle>
     <Toggle id="vr_hmods" on={r.heavymods} title="Block heavy mod cars (auto-detected)">{`EasyServer looks inside your car mods and counts how complex they are (over ${v.heavy_limits.nodes.toLocaleString()} nodes or ${v.heavy_limits.beams.toLocaleString()} beams). Very complex cars make everyone's game slower.`}</Toggle>
     <Toggle id="vr_exempt" on={r.exempt} title="Admins may spawn anything">Admins are set under Moderation</Toggle>
     <div className="grid g2" style={{ gap: 12 }}>
       <label className="f" style={{ margin: 0 }}><span>Seconds between spawns</span><input type="number" id="vr_cd" min={0} max={3600} defaultValue={r.cooldown} /><small>0 = no wait</small></label>
       <label className="f" style={{ margin: 0 }}><span>Max spawns per minute</span><input type="number" id="vr_spam" min={0} max={120} defaultValue={r.spam} /><small>Stops spawn spam. 0 = no limit</small></label></div>
+    {/* prop and trailer rules (1.24) */}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Props per player"}</span><input type="number" id="vr_mprops" min={0} max={20} defaultValue={r.maxprops || 0} /><small>{"0 = no limit. Doesn't matter while \"Block props\" is on."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Trailers per player"}</span><input type="number" id="vr_mtrail" min={0} max={10} defaultValue={r.maxtrailers || 0} /><small>{"0 = no limit. 1 also stops double trailers (the dolly counts as a trailer)."}</small></label></div>
+    <p className="small muted">{"Limits count what each player has spawned. The server can't see which car a trailer is hooked to. To limit all vehicles together, use \"Cars per player\" in the server settings (needs a restart)."}</p>
+    <p className="small muted">Mod props and trailers count only if the mod says what they are. Others count as cars.</p>
     <label className="f"><span>Also block these cars (model names)</span><input type="text" id="vr_cars" defaultValue={r.cars.join(", ")} placeholder="e.g. bolide, sbr" spellCheck={false} /><small>Use the Block buttons below, or type model names separated by commas</small></label>
     <Toggle id="vr_only" on={r.only} title="Only allow these cars">One-make racing: everything else is refused</Toggle>
     <label className="f"><span>Allowed cars (when "only" is on)</span><input type="text" id="vr_allow" defaultValue={r.allow.join(", ")} placeholder="e.g. covet" spellCheck={false} /></label>

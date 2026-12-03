@@ -13205,12 +13205,18 @@ def ensure_tools_mod(inst=None):
 # or a swap to a blocked model, so the car never appears for anyone.
 # Base-game model names ("jbeam" names). A wrong or old name in these lists
 # does nothing - it just never matches.
+# From public knowledge of the game's vehicle folders, not checked against every game version. A wrong name never
+# matches anything.
 BASE_CARS = ("autobello", "barstow", "bastion", "bluebuck", "bolide", "burnside", "bx", "citybus", "covet", "etk800",
              "etkc", "etki", "fullsize", "hopper", "lansdale", "legran", "md_series", "midsize", "midtruck", "miramar",
              "moonhawk", "pessima", "pickup", "pigeon", "racetruck", "roamer", "rockbouncer", "sbr", "scintilla",
              "sunburst", "us_semi", "van", "vivace", "wendover", "wigeon")
 BASE_TRAILERS = ("boxutility", "boxutility_large", "caravan", "cargotrailer", "dolly", "dryvan", "flatbed",
                  "frameless_dump", "tanker", "tiltdeck")
+# Prop and trailer rules (1.24): the semi-trailers (they hitch to a lorry's fifth wheel) and the converter dolly for
+# double trailers. Every name is also in BASE_TRAILERS. From public knowledge of the game's vehicle folders, not checked
+# against every game version. A wrong name never matches anything.
+BASE_LONG_TRAILERS = ("dryvan", "tanker", "flatbed", "frameless_dump", "dolly")
 BASE_PROPS = ("ball", "barrels", "barrier", "blockwall", "bollard", "cannon", "chair", "christmas_tree", "cones", "couch",
               "flail", "gate", "haybale", "inflated_mat", "kickplate", "mattress", "metal_box", "metal_ramp", "piano",
               "rocks", "roadsigns", "sawhorse", "streetlight", "tirestacks", "tirewall", "trafficbarrel", "tube", "wall",
@@ -13220,7 +13226,8 @@ BASE_HEAVY_PROPS = ("large_angletoy", "large_bridge", "large_cannon", "large_cru
                     "large_spinner", "large_tilt", "large_tire", "shipping_container", "suspensionbridge", "testroller")
 JBM_RE = re.compile(r"[A-Za-z0-9_.\-]{1,80}")
 VEH_DEFAULTS = {"on": False, "cooldown": 0, "spam": 0, "exempt": True, "only": False, "props": False, "trailers": False,
-                "heavyprops": False, "heavymods": False, "cars": [], "allow": []}
+                "heavyprops": False, "heavymods": False, "cars": [], "allow": [],
+                "longtrailers": False, "maxprops": 0, "maxtrailers": 0}       # prop and trailer rules (1.24)
 VEH_PRESETS = {
     "anything": ("Anything goes", "No limits - every car and prop is allowed.",
                  {"on": False, "props": False, "trailers": False, "heavyprops": False, "heavymods": False, "cooldown": 0, "spam": 0}),
@@ -13381,7 +13388,7 @@ def read_veh(inst=None):
         if not m:
             continue
         k, v = m.groups()
-        if k in ("on", "only", "props", "trailers", "heavyprops", "heavymods"):
+        if k in ("on", "only", "props", "trailers", "heavyprops", "heavymods", "longtrailers"):
             d[k] = v.lower() == "on"
         elif k == "exempt":
             d[k] = v.lower() != "off"
@@ -13389,6 +13396,8 @@ def read_veh(inst=None):
             d[k] = int(v)
         elif k == "spam" and v.isdigit() and int(v) <= 120:
             d[k] = int(v)
+        elif k in ("maxprops", "maxtrailers") and v.isascii() and v.isdigit() and int(v) <= (20 if k == "maxprops" else 10):
+            d[k] = int(v)               # prop and trailer rules (1.24); kind= lines match no key and are skipped
         elif k in ("car", "allow") and clean_jbm(v):
             lst = d["cars" if k == "car" else "allow"]
             if v.lower() not in [x.lower() for x in lst] and len(lst) < 500:
@@ -13408,6 +13417,9 @@ def veh_blocklist(d, inst=None):
     if d["trailers"]:
         for j in BASE_TRAILERS:
             out[j] = "trailers are turned off"
+    if d.get("longtrailers"):           # prop and trailer rules (1.24): "trailers are turned off" wins when both are on
+        for j in BASE_LONG_TRAILERS:
+            out.setdefault(j, "long trailers are turned off")
     for v in server_mod_vehicles(inst).values():
         if d["props"] and v["kind"] == "prop":
             out.setdefault(v["jbm"], "props are turned off")
@@ -13420,6 +13432,23 @@ def veh_blocklist(d, inst=None):
     return sorted(out.items(), key=lambda kv: kv[0].lower())
 
 
+def veh_kinds(d, inst=None):
+    """Prop and trailer rules (1.24): [(model, "prop"|"trailer")] for the plugin's per-player limits. Empty unless
+    the rules are on and a limit is set. Stock props, big physics props and trailers, plus the server's mods that say
+    they are a Prop or a Trailer; anything else counts as a car."""
+    if not d.get("on") or not (d.get("maxprops") or d.get("maxtrailers")):
+        return []
+    out = {}
+    for j in BASE_PROPS + BASE_HEAVY_PROPS:
+        out[j.lower()] = (j, "prop")
+    for j in BASE_TRAILERS:
+        out[j.lower()] = (j, "trailer")
+    for v in server_mod_vehicles(inst).values():
+        if v["kind"] in ("prop", "trailer"):
+            out.setdefault(v["jbm"].lower(), (v["jbm"], v["kind"]))
+    return sorted(out.values(), key=lambda kv: kv[0].lower())[:3000]
+
+
 def write_veh(d, inst=None):
     inst = inst or I()
     lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Vehicle rules).",
@@ -13427,9 +13456,18 @@ def write_veh(d, inst=None):
              "exempt=%s" % ("on" if d["exempt"] else "off"), "only=%s" % ("on" if d["only"] else "off")]
     for k in ("props", "trailers", "heavyprops", "heavymods"):
         lines.append("%s=%s" % (k, "on" if d[k] else "off"))
+    # Prop and trailer rules (1.24): only when set (so an unused server keeps the 1.23 file), and before the long lists:
+    # read_veh reads only the first 256 KB.
+    if d.get("longtrailers"):
+        lines.append("longtrailers=on")
+    if d.get("maxprops"):
+        lines.append("maxprops=%d" % d["maxprops"])
+    if d.get("maxtrailers"):
+        lines.append("maxtrailers=%d" % d["maxtrailers"])
     lines += ["car=" + j for j in d["cars"]]
     lines += ["allow=" + j for j in d["allow"]]
     lines += ["block=%s\t%s" % (j, why) for j, why in veh_blocklist(d, inst)]
+    lines += ["kind=%s\t%s" % (j, k) for j, k in veh_kinds(d, inst)]          # prop and trailer rules (1.24): last
     shared_write(os.path.join(inst.STATS_DIR, "vehicles.txt"), "\n".join(lines) + "\n")
 
 
@@ -28966,13 +29004,14 @@ class Handler(BaseHTTPRequestHandler):
                         "presets": [{"id": k, "label": v[0], "about": v[1]} for k, v in VEH_PRESETS.items()],
                         "blocked": [{"jbm": j, "why": w} for j, w in veh_blocklist(d)],
                         "mods": sorted(mods.values(), key=lambda v: (not v["heavy"], v["jbm"].lower())),
-                        "base": {"cars": BASE_CARS, "trailers": BASE_TRAILERS, "props": BASE_PROPS, "heavyprops": BASE_HEAVY_PROPS},
+                        "base": {"cars": BASE_CARS, "trailers": BASE_TRAILERS, "props": BASE_PROPS, "heavyprops": BASE_HEAVY_PROPS,
+                                 "longtrailers": BASE_LONG_TRAILERS},
                         "heavy_limits": {"nodes": HEAVY_NODES, "beams": HEAVY_BEAMS}, "activity": act})
 
     def post_vehicles(self, q):
         b = self.body_json()
         d = read_veh()
-        for k in ("on", "exempt", "only", "props", "trailers", "heavyprops", "heavymods"):
+        for k in ("on", "exempt", "only", "props", "trailers", "heavyprops", "heavymods", "longtrailers"):
             if k in b:
                 d[k] = bool(b[k])
         try:
@@ -28980,8 +29019,15 @@ class Handler(BaseHTTPRequestHandler):
                 d["cooldown"] = max(0, min(3600, int(b["cooldown"] or 0)))
             if "spam" in b:
                 d["spam"] = max(0, min(120, int(b["spam"] or 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):      # OverflowError: JSON 1e400 arrives as inf
             return self.fail(400, "The cooldown and the spawn limit must be numbers")
+        try:                                                # prop and trailer rules (1.24)
+            if "maxprops" in b:
+                d["maxprops"] = max(0, min(20, int(b["maxprops"] or 0)))
+            if "maxtrailers" in b:
+                d["maxtrailers"] = max(0, min(10, int(b["maxtrailers"] or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return self.fail(400, "The prop and trailer limits must be whole numbers")
         for k in ("cars", "allow"):
             if k in b:
                 raw = b[k] if isinstance(b[k], list) else re.split(r"[\s,]+", str(b[k] or ""))

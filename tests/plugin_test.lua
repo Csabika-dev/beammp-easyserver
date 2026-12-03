@@ -6177,5 +6177,260 @@ os.remove(DIR .. "sky.txt")
 S.at, S.vote, S.active, S.sent, S.known = -100, nil, nil, nil, false
 end
 
+-- ------------------------------------------------------------------ prop and trailer rules (1.24.0)
+-- props and trailers per player (vehicles.txt maxprops/maxtrailers/kind); a do-block for the 200-locals limit
+do
+local G = esTestG
+local rt, keepVeh, keepGuest = os.time, MP.GetPlayerVehicles, MP.IsPlayerGuest
+local vt = math.max(clock, realTime()) + 100000
+os.time = function(t) if t then return realTime(t) end return vt end
+local fake = {}                                   -- pid -> { [vid] = BeamMP's stored data }; nil = no vehicles, like BeamMP
+MP.GetPlayerVehicles = function(pid) return fake[pid] end
+local NAMES = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+-- what MP.GetPlayerVehicles gives: the stored packet minus its first 3 characters
+local function out(pid, vid, jbm)
+  fake[pid] = fake[pid] or {}
+  fake[pid][vid] = string.format('0:%s:%d-%d:{"jbm":"%s","vcf":{"model":"%s","parts":{}},"pos":[0,0,0]}', NAMES[pid], pid, vid, jbm, jbm)
+end
+local KINDS = "kind=cones\tprop\nkind=barrier\tprop\nkind=megaramp\tprop\nkind=large_roller\tprop\n" ..
+              "kind=dryvan\ttrailer\nkind=dolly\ttrailer\nkind=caravan\ttrailer\nkind=tiltdeck\ttrailer\n"
+local BASE = "on=on\ncooldown=0\nspam=0\nexempt=on\n"
+local function rules(text)                        -- a new vehicles.txt, read at the next spawn; nobody has anything out
+  write("vehicles.txt", text)
+  vt = vt + 11
+  fake = {}
+  G.vlim.cars, G.vlim.said = {}, {}
+  chats = {}
+end
+local function limitEvents() local n = 0 for _ in read("events.log"):gmatch('"why":"the [%a]+ limit is reached"') do n = n + 1 end return n end
+local function said(id) return table.concat(to(id), " | ") end
+local ONE_PROP = "This server allows 1 prop per player, and you already have one. Delete it first."
+local REMOVED = "That change wasn't allowed, so the server removed this vehicle."
+local COULDNT = "This car can't be used here - the server couldn't tell which car it is."
+money("on=off\n")
+
+test("prop and trailer rules 1: a 1.23.0 vehicles.txt behaves as before and keeps nothing", function()
+  rules(BASE)
+  for v = 0, 4 do out(1, v, "cones") end
+  local before = limitEvents()
+  eq(esVehSpawn(1, 5, spawnData(1, 5, "cones")), 0, "a prop with no limit")
+  eq(esVehSpawn(1, 6, "garbage"), 0, "no rule about cars: an unreadable spawn as in 1.23.0")
+  eq(esVehEdited(1, 0, spawnData(1, 0, "barrier")), 0, "a swap")
+  eq(next(G.vlim.cars), nil, "something kept while the limits are unused")
+  eq(limitEvents(), before, "a limit event")
+  rules(BASE .. "block=cones\tprops are off\n" .. KINDS)   -- kind lines alone are no limit
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 1, "a blocked prop")
+  eq(to(1)[1], "\"cones\" isn't allowed on this server (props are off).")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "barrier")), 0, "kinds without a limit")
+  eq(next(G.vlim.cars), nil, "something kept")
+end)
+
+test("prop and trailer rules 2: two props per player; a car is fine; deleting one lets a new one in", function()
+  rules(BASE .. "maxprops=2\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "cones")
+  local before = limitEvents()
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 1, "a third prop")
+  eq(to(1)[1], "This server allows 2 props per player, and you have that many. Delete one first.")
+  eq(limitEvents(), before + 1, "vehblock events")
+  assert(read("events.log"):find('"ev":"vehblock","name":"Alice","jbm":"cones","why":"the prop limit is reached"', 1, true), "event")
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "etk800")), 0, "a car")
+  out(1, 2, "etk800")
+  eq(esVehSpawn(2, 0, spawnData(2, 0, "cones")), 0, "another player's props don't count")
+  fake[1][1] = nil
+  esOnDeleted(1, 1)
+  eq(esVehSpawn(1, 3, spawnData(1, 3, "cones")), 0, "a prop after one was deleted")
+  eq(G.vlim.cars[1]["3"].prop, true, "the accepted prop is remembered")
+end)
+
+test("prop and trailer rules 3: one prop per player", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "large_roller")), 1, "a second prop")
+  eq(to(1)[1], ONE_PROP)
+end)
+
+test("prop and trailer rules 4: trailers per player; the dolly and a caravan are trailers", function()
+  rules(BASE .. "maxtrailers=1\n" .. KINDS)
+  out(1, 0, "dolly")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "dryvan")), 1, "a dry van behind a dolly")
+  eq(to(1)[1], "This server allows 1 trailer per player, and you already have one. Delete it first.")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "caravan")), 1, "a caravan")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 0, "a prop: no prop limit")
+  rules(BASE .. "maxtrailers=3\n" .. KINDS)
+  out(1, 0, "dolly") out(1, 1, "dryvan") out(1, 2, "tiltdeck")
+  eq(esVehSpawn(1, 3, spawnData(1, 3, "caravan")), 1, "a fourth trailer")
+  eq(to(1)[1], "This server allows 3 trailers per player, and you have that many. Delete one first.")
+end)
+
+test("prop and trailer rules 5 and 16: swaps count, the vehicle isn't counted against itself, a refused swap is told", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "etk800")
+  eq(esVehEdited(1, 0, spawnData(1, 0, "barrier")), 0, "a prop into another prop at the limit")
+  eq(G.vlim.cars[1]["0"].prop, true)
+  eq(esVehEdited(1, 0, '{"vcf":{"paint":"red"}}'), 0, "a paint edit")
+  eq(G.vlim.cars[1]["0"].prop, true, "a paint edit changed the kind")
+  chats = {}
+  eq(esVehEdited(1, 1, spawnData(1, 1, "cones")), 1, "a car into a prop at the limit")
+  eq(said(1), ONE_PROP .. " | " .. REMOVED)
+  eq(G.vlim.cars[1]["1"], nil, "the deleted vehicle is still remembered")
+  fake[1][1] = nil                                -- BeamMP deleted it
+  -- an edit refused further in (a block rule) also forgets the vehicle: BeamMP deletes it
+  rules(BASE .. "maxprops=1\nblock=pigeon\tno pigeons\n" .. KINDS)
+  out(1, 4, "cones")
+  eq(esVehSpawn(1, 5, spawnData(1, 5, "etk800")), 0)
+  eq(esVehSpawn(1, 6, spawnData(1, 6, "barrier")), 1, "count from the data text")
+  eq(G.vlim.cars[1]["4"].prop, true)
+  eq(esVehEdited(1, 4, spawnData(1, 4, "pigeon")), 1, "a swap into a blocked car")
+  eq(G.vlim.cars[1]["4"], nil, "an edit refused by a block rule kept the vehicle")
+end)
+
+test("prop and trailer rules 6 and 7: admins follow 'Admins may spawn anything'; guests are limited", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(3, 0, "cones") out(3, 1, "cones")
+  eq(esVehSpawn(3, 2, spawnData(3, 2, "cones")), 0, "an admin while admins may spawn anything")
+  rules("on=on\ncooldown=0\nspam=0\nexempt=off\nmaxprops=1\n" .. KINDS)
+  out(3, 0, "cones")
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "cones")), 1, "an admin while admins follow the rules")
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  MP.IsPlayerGuest = function(pid) return pid == 1 end
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1, "a guest")
+  eq(to(1)[1], ONE_PROP)
+  MP.IsPlayerGuest = keepGuest
+end)
+
+test("prop and trailer rules 8, 9 and 17: a doubled model counts as a prop; unreadable packets are refused", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, '1-1:{"jbm":"etk800","jbm":"cones","vcf":{}}'), 1, "a car and a prop in one packet")
+  eq(to(1)[1], ONE_PROP)
+  chats = {}
+  eq(esVehSpawn(1, 2, "garbage"), 1, "an unreadable spawn while only a limit is on")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehSpawn(1, 2, '1-2:{"jbm":"cones","vcf":{'), 1, "broken JSON")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehEdited(1, 0, '1-0:{"jbm":"cones","vcf":{"paint":'), 1, "an unreadable edit while only a limit is on")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehEdited(1, 1, '1-1:{"\\u006abm":"cones","vcf":{}}'), 1, "an escaped key is read as the model it names")
+  eq(said(1), ONE_PROP .. " | " .. REMOVED)
+end)
+
+test("prop and trailer rules 10 and 18: a blocked model or one the 'only these cars' rule refuses gets that reason", function()
+  rules(BASE .. "maxprops=1\nblock=cones\tprops are off\n" .. KINDS)
+  out(1, 0, "barrier")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  eq(said(1), "\"cones\" isn't allowed on this server (props are off).")
+  rules(BASE .. "only=on\nallow=etk800\nallow=barrier\nmaxprops=1\n" .. KINDS)
+  out(1, 0, "barrier")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  eq(said(1), "\"cones\" isn't allowed on this server (only certain cars are allowed here).")
+  chats = {}
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "barrier")), 1, "an allowed prop at the limit")
+  eq(said(1), ONE_PROP)
+end)
+
+test("prop and trailer rules 11: every try is answered, one event per player per 30 seconds", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  local before = limitEvents()
+  for v = 1, 20 do eq(esVehSpawn(1, v, spawnData(1, v, "cones")), 1, "try " .. v) end
+  eq(#to(1), 20, "chat lines")
+  eq(limitEvents(), before + 1, "events in 30 seconds")
+  vt = vt + 31
+  eq(esVehSpawn(1, 21, spawnData(1, 21, "cones")), 1)
+  eq(limitEvents(), before + 2, "an event after 30 seconds")
+end)
+
+test("prop and trailer rules 12 and 15: a failing vehicle list uses the memory; nil means no vehicles", function()
+  rules(BASE .. "maxprops=2\n" .. KINDS)
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 0)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 0)
+  out(1, 1, "cones")
+  MP.GetPlayerVehicles = function() error("the list failed") end
+  local ok, r = pcall(esVehSpawn, 1, 2, spawnData(1, 2, "cones"))
+  MP.GetPlayerVehicles = function(pid) return fake[pid] end
+  eq(ok, true, "a Lua error: " .. tostring(r))
+  eq(r, 1, "the remembered props count")
+  eq(to(1)[1], "This server allows 2 props per player, and you have that many. Delete one first.")
+  -- BeamMP lists nothing (nil): the remembered cones are gone (another plugin refused them)
+  fake = {}
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 0, "a prop while BeamMP lists no vehicles")
+  eq(G.vlim.cars[1]["0"], nil) eq(G.vlim.cars[1]["1"], nil)
+  local n = 0 for _ in pairs(G.vlim.cars[1]) do n = n + 1 end
+  eq(n, 1, "only the new prop is remembered")
+end)
+
+test("prop and trailer rules 13: bad numbers and kinds are ignored", function()
+  for _, bad in ipairs({ "maxprops=50\n", "maxprops=x\n", "maxprops=-1\n", "maxprops=1.5\n", "maxprops=1\nkind=cones\tbanana\nkind=cones\t\n" }) do
+    rules(BASE .. bad .. (bad:find("kind", 1, true) and "" or KINDS))
+    out(1, 0, "cones") out(1, 1, "cones")
+    eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 0, bad)
+  end
+  rules(BASE .. "maxtrailers=11\n" .. KINDS)
+  out(1, 0, "dolly")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "dryvan")), 0, "maxtrailers=11")
+end)
+
+test("prop and trailer rules 19: a vehicle classified from its data text is remembered", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 7, "cones")
+  eq(esVehSpawn(1, 8, spawnData(1, 8, "cones")), 1)
+  eq(G.vlim.cars[1]["7"].prop, true, "the prop out before isn't remembered")
+  fake[1][7] = '0:Alice:1-7:{"jbm":"etk800","vcf":{}}'   -- read once: the memory answers next time
+  eq(esVehSpawn(1, 8, spawnData(1, 8, "cones")), 1, "the remembered kind")
+end)
+
+test("prop and trailer rules: honest stock cars are never refused by a limit (1.23 security fix holds)", function()
+  local CARS = { "autobello", "barstow", "bastion", "bluebuck", "bolide", "burnside", "bx", "citybus", "covet", "etk800",
+                 "etkc", "etki", "fullsize", "hopper", "lansdale", "legran", "md_series", "midsize", "midtruck", "miramar",
+                 "moonhawk", "pessima", "pickup", "pigeon", "racetruck", "roamer", "rockbouncer", "sbr", "scintilla",
+                 "sunburst", "us_semi", "van", "vivace", "wendover", "wigeon" }
+  rules(BASE .. "maxprops=1\nmaxtrailers=1\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "dolly")
+  for i, m in ipairs(CARS) do
+    eq(esVehSpawn(1, 10 + i, spawnData(1, 10 + i, m)), 0, "spawning " .. m)
+    eq(esVehEdited(1, 10 + i, spawnData(1, 10 + i, m)), 0, "swapping into " .. m)
+  end
+  eq(#to(1), 0, "a car got a chat line: " .. said(1))
+  -- and a car the escape trick hides is still refused, now also while only a limit is on
+  eq(esVehSpawn(1, 99, '1-99:{"jbm":"etk800","vcf":{"jbm":"cones"}}'), 0, "a prop name inside vcf is not the car")
+  eq(esVehSpawn(1, 99, '1-99:{"jbm":"con\\u0065s","vcf":{}}'), 1, "a prop's name written with escapes is still that prop")
+  eq(to(1)[1], ONE_PROP)
+end)
+
+test("prop and trailer rules: leaving forgets the player; an error in the limits never blocks a spawn; memory is capped", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 0)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  assert(G.vlim.cars[1] and G.vlim.said[1], "nothing kept before leaving")
+  esMsgLeft(1)
+  eq(G.vlim.cars[1], nil, "the memory after leaving") eq(G.vlim.said[1], nil, "the event clock after leaving")
+  -- a Lua error inside the limit code: logged, and the spawn goes on to the other rules
+  local keepKinds, keepPrint, logged = G.vlim.kinds, print, {}
+  G.vlim.kinds = function() error("boom") end
+  print = function(s) logged[#logged + 1] = tostring(s) end
+  local ok, r = pcall(esVehSpawn, 1, 2, spawnData(1, 2, "cones"))
+  print, G.vlim.kinds = keepPrint, keepKinds
+  eq(ok, true, "a Lua error: " .. tostring(r))
+  eq(r, 0, "a spawn blocked by an error in the limits")
+  assert(table.concat(logged, "\n"):find("EasyServerStats: the prop and trailer limits failed:", 1, true), "not logged")
+  -- at most MAX vehicles are remembered per player
+  rules(BASE .. "maxprops=20\n" .. KINDS)
+  for v = 1, G.vlim.MAX + 5 do esVehSpawn(2, v, spawnData(2, v, "etk800")) end
+  local n = 0 for _ in pairs(G.vlim.cars[2]) do n = n + 1 end
+  assert(n <= G.vlim.MAX, "remembered " .. n)
+end)
+
+write("vehicles.txt", VEH)
+G.vlim.cars, G.vlim.said = {}, {}
+MP.GetPlayerVehicles, MP.IsPlayerGuest = keepVeh, keepGuest
+os.time = rt
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -44,6 +44,15 @@ class Translations(unittest.TestCase):
             self.assertIn(t, ENGLISH)
         self.assertNotIn("{}, {}: {}", ENGLISH)
 
+    def test_prop_and_trailer_lines_are_found(self):
+        # prop and trailer rules (1.24.0): the chat lines of the per-player limits
+        for t in ("This server allows 1 prop per player, and you already have one. Delete it first.",
+                  "This server allows {} props per player, and you have that many. Delete one first.",
+                  "This server allows 1 trailer per player, and you already have one. Delete it first.",
+                  "This server allows {} trailers per player, and you have that many. Delete one first.",
+                  "That change wasn't allowed, so the server removed this vehicle."):
+            self.assertIn(t, ENGLISH)
+
     def test_languages_cover_the_game(self):
         for code, d in game_i18n.lang_files().items():
             self.assertGreater(game_i18n.coverage(d.get("game", {}), ENGLISH), 0.9, code)
