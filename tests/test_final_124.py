@@ -43,6 +43,7 @@ def read(path):
         return f.read()
 
 
+@unittest.skipUnless(D.IS_WIN, "Windows: the encrypted secrets file (other systems keep secrets elsewhere)")
 class WinStore(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="es-fp124-")

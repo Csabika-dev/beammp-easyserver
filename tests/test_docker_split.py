@@ -1635,7 +1635,8 @@ class DashOpenShared(unittest.TestCase):
         text = D.APP.read_config_text()
         with mock.patch.object(D, "open_shared", wraps=D.open_shared) as m:
             D.APP.write_config_text(text)
-        cfg = [c for c in m.call_args_list if c[0][0] == D.I().CONFIG]
+        # the config is also read on the way (config history): only the writes count here
+        cfg = [c for c in m.call_args_list if c[0][0] == D.I().CONFIG and len(c[0]) > 1 and c[0][1] != "r"]
         self.assertTrue(cfg)
         for c in cfg:
             self.assertEqual(c[0][1], "w")
