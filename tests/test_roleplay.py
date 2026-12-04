@@ -2110,7 +2110,9 @@ class TgChecks(TgWorld):
         self.inst.server.restart_needed = False
         D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 7))
         self.inst.server.restart_needed = False
-        self.assertEqual(self.checks()["r10"]["code"], "r10.no")                # the car limit still needs the raise
+        c = self.checks()["r10"]                                                 # the car limit still needs the raise
+        self.assertEqual((c["ok"], c["code"], c["text"]), (False, "r10.cars", "Raise the car limit for the traffic game. "
+                                                           "The player limit is already at its highest."))
         D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 8))
         self.inst.server.restart_needed = False
         with open(os.path.join(harness.ROOT, "dashboard", "ui", "src", "games.jsx"), encoding="utf-8") as f:

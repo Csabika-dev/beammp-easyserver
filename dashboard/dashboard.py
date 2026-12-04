@@ -18156,6 +18156,10 @@ def tg_checks(inst, cfg=None, running=False, sysf=None):
     elif raised and top:
         add("r10", True, "Car limit raised. The player limit is already at its highest, so the traffic game takes a "
                          "normal player place.", code="r10.top")
+    elif top:
+        # (second-round check) "Raise them" there raises only the car limit: never ask for a player place it can't add
+        add("r10", False, "Raise the car limit for the traffic game. The player limit is already at its highest.",
+            code="r10.cars")
     else:
         add("r10", raised, "Car and player limits raised" if raised else
             "Raise the car limit and add one player place for the traffic game.")
