@@ -114,6 +114,7 @@ class OtherWebsites(Base):
     def test_first_password_needs_the_same_port(self):
         real_has = D.APP.secrets.has
         saved = []
+        self.addCleanup(lambda: D.APP.state.pop("owner_pw_long", None))
         with mock.patch.object(D.APP.secrets, "has", lambda n: False if n == "MODS_PASSWORD" else real_has(n)), \
                 mock.patch.object(D.APP.secrets, "set", lambda n, v: saved.append((n, v))):
             c = Client(self.base, origin=False)
@@ -124,7 +125,10 @@ class OtherWebsites(Base):
             self.assertEqual(saved, [])
             st, r, _ = c.call("/api/setup", {"password": "owner-pw-12"}, headers={"Host": host, "Origin": "http://" + host})
             self.assertEqual(st, 200, r)
-            self.assertEqual(saved, [("MODS_PASSWORD", "owner-pw-12")])
+            # 1.24.0: the owner password is stored as a salted hash, never the typed text
+            self.assertEqual([n for n, _v in saved], ["MODS_PASSWORD"])
+            self.assertTrue(D.is_pw_hash(saved[0][1]), saved[0][1][:20])
+            self.assertTrue(D.check_password("owner-pw-12", saved[0][1]))
 
     def test_setup_port_check_itself(self):
         # without the page-wide check in front: api_setup compares the port too

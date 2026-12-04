@@ -221,6 +221,59 @@ function MapVote() {
   </div>);
 }
 
+/* ---------------- day and night votes (1.24.0) */
+// Players vote for day or night, in-game admins set it, or the owner fixes one. The helper mod sets only the time of
+// day on each player's screen. Viewers see the card; the server refuses their Save with the role message.
+const SKY_WORD = { day: "day", night: "night" };
+const skyLasts = n => n === 0 ? "Until the server restarts" : n === 60 ? "1 hour" : `${n} minutes`;
+function DayNight() {
+  const [d, again, v, dErr] = useLoad("/api/sky");
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const word = w => SKY_WORD[w] || SKY_WORD.day;
+  // Never set up: votes and both choices start ticked, so the main switch and one Save are enough the first time.
+  const fresh = !d.on && !d.votes && !d.admin && !d.day && !d.night && d.fixed === "off";
+  const nowLine = () => {
+    const n = d.now;
+    if (n && n.until > 0) return n.by === "vote" ? `Right now: ${word(n.set)}, set by a vote, until ${clock(n.until)}.` : `Right now: ${word(n.set)}, set by an admin, until ${clock(n.until)}.`;
+    if (n) return `Right now: ${word(n.set)}, until the server restarts.`;
+    if (d.fixed !== "off") return `Right now: always ${word(d.fixed)}.`;
+    return "Right now: the map's own time.";
+  };
+  const save = () => {
+    const on = chk("sk_on");
+    if (on && !d.on && !confirm("Turn on day and night?\n\n• Players download a tiny helper mod when they join (already used by the in-game tools and games)\n• The time stands still while a vote, an admin or the fixed setting chose it\n• A restart may be needed before players get the mod\n\nContinue?")) return;
+    post("/api/sky", { on, votes: chk("sk_votes"), admin: chk("sk_admin"), day: chk("sk_day"), night: chk("sk_night"), fixed: val("sk_fixed"),
+      minutes: Number(val("sk_minutes")), cooldown: Number(val("sk_cooldown")), min: Number(val("sk_min")) }, 8000, again);
+  };
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Day and night" on={d.on} pill={d.on ? "On" : "Off"} />
+    <p className="small muted">{"Players can vote for day or night, or you can fix one for the whole server. The time stands still while it's set, so everyone sees the same light. Only the time of day changes - cars, physics and positions are never touched."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && !d.mod && <Warn>{"The helper mod isn't in place yet. Restart the server so players get it."}</Warn>}
+    <Toggle id="sk_on" on={d.on} title="Day and night">{"Uses the small helper mod players already download for the in-game tools and games"}</Toggle>
+    <Toggle id="sk_votes" on={d.votes || fresh} title="Let players vote">{`Players type /vote night or /vote day, others type /yes. More than half of the players online must agree.`}</Toggle>
+    <div className="f"><span>{"Choices"}</span>
+      <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_day" defaultChecked={d.day || fresh} /> {"Day (noon)"}</label>
+        <label className="badge" style={{ cursor: "pointer" }}><input type="checkbox" id="sk_night" defaultChecked={d.night || fresh} /> {"Night (midnight)"}</label>
+      </div>
+      <small>{"Votes and the admin command can only pick what's ticked."}</small></div>
+    <div className="grid g3" style={{ gap: 12, margin: "4px 0 8px" }}>
+      <label className="f" style={{ margin: 0 }}><span>{"How long it lasts"}</span><select id="sk_minutes" defaultValue={d.minutes}>{d.minutes_choices.map(n => <option key={n} value={n}>{skyLasts(n)}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Wait between votes"}</span><select id="sk_cooldown" defaultValue={d.cooldown}>{d.cooldown_choices.map(n => <option key={n} value={n}>{`${n} minutes`}</option>)}</select></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Fewest players for a vote"}</span><input type="number" id="sk_min" min={1} max={20} defaultValue={d.min} /><small>{"Logged-in players online. Guests can't vote."}</small></label>
+    </div>
+    <Toggle id="sk_admin" on={d.admin} title="Admin command">{`In-game admins type /sky night, /sky day or /sky normal - no vote needed.`}</Toggle>
+    <label className="f" style={{ maxWidth: 420 }}><span>{"Fixed setting"}</span><select id="sk_fixed" defaultValue={d.fixed}>
+      <option value="off">{"None - the map's own time"}</option><option value="day">Always day</option><option value="night">Always night</option></select>
+      <small>{"Votes and admins can change it for a while, then it comes back."}</small></label>
+    {d.on && <p className="small" style={{ margin: "4px 0 0" }}><b>{nowLine()}</b></p>}
+    {d.on && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Rain and fog aren't offered: the game can only make them on some maps, and the server can't tell if it worked."}</p>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"The server can't see each player's screen. A player whose game didn't load the helper mod sees the map's normal time."}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
 /* ---------------- restarts & updates */
 function Restarts() {
   const [rs, again, v, rsErr] = useLoad("/api/restarts");
@@ -255,7 +308,8 @@ function VehicleRules() {
   const sugg = v.mods.filter(m => (m.heavy || m.kind !== "car") && !blockedSet.has(m.jbm.toLowerCase()));
   const Kind = ({ k }) => k === "unknown" ? null : <span className={"badge " + (/heavy/.test(k) ? "warn" : "")}>{k}</span>;
   const list = id => val(id).split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
-  const save = () => post("/api/vehicles", { on: chk("vr_on"), props: chk("vr_props"), heavyprops: chk("vr_hprops"), trailers: chk("vr_trail"), heavymods: chk("vr_hmods"), exempt: chk("vr_exempt"), only: chk("vr_only"), cooldown: val("vr_cd"), spam: val("vr_spam"), cars: list("vr_cars"), allow: list("vr_allow") }, 7000, again);
+  const save = () => post("/api/vehicles", { on: chk("vr_on"), props: chk("vr_props"), heavyprops: chk("vr_hprops"), trailers: chk("vr_trail"), heavymods: chk("vr_hmods"), exempt: chk("vr_exempt"), only: chk("vr_only"), cooldown: val("vr_cd"), spam: val("vr_spam"), cars: list("vr_cars"), allow: list("vr_allow"),
+    longtrailers: chk("vr_long"), maxprops: val("vr_mprops"), maxtrailers: val("vr_mtrail") }, 7000, again);   // prop and trailer rules (1.24)
   const block = (jbm, on) => post("/api/vehicles/block", { jbm, block: on }, 6000, again);
   return (<div className="card" style={{ marginTop: 16 }} key={ver}>
     <Head title="Vehicle rules: block props, heavy cars & spawn spam" on={r.on} pill={r.on ? `${v.blocked.length} blocked` : "Off"} />
@@ -266,11 +320,19 @@ function VehicleRules() {
     <Toggle id="vr_props" on={r.props} title="Block props">{`Cones, barrels, balls, ramps, walls … (${v.base.props.length} game props + prop mods)`}</Toggle>
     <Toggle id="vr_hprops" on={r.heavyprops} title="Block big physics props">Crushers, spinners, giant rollers, shipping containers, bridges - the usual cause of sudden server-wide lag</Toggle>
     <Toggle id="vr_trail" on={r.trailers} title="Block trailers">Caravans, flatbeds, tankers, dry vans …</Toggle>
+    {/* prop and trailer rules (1.24) */}
+    <Toggle id="vr_long" on={r.longtrailers} title="Block long trailers">Semi-trailers: dry vans, tankers, flatbeds, dump trailers and the dolly for double trailers. Small trailers and caravans stay allowed.</Toggle>
     <Toggle id="vr_hmods" on={r.heavymods} title="Block heavy mod cars (auto-detected)">{`EasyServer looks inside your car mods and counts how complex they are (over ${v.heavy_limits.nodes.toLocaleString()} nodes or ${v.heavy_limits.beams.toLocaleString()} beams). Very complex cars make everyone's game slower.`}</Toggle>
     <Toggle id="vr_exempt" on={r.exempt} title="Admins may spawn anything">Admins are set under Moderation</Toggle>
     <div className="grid g2" style={{ gap: 12 }}>
       <label className="f" style={{ margin: 0 }}><span>Seconds between spawns</span><input type="number" id="vr_cd" min={0} max={3600} defaultValue={r.cooldown} /><small>0 = no wait</small></label>
       <label className="f" style={{ margin: 0 }}><span>Max spawns per minute</span><input type="number" id="vr_spam" min={0} max={120} defaultValue={r.spam} /><small>Stops spawn spam. 0 = no limit</small></label></div>
+    {/* prop and trailer rules (1.24) */}
+    <div className="grid g2" style={{ gap: 12, marginTop: 12 }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Props per player"}</span><input type="number" id="vr_mprops" min={0} max={20} defaultValue={r.maxprops || 0} /><small>{"0 = no limit. Doesn't matter while \"Block props\" is on."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Trailers per player"}</span><input type="number" id="vr_mtrail" min={0} max={10} defaultValue={r.maxtrailers || 0} /><small>{"0 = no limit. 1 also stops double trailers (the dolly counts as a trailer)."}</small></label></div>
+    <p className="small muted">{"Limits count what each player has spawned. The server can't see which car a trailer is hooked to. To limit all vehicles together, use \"Cars per player\" in the server settings (needs a restart)."}</p>
+    <p className="small muted">Mod props and trailers count only if the mod says what they are. Others count as cars.</p>
     <label className="f"><span>Also block these cars (model names)</span><input type="text" id="vr_cars" defaultValue={r.cars.join(", ")} placeholder="e.g. bolide, sbr" spellCheck={false} /><small>Use the Block buttons below, or type model names separated by commas</small></label>
     <Toggle id="vr_only" on={r.only} title="Only allow these cars">One-make racing: everything else is refused</Toggle>
     <label className="f"><span>Allowed cars (when "only" is on)</span><input type="text" id="vr_allow" defaultValue={r.allow.join(", ")} placeholder="e.g. covet" spellCheck={false} /></label>
@@ -438,6 +500,33 @@ function Messages() {
     <label className="f"><span>Every</span><select id="ms_every" style={{ maxWidth: 220 }} defaultValue={ms.every}>{everyOpt(ms.every_choices, false)}</select></label>
     <label className="f"><span>Announcements (one per line, up to 30)</span><textarea id="ms_list" rows={4} spellCheck={false} placeholder={"Join our Discord: discord.gg/...\nType /help for the commands\nNo ramming - be nice!"} style={{ minHeight: 90 }} defaultValue={ms.messages.join("\n")} /></label>
     <div className="row" style={{ marginTop: 12 }}><button className="btn primary" onClick={save}>Save messages</button></div>
+  </div>);
+}
+
+/* ---------------- server rules (1.24.0 rules and ban appeals): shown to new players, /accept agrees, /rules shows them */
+function ServerRules() {
+  const [d, again, v, dErr] = useLoad("/api/rules");
+  const [changed, setChanged] = useState(false);
+  useEffect(() => { setChanged(false); }, [v]);
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const typed = () => lines("ru_lines");
+  const save = () => {
+    const strict = chk("ru_strict");
+    if (strict && !d.strict && !confirm("Turn on \"No car until they agree\"?\n\n• New players can't spawn a car until they type /accept\n• Admins, and players who agreed before, are not affected\n• Players already driving keep their car\n\nContinue?")) return;
+    post("/api/rules", { on: chk("ru_on"), strict, lines: typed(), again: !!($("ru_again") && chk("ru_again")) }, 6000, again);
+  };
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title="Server rules" on={d.on} pill={d.on ? (d.strict ? "On · strict" : "On") : "Off"} />
+    <p className="small muted">{"Show your rules to new players when they join. They agree by typing /accept in the chat, and /rules shows them again at any time. Your text is sent exactly as you write it."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    <Toggle id="ru_on" on={d.on} title="Show the rules to new players">{"Players who haven't agreed get a reminder every 2 minutes, 3 times a visit."}</Toggle>
+    <label className="f"><span>{"Rules (one per line, up to 8, each up to 150 characters)"}</span><textarea id="ru_lines" rows={5} spellCheck={false} placeholder={"No ramming or blocking the road.\nBe nice in the chat.\nNo cheating or mod menus."} style={{ minHeight: 100 }} defaultValue={d.lines.join("\n")}
+      onChange={() => setChanged(d.lines.length > 0 && typed().join("\n") !== d.lines.join("\n"))} /></label>
+    <Toggle id="ru_strict" on={d.strict} title="No car until they agree">{"New players can't spawn a car until they type /accept. Admins can always spawn, and players who already have a car keep it."}</Toggle>
+    {changed && <Toggle id="ru_again" on={false} title="Ask everyone to agree again">{"For real changes to the rules. Leave it off for small fixes like typos."}</Toggle>}
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{`${d.agreed} players agreed to these rules.`}{d.older ? ` ${d.older} agreed to an older version.` : ""}</p>
+    <p className="small muted">{"Guests see the rules too, but nothing is saved for them: they agree again on every visit."}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save rules</button></div>
   </div>);
 }
 
@@ -663,6 +752,43 @@ function Moderation() {
   </div>);
 }
 
+/* ---------------- AFK kick (1.24): players who stand still are warned, then dropped. Every role sees the card
+   (no player names in it); only admins and custom roles with "Server config" can save. */
+function AfkKick() {
+  const [d, again, v, dErr] = useLoad("/api/afk");
+  const [when, setWhen] = useState(null);
+  useEffect(() => { setWhen(null); }, [v]);
+  if (!d) return <CardWait err={dErr} retry={again} />;
+  const w = when ?? d.when;
+  const save = () => {
+    const on = chk("afk_on"), m = Number(val("afk_min")), wh = val("afk_when");
+    if (on && !d.on && !confirm(`Drop players who are away for ${m} minutes${wh === "full" ? " while the server is full" : ""}?\n\n• They get a warning in the chat 1 minute before\n• In-game admins are never dropped\n• It's not a ban - they can join again right away\n\nContinue?`)) return;
+    post("/api/afk", { on, minutes: m, when: wh, reserved: chk("afk_res"), alert: chk("afk_alert") }, 5000, again);
+  };
+  const n = d.dropped_7d;
+  return (<div className="card" style={{ marginTop: 16 }} key={v}>
+    <Head title={`AFK kick`} on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} />
+    <p className="small muted">{"Players who don't move their car and don't chat for a while get a warning in the chat, then leave the server, so the places on a full server go to people who want to play. It's not a ban: they can join again right away. Works right away, no restart."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && d.no_limit && <Warn>{"AFK kick waits for a full server, but this BeamMP-Server doesn't tell the plugin its player limit, so nobody is dropped. Choose \"Always\" or update BeamMP-Server on the Updates page."}</Warn>}
+    <Toggle id="afk_on" on={d.on} title="Drop players who are away">{"Off by default. They get a warning in the chat 1 minute before."}</Toggle>
+    <div className="grid g2" style={{ gap: 12, margin: "4px 0 8px" }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Away for (minutes)"}</span><input type="number" id="afk_min" min={3} max={60} defaultValue={d.minutes} /><small>{"No car movement and no chat for this long. 3 to 60 minutes."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"When"}</span><select id="afk_when" defaultValue={d.when} onChange={e => setWhen(e.target.value)}>
+        <option value="full">Only when the server is full</option><option value="always">Always</option></select>
+        <small>{w === "full" ? `Only while all ${d.max} places are taken, so a new player can get in. On a server with free places nobody is dropped.`
+          : "Also when there are free places. Then away players don't keep the computer awake or hold up a restart that waits for an empty server."}</small></label>
+    </div>
+    <Toggle id="afk_res" on={d.reserved} title="Keep people with a reserved place">{"Everyone who has a reserved place under Config → Reserved places (friends, your team, a Discord role) is never dropped. In-game admins are never dropped either."}{!d.reserved_on && <><br />{"Reserved places are off right now, so only the in-game admins are kept."}</>}</Toggle>
+    <Toggle id="afk_alert" on={d.alert} title="Send an alert when someone is dropped">{"Uses the \"Moderation\" switch under Settings → Notifications. Every drop is in the activity log either way."}</Toggle>
+    <p className="small muted">{"Players in a race, cops and robbers, a party game or a delivery job are never dropped while it runs. A player with no car counts as away too, unless they chat."}</p>
+    <p className="small muted">{"Not the same as \"Remove abandoned cars\" under Cars & chat, which only removes the car."}</p>
+    <p className="small muted">{"Someone with a cheat or a changed game can fake movement and stay. Nobody can use this to drop another player."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{!n ? "Nobody was dropped in the last 7 days." : n === 1 ? "Dropped 1 player in the last 7 days." : `Dropped ${n} players in the last 7 days.`}</p>
+    <div className="row" style={{ marginTop: 14 }}><button className="btn primary" onClick={save}>Save</button></div>
+  </div>);
+}
+
 /* ---------------- cars & chat */
 function CarsChat() {
   const [ex, again, v, exErr] = useLoad("/api/extras");
@@ -771,6 +897,7 @@ export function Config({ reload }) {
       <DiscordOnly />
       <ReservedPlaces />
       <MapVote />
+      <DayNight />
       <Restarts />
       <VehicleRules />
       <Tools />
@@ -780,8 +907,10 @@ export function Config({ reload }) {
       <Templates reloadPage={reloadPage} />
       <Rotation />
       <Messages />
+      <ServerRules />{/* 1.24.0 rules and ban appeals */}
       <Events />
       <Moderation />
+      <AfkKick />{/* AFK kick (1.24) */}
       <CarsChat />
       <JoinAlerts />
     </div>

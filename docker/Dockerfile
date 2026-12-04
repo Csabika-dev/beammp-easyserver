@@ -7,7 +7,10 @@ ARG EASY_VERSION
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 liblua5.3-0 libssl3 ca-certificates tini tzdata \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --uid 1000 --create-home --home-dir /home/container --shell /usr/sbin/nologin container
+ && useradd --uid 1000 --create-home --home-dir /home/container --shell /usr/sbin/nologin container \
+ && groupadd --gid 1001 easydash \
+ && useradd --uid 1001 --gid 1001 --no-create-home --home-dir /home/container/.easyserver --shell /usr/sbin/nologin easydash \
+ && usermod -aG container easydash
 COPY dashboard/dashboard.py dashboard/webui.html dashboard/modscan.py dashboard/tlsgen.py dashboard/upnp.py \
      dashboard/guard.py dashboard/selfupdate.py dashboard/whatsnew.json dashboard/modpacks.json \
      dashboard/styles.json /opt/easyserver/dashboard/
@@ -27,8 +30,9 @@ LABEL org.opencontainers.image.title="BeamMP EasyServer" \
       org.opencontainers.image.licenses="GPL-3.0" \
       org.opencontainers.image.version="$EASY_VERSION" \
       org.opencontainers.image.description="BeamMP server with the EasyServer dashboard. The BeamMP server is downloaded on first start."
-USER 1000:1000
 WORKDIR /home/container
 EXPOSE 30814/tcp 30814/udp 30815/tcp
 STOPSIGNAL SIGINT
+# Starts as root only to run the game server (uid 1000) and the dashboard (uid 1001) as
+# separate users. Panels that force one user keep running everything as that user.
 ENTRYPOINT ["/usr/bin/tini", "--", "python3", "-I", "-B", "/opt/easyserver/supervisor.py"]

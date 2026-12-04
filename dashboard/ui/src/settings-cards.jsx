@@ -5,6 +5,7 @@ import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
 import { $, S, val, chk, TIME, Pill, Mono, Toggle, Warn, useLoad, post, SkelCard, Oops } from "./ui.jsx";
 import { Modal } from "./mods.jsx";
+import { clock, CardWait } from "./ui.jsx";   // 1.24 weekly report
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const isOwner = () => { const r = S().SESSION.role; return r === "owner" || !r; };
@@ -60,6 +61,7 @@ export function Phone() {
         <ol className="small" style={{ margin: "6px 0" }}>
           <li>On the phone, download <b>BeamMP-EasyServer.apk</b> from <a href={pa.apk} {...NEW_TAB}>the latest release</a> and open it (allow "install unknown apps" for your browser when asked).</li>
           <li>{"Open the app and scan this code with the phone's camera - the app connects to this dashboard" + (pa.https ? " and remembers its certificate, so nobody can pretend to be your server" : "") + "."}</li></ol>
+        <p className="small muted" style={{ margin: "0 0 6px" }}>Updating the app? Uninstall the old EasyServer app first, then install the new file and scan the code again.</p>
         {pa.https ? <QR q={pa.qr} px={170} /> : <Warn>Turn on <b>HTTPS</b> (Settings → Access from the internet) first - the app only connects over an encrypted connection.</Warn>}
         {pa.https && <div className="small muted" style={{ marginTop: 6 }}>Address: <span className="mono"><Blur text={pa.url} /></span></div>}
       </div>
@@ -82,6 +84,55 @@ export function Phone() {
         <li>Press <b>Send test</b> below.</li></ol></div>
       <p className="small muted">Keep the topic secret - anyone who knows it can read your notifications. "New topic" makes a new one (subscribe again on the phone).</p></>}
     <div className="row"><button className="btn primary" onClick={save}>Save</button>{nt.has_topic && <><button className="btn" onClick={test}>Send test</button><button className="btn" onClick={fresh}>New topic</button></>}</div>
+  </div>);
+}
+
+/* ---------------- weekly report to the owner (owner only; 1.24 weekly report) */
+// "a", "a and b", "a, b and c" (channel labels as the server sends them)
+const wrList = xs => xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
+// the report is plain text and never translated: shown as text (never as HTML), line breaks kept
+const WrBox = ({ title, text }) => <div className="recap" data-notr style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "6px 0" }}>{title && <b>{title}</b>}<div>{text}</div></div>;
+
+export function WeeklyReport() {
+  const [d, again, v, err] = useLoad("/api/weeklyreport");
+  const [names, setNames] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => { if (d) setNames(!!d.names); }, [v]);
+  if (!d) return <CardWait err={err} retry={again} style={{ margin: "0 0 16px" }} />;
+  const sel = id => Number(val(id));
+  const nm = names === null ? !!d.names : names;
+  const ch = d.channels || [], last = d.last, hh = h => String(h).padStart(2, "0");
+  const save = () => post("/api/weeklyreport", { on: chk("wr_on"), day: sel("wr_day"), hour: sel("wr_hour"), names: chk("wr_names") }, 6000, again);
+  const test = async () => { if (busy) return; setBusy(true); try { await post("/api/weeklyreport/test", {}, 10000, again); } finally { setBusy(false); } };
+  const sent = !last ? "Not sent yet."
+    : last.skipped === "late" ? "This week's report was skipped: the computer was asleep or off at the planned time."
+    : last.skipped === "recent" ? "This week's report was skipped: one was sent less than 6 days before."
+    : !last.t ? "Not sent yet."
+    : (last.where || []).length ? `Last sent ${clock(last.t)} to ${wrList(last.where)}.` : `Last sent ${clock(last.t)}.`;
+  return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>
+    <div className="row"><h2 style={{ margin: 0 }}>Weekly report</h2><span className="spacer" /><Pill on={d.on}>{d.on ? `On · ${d.days[d.day]} ${hh(d.hour)}:00` : "Off"}</Pill></div>
+    <p className="small muted">Once a week, a short summary of your servers goes to the same places as your notifications: how many people played, the busiest time, player reports, crashes, backups and updates.</p>
+    <Toggle id="wr_on" on={d.on} title="Send me a weekly report">Off by default</Toggle>
+    <div className="row" style={{ gap: 8, margin: "6px 0", flexWrap: "wrap" }}>
+      <label className="small" htmlFor="wr_day">{"Day"}</label>
+      <select id="wr_day" defaultValue={d.day} style={{ width: "auto" }}>{d.days.map((x, i) => <option key={x} value={i}>{x}</option>)}</select>
+      <label className="small" htmlFor="wr_hour">{"Time"}</label>
+      <select id="wr_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${hh(h)}:00`}</option>)}</select></div>
+    <p className="small muted" style={{ margin: "0 0 8px" }}>{`This computer's clock says ${clock(d.now)} now.`}{d.container && <>{" "}{"In the Docker version this is the container's clock (UTC unless your panel sets TZ)."}</>}</p>
+    <label className="toggle"><input type="checkbox" id="wr_names" defaultChecked={!!d.names} onChange={e => setNames(e.target.checked)} /><span><b>{"Show player names"}</b><small>{"Off: only numbers. On: the 3 players who played most and the names of new players. The report never lists who was reported or banned."}</small></span></label>
+    {ch.length > 0 && <><p className="small" style={{ margin: "8px 0 2px" }}>{`Goes to: ${wrList(ch)}.`}</p>
+      <p className="small muted" style={{ margin: "0 0 8px" }}>The Notifications page only gets a short note that it was sent, because every team member can read that page.</p></>}
+    {!ch.length && <Warn>{"No alert channel is on, so the report is only kept here on this card. Turn on Discord, email, the phone app or Telegram first."}</Warn>}
+    {d.shared_discord && <Warn>{"Your Discord alerts use the same channel as your community posts (chat bridge, events, recap or results). Players there will see this report too, including crashes and waiting updates."}</Warn>}
+    {nm && d.names_public && <Warn>{"Discord, Telegram and webhook channels can often be read by other people. With names on, they see who played."}</Warn>}
+    <div className="row" style={{ gap: 6, margin: "10px 0" }}><button className="btn primary" onClick={save}>Save</button>
+      <button className="btn" disabled={busy} onClick={test}>{busy ? "Sending…" : "Send a test now"}</button></div>
+    <h3 style={{ margin: "14px 0 4px" }}>{"Preview (the last 7 full days)"}</h3>
+    {d.preview && <WrBox title={d.preview.title} text={d.preview.text} />}
+    <h3 style={{ margin: "14px 0 4px" }}>{"Last report"}</h3>
+    <p className="small" style={{ margin: "0 0 4px" }}>{sent}</p>
+    {last && (last.failed || []).length > 0 && <p className="small" style={{ color: "var(--warn-ink)", margin: "0 0 4px", overflowWrap: "anywhere" }}>{`Didn't arrive: ${last.failed.join("; ")}`}</p>}
+    {d.on && d.next && <p className="small muted" style={{ margin: "0 0 4px" }}>{`Next report: ${clock(d.next)}`}</p>}
+    {last && last.text && <details style={{ marginTop: 6 }}><summary className="small">{"Show the last report"}</summary><WrBox text={last.text} /></details>}
   </div>);
 }
 

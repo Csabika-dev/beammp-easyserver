@@ -113,6 +113,7 @@ export default {
         alt: "Player statistics: players per day, busiest hours and week overview",
         text: "Players per day, the busiest hours, a week heatmap, top players, server records and the maps people actually stay on.",
         list: ["**Kick, mute and ban** from the dashboard, Discord or game chat",
+          "**Server rules and ban appeals:** new players agree to your rules with /accept, and banned players can ask you to lift a ban",
           "**Maintenance mode** closes the server while you work on it",
           "**Team accounts** for friends who help, with only the permissions you give them"] },
       { title: "Choose how open it is",
@@ -124,7 +125,7 @@ export default {
         alt: "The dashboard on a phone",
         text: "The dashboard works in any phone browser. There's an Android app, and on iPhone you can add it to the home screen.",
         list: ["**Alerts** for crashes, joins and updates on your phone, Discord, Telegram, Slack or email",
-          "**Discord bot** with /status, /start, /restart, /whitelist and a chat bridge",
+          "**Discord bot** with /status, /start, /restart, /whitelist, /appeal and a chat bridge",
           "**Sleep and Wake-on-LAN,** so the PC doesn't have to run all day"] },
       { title: "A status page for players",
         alt: "Public status page with 30-day uptime",
@@ -149,13 +150,18 @@ export default {
       ["Track of the week", "Every Monday one of your race tracks is picked. The best lap by Sunday night wins credits and a badge."],
       ["Reserved places", "Extra places above Max players for you, your admins and chosen friends, so they get in when the server is full. Nobody is kicked."],
       ["Discord role rewards", "The Discord bot gives a role to the last champion, season winners, badge owners or top players, and takes it back later."],
+      ["AFK kick", "Players who don't move or chat for a while get a warning, then leave the server, so a full server has room for people who want to play. It's not a ban."],
+      ["Prop and trailer rules", "Limit props and trailers per player, or block long semi-trailers while small trailers stay allowed."],
+      ["Day and night votes", "Players type /vote day or /vote night, or you fix one for the whole server. Only the time of day changes, not the weather."],
+      ["Bounties", "Players put credits on another player. A cop who busts that player in cops and robbers gets them."],
+      ["Weekly report", "Once a week, a short summary of your servers goes to your alerts: how many played, the busiest time, reports, crashes and backups."],
     ],
 
     secTitle: "Security",
     secSub: "Your server is a computer on your home network, so this matters.",
     security: [
-      ["Keys are encrypted", "Your AuthKey, tokens and passwords are never stored in plain text."],
-      ["Separate users on Linux", "The game server and the dashboard each run as their own limited user."],
+      ["Keys are encrypted", "On Windows and Linux your AuthKey and tokens are stored encrypted. Your dashboard password is kept only as a hash, so nobody can read it back. If you forget it, you reset it."],
+      ["Separate users", "On Linux the game server and the dashboard each run as their own limited user. In Docker Compose the game server and its plugins run as their own user too, apart from the dashboard. Panels like Pterodactyl run everything as one user."],
       ["Two-step login", "Required before the dashboard can be reached from the internet."],
       ["Tested on every change", "Automated tests try to break into every dashboard page and the game plugin on each update."],
     ],
@@ -212,13 +218,20 @@ export default {
     runningRows: [
       ["Start, stop, change map", ["Change the map from a list instead of editing ServerConfig.toml. Works in any browser, including on your phone."]],
       ["Players and bans", ["Kick, mute and ban from the dashboard, from Discord or with a chat command. There's also an invite-only list and maintenance mode."]],
+      ["Server rules", ["Write up to 8 rules under **Config → Server rules**. New players see them when they join and agree by typing `/accept`; `/rules` shows them again. You can also stop new players from spawning a car until they agree. Off by default."]],
+      ["Ban appeals", ["Turn on **Players → Ban appeals** and a player who is banned for more than a day sees a short code when they try to join. They send it to you with `/appeal` in your Discord, which needs the Discord bot, or pass it on another way and you type it in. You unban, shorten the ban or refuse, with a short answer the player sees. There's no web form. Off by default."]],
+      ["AFK kick", ["Players who don't move their car and don't chat for a while (3 to 60 minutes) get a warning in the chat, then leave the server (**Config → AFK kick**). Choose only when the server is full, or always. It's not a ban: they can join again right away. In-game admins are never dropped, and players in a race or another game aren't dropped while it runs. Off by default.", "A player with a cheat or a changed game can fake movement and stay."]],
+      ["Prop and trailer rules", ["Under **Config → Vehicle rules** you can limit props and trailers per player, and block long trailers (semi-trailers and the dolly for double trailers) while small trailers and caravans stay allowed.", "Mod props and trailers count only if the mod says what they are; others count as cars."]],
       ["Reserved places", ["Keep a few extra places above Max players for you, your admins and chosen friends (**Config → Reserved places**). When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is kicked. Off by default."]],
       ["Mods", ["Drag a zip onto the page or pick one from the BeamNG repository. Each one is virus-scanned before players download it.", "Share your whole mod list with a short code, and a friend's server can install the same set."]],
       ["Server styles", ["Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** under **Config → Server styles**. One click sets up games, lap boards, credits, vehicle rules, chat messages and a weekly event.", "You see every change first, untick what you don't want, and can undo it for 24 hours. Nothing is downloaded unless you open a mod pack and tick mods yourself."]],
       ["Delivery jobs", ["Players carry cargo between places you mark and get credits by distance (**Games → Delivery jobs**). Admins mark a place in the game with `/job place`, and players take a job with `/job take`. Off by default.", "Positions come from the players' own games, so a modified game can fake a delivery. The daily credit limit for games keeps that small."]],
       ["Track of the week", ["Every Monday the server picks one of your race tracks (**Games → Track of the week**). The best lap by Sunday night wins credits and a badge, with one winner per car class when car classes are on. Off by default.", "You need lap times on and at least one race track. Lap times come from the players' own games, so a modified game can still fake one."]],
+      ["Bounties", ["Players put credits on another player's head with `/bounty name credits`. A cop who busts that player in cops and robbers gets them; if nobody does in time, the credits go back (**Games → Bounties**). A fee leaves the game, and players can say no with `/bounty off`. Off by default.", "Needs credits (Money and garage) and cops and robbers. Bounties don't make new credits: they only move them from one player to another, and guests never take part."]],
+      ["Day and night", ["Players vote with `/vote day` or `/vote night` and more than half must agree, in-game admins use `/sky`, or you set always day or always night (**Config → Day and night**). Off by default.", "Only the time of day changes, and only for players whose game loaded the small helper mod. There's no weather vote: the game can only make rain and fog on some maps, and the server can't tell if it worked."]],
       ["Discord role rewards", ["The Discord bot gives a role in your Discord to players who earned it: the last champion, last season's winners, everyone with a badge, or the top players of a leaderboard. It takes the role back when the reason ends.", "Only the owner can set it up (**Settings → Discord role rewards**). The bot needs the Manage Roles permission, and only players who linked their Discord get roles. Nothing changes in Discord until you look at the preview and turn it on."]],
       ["Backups and alerts", ["Back up and restore your config. Get a message on Discord, email, Telegram or your phone when the server crashes."]],
+      ["Weekly report", ["Once a week, on the day and hour you pick, a short summary goes to the same places as your alerts: how many people played, the busiest time, player reports, crashes, backups and updates (**Settings → Weekly report**, owner only). Off by default.", "Player names are left out unless you turn them on. With no alert channel set up, the report is only kept on the card."]],
     ],
     closing: "Download it, run it and follow the steps. Most people are online in about five minutes. If you get stuck, the Help page and the community can help.",
     footnote: "Tested on an Apple Silicon Mac; Intel Macs are less tested.",
@@ -271,6 +284,11 @@ export default {
       ["server-style", "start", "How do I set up a drift, race, roleplay or derby server quickly?", [
         "Use **Config → Server styles**. Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** and press **Preview**. You see every change first: games, lap boards, credits, vehicle rules, chat messages and a weekly event. Untick what you don't want, then apply the changes.",
         "You can undo it for 24 hours with **Undo** on the same card. The chat lines are in English; you can edit them afterwards. Nothing is downloaded: the card suggests mod packs, and you open a pack and tick the mods yourself."]],
+      ["server-rules", "start", "How do I show my server rules to new players?", [
+        { ol: ["**Config → Server rules**: write your rules, one per line (up to 8, each up to 150 characters).",
+          "Turn on **Show the rules to new players** and press **Save rules**."] },
+        "New players see the rules when they join and agree by typing `/accept`. Anyone can type `/rules` to see them again. Players who haven't agreed get a reminder every 2 minutes, 3 times a visit.",
+        "**No car until they agree** stops new players from spawning a car until they type `/accept`. Admins, and players who agreed before, are not affected. When you really change the rules, you can ask everyone to agree again. Guests agree again on every visit, because nothing is saved for them."]],
 
       ["not-in-server-list", "join", "My server doesn't show up in the BeamMP server list", [
         { ol: ["**Config → AuthKey** must be filled in.",
@@ -293,6 +311,11 @@ export default {
       ["server-full", "join", "My server is full and my admins or friends can't get in", [
         "Turn on **Config → Reserved places**. It keeps a few extra places above Max players for the people you choose: your in-game admins, your dashboard team, chosen friends, and players who linked their BeamMP name in your Discord and have a role you pick. When the server is full, only they can still join. Nobody who is already playing is kicked, and it works right away, no restart.",
         "While a reserved place is used, the server list shows more players than the maximum (for example 17/16). Reserved places don't get anyone past bans, maintenance, the invite list or Discord members only, and guests never get one. On a rented server, check your host's player limit first."]],
+      ["afk", "join", "Players who are away (AFK) take up the places on my full server", [
+        "Turn on **Config → AFK kick**. A player who doesn't move their car and doesn't chat for the time you set (3 to 60 minutes) gets a warning in the chat 1 minute before, then leaves the server. It's not a ban: they can join again right away. It works right away, no restart.",
+        { ul: ["**When:** **Only when the server is full** drops players only while every place is taken. **Always** also drops them when there are free places.",
+          "**Never dropped:** in-game admins, players in a race, cops and robbers, a party game or a delivery job while it runs, and, if you leave **Keep people with a reserved place** on, everyone with a reserved place."] },
+        "A player with a cheat or a changed game can fake movement and stay."]],
       ["password", "join", "How do I put a password on my server / make it friends-only?", [
         "BeamMP has no join password, so EasyServer uses an **invite list** instead:",
         { ol: ["**Config → Who can join**: turn on the list and type your friends' BeamMP usernames, one per line.",
@@ -321,16 +344,21 @@ export default {
         { ul: ["**Now:** **Overview → Map**, pick one, confirm. The server restarts on the new map.",
           "**Vote:** **Config → Map vote**, tick the allowed maps. Players type `/vote` in the game chat.",
           "**Automatically:** **Config → Map rotation** (every 1-24 hours) or **Config → Events** (\"Friday drift night\")."] }]],
+      ["day-night", "mods", "Can players vote for day or night? What about rain?", [
+        "Yes for day and night: turn on **Config → Day and night**. Players type `/vote day` or `/vote night`, others type `/yes`, and more than half of the players online must agree. Guests can't vote. In-game admins can use `/sky day`, `/sky night` or `/sky normal`, and you can set **Always day** or **Always night** for the whole server.",
+        "The time stands still while it's set, so everyone sees the same light. It works through a small helper mod that players download when they join; a player whose game didn't load it sees the map's normal time.",
+        "Weather isn't offered: the game can only make rain and fog on some maps, and the server can't tell if it worked."]],
 
       ["forgot-password", "dash", "I forgot the dashboard password / lost my phone for two-step login", [
         { ul: ["**Windows:** double-click **Reset-Dashboard-Login.bat** in the EasyServer folder.",
           "**Linux:** `sudo beammp reset-login`"] },
-        "Then open the dashboard **on the server computer** and choose a new password. Two-step login is turned off, so set it up again with your new phone."]],
+        "Then open the dashboard **on the server computer** and choose a new password. Two-step login is turned off, so set it up again with your new phone.",
+        "EasyServer can't show you the old password: since 1.24 it keeps only a hash of it, which can't be turned back into the password. Resetting is the only way."]],
       ["connection-reset", "dash", "The browser says “connection reset” or “not secure”", [
         "**\"Connection reset\":** HTTPS is on, but you opened an `http://` address. Use `https://`, or update to 1.12.1 or newer, which sends you there automatically.",
         "**\"Not secure\" / certificate warning:** normal the first time. Your dashboard makes its own certificate, so the browser doesn't know it yet. Compare the fingerprint shown in **Settings** with the one in the browser warning, then continue. The Android app remembers it for you."]],
       ["phone", "dash", "Can I manage the server from my phone, or from outside my home?", [
-        "**At home:** open `http://<server-ip>:30815` on your phone, or install the Android app (**BeamMP-EasyServer.apk** from the [latest release]({LATEST})) and scan the QR code under **Settings → Phone app**. iPhone: Safari → Share → Add to Home Screen.",
+        "**At home:** open `http://<server-ip>:30815` on your phone, or install the Android app (**BeamMP-EasyServer.apk** from the [latest release]({LATEST})) and scan the QR code under **Settings → Phone app**. Updating the app? Uninstall the old EasyServer app first, then install the new file and scan the code again. iPhone: Safari → Share → Add to Home Screen.",
         "**From anywhere:** turn on HTTPS and two-step login, use a password of 12+ characters, then **Settings → Access from the internet** and forward port **30815 (TCP)**."]],
       ["stay-logged-in", "dash", "Can it remember my password so I don't log in every time?", [
         "Yes (version 1.12.1 and newer). Turn on **Stay logged in on this device** on the login page. That device then logs in by itself for 30 days after the last visit, also after restarts. Your browser's password manager also offers to save the password.",
@@ -339,6 +367,11 @@ export default {
         "**Settings → Users & roles**: name, role, password → **Add**.",
         { ul: ["**Viewer**: look, change nothing", "**Moderator**: kick, mute, ban, invite list, restart, maintenance", "**Admin**: everything except users, passwords and internet access"] },
         "For in-game moderation only, add their BeamMP names under **Config → Moderation & anti-bot → Admins**. They can then use `/kick`, `/ban` and `/mute` in the game chat."]],
+      ["ban-appeal", "dash", "Can a banned player ask me to lift the ban?", [
+        "Yes, if you turn on **Players → Ban appeals → Let banned players appeal**. A player who is banned for more than a day (or forever) then sees a short code when they try to join. Kicks, short bans and the anti-bot checks don't give a code.",
+        { ul: ["**With the Discord bot:** the player types `/appeal` with the code in your Discord. The appeal shows up on the card.",
+          "**Without the bot:** the player sends you the code another way, and you type it into the **Appeal code** box and press **Find**. Add where they can reach you (for example your Discord invite) under **Where to reach you**."] },
+        "Then press **Unban**, **Shorten…** or **Refuse**, with a short answer the player sees. There's no web form."]],
 
       ["discord-bot", "discord", "How do I set up the Discord bot?", [
         { ol: ["[discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**.",
@@ -360,12 +393,21 @@ export default {
         "Only players who linked their Discord get roles: they type `/discord` in the game, then `/link` with the code in your Discord. The bot takes a role back when the reason ends. It never creates or deletes roles, refuses roles with moderator permissions, and only takes back roles it gave itself."]],
       ["alerts", "discord", "Can I get a notification when the server crashes or someone joins?", [
         "Yes, on your phone (free **ntfy** app, **Settings → Phone app**), in Discord, Telegram, Slack and other apps, or by email. Choose what you hear about under **Notify me about**. **Config → Join alerts** posts when chosen players join."]],
+      ["weekly-report", "discord", "Can I get a weekly summary of my server?", [
+        "Yes. Turn on **Settings → Weekly report** (only the owner sees it) and pick the day and hour. Once a week a short summary goes to the same places as your alerts: how many people played, the busiest time, player reports, crashes, backups and updates. **Send a test now** shows what it looks like.",
+        "Set up at least one alert channel first (Discord, email, the phone app, Telegram or a webhook); without one, the report is only kept on the card. Player names are off unless you turn them on, and the report never lists who was reported or banned. If your Discord alerts go to the same channel as your community posts, players see the report too."]],
 
       ["crash-lag", "trouble", "The server keeps crashing or lagging", [
         { ol: ["**Logs → Explain the whole log** lists every error in plain English, including broken mods and running out of memory.",
           "**Health** shows memory and disk, and **Settings → Computer load** has 24-hour graphs.",
           "On an older computer, use the **Weak computer** preset, lower Max cars and turn on light mode."] },
         "A crashed server restarts by itself, and you're told if crash notifications are on."]],
+      ["props-trailers", "trouble", "Players spawn too many props or long trailers", [
+        "Use **Config → Vehicle rules**:",
+        { ul: ["**Props per player** and **Trailers per player** set a limit (0 means no limit). With 1 trailer, double trailers are stopped too, because the dolly counts as a trailer.",
+          "**Block long trailers** blocks semi-trailers: dry vans, tankers, flatbeds, dump trailers and the dolly. Small trailers and caravans stay allowed.",
+          "**Block props** blocks all props."] },
+        "The limits count what each player has spawned; the server can't see which car a trailer is hooked to. Mod props and trailers count only if the mod says what they are, others count as cars. To limit all vehicles together, use **Cars per player** in the server settings (needs a restart)."]],
       ["undo", "trouble", "I changed a setting and now something is broken", [
         "**Config → What changed?** keeps the last 40 versions of your config, with who changed what. **Compare with now** shows the difference, and **Restore** goes back. Your AuthKey is kept, and you can undo the undo."]],
       ["sleep", "trouble", "Do I have to keep the computer on 24/7?", [
@@ -437,7 +479,7 @@ export default {
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 2 December 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 4 December 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
@@ -465,7 +507,7 @@ export default {
       ["software", "The EasyServer software on your computer", [
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
-          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick) and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
           "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
           "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
@@ -483,6 +525,8 @@ export default {
           "**Discord** (webhooks, bot, chat bridge, join alerts, event ads, weekly recaps): sends the messages you choose to your Discord server. They can include player names, chat, stats, ban reasons and, if you enable it, the server address.",
           "**Discord members only**: when a player links their BeamMP name with `/link`, the dashboard keeps their Discord user ID, username and roles next to that name, and checks every 15 minutes whether they're still in your Discord. Players can remove the link with `/unlink`; you can remove it on the Config page.",
           "**Discord role rewards**: the bot gives roles in your Discord to players who earned them and takes them back later. The dashboard keeps a list of which reward role it gave to which Discord account (Discord user IDs and BeamMP names), on your computer only. Only players who linked their Discord get roles.",
+          "**Ban appeals**: when a banned player appeals, the dashboard keeps their appeal text, the ban and, for an appeal sent with `/appeal` in Discord, the sender's Discord name. It stays on your computer: the newest 200 appeals, none older than 180 days.",
+          "**Weekly report**: a summary sent to the alert channels you set up. It has only numbers, unless you turn on player names; then it names the 3 players who played most and new players.",
           "**Event sign-up and pings** (only if the owner turns on sign-up for events): a player who types `/event join` is kept on that event's list by their player name until 12 hours after the event; a name the server's team takes off a list is remembered for that event so it can't be added again. A ping in Discord uses the same link as above (`/event link` in the game, then `/link` in Discord). If the owner also shows events in Discord's Events list and pings the people who clicked Interested there, their Discord user IDs are held only in the dashboard's memory and are never saved to disk.",
           "**Notifications** by email (your own mail server), Telegram, ntfy or a custom webhook: the notification text, which can include player names.",
           "**Google Drive copies**: nightly backups go to a folder in your own Google Drive. EasyServer asks only for access to the files it creates itself (the `drive.file` permission), reads your Google account email to show which account is connected, and uses this access only to save, list and restore its backups. It doesn't read your other files, share Google data with anyone, or use it for ads. EasyServer's use of information received from Google APIs follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Disconnect any time in the dashboard or in your Google account.",
@@ -536,5 +580,19 @@ export default {
     gameLabel: "Mini game: a car jumping over traffic cones and tyres",
     home: "Back to the home page",
     help: "Help & FAQ",
+  },
+  // The "What's new" cards, by version ("1.24", as the version heading in CHANGELOG.md gives it). The English
+  // site and dashboard show the <!-- website --> block from CHANGELOG.md, not this list; it is here as the
+  // English source for the translations in the other language files. Same order and titles as that block.
+  whatsNew: {
+    "1.24": [
+      ["AFK kick", "Players who don't move or chat for a while get a warning, then leave the server, so a full server has room for people who want to play. It's not a ban, and it's off until you turn it on."],
+      ["Weekly report", "Once a week, a short summary of your servers goes to the same places as your alerts: how many people played, the busiest time, reports, crashes, backups and updates."],
+      ["Server rules and ban appeals", "New players see your rules and agree with /accept. A banned player gets a code and can ask you to lift the ban with /appeal in your Discord, or pass the code on to you another way."],
+      ["Prop and trailer limits", "Limit props and trailers per player, and block long semi-trailers while small trailers and caravans stay allowed."],
+      ["Day and night votes", "Players vote for day or night, or you set one for the whole server. Only the time of day changes: there is no weather."],
+      ["Bounties", "Players put credits on another player's head. A cop who busts that player in cops and robbers gets them."],
+      ["Safer by default", "Your dashboard password is now kept only as a hash, so nobody can read it back. In Docker Compose the game server and its plugins run as their own user, apart from the dashboard."],
+    ],
   },
 };

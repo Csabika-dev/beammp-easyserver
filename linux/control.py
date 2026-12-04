@@ -9,6 +9,8 @@ an encrypted key, open the firewall) it drops a small JSON request into
   * only performs a fixed list of actions with validated arguments
   * writes a short answer (never a secret) to /run/beammp-easyserver-ctl-out
 """
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -538,16 +540,39 @@ def start_self_update(version, retry=False):
 CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")     # control characters except the tab
 
 
-def set_secret(name, value):
+def set_secret(name, value, expect_sha256=None):
     if not isinstance(name, str) or (name not in SECRET_NAMES and not re.fullmatch(r"BEAMMP_AUTH_KEY_[A-Z0-9]{1,12}", name)):
         return {"ok": False, "msg": "unknown key name"}
     # one line of text for secrets.sh's "read" (it would cut a NUL off without a word)
     if not isinstance(value, str) or len(value) > 2048 or CONTROL_RE.search(value):
         return {"ok": False, "msg": "invalid value"}
+    # 1.24.0 owner password hashing: the dashboard's one-time move of a plain owner password to a hash sends the
+    # sha256 of the value it read. The hash is written only while the store still holds that value (a reset tool
+    # may have written a new one meanwhile: that one wins). The owner password is read back after every write.
+    if expect_sha256 is not None:
+        if name != "MODS_PASSWORD" or not value or not isinstance(expect_sha256, str) \
+                or not re.fullmatch(r"[0-9a-f]{64}", expect_sha256):
+            return {"ok": False, "msg": "invalid value"}
+        g = run([LIB + "/secrets.sh", "get", name])
+        try:
+            same = g.returncode == 0 and hmac.compare_digest(
+                hashlib.sha256(g.stdout.encode("utf-8")).hexdigest(), expect_sha256)
+        except (AttributeError, TypeError, ValueError):
+            same = False
+        if not same:
+            # the store holds exactly this value already: an earlier try was written but its answer came too late
+            if g.returncode == 0 and isinstance(g.stdout, str) and hmac.compare_digest(
+                    g.stdout.encode("utf-8", "replace"), value.encode("utf-8", "replace")):
+                return {"ok": True, "msg": "saved"}
+            return {"ok": False, "msg": "changed"}
     if value:
         r = run([LIB + "/secrets.sh", "set", name], input=value + "\n")
     else:
         r = run([LIB + "/secrets.sh", "unset", name])
+    if r.returncode == 0 and value and name == "MODS_PASSWORD":
+        g = run([LIB + "/secrets.sh", "get", name])     # (prints the stored value with no newline after it)
+        if g.returncode != 0 or g.stdout != value:
+            return {"ok": False, "msg": "saved, but reading it back gave something else"}
     return {"ok": r.returncode == 0, "msg": "saved" if r.returncode == 0 else "could not save"}
 
 
@@ -1404,7 +1429,7 @@ def handle(req):
     if a == "update-server":
         return update_server()
     if a == "set-secret":
-        return set_secret(req.get("name"), req.get("value", ""))
+        return set_secret(req.get("name"), req.get("value", ""), req.get("expect_sha256"))   # (1.24.0 owner password hashing)
     if a == "unset-secret":
         return set_secret(req.get("name"), "")
     if a == "restart-dashboard":

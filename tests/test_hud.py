@@ -25,7 +25,7 @@ class HelperMod(unittest.TestCase):
 
     def test_listens_for_the_games(self):
         lua = self.files()["lua/ge/extensions/easyserverTools.lua"]
-        for ev in ("esHud", "esTags", "esCmds", "esToolsCfg"):
+        for ev in ("esHud", "esTags", "esCmds", "esToolsCfg", "esSky"):
             self.assertIn('AddEventHandler("%s"' % ev, lua)
         self.assertIn("M.onPreRender", lua)
         self.assertEqual(D.tools_mod_bytes(), D.tools_mod_bytes(), "the zip must be the same every time")
@@ -115,6 +115,115 @@ print("ok")
             put("laps.txt", "mode=off\n")
             put("games.txt", "race=off\ncnr=on\n")
             self.assertTrue(D.games_want_mod(inst))
+            # day and night (1.24.0): on=on wants the mod; on=off leaves the result as it was
+            put("games.txt", "race=off\ncnr=off\n")
+            self.assertFalse(D.games_want_mod(inst))
+            put("sky.txt", "on=on\nnight=on\n")
+            self.assertTrue(D.games_want_mod(inst), "day and night needs the mod")
+            put("sky.txt", "on=off\nnight=on\n")
+            self.assertFalse(D.games_want_mod(inst))
+            put("games.txt", "race=on\n")
+            self.assertTrue(D.games_want_mod(inst))
+
+    def test_read_sky(self):
+        """Day and night (1.24.0): sky.txt is read by the section 2 rules; a missing file is off and is never made."""
+        with tempfile.TemporaryDirectory() as d:
+            inst = types.SimpleNamespace(STATS_DIR=d)
+            self.assertEqual(D.read_sky(inst), D.SKY_DEFAULTS)
+            D.games_want_mod(inst)
+            self.assertFalse(os.path.exists(os.path.join(d, "sky.txt")), "reading made a file")
+            with open(os.path.join(d, "sky.txt"), "w", newline="") as f:
+                f.write("# Managed by the BeamMP EasyServer dashboard (Config -> Day and night).\r\n"
+                        "on= ON \r\nvotes=on\nadmin=yes\nnight=on\nfixed=storm\nminutes=7\ncooldown=010\nmin=21\n"
+                        "x y=on\n" + "junk " * 5000 + "\nday=on\n")
+            # day=on stands after 16 KB of junk, past the capped read, so it is not seen
+            self.assertEqual(D.read_sky(inst), {"on": True, "votes": True, "admin": False, "day": False, "night": True,
+                                                "fixed": "off", "minutes": 30, "cooldown": 10, "min": 1})
+            with open(os.path.join(d, "sky.txt"), "w") as f:
+                f.write("on=on\nfixed=night\nminutes=0\ncooldown=" + "9" * 5000 + "\nmin=20\n")
+            c = D.read_sky(inst)
+            self.assertEqual((c["fixed"], c["minutes"], c["cooldown"], c["min"]), ("night", 0, 5, 20))
+
+    @unittest.skipUnless(LUA, "no Lua interpreter installed")
+    def test_time_of_day(self):
+        """Day and night (esSky): only the time of day changes, only on a word from the server, the screen's own
+        time comes back on "normal", and nothing happens without the event or without core_environment."""
+        sim = r"""
+local handlers, sets, logs = {}, {}, {}
+local tod = { time = 0.3, play = true, dayLength = 1800 }
+local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
+core_environment = {
+  getTimeOfDay = function() return copy(tod) end,
+  setTimeOfDay = function(t) sets[#sets + 1] = copy(t) tod = copy(t) end,
+}
+be = { getPlayerVehicle = function() return nil end, queueJS = function() end }
+AddEventHandler = function(ev, fn) handlers[ev] = fn end
+TriggerServerEvent = function() end
+log = function(_, _, msg) logs[#logs + 1] = msg end
+local M = assert(load(io.read("a")))()
+M.onExtensionLoaded()
+M.onWorldReadyState(2)
+assert(#sets == 0, "set the time without the server asking")
+assert(handlers.esSky, "no esSky handler")
+handlers.esSky("night")
+assert(#sets == 1, "night: one set")
+assert(sets[1].time == 0.5 and sets[1].play == false and sets[1].dayLength == 1800, "night: wrong table")
+handlers.esSky("day")
+assert(#sets == 2 and sets[2].time == 0 and sets[2].play == false, "day: wrong table")
+handlers.esSky("normal")
+assert(#sets == 3 and sets[3].time == 0.3 and sets[3].play == true and sets[3].dayLength == 1800, "normal: not restored")
+handlers.esSky("normal") handlers.esSky("rain") handlers.esSky(nil) handlers.esSky("return os.exit(1)")
+assert(#sets == 3, "a set with nothing to restore")
+handlers.esSky("night")
+assert(#sets == 4 and sets[4].time == 0.5, "night again")
+M.onClientEndMission()
+handlers.esSky("normal")
+assert(#sets == 4, "restored after the level was gone")
+M.onWorldReadyState(2)
+assert(#sets == 4, "world ready set the time")
+handlers.esSky("night") M.onExtensionUnloaded() handlers.esSky("normal")
+assert(#sets == 5, "restored after unload")
+-- a strange time from the game is kept in 0..1 when it is put back
+tod = { time = 7.25, play = "yes" }
+handlers.esSky("day") handlers.esSky("normal")
+assert(sets[#sets].time == 0.25 and sets[#sets].play == false, "the restored time isn't clamped")
+tod = { time = math.huge, play = true }
+handlers.esSky("night") handlers.esSky("normal")
+assert(sets[#sets].time == 0 and sets[#sets].play == true, "an endless time isn't clamped")
+tod = { time = "x", play = true }
+handlers.esSky("night") handlers.esSky("normal")
+assert(sets[#sets].time == 0, "a time that isn't a number isn't clamped")
+-- a failing game call is caught and logged
+core_environment.setTimeOfDay = function() error("boom") end
+handlers.esSky("night")
+assert(#logs == 1 and logs[1]:find("time of day failed", 1, true), "the error isn't logged")
+core_environment = nil
+handlers.esSky("night") handlers.esSky("normal")
+core_environment = { getTimeOfDay = function() return nil end, setTimeOfDay = function() error("called") end }
+handlers.esSky("day")
+assert(#logs == 1, "an error without core_environment")
+print("ok")
+"""
+        lua = self.files()["lua/ge/extensions/easyserverTools.lua"]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "sim.lua")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(sim)
+            r = subprocess.run([LUA, path], input=lua, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"), r.stderr)
+
+    def test_time_of_day_touches_nothing_else(self):
+        """The esSky code may only read and set the time of day: no physics, no fog, no car, no code from the server."""
+        lua = D.TOOLS_CLIENT_LUA
+        for bad in ("setGravity", "setSimulationTimeScale", "setFogDensity", "loadstring"):
+            self.assertNotIn(bad, lua)
+        self.assertNotRegex(lua, r"\bload\(")
+        block = lua[lua.index("local sky = "):lua.index("local registered = false")]
+        calls = set(re.findall(r"env\.(\w+)\(", block))
+        self.assertEqual(calls, {"getTimeOfDay", "setTimeOfDay"})
+        for bad in ("myVehicle", "be:", "queueLuaCommand", "setPosition", "io.", "os."):
+            self.assertNotIn(bad, block)
+        self.assertIn("pcall(skyApply)", block)
 
 
 if __name__ == "__main__":

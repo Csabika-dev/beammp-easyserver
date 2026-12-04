@@ -4223,7 +4223,7 @@ end)
 test("reserved places: the guard stays outermost, and an error inside lets the login through", function()
   eq(esOnAuth(5, "Mallory"), nil, "a call from a player's game")
   eq(G.guarded.auth, G.reserveAuth)
-  eq(G.guarded.joined, G.reserveJoined)
+  eq(G.prev.afkJoined, G.reserveJoined)
   reserved("on=on\nplaces=1\nadmins=off\nname=Dani\n")
   local keepGP, out = MP.GetPlayers, {}
   MP.GetPlayers = function() error("boom") end
@@ -5258,7 +5258,7 @@ test("delivery jobs 9: standing still past the time limit fails with no pay", fu
   money("on=off\n")
 end)
 
-test("delivery jobs 10: leaving, a removed car and another car end the job; the same car or a refused edit don't", function()
+test("delivery jobs 10: leaving, a removed car, a refused edit and another car end the job; the same car doesn't", function()
   jfresh()
   at(2, 0, 0)
   cmd(2, "/job take Airfield")
@@ -5277,7 +5277,13 @@ test("delivery jobs 10: leaving, a removed car and another car end the job; the 
   esVehEdited(2, 0, edit("pickup"))
   assert(J.run[2], "the same car ended the job")
   eq(esVehEdited(2, 0, edit("Pigeon")), 1, "the vehicle rules refuse the pigeon")
-  assert(J.run[2], "a refused edit ended the job")
+  -- (1.24.0 final pass) BeamMP deletes a vehicle whose edit was refused, without an event: the cargo is gone
+  eq(J.run[2], nil, "a refused edit left the job running")
+  assert(said(2):find("Your car was removed, so the cargo is gone - job cancelled.", 1, true), said(2))
+  clock = clock + 20
+  cmd(2, "/job take Airfield")
+  assert(J.run[2])
+  chats = {}
   esVehEdited(2, 0, edit("etk800"))
   eq(J.run[2], nil)
   assert(said(2):find("You changed car, so the cargo is gone - job cancelled.", 1, true), said(2))
@@ -5719,6 +5725,2552 @@ J.load()
 J.run = {}
 write("games.txt", keep.games) G.cfgNow()
 L.map = keep.map
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ day and night votes (1.24.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local S = G.sky
+local rt, keepPlayers, keepGuest, keepDropped = os.time, players, MP.IsPlayerGuest, #dropped
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "mapvote.txt", "sky.txt", "reserved.txt", "allowlist.txt", "bans.txt" }) do
+  local f0 = io.open(DIR .. f, "r")
+  keepFiles[f] = f0 and f0:read("a") or false
+  if f0 then f0:close() end
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used, so every reader's "read again after N seconds" is due
+local sclock = realTime() + 300000000
+os.time = function(t) if t then return realTime(t) end return sclock end
+local function later(s) sclock = sclock + s end
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function count(text, pat) local n = 0 for _ in text:gmatch(pat) do n = n + 1 end return n end
+local function has(list, line) for _, x in ipairs(list) do if x == line then return true end end return false end
+local function skyEv(id) local n = 0 for _, c in ipairs(client) do if c.ev == "esSky" and (id == nil or c.id == id) then n = n + 1 end end return n end
+local function skyTo(id) for i = #client, 1, -1 do if client[i].ev == "esSky" and client[i].id == id then return client[i].data end end end
+local function tick(n) for _ = 1, n or 1 do later(1) esModTick() end end
+local function sky(text) write("sky.txt", text) S.at = -100 end
+local function fresh(text)             -- no vote, nothing active, nothing on screen, no waits
+  if text then sky(text) else os.remove(DIR .. "sky.txt") S.at = -100 end
+  S.vote, S.active, S.sent, S.known = nil, nil, nil, true
+  S.lastPass, S.lastFail, S.failedBy, S.helloAt, S.adminAt, S.failed = -1e9, -1e9, {}, {}, -1e9, false
+  later(11)                            -- moderation.txt and sky.txt are read again
+  S.read(sclock)
+  chats, client = {}, {}
+end
+local function mark() return #read("events.log") end
+local function since(m) return read("events.log"):sub(m + 1) end
+-- the plugin's command list table is a local there: found through a global function that uses it
+local sug
+for _, fn in pairs(_G) do
+  if type(fn) == "function" and not sug then
+    for i = 1, 255 do
+      local n, v = debug.getupvalue(fn, i)
+      if n == nil then break end
+      if n == "sug" and type(v) == "table" and type(v.list) == "function" then sug = v break end
+    end
+  end
+end
+assert(sug, "the command list table wasn't found")
+local ALL = "on=on\nvotes=on\nadmin=on\nday=on\nnight=on\nfixed=off\nminutes=30\ncooldown=5\nmin=1\n"
+MP.IsPlayerGuest = function(pid) return pid == 9 end
+write("moderation.txt", "admins=Boss\nfilter=off\nantibot=off\nspam=off\nvotekick=on\nvotekick_min=3\n")
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+later(11)
+esOnAuth("Boss", "", false, {})        -- the real admin account
+
+test("day and night 1: no sky.txt changes nothing - /vote, /yes, /sky and the ticks as in 1.23.0", function()
+  fresh(nil)
+  S.known = false                      -- as just after the plugin loaded
+  local m = mark()
+  eq(esOnChat(1, "Alice", "/vote night"), 1)
+  eq(table.concat(to(1), "|"), "Map voting is turned off on this server.")
+  for _, line in ipairs({ "/sky", "/sky night", "/yes", "/vote day" }) do
+    chats = {}
+    local r1 = esOnChat(1, "Alice", line)
+    local a = table.concat(to(1), "|") .. "#" .. table.concat(to(-1), "|")
+    chats = {}
+    local r2 = G.prev.skyChat(1, "Alice", line)
+    eq(r1, r2, line)
+    eq(a, table.concat(to(1), "|") .. "#" .. table.concat(to(-1), "|"), line)
+    assert(not a:find("Now:", 1, true) and not a:find("time of day", 1, true), a)
+  end
+  tick(20)
+  eq(skyEv(), 0, "esSky sent")
+  eq(since(m), "", "events written")
+  eq(exists("sky.txt"), false, "the plugin made the file")
+  for _, x in ipairs(sug.list(1)) do assert(x.c ~= "sky", "/sky in the command list") end
+  eq(S.known, false)
+end)
+
+test("day and night 2: one logged-in player alone: the vote passes at once, every game gets night, one event without names", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  players = { [1] = "Alice", [9] = "Guesty" }
+  local m = mark()
+  eq(esOnChat(1, "Alice", "/vote night"), 1)
+  eq(skyTo(1), "night") eq(skyTo(9), "night") eq(skyEv(), 2)
+  local ev = since(m)
+  eq(count(ev, '"ev":"sky"'), 1, ev)
+  assert(ev:find('"set":"night","by":"vote","until":' .. (sclock + 1800), 1, true), ev)
+  assert(not ev:find("Alice", 1, true), "a name in the event")
+  assert(has(to(-1), "Vote passed - it's night now for 30 minutes."), table.concat(to(-1), "|"))
+  client = {}
+  tick(3)
+  eq(skyEv(), 0, "sent again")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 3: 2 of 3 logged-in players pass it; a guest can't vote and isn't counted", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [9] = "Guesty" }
+  esOnChat(1, "Alice", "/vote night")
+  assert(has(to(-1), "Alice wants night. Type /yes to agree - 2 votes needed within 60 seconds."), table.concat(to(-1), "|"))
+  assert(S.vote, "no vote running") eq(skyEv(), 0)
+  esOnChat(1, "Alice", "/yes")
+  eq(to(1)[#to(1)], "You already voted.")
+  esOnChat(9, "Guesty", "/yes")
+  eq(to(9)[#to(9)], "Guests can't vote - log in with your BeamMP account.")
+  esOnChat(9, "Guesty", "/vote night")
+  eq(to(9)[#to(9)], "Guests can't vote - log in with your BeamMP account.")
+  eq(G.sky.count(), 1) assert(S.vote, "a guest ended the vote")
+  esOnChat(2, "Bob", "/yes")
+  eq(S.vote, nil) eq(S.active.choice, "night") eq(S.active.by, "vote")
+  assert(has(to(-1), "Vote passed - it's night now for 30 minutes."), table.concat(to(-1), "|"))
+  eq(skyEv(), 4)
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 4: a vote ends after 60 s; the starter waits 2 min, everyone 1 min", function()
+  fresh("on=on\nvotes=on\nnight=on\nmin=1\n")
+  esOnChat(1, "Alice", "/vote night")
+  later(30) esModTick()
+  assert(S.vote, "ended early")
+  later(31) esModTick()
+  eq(S.vote, nil)
+  assert(has(to(-1), "The vote for night failed (1/2 votes)."), table.concat(to(-1), "|"))
+  eq(skyEv(), 0)
+  esOnChat(2, "Bob", "/vote night")
+  eq(to(2)[#to(2)], "A vote just ended - try again in a minute.")
+  later(61)
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[#to(1)], "Your last vote failed - you can start another in 1 min.")
+  esOnChat(2, "Bob", "/vote night")
+  assert(S.vote and S.vote.by == "bob", "Bob couldn't start one")
+end)
+
+test("day and night 5: a word that isn't ticked, and votes turned off", function()
+  fresh("on=on\nvotes=on\nnight=on\nday=off\nmin=1\n")
+  esOnChat(1, "Alice", "/vote day")
+  eq(to(1)[1], "Day isn't allowed on this server.")
+  fresh("on=on\nvotes=off\nadmin=on\nnight=on\nday=on\n")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[1], "Day and night votes are turned off on this server.")
+  eq(S.vote, nil) eq(skyEv(), 0)
+  fresh("on=on\nvotes=on\nday=on\n")
+  esOnChat(1, "Alice", "/vote Night")
+  eq(to(1)[1], "Night isn't allowed on this server.")
+end)
+
+test("day and night 6: after a passed vote the next waits for the cooldown; an admin's /sky doesn't", function()
+  fresh(ALL)
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/vote night")              -- the same word counts as /yes
+  eq(S.active and S.active.choice, "night")
+  later(10)
+  chats = {}
+  esOnChat(1, "Alice", "/vote day")
+  eq(to(1)[1], "The time of day was changed recently - you can vote again in 5 min.")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[2], "It's already night.")
+  local m = mark()
+  esOnChat(3, "Boss", "/sky day")
+  assert(has(to(-1), "An admin set it to day."), table.concat(to(-1), "|"))
+  eq(skyTo(1), "day") eq(skyTo(3), "day")
+  eq(S.active.by, "admin")
+  assert(since(m):find('"ev":"sky","set":"day","by":"admin","until":' .. (sclock + 1800), 1, true), since(m))
+  eq(S.lastPass, sclock - 10, "the admin started the vote cooldown")
+end)
+
+test("day and night 7: the time runs out - back to normal, or to the fixed setting", function()
+  fresh("on=on\nvotes=on\nnight=on\nday=on\nminutes=15\nmin=1\n")
+  players = { [1] = "Alice" }
+  esOnChat(1, "Alice", "/vote night")
+  eq(skyTo(1), "night")
+  client, chats = {}, {}
+  later(899) esModTick()
+  eq(skyEv(), 0, "too early")
+  local m = mark()
+  later(1) esModTick()
+  eq(skyEv(), 1) eq(skyTo(1), "normal")
+  assert(has(to(-1), "Back to the normal time of day."), table.concat(to(-1), "|"))
+  local ev = since(m)
+  eq(count(ev, '"ev":"sky"'), 1) assert(ev:find('"set":"normal","by":"time"}', 1, true), ev)
+  tick(5)
+  eq(skyEv(), 1, "normal sent again")
+  -- the fixed setting comes back after a vote
+  fresh("on=on\nvotes=on\nnight=on\nday=on\nfixed=night\nminutes=15\nmin=1\n")
+  tick()
+  eq(skyTo(1), "night")
+  esOnChat(1, "Alice", "/vote day")
+  eq(skyTo(1), "day")
+  later(900) esModTick()
+  eq(skyTo(1), "night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 8: a fixed setting alone - sent on the first tick, to a player who says hello, not on joining", function()
+  fresh("on=on\nvotes=off\nadmin=off\nfixed=night\n")
+  local m = mark()
+  tick()
+  eq(skyTo(1), "night") eq(skyTo(2), "night") eq(skyTo(3), "night") eq(skyEv(), 3)
+  players[4] = "Dave"
+  client = {}
+  esOnJoined(4)
+  eq(skyEv(), 0, "sent on joining")
+  esToolsHello(4)
+  esToolsHello(4)
+  eq(skyEv(4), 1, "hello twice in a second") eq(skyTo(4), "night")
+  later(6)
+  esToolsHello(4)
+  eq(skyEv(4), 2)
+  esToolsHello("4") esToolsHello(77)
+  eq(skyEv(), 2, "a hello that isn't a player")
+  tick(3)
+  eq(skyEv(), 2)
+  eq(since(m), "", "the fixed setting wrote an event")
+  esOnChat(1, "Alice", "/vote night")
+  eq(to(1)[#to(1)], "Day and night votes are turned off on this server.")
+  esMsgLeft(4) players[4] = nil
+end)
+
+test("day and night 9: turned off while night is on - normal once, then nothing", function()
+  fresh(ALL)
+  esOnChat(3, "Boss", "/sky night")
+  eq(skyTo(1), "night")
+  client = {}
+  sky("on=off\nvotes=on\nadmin=on\nday=on\nnight=on\n")
+  local m = mark()
+  tick()
+  eq(skyEv(), 3) eq(skyTo(1), "normal") eq(skyTo(2), "normal")
+  tick(15)
+  eq(skyEv(), 3, "sent again while off")
+  eq(since(m), "", "events written while off")
+  chats = {}
+  esToolsHello(1)
+  eq(skyEv(), 3, "a hello got something while off")
+  esOnChat(1, "Alice", "/vote night")
+  eq(table.concat(to(1), "|"), "Map voting is turned off on this server.")
+end)
+
+test("day and night 9b: after a reload with nothing on, the first tick puts every screen back to normal once", function()
+  fresh("on=on\nvotes=on\nnight=on\n")
+  S.sent, S.known = nil, false
+  tick()
+  eq(skyEv(), 3) eq(skyTo(1), "normal") eq(skyTo(3), "normal")
+  tick(5)
+  eq(skyEv(), 3)
+  esToolsHello(2)
+  eq(skyEv(), 3, "normal sent to a hello")
+end)
+
+test("day and night 10: never at the same time as a vote kick, so /yes is never for the wrong vote", function()
+  fresh(ALL)
+  players = { [1] = "Alice", [2] = "Bob", [4] = "Carol", [5] = "Dave", [6] = "Eve", [7] = "Fay" }
+  esOnChat(1, "Alice", "/votekick Dave trolling")
+  assert(table.concat(to(-1), "|"):find("started a vote to kick Dave", 1, true), table.concat(to(-1), "|"))
+  esOnChat(2, "Bob", "/vote night")
+  eq(to(2)[#to(2)], "A vote kick is running - try again after it ends.")
+  eq(S.vote, nil)
+  esMsgLeft(5) players[5] = nil              -- Dave leaves: the vote kick is over
+  later(11)
+  -- a sky vote runs, then a vote kick starts: the next tick stops the sky vote
+  esOnChat(1, "Alice", "/vote night")
+  assert(S.vote, "no sky vote")
+  esOnChat(2, "Bob", "/votekick Carol camping")
+  assert(table.concat(to(-1), "|"):find("started a vote to kick Carol", 1, true), table.concat(to(-1), "|"))
+  tick()
+  eq(S.vote, nil)
+  assert(has(to(-1), "The day and night vote was stopped - a vote kick started."), table.concat(to(-1), "|"))
+  chats = {}
+  esOnChat(6, "Eve", "/yes")
+  eq(table.concat(to(-1), "|"), "Eve voted to kick Carol (2/3). Type /yes to agree.")
+  eq(S.active, nil)
+  esMsgLeft(4) players[4] = nil              -- Carol leaves: that vote is over too
+  eq(#dropped, keepDropped, "somebody was kicked")
+  -- no vote kick: /yes counts for the sky vote
+  later(11)
+  chats = {}
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/yes")
+  assert(has(to(-1), "Bob agreed (2/3)."), table.concat(to(-1), "|"))
+  esOnChat(6, "Eve", "/yes")
+  eq(S.active and S.active.choice, "night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 11: no votes during a race; an admin's /sky still works", function()
+  fresh(ALL)
+  local keepRace = G.race
+  G.race = { state = "join" }
+  local ok, err = pcall(function()
+    esOnChat(1, "Alice", "/vote night")
+    eq(to(1)[1], "A race is on - vote for day or night after it ends.")
+    eq(S.vote, nil)
+    esOnChat(3, "Boss", "/sky night")
+    assert(has(to(-1), "An admin set it to night."), table.concat(to(-1), "|"))
+  end)
+  G.race = keepRace
+  assert(ok, err)
+  eq(skyTo(2), "night")
+end)
+
+test("day and night 12: /sky for players, a typo and a typo loop from an admin", function()
+  fresh(ALL)
+  esOnChat(1, "Alice", "/sky night")
+  eq(to(1)[1], "Only admins can set the time of day. Type /vote night to ask everyone.")
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[2], "Now: the map's normal time of day.")
+  eq(to(1)[3], "Type /vote day or /vote night to ask everyone.")
+  esOnChat(9, "Guesty", "/sky")
+  assert(to(9)[1]:find("^Now: "), tostring(to(9)[1]))
+  esOnChat(3, "Boss", "/sky storm")
+  eq(to(3)[1], "Use: /sky day, /sky night or /sky normal")
+  esOnChat(3, "Boss", "/sky day")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[#to(3)], "Wait a few seconds.")
+  eq(S.active.choice, "day")
+  chats = {}
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[1], "Now: day, set by an admin - back to normal in 30 min.")
+  later(5)
+  local m = mark()
+  esOnChat(3, "Boss", "/sky normal")
+  assert(has(to(-1), "An admin set the time of day back to normal."), table.concat(to(-1), "|"))
+  eq(skyTo(1), "normal") eq(S.active, nil)
+  assert(since(m):find('"ev":"sky","set":"normal","by":"admin"}', 1, true), since(m))
+  -- the admin command off: admins are players like everyone; votes off too: the shorter line
+  fresh("on=on\nvotes=off\nadmin=off\nday=on\nnight=on\nfixed=day\n")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[1], "Only admins can set the time of day.")
+  esOnChat(3, "Boss", "/sky")
+  eq(to(3)[2], "Now: always day on this server.")
+  eq(#to(3), 2, "the vote hint while votes are off")
+  -- until the server restarts
+  fresh("on=on\nadmin=on\nnight=on\nminutes=0\n")
+  esOnChat(3, "Boss", "/sky night")
+  later(100000) esModTick()
+  eq(S.active and S.active.choice, "night", "ran out")
+  chats = {}
+  esOnChat(1, "Alice", "/sky")
+  eq(to(1)[1], "Now: night until the server restarts.")
+  -- only one word ticked: the hints name only that one
+  fresh("on=on\nvotes=on\nadmin=on\nday=on\n")
+  esOnChat(1, "Alice", "/sky day")
+  eq(to(1)[1], "Only admins can set the time of day. Type /vote day to ask everyone.")
+  esOnChat(1, "Alice", "/vote")
+  eq(to(1)[2], "Vote for the time of day: /vote day.")
+  esOnChat(3, "Boss", "/sky night")
+  eq(to(3)[1], "Night isn't allowed on this server.")
+end)
+
+test("day and night 13: with the map vote on, /vote lists the maps and then the day and night line", function()
+  fresh(ALL)
+  write("mapvote.txt", "mode=on\nitaly\nutah\n")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carol", [5] = "Dave" }
+  eq(esOnChat(1, "Alice", "/vote"), 1)
+  local a = to(1)
+  eq(a[1], "Vote for the next map - type /vote and a number:")
+  eq(a[2], "1) italy   2) utah")
+  eq(a[3], "Vote for the time of day: /vote day or /vote night.")
+  eq(#a, 3)
+  chats = {}
+  esOnChat(1, "Alice", "/vote 1")
+  eq(table.concat(to(-1), "|"), "Alice voted for italy (1/3 votes). Type /vote to join in.")
+  eq(S.vote, nil)
+  local vote
+  for _, x in ipairs(sug.list(1)) do if x.c == "vote" then vote = x end end
+  eq(vote and vote.a, "number, map, day or night")
+  local skyc
+  for _, x in ipairs(sug.list(3)) do if x.c == "sky" then skyc = x end end
+  eq(skyc and skyc.a, "day, night or normal")
+  for _, x in ipairs(sug.list(1)) do if x.c == "sky" then skyc = x end end
+  eq(skyc.d, "See the time of day setting")
+  os.remove(DIR .. "mapvote.txt")
+  local n = 0
+  for _, x in ipairs(sug.list(1)) do if x.c == "vote" then n = n + 1 vote = x end end
+  eq(n, 1) eq(vote.a, "day or night") eq(vote.d, "Vote for day or night")
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+test("day and night 14: a hand-made 100 KB sky.txt full of junk, and odd values", function()
+  local junk = {}
+  for i = 1, 4000 do junk[#junk + 1] = "x" .. i .. "=\1\2 garbage " .. string.rep("z", 20) end
+  fresh("on=on\nvotes=on\nnight=on\nminutes=7\ncooldown=3\nmin=99\nfixed=storm\n" .. table.concat(junk, "\n") .. "\n")
+  local c = S.c
+  eq(c.on, true) eq(c.minutes, 30) eq(c.cooldown, 5) eq(c.min, 1) eq(c.fixed, "off") eq(c.day, false)
+  tick(2)
+  esOnChat(1, "Alice", "/vote night")
+  assert(S.vote, "no vote")
+  fresh("on=yes\nvotes=on\nnight=on\n")
+  eq(S.c.on, false)
+  fresh("on=on\nmin=20\nminutes=0\ncooldown=15\nfixed=day\n")
+  eq(S.c.min, 20) eq(S.c.minutes, 0) eq(S.c.cooldown, 15) eq(S.c.fixed, "day")
+end)
+
+test("day and night 15: an error inside falls through to the older layers, printed once", function()
+  fresh(ALL)
+  local keepCmd, out = G.sky.voteCmd, {}
+  G.sky.voteCmd = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(function()
+    eq(esOnChat(1, "Alice", "/vote night"), 1)
+    eq(to(1)[1], "Map voting is turned off on this server.")
+    esOnChat(2, "Bob", "/vote day")
+    eq(to(2)[1], "Map voting is turned off on this server.")
+  end)
+  print = _print
+  G.sky.voteCmd = keepCmd
+  assert(ok, err)
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: day and night failed: "), out[1])
+  S.failed = false
+end)
+
+test("day and night 16: the guards stay outermost; the new code never touches cars or players", function()
+  eq(G.guarded.joined, G.afkJoined)                -- AFK kick (same release) wraps the join hook after reserved places
+  eq(G.guarded.auth, G.reserveAuth)
+  assert(G.guarded.chat ~= G.prev.skyChat, "the day and night chat layer isn't inside the guard")
+  local f = assert(io.open(MAIN, "r"))
+  local src = f:read("a")
+  f:close()
+  local a = src:find("-- ------------------------------------------------------------------ day and night", 1, true)
+  -- the day and night section ends where the next section starts (other 1.24.0 sections follow it)
+  local b = a and src:find("\n-- ------------------------------------------------------------------ ", a + 1, true)
+  assert(a and b and a < b, "section markers")
+  local part = src:sub(a, b)
+  assert(part:find("G.prev.skySug", 1, true), "the cut-out part isn't the day and night section")
+  for _, bad in ipairs({ "RemoveVehicle", "DropPlayer", "esTpTo", "esRepair", "RegisterEvent", "CreateEventTimer",
+                         "function esExtraChat", "function esOnJoined", "setGravity", "TimeScale" }) do
+    assert(not part:find(bad, 1, true), bad .. " in the day and night code")
+  end
+end)
+
+test("day and night 17: a player who leaves takes their yes along, the vote goes on, and rejoining counts once", function()
+  fresh(ALL)
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carol", [5] = "Dave" }
+  esOnChat(1, "Alice", "/vote night")
+  esOnChat(2, "Bob", "/yes")
+  eq(G.sky.count(), 2) eq(G.sky.needed(), 3)
+  esMsgLeft(2) players[2] = nil
+  assert(S.vote, "the vote ended when a player left")
+  eq(G.sky.count(), 1) eq(G.sky.needed(), 3)
+  esMsgLeft(1) players[1] = nil                -- the starter leaves too: the vote still runs
+  assert(S.vote, "the vote ended when the starter left")
+  players[2] = "Bob"                           -- Bob comes back and votes again: one vote, not two
+  esOnChat(2, "Bob", "/yes")
+  esOnChat(2, "Bob", "/yes")
+  eq(to(2)[#to(2)], "You already voted.")
+  eq(G.sky.count(), 1)
+  later(61) esModTick()
+  eq(S.vote, nil) eq(S.active, nil)
+  assert(has(to(-1), "The vote for night failed (1/3 votes)."), table.concat(to(-1), "|"))
+  players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+end)
+
+os.time, players, MP.IsPlayerGuest = rt, keepPlayers, keepGuest
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+os.remove(DIR .. "sky.txt")
+S.at, S.vote, S.active, S.sent, S.known = -100, nil, nil, nil, false
+end
+
+-- ------------------------------------------------------------------ prop and trailer rules (1.24.0)
+-- props and trailers per player (vehicles.txt maxprops/maxtrailers/kind); a do-block for the 200-locals limit
+do
+local G = esTestG
+local rt, keepVeh, keepGuest = os.time, MP.GetPlayerVehicles, MP.IsPlayerGuest
+local vt = math.max(clock, realTime()) + 100000
+os.time = function(t) if t then return realTime(t) end return vt end
+local fake = {}                                   -- pid -> { [vid] = BeamMP's stored data }; nil = no vehicles, like BeamMP
+MP.GetPlayerVehicles = function(pid) return fake[pid] end
+local NAMES = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+-- what MP.GetPlayerVehicles gives: the stored packet minus its first 3 characters
+local function out(pid, vid, jbm)
+  fake[pid] = fake[pid] or {}
+  fake[pid][vid] = string.format('0:%s:%d-%d:{"jbm":"%s","vcf":{"model":"%s","parts":{}},"pos":[0,0,0]}', NAMES[pid], pid, vid, jbm, jbm)
+end
+local KINDS = "kind=cones\tprop\nkind=barrier\tprop\nkind=megaramp\tprop\nkind=large_roller\tprop\n" ..
+              "kind=dryvan\ttrailer\nkind=dolly\ttrailer\nkind=caravan\ttrailer\nkind=tiltdeck\ttrailer\n"
+local BASE = "on=on\ncooldown=0\nspam=0\nexempt=on\n"
+local function rules(text)                        -- a new vehicles.txt, read at the next spawn; nobody has anything out
+  write("vehicles.txt", text)
+  vt = vt + 11
+  fake = {}
+  G.vlim.cars, G.vlim.said = {}, {}
+  chats = {}
+end
+local function limitEvents() local n = 0 for _ in read("events.log"):gmatch('"why":"the [%a]+ limit is reached"') do n = n + 1 end return n end
+local function said(id) return table.concat(to(id), " | ") end
+local ONE_PROP = "This server allows 1 prop per player, and you already have one. Delete it first."
+local REMOVED = "That change wasn't allowed, so the server removed this vehicle."
+local COULDNT = "This car can't be used here - the server couldn't tell which car it is."
+money("on=off\n")
+
+test("prop and trailer rules 1: a 1.23.0 vehicles.txt behaves as before and keeps nothing", function()
+  rules(BASE)
+  for v = 0, 4 do out(1, v, "cones") end
+  local before = limitEvents()
+  eq(esVehSpawn(1, 5, spawnData(1, 5, "cones")), 0, "a prop with no limit")
+  eq(esVehSpawn(1, 6, "garbage"), 0, "no rule about cars: an unreadable spawn as in 1.23.0")
+  eq(esVehEdited(1, 0, spawnData(1, 0, "barrier")), 0, "a swap")
+  eq(next(G.vlim.cars), nil, "something kept while the limits are unused")
+  eq(limitEvents(), before, "a limit event")
+  rules(BASE .. "block=cones\tprops are off\n" .. KINDS)   -- kind lines alone are no limit
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 1, "a blocked prop")
+  eq(to(1)[1], "\"cones\" isn't allowed on this server (props are off).")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "barrier")), 0, "kinds without a limit")
+  eq(next(G.vlim.cars), nil, "something kept")
+end)
+
+test("prop and trailer rules 2: two props per player; a car is fine; deleting one lets a new one in", function()
+  rules(BASE .. "maxprops=2\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "cones")
+  local before = limitEvents()
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 1, "a third prop")
+  eq(to(1)[1], "This server allows 2 props per player, and you have that many. Delete one first.")
+  eq(limitEvents(), before + 1, "vehblock events")
+  assert(read("events.log"):find('"ev":"vehblock","name":"Alice","jbm":"cones","why":"the prop limit is reached"', 1, true), "event")
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "etk800")), 0, "a car")
+  out(1, 2, "etk800")
+  eq(esVehSpawn(2, 0, spawnData(2, 0, "cones")), 0, "another player's props don't count")
+  fake[1][1] = nil
+  esOnDeleted(1, 1)
+  eq(esVehSpawn(1, 3, spawnData(1, 3, "cones")), 0, "a prop after one was deleted")
+  eq(G.vlim.cars[1]["3"].prop, true, "the accepted prop is remembered")
+end)
+
+test("prop and trailer rules 3: one prop per player", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "large_roller")), 1, "a second prop")
+  eq(to(1)[1], ONE_PROP)
+end)
+
+test("prop and trailer rules 4: trailers per player; the dolly and a caravan are trailers", function()
+  rules(BASE .. "maxtrailers=1\n" .. KINDS)
+  out(1, 0, "dolly")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "dryvan")), 1, "a dry van behind a dolly")
+  eq(to(1)[1], "This server allows 1 trailer per player, and you already have one. Delete it first.")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "caravan")), 1, "a caravan")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 0, "a prop: no prop limit")
+  rules(BASE .. "maxtrailers=3\n" .. KINDS)
+  out(1, 0, "dolly") out(1, 1, "dryvan") out(1, 2, "tiltdeck")
+  eq(esVehSpawn(1, 3, spawnData(1, 3, "caravan")), 1, "a fourth trailer")
+  eq(to(1)[1], "This server allows 3 trailers per player, and you have that many. Delete one first.")
+end)
+
+test("prop and trailer rules 5 and 16: swaps count, the vehicle isn't counted against itself, a refused swap is told", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "etk800")
+  eq(esVehEdited(1, 0, spawnData(1, 0, "barrier")), 0, "a prop into another prop at the limit")
+  eq(G.vlim.cars[1]["0"].prop, true)
+  eq(esVehEdited(1, 0, '{"vcf":{"paint":"red"}}'), 0, "a paint edit")
+  eq(G.vlim.cars[1]["0"].prop, true, "a paint edit changed the kind")
+  chats = {}
+  eq(esVehEdited(1, 1, spawnData(1, 1, "cones")), 1, "a car into a prop at the limit")
+  eq(said(1), ONE_PROP .. " | " .. REMOVED)
+  eq(G.vlim.cars[1]["1"], nil, "the deleted vehicle is still remembered")
+  fake[1][1] = nil                                -- BeamMP deleted it
+  -- an edit refused further in (a block rule) also forgets the vehicle: BeamMP deletes it
+  rules(BASE .. "maxprops=1\nblock=pigeon\tno pigeons\n" .. KINDS)
+  out(1, 4, "cones")
+  eq(esVehSpawn(1, 5, spawnData(1, 5, "etk800")), 0)
+  eq(esVehSpawn(1, 6, spawnData(1, 6, "barrier")), 1, "count from the data text")
+  eq(G.vlim.cars[1]["4"].prop, true)
+  eq(esVehEdited(1, 4, spawnData(1, 4, "pigeon")), 1, "a swap into a blocked car")
+  eq(G.vlim.cars[1]["4"], nil, "an edit refused by a block rule kept the vehicle")
+end)
+
+test("prop and trailer rules 6 and 7: admins follow 'Admins may spawn anything'; guests are limited", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(3, 0, "cones") out(3, 1, "cones")
+  eq(esVehSpawn(3, 2, spawnData(3, 2, "cones")), 0, "an admin while admins may spawn anything")
+  rules("on=on\ncooldown=0\nspam=0\nexempt=off\nmaxprops=1\n" .. KINDS)
+  out(3, 0, "cones")
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "cones")), 1, "an admin while admins follow the rules")
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  MP.IsPlayerGuest = function(pid) return pid == 1 end
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1, "a guest")
+  eq(to(1)[1], ONE_PROP)
+  MP.IsPlayerGuest = keepGuest
+end)
+
+test("prop and trailer rules 8, 9 and 17: a doubled model counts as a prop; unreadable packets are refused", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, '1-1:{"jbm":"etk800","jbm":"cones","vcf":{}}'), 1, "a car and a prop in one packet")
+  eq(to(1)[1], ONE_PROP)
+  chats = {}
+  eq(esVehSpawn(1, 2, "garbage"), 1, "an unreadable spawn while only a limit is on")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehSpawn(1, 2, '1-2:{"jbm":"cones","vcf":{'), 1, "broken JSON")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehEdited(1, 0, '1-0:{"jbm":"cones","vcf":{"paint":'), 1, "an unreadable edit while only a limit is on")
+  eq(to(1)[1], COULDNT)
+  chats = {}
+  eq(esVehEdited(1, 1, '1-1:{"\\u006abm":"cones","vcf":{}}'), 1, "an escaped key is read as the model it names")
+  eq(said(1), ONE_PROP .. " | " .. REMOVED)
+end)
+
+test("prop and trailer rules 10 and 18: a blocked model or one the 'only these cars' rule refuses gets that reason", function()
+  rules(BASE .. "maxprops=1\nblock=cones\tprops are off\n" .. KINDS)
+  out(1, 0, "barrier")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  eq(said(1), "\"cones\" isn't allowed on this server (props are off).")
+  rules(BASE .. "only=on\nallow=etk800\nallow=barrier\nmaxprops=1\n" .. KINDS)
+  out(1, 0, "barrier")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  eq(said(1), "\"cones\" isn't allowed on this server (only certain cars are allowed here).")
+  chats = {}
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "barrier")), 1, "an allowed prop at the limit")
+  eq(said(1), ONE_PROP)
+end)
+
+test("prop and trailer rules 11: every try is answered, one event per player per 30 seconds", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 0, "cones")
+  local before = limitEvents()
+  for v = 1, 20 do eq(esVehSpawn(1, v, spawnData(1, v, "cones")), 1, "try " .. v) end
+  eq(#to(1), 20, "chat lines")
+  eq(limitEvents(), before + 1, "events in 30 seconds")
+  vt = vt + 31
+  eq(esVehSpawn(1, 21, spawnData(1, 21, "cones")), 1)
+  eq(limitEvents(), before + 2, "an event after 30 seconds")
+end)
+
+test("prop and trailer rules 12 and 15: a failing vehicle list uses the memory; nil means no vehicles", function()
+  rules(BASE .. "maxprops=2\n" .. KINDS)
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 0)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 0)
+  out(1, 1, "cones")
+  MP.GetPlayerVehicles = function() error("the list failed") end
+  local ok, r = pcall(esVehSpawn, 1, 2, spawnData(1, 2, "cones"))
+  MP.GetPlayerVehicles = function(pid) return fake[pid] end
+  eq(ok, true, "a Lua error: " .. tostring(r))
+  eq(r, 1, "the remembered props count")
+  eq(to(1)[1], "This server allows 2 props per player, and you have that many. Delete one first.")
+  -- BeamMP lists nothing (nil): the remembered cones are gone (another plugin refused them)
+  fake = {}
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 0, "a prop while BeamMP lists no vehicles")
+  eq(G.vlim.cars[1]["0"], nil) eq(G.vlim.cars[1]["1"], nil)
+  local n = 0 for _ in pairs(G.vlim.cars[1]) do n = n + 1 end
+  eq(n, 1, "only the new prop is remembered")
+end)
+
+test("prop and trailer rules 13: bad numbers and kinds are ignored", function()
+  for _, bad in ipairs({ "maxprops=50\n", "maxprops=x\n", "maxprops=-1\n", "maxprops=1.5\n", "maxprops=1\nkind=cones\tbanana\nkind=cones\t\n" }) do
+    rules(BASE .. bad .. (bad:find("kind", 1, true) and "" or KINDS))
+    out(1, 0, "cones") out(1, 1, "cones")
+    eq(esVehSpawn(1, 2, spawnData(1, 2, "cones")), 0, bad)
+  end
+  rules(BASE .. "maxtrailers=11\n" .. KINDS)
+  out(1, 0, "dolly")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "dryvan")), 0, "maxtrailers=11")
+end)
+
+test("prop and trailer rules 19: a vehicle classified from its data text is remembered", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  out(1, 7, "cones")
+  eq(esVehSpawn(1, 8, spawnData(1, 8, "cones")), 1)
+  eq(G.vlim.cars[1]["7"].prop, true, "the prop out before isn't remembered")
+  fake[1][7] = '0:Alice:1-7:{"jbm":"etk800","vcf":{}}'   -- read once: the memory answers next time
+  eq(esVehSpawn(1, 8, spawnData(1, 8, "cones")), 1, "the remembered kind")
+end)
+
+test("prop and trailer rules: honest stock cars are never refused by a limit (1.23 security fix holds)", function()
+  local CARS = { "autobello", "barstow", "bastion", "bluebuck", "bolide", "burnside", "bx", "citybus", "covet", "etk800",
+                 "etkc", "etki", "fullsize", "hopper", "lansdale", "legran", "md_series", "midsize", "midtruck", "miramar",
+                 "moonhawk", "pessima", "pickup", "pigeon", "racetruck", "roamer", "rockbouncer", "sbr", "scintilla",
+                 "sunburst", "us_semi", "van", "vivace", "wendover", "wigeon" }
+  rules(BASE .. "maxprops=1\nmaxtrailers=1\n" .. KINDS)
+  out(1, 0, "cones") out(1, 1, "dolly")
+  for i, m in ipairs(CARS) do
+    eq(esVehSpawn(1, 10 + i, spawnData(1, 10 + i, m)), 0, "spawning " .. m)
+    eq(esVehEdited(1, 10 + i, spawnData(1, 10 + i, m)), 0, "swapping into " .. m)
+  end
+  eq(#to(1), 0, "a car got a chat line: " .. said(1))
+  -- and a car the escape trick hides is still refused, now also while only a limit is on
+  eq(esVehSpawn(1, 99, '1-99:{"jbm":"etk800","vcf":{"jbm":"cones"}}'), 0, "a prop name inside vcf is not the car")
+  eq(esVehSpawn(1, 99, '1-99:{"jbm":"con\\u0065s","vcf":{}}'), 1, "a prop's name written with escapes is still that prop")
+  eq(to(1)[1], ONE_PROP)
+end)
+
+test("prop and trailer rules: leaving forgets the player; an error in the limits never blocks a spawn; memory is capped", function()
+  rules(BASE .. "maxprops=1\n" .. KINDS)
+  eq(esVehSpawn(1, 0, spawnData(1, 0, "cones")), 0)
+  out(1, 0, "cones")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "cones")), 1)
+  assert(G.vlim.cars[1] and G.vlim.said[1], "nothing kept before leaving")
+  esMsgLeft(1)
+  eq(G.vlim.cars[1], nil, "the memory after leaving") eq(G.vlim.said[1], nil, "the event clock after leaving")
+  -- a Lua error inside the limit code: logged, and the spawn goes on to the other rules
+  local keepKinds, keepPrint, logged = G.vlim.kinds, print, {}
+  G.vlim.kinds = function() error("boom") end
+  print = function(s) logged[#logged + 1] = tostring(s) end
+  local ok, r = pcall(esVehSpawn, 1, 2, spawnData(1, 2, "cones"))
+  print, G.vlim.kinds = keepPrint, keepKinds
+  eq(ok, true, "a Lua error: " .. tostring(r))
+  eq(r, 0, "a spawn blocked by an error in the limits")
+  assert(table.concat(logged, "\n"):find("EasyServerStats: the prop and trailer limits failed:", 1, true), "not logged")
+  -- at most MAX vehicles are remembered per player
+  rules(BASE .. "maxprops=20\n" .. KINDS)
+  for v = 1, G.vlim.MAX + 5 do esVehSpawn(2, v, spawnData(2, v, "etk800")) end
+  local n = 0 for _ in pairs(G.vlim.cars[2]) do n = n + 1 end
+  assert(n <= G.vlim.MAX, "remembered " .. n)
+end)
+
+write("vehicles.txt", VEH)
+G.vlim.cars, G.vlim.said = {}, {}
+MP.GetPlayerVehicles, MP.IsPlayerGuest = keepVeh, keepGuest
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ AFK kick (1.24.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local A = G.afk
+local rt = os.time
+local keepPlayers, keepPos, keepVeh, keepDrop = players, MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer
+local keepSettings, keepGet, keepGuest = MP.Settings, MP.Get, MP.IsPlayerGuest
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "reserved.txt", "afk.txt" }) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used, so every reader's "read again after N seconds" is due
+local aclock = realTime() + 200000000
+os.time = function(t) if t then return realTime(t) end return aclock end
+MP.IsPlayerGuest = nil
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+local getLive = 3
+MP.Settings = { MaxPlayers = 3 }
+MP.Get = function(k) if k == 3 then return getLive end end
+local pos, nocar, leaves = {}, {}, true       -- pid -> { x, y, z } of its car; players without a car; a drop takes
+MP.GetPlayerVehicles = function(pid) if nocar[pid] then return {} end return { [0] = "car" } end
+MP.GetPositionRaw = function(pid, vid)
+  local p = pos[pid] or { 0, 0, 0 }
+  if vid ~= 0 then return nil end
+  return { pos = { p[1], p[2], p[3] }, tim = aclock % 1000000 }   -- a car's clock: seconds, under 1e9
+end
+MP.DropPlayer = function(id, why)
+  dropped[#dropped + 1] = id
+  if leaves and players[id] then players[id] = nil esOnLeave(id) end
+end
+local function log() return read("events.log") end
+local function n(text, s) local c, i = 0, 1 while true do local a, b = text:find(s, i, true) if not a then return c end c, i = c + 1, b + 1 end end
+local dmark, emark = #dropped, #log()
+local function drops(id) local c = 0 for i = dmark + 1, #dropped do if dropped[i] == id then c = c + 1 end end return c end
+local function since() return log():sub(emark + 1) end
+local function said(id) return table.concat(to(id), " | ") end
+local function warns(id) return n(said(id), "Move your car or type in chat, or you leave the server in 1 minute.") end
+local W2 = "You have been away for %d minutes. Move your car or type in chat, or you leave the server in 1 minute."
+local W1 = "You have been away for %d minutes and the server is full. Move your car or type in chat, or you leave the server in 1 minute."
+local B1 = "Welcome back - you stay on the server."
+local ON = "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).\non=on\nminutes=3\nwhen=always\nreserved=on\n"
+local function step(k) for _ = 1, (k or 1) do aclock = aclock + 5 esGameTick() end end
+-- these players, this afk.txt (nil = none), a fresh plugin state; the first look starts everyone's clock
+local function fresh(text, who)
+  if text then write("afk.txt", text) else os.remove(DIR .. "afk.txt") end
+  A.at, A.p, A.anc, A.boot, A.lastDrop, A.noLive, A.failed, A.sampT = -1e9, {}, {}, false, -1000, false, false, -1000
+  players = who or { [1] = "Alice", [3] = "Boss" }
+  pos, nocar, leaves, getLive = {}, {}, true, 3
+  aclock = aclock + 1000
+  chats = {}
+  dmark, emark = #dropped, #log()
+end
+
+test("AFK kick 1: no afk.txt - 20 minutes of still cars drop nobody, say nothing, write nothing", function()
+  fresh(nil, { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  local before = #chats
+  step(240)
+  eq(#dropped, dmark, "somebody was dropped")
+  eq(#chats, before, "a chat line: " .. said(1))
+  eq(since(), "", "events written while off")
+  eq(exists("afk.txt"), false, "the plugin made the file")
+  eq(A.c.on, false) eq(next(A.p), nil) eq(A.sampT, -1000, "sampled for AFK kick while off")
+end)
+
+test("AFK kick 2: always, 3 minutes - one warning at 2 minutes to that player only, the drop at 3, one event, one public line", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  step(1)
+  local t0 = aclock
+  step(1)
+  esOnChat(2, "Bob", "hi")                      -- Bob is 5 s behind Alice
+  step(22)                                      -- 115 s
+  eq(warns(1), 0, "warned early")
+  step(1)                                       -- 120 s
+  eq(said(1), string.format(W2, 2))
+  eq(warns(2), 0, "Bob warned with Alice") eq(warns(3), 0, "the admin warned")
+  step(11)                                      -- 175 s
+  eq(drops(1), 0, "dropped early")
+  step(1)                                       -- 180 s
+  eq(aclock - t0, 180)
+  eq(drops(1), 1) eq(drops(2), 0) eq(drops(3), 0)
+  local ev = since()
+  eq(n(ev, '"ev":"afkkick","name":"Alice","mins":3,"when":"always"'), 1, ev)
+  eq(n(said(-1), "Alice was away for 3 minutes and left the server."), 1, said(-1))
+  eq(players[1], nil) eq(A.p[1], nil, "the leave kept the clock")
+  -- Bob, 5 s behind, waits 30 s after Alice's drop
+  step(1)
+  eq(drops(2), 0, "two drops within 30 s")
+  step(6)
+  eq(drops(2), 1)
+  eq(n(since(), '"ev":"afkkick"'), 2)
+end)
+
+test("AFK kick 3: half a metre back and forth is still away; one step of 6 m resets the clock", function()
+  fresh(ON)
+  for i = 1, 40 do pos[1] = { (i % 2) * 0.5, 0, 0 } step(1) end
+  eq(drops(1), 1, "jitter kept the player")
+  fresh(ON)
+  step(20)
+  eq(A.p[1].at < aclock, true)
+  pos[1] = { 6, 0, 0 }
+  step(1)
+  eq(A.p[1].at, aclock, "a 6 m step didn't count")
+  step(23)
+  eq(warns(1), 0)
+  -- creeping 1 m a look adds up to 5 m from the anchor
+  for i = 1, 5 do pos[1] = { 6 + i, 0, 0 } step(1) end
+  eq(A.p[1].at, aclock, "slow creep of 5 m didn't count")
+end)
+
+test("AFK kick 4: chat resets the clock; after a warning it says welcome back and the drop needs a new warning", function()
+  fresh(ON)
+  step(20)
+  esOnChat(1, "Alice", "hi")
+  eq(A.p[1].at, aclock)
+  step(24)
+  eq(warns(1), 1)
+  chats = {}
+  esOnChat(1, "Alice", "/help")                 -- a command counts too
+  eq(n(said(1), B1), 1, said(1))
+  eq(A.p[1].warnAt, nil)
+  step(23)                                      -- 115 s after the chat
+  eq(warns(1), 0) eq(drops(1), 0)
+  step(1)
+  eq(warns(1), 1, "no new warning")
+  step(12)
+  eq(drops(1), 1)
+  eq(n(said(1), B1), 1, "welcome back twice")
+end)
+
+test("AFK kick 5: an admin is never dropped; a guest using the admin's name is", function()
+  fresh(ON, { [3] = "Boss" })
+  step(120)
+  eq(drops(3), 0) eq(warns(3), 0)
+  esOnAuth("Boss", "", true, {})                -- a guest logs in as Boss
+  fresh(ON, { [3] = "Boss" })
+  step(37)
+  eq(warns(3), 1) eq(drops(3), 1, "the guest Boss was kept")
+  esOnAuth("Boss", "", false, {})
+  -- the name's last login was an account, but BeamMP says this connection is a guest
+  MP.IsPlayerGuest = function(pid) return pid == 3 end
+  fresh(ON, { [3] = "Boss" })
+  step(37)
+  MP.IsPlayerGuest = nil
+  eq(drops(3), 1, "a guest connection with the admin's name was kept")
+end)
+
+test("AFK kick 6: a reserved place keeps the player only with reserved=on and reserved places on", function()
+  write("reserved.txt", "on=on\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [4] = "Dani" })
+  step(120)
+  eq(drops(4), 0, "the friend was dropped")
+  MP.IsPlayerGuest = function(pid) return pid == 4 end          -- a guest with the friend's name
+  fresh(ON, { [4] = "Dani" })
+  step(37)
+  MP.IsPlayerGuest = nil
+  eq(drops(4), 1, "a guest with a reserved friend's name was kept")
+  fresh((ON:gsub("reserved=on", "reserved=off")), { [4] = "Dani" })
+  step(37)
+  eq(drops(4), 1, "reserved=off kept the friend")
+  write("reserved.txt", "on=off\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [4] = "Dani" })
+  step(37)
+  eq(drops(4), 1, "reserved places off kept the friend")
+  os.remove(DIR .. "reserved.txt") G.res.at = -1e9
+end)
+
+test("AFK kick 7: when=full waits for a full server, warns with the real minutes, drops 60 s later, one drop per 30 s", function()
+  fresh((ON:gsub("always", "full")), { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  getLive = 5
+  step(360)                                     -- 30 minutes, 3 of 5 online
+  eq(warns(1) + warns(2), 0) eq(drops(1) + drops(2), 0)
+  getLive = 3
+  leaves = false                                -- the drop doesn't remove the player from the list (a slow count)
+  step(1)
+  local m = math.floor((aclock - A.p[1].at) / 60)
+  eq(m >= 29, true, "minutes " .. m)
+  eq(said(1), string.format(W1, m))
+  eq(warns(2), 1)
+  step(11)
+  eq(drops(1) + drops(2), 0, "dropped within 60 s of the warning")
+  step(1)
+  eq(drops(1) + drops(2), 1)
+  step(5)                                       -- 25 s later
+  eq(drops(1) + drops(2), 1, "a second drop within 30 s")
+  step(1)                                       -- 30 s
+  eq(drops(1), 1) eq(drops(2), 1)
+  eq(n(since(), '"ev":"afkkick"'), 2)
+  assert(since():find('"when":"full"', 1, true), since())
+end)
+
+test("AFK kick 7b: a stale warning - the server fills again later: a new warning first, the drop 60 s after it", function()
+  fresh((ON:gsub("always", "full")))
+  getLive = 2
+  step(25)
+  eq(warns(1), 1)
+  getLive = 5
+  step(120)                                     -- 10 minutes with free places
+  eq(warns(1), 1) eq(drops(1), 0)
+  getLive = 2
+  step(1)
+  eq(warns(1), 2, "no new warning") eq(drops(1), 0, "dropped on a stale warning")
+  step(11)
+  eq(drops(1), 0)
+  step(1)
+  eq(drops(1), 1)
+  eq(warns(1), 2)
+end)
+
+test("AFK kick 7c: a drop that doesn't take is retried once a minute with one event, one public line, one warning", function()
+  fresh(ON)
+  leaves = false
+  step(37)
+  eq(drops(1), 1)
+  step(120)                                     -- 10 more minutes
+  eq(drops(1), 11, "retries")
+  eq(n(since(), '"ev":"afkkick"'), 1)
+  eq(n(said(-1), "Alice was away for"), 1)
+  eq(warns(1), 1, "warned again while being dropped")
+end)
+
+test("AFK kick 8: when=full without the live limit - no drop, one afkoff line", function()
+  for _, get in ipairs({ false, function() error("no such setting") end, function() return "3" end }) do
+    fresh((ON:gsub("always", "full")))
+    MP.Get = get or nil
+    step(120)
+    eq(drops(1), 0) eq(warns(1), 0)
+    eq(n(since(), '"ev":"afkoff","why":"nolimit"'), 1, since())
+  end
+  MP.Get = function(k) if k == 3 then return getLive end end
+end)
+
+test("AFK kick 9: a player in a game or a delivery job is never dropped", function()
+  local keepIG, keepRun = G.inGame, G.job.run
+  fresh(ON)
+  G.inGame = function(pid) if pid == 1 then return "a race" end return keepIG(pid) end
+  local ok, err = pcall(step, 120)
+  G.inGame = keepIG
+  assert(ok, err)
+  eq(drops(1), 0) eq(warns(1), 0)
+  fresh(ON)
+  G.job.run = setmetatable({}, { __index = function(_, k) if k == 1 then return { to = { name = "Harbor", x = 0, y = 0, z = 0 }, endT = aclock + 1e6 } end end })
+  ok, err = pcall(step, 120)
+  G.job.run = keepRun
+  assert(ok, err)
+  eq(drops(1), 0) eq(warns(1), 0)
+  -- after the game the clock starts then
+  step(23)
+  eq(drops(1), 0) eq(warns(1), 0)
+end)
+
+test("AFK kick 10: a player with no car is away; chatting keeps them", function()
+  fresh(ON)
+  nocar[1] = true
+  step(37)
+  eq(warns(1), 1) eq(drops(1), 1)
+  fresh(ON)
+  nocar[1] = true
+  for _ = 1, 6 do step(20) esOnChat(1, "Alice", "still here") end
+  eq(drops(1), 0) eq(warns(1), 0)
+end)
+
+test("AFK kick 11: joining again starts a fresh clock; leaving forgets the player", function()
+  fresh(ON)
+  step(30)
+  eq(warns(1), 1)
+  esOnJoined(1)
+  eq(A.p[1].at, aclock) eq(A.p[1].warnAt, nil)
+  step(23)
+  eq(drops(1), 0)
+  esMsgLeft(1)
+  eq(A.p[1], nil)
+  step(40)
+  eq(drops(1), 0, "a player not loaded in again was dropped")
+end)
+
+test("AFK kick 12: the timer event sent by a player does nothing", function()
+  fresh(ON)
+  step(1)
+  local s = A.sampT
+  for _ = 1, 200 do aclock = aclock + 5 esGameTick(1, "") end
+  eq(A.sampT, s) eq(warns(1), 0) eq(drops(1), 0)
+end)
+
+test("AFK kick 13: a bad afk.txt - minutes out of range is off, an odd when is full, 100 KB of junk is no error", function()
+  for _, v in ipairs({ "2", "61", "x", "", "10.5", "010" }) do
+    fresh((ON:gsub("minutes=3", "minutes=" .. v)))
+    step(60)
+    eq(A.c.on, false, "minutes=" .. v) eq(drops(1), 0, v)
+  end
+  fresh("on=on\nminutes=3\nwhen=maybe\n")
+  step(1)
+  eq(A.c.on, true) eq(A.c.when, "full") eq(A.c.reserved, true)
+  fresh("on=yes\nminutes=3\nwhen=always\n")
+  step(1)
+  eq(A.c.on, false, "on=yes")
+  fresh(ON .. string.rep("junk=" .. string.rep("x", 90) .. "\n", 1100))
+  step(40)
+  eq(A.failed, false) eq(A.c.on, true) eq(drops(1), 1)
+end)
+
+test("AFK kick 14: turning it off after a warning drops nobody", function()
+  fresh(ON)
+  step(25)
+  eq(warns(1), 1)
+  write("afk.txt", "on=off\nminutes=3\nwhen=always\n")
+  step(120)
+  eq(drops(1), 0) eq(A.c.on, false) eq(next(A.p), nil)
+end)
+
+test("AFK kick 15: the clock stepped back an hour drops nobody at once", function()
+  fresh(ON)
+  step(30)
+  eq(warns(1), 1)
+  aclock = aclock - 3600
+  step(24)
+  eq(drops(1), 0) eq(warns(1), 1)
+  step(1)
+  eq(warns(1), 2, "a fresh warning after the step back")
+  step(12)
+  eq(drops(1), 1)
+  aclock = aclock + 4000
+end)
+
+test("AFK kick 16: an error inside the look is printed once and the timer keeps running", function()
+  fresh(ON)
+  step(1)
+  local keepName, out, t0 = G.pname, {}, G.ticks
+  G.pname = function(pid) if A.p[pid] then error("boom") end return keepName(pid) end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(step, 10)
+  G.pname = keepName
+  print = _print
+  assert(ok, err)
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: AFK kick failed: "), out[1])
+  eq(G.ticks - t0, 10, "the other handlers stopped")
+  step(30)
+  eq(drops(1), 1, "the feature stopped after the error")
+end)
+
+test("AFK kick 17: the guards stay outermost and the AFK wrappers sit inside them", function()
+  eq(G.guarded.joined, G.afkJoined)
+  eq(G.prev.afkJoined, G.reserveJoined)
+  assert(G.guarded.chat ~= G.prev.afkChat, "the chat guard skips AFK kick")
+  fresh(ON)
+  step(20)
+  G.guarded.chat(1, "Alice", "hi")
+  eq(A.p[1].at, aclock)
+  -- a line from a muted player or one too long doesn't count, a line with someone else's name neither
+  step(5)
+  local at = A.p[1].at
+  esOnChat(1, "Bob", "hi")
+  esOnChat(1, "Alice", string.rep("x", G.CHAT_MAX + 1))
+  eq(A.p[1].at, at)
+  esOnChat(3, "Boss", "/mute Alice 5")
+  esOnChat(1, "Alice", "hi")
+  eq(A.p[1].at, at, "a muted line counted")
+  esOnChat(3, "Boss", "/unmute Alice")
+  esOnChat(1, "Alice", "back")
+  eq(A.p[1].at, aclock, "an unmuted line didn't count")
+end)
+
+test("AFK kick 15b: a drop that didn't take, then the clock stepped back - warned again, not stuck", function()
+  fresh(ON)
+  leaves = false
+  step(37)
+  eq(drops(1), 1) eq(warns(1), 1)
+  aclock = aclock - 3600
+  step(25)
+  eq(warns(1), 2, "never warned again after the step back")
+  step(12)
+  eq(drops(1), 2)
+  aclock = aclock + 4000
+end)
+
+MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer, players = keepPos, keepVeh, keepDrop, keepPlayers
+MP.Settings, MP.Get, MP.IsPlayerGuest = keepSettings, keepGet, keepGuest
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+A.at, A.p, A.anc, A.boot, A.c = -100, {}, {}, false, { on = false, minutes = 10, when = "full", reserved = true }
+G.res.at = -100
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ bounties (1.24.0): placing and the board
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local B, E = G.bounty, G.eco
+local rt = os.time
+os.time = function(t) if t then return realTime(t) end return clock end     -- the tests above put the real clock back
+local keep = { games = read("games.txt"), money = read("money.txt"), wallet = G.F.wallet, bounties = G.F.bounties }
+local keepPlayers = players
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Gus", [5] = "Eve" }
+MP.IsPlayerGuest = function(pid) return pid == 4 end                       -- Gus is a guest
+local FILES = { "bounties.txt", "bounties.tsv", "bounties.tsv.tmp" }
+local MONEY = "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\n"
+local CFG = "on=on\nmin=50\nmax=500\nfee=10\nper_placer=3\nper_target=3\nhours=72\ncap_day=500\nplayers=3\n"
+local GAMES = "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\n"
+local function exists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local function cfg(text) if text then write("bounties.txt", text) else os.remove(DIR .. "bounties.txt") end B.cfgAt = -1e9 end
+local function credits(text) write("money.txt", text) E.cfgAt = -1e9 end
+local function evCount(kind) local n = 0 for _ in read("events.log"):gmatch('"ev":"' .. kind .. '"') do n = n + 1 end return n end
+local function lastEv(kind) local l for x in read("events.log"):gmatch('[^\n]*"ev":"' .. kind .. '"[^\n]*') do l = x end return l or "" end
+local function bal(name) local r = E.w[name:lower()] return r and r.bal or 0 end
+local function spent(name) local r = E.w[name:lower()] return r and r.spent or 0 end
+-- every credit there is: the wallets and what sits in open bounties (fees leave the game)
+local function total()
+  local s = 0
+  for _, r in pairs(E.w) do s = s + r.bal end
+  for _, x in ipairs(B.open) do s = s + x.held end
+  return s
+end
+local function cmd(id, msg)                 -- past the 2-second stamp; what the player was told, and esOnChat's answer
+  clock = clock + 3
+  chats = {}
+  local r = esOnChat(id, players[id], msg)
+  return table.concat(to(id), " | "), r
+end
+-- no bounty files, these settings, credits on with 1000 for each player who isn't a guest, cops and robbers on
+local function bfresh(text)
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  for _, f in ipairs({ "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp" }) do os.remove(DIR .. f) end
+  G.F.wallet, G.F.bounties = keep.wallet, keep.bounties
+  write("games.txt", GAMES) G.cfgNow()
+  credits(MONEY)
+  E.load()
+  E.quote, E.stamp = {}, {}
+  E.readCfg(clock)
+  for _, n in ipairs({ "Alice", "Bob", "Boss", "Eve" }) do
+    local r = E.wallet(n, true)
+    r.bal, r.owner = 1000, 1000
+  end
+  E.dirty = true
+  E.save(true)
+  cfg(text or CFG)
+  B.load()
+  B.stamp, B.quote, B.offSeen = {}, {}, 0
+  B.readCfg(clock)
+  G.cnr = nil
+  chats = {}
+end
+local function place(id, msg)              -- the quote, then the same again: placed
+  cmd(id, msg)
+  return cmd(id, msg)
+end
+local function row(kind) for l in read("bounties.tsv"):gmatch("[^\n]+") do if l:sub(1, #kind + 1) == kind .. "\t" then return l end end end
+local function cmdsOf(id) return (cmd(id, "/help")) end      -- the command list as /help gives it
+local function walletRow(name) for l in read("wallet.tsv"):gmatch("[^\n]+") do if l:sub(1, #name + 1) == name .. "\t" then return l end end end
+
+test("bounties 1: off by default - /bounty and /bounties are left to other plugins, no file in 10 minutes", function()
+  for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+  cfg(nil)
+  B.load()
+  write("games.txt", GAMES) G.cfgNow()
+  credits(MONEY)
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil) eq(B.cmd(1, "bounty", "off"), nil)
+  for _ = 1, 600 do clock = clock + 1 esGameTick() end
+  for _, f in ipairs(FILES) do eq(exists(f), false, f .. " written while off") end
+  eq(cmdsOf(1):find("/bount", 1, true), nil, "/bounty in the command list while off")
+  -- a bounties.txt that says off: the same
+  cfg("on=off\n")
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil)
+  eq(exists("bounties.tsv"), false)
+  eq(evCount("bountyerror"), 0)
+end)
+
+test("bounties 2: the quote takes nothing; the same again places it: wallet first, then bounties.tsv", function()
+  bfresh()
+  local before = total()
+  local t, r = cmd(1, "/bounty Bob 100")
+  eq(r, 1)
+  eq(t, "A bounty of 100 credits on Bob: 10 is the fee, 90 go to the cop who busts Bob in cops and robbers. If nobody does in 72 hours, the 90 come back to you. Type the same again within 30 seconds to place it.")
+  eq(bal("Alice"), 1000, "taken at the quote") eq(exists("bounties.tsv"), false)
+  local evs = evCount("bounty")
+  chats = {}
+  clock = clock + 3
+  esOnChat(1, "Alice", "/bounty Bob 100")
+  eq(to(1)[1], "Bounty placed: 90 credits on Bob. You have 900 credits left.")
+  eq(to(2)[1], "Someone put a bounty of 90 credits on you. A cop who busts you in cops and robbers gets it. Type /bounty off if you don't want bounties.")
+  eq(table.concat(to(2), " "):find("Alice", 1, true), nil, "the target was told who placed it")
+  eq(#to(-1), 0, "a public line")
+  eq(bal("Alice"), 900) eq(spent("Alice"), 100)
+  eq(walletRow("Alice"):match("^Alice\t(%d+)\t%d+\t%d+\t%d+\t(%d+)"), "900", "wallet.tsv")
+  eq(select(2, walletRow("Alice"):match("^Alice\t(%d+)\t%d+\t%d+\t%d+\t(%d+)")), "100")
+  local x = B.open[1]
+  eq(#B.open, 1) eq(x.by, "Alice") eq(x.on, "Bob") eq(x.held, 90) eq(x.fee, 10) eq(x.untilT, x.t + 72 * 3600)
+  assert(x.id:match("^[0-9a-z]+$") and #x.id >= 6 and #x.id <= 16, "id " .. x.id)
+  eq(row("b"), string.format("b\t%s\tAlice\tBob\t90\t10\t%d\t%d", x.id, x.t, x.untilT))
+  eq(row("d"), "d\talice\tbob")
+  assert(read("bounties.tsv"):find("^#v\t1\n#day\t%d%d%d%d%-%d%d%-%d%d\n"), read("bounties.tsv"))
+  assert(read("bounties.tsv"):find("\n#end\n$"), "no #end")
+  eq(evCount("bounty"), evs + 1)
+  eq(lastEv("bounty"):match('"name":"Alice","target":"Bob","held":90,"fee":10,"id":"' .. x.id .. '"') ~= nil, true, lastEv("bounty"))
+  eq(total(), before - 10, "credits made or lost besides the fee")
+  -- read back as written
+  B.load()
+  eq(#B.open, 1) eq(B.open[1].id, x.id) eq(B.open[1].held, 90) eq(B.nday, 1) eq(B.dirty, false)
+  -- the command list while on
+  local list = cmdsOf(1)
+  assert(list:find("/bounty name credits  -  Put credits on a player's head", 1, true), list)
+  assert(list:find("/bounties  -  Open bounties", 1, true), list)
+  -- a target in a running game of cops and robbers: it counts from the next one
+  G.cnr = { state = "on", join = {}, names = {}, role = { [5] = "robber", [3] = "cop" } }
+  cmd(1, "/bounty Eve 100")
+  t = cmd(1, "/bounty Eve 100")
+  G.cnr = nil
+  eq(t, "Bounty placed: 90 credits on Eve. You have 800 credits left. | It counts from the next game of cops and robbers.")
+end)
+
+test("bounties 3: every refusal says its line and takes nothing", function()
+  bfresh()
+  local before = total()
+  local function no(id, msg, want)
+    local t, r = place(id, msg)
+    eq(r, 1, msg)
+    eq(t, want, msg)
+    eq(total(), before, msg .. ": credits moved")
+    eq(#B.open, 0, msg .. ": placed")
+  end
+  no(1, "/bounty Alice 100", "You can't put a bounty on yourself.")
+  no(1, "/bounty Gus 100", "Gus is a guest - guests can't have bounties.")
+  no(4, "/bounty Bob 100", "Guests can't use bounties - log in with your BeamMP account.")
+  no(1, "/bounty Zed 100", "No player called Zed is online.")
+  no(1, "/bounty bo 100", "More than one player matches bo - type more of the name.")
+  no(1, "/bounty Bob 49", "A bounty must be from 50 to 500 credits.")
+  no(1, "/bounty Bob 501", "A bounty must be from 50 to 500 credits.")
+  no(1, "/bounty Bob lots", "Use /bounty name credits, for example /bounty Bob 100.")
+  no(1, "/bounty 100", "Use /bounty name credits, for example /bounty Bob 100.")
+  no(1, "/bounty Bob -100", "Use /bounty name credits, for example /bounty Bob 100.")
+  E.w.alice.bal = 60
+  before = total()
+  no(1, "/bounty Bob 100", "You only have 60 credits.")
+  E.w.alice.bal = 1000
+  before = total()
+  -- an opted-out target
+  eq(cmd(5, "/bounty off"), "Nobody can put a bounty on you now.")
+  no(1, "/bounty Eve 100", "Eve doesn't take part in bounties.")
+  -- the quote is cleared by anything else: a different amount quotes again
+  cmd(1, "/bounty Bob 100")
+  local t = cmd(1, "/bounty Bob 120")
+  assert(t:find("^A bounty of 120 credits on Bob"), t)
+  cmd(1, "/bounties")
+  t = cmd(1, "/bounty Bob 120")
+  assert(t:find("^A bounty of 120 credits on Bob"), "the board didn't clear the quote: " .. t)
+  -- an open one on the same target, then the same target again the same day after taking it back
+  place(1, "/bounty Bob 100")
+  before = total()
+  local function no2(id, msg, want, n)
+    local t2 = place(id, msg)
+    eq(t2, want, msg)
+    eq(total(), before, msg .. ": credits moved")
+    eq(#B.open, n, msg)
+  end
+  no2(1, "/bounty Bob 100", "You already have a bounty on Bob. /bounty cancel Bob takes it back.", 1)
+  cmd(1, "/bounty cancel Bob")
+  before = total()
+  no2(1, "/bounty Bob 100", "You can put a bounty on Bob only once a day.", 0)
+  -- per_placer and per_target
+  bfresh(CFG:gsub("per_placer=3", "per_placer=1"):gsub("per_target=3", "per_target=1"))
+  place(1, "/bounty Bob 100")
+  before = total()
+  no2(1, "/bounty Boss 100", "You have 1 bounties open - that's the most. Wait for one to end.", 1)
+  no2(3, "/bounty Bob 100", "Bob already has 1 bounties - that's the most.", 1)
+  -- min above max: the most wins
+  cfg("on=on\nmin=400\nmax=200\n")
+  no2(3, "/bounty Eve 300", "A bounty must be from 200 to 200 credits.", 1)
+end)
+
+test("bounties 11: /bounty off gives back what is on the player, not during cops and robbers; /bounty on", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 200")
+  eq(#B.open, 2)
+  local before, a, s = total(), bal("Alice"), bal("Boss")
+  eq(bal("Alice"), 900) eq(bal("Boss"), 800)
+  -- signed up for a game, or a robber in one: refused
+  G.cnr = { state = "join", join = { [2] = "any" }, names = { [2] = "Bob" } }
+  eq(cmd(2, "/bounty off"), "You can't change this during cops and robbers.")
+  G.cnr = { state = "on", join = {}, names = {}, role = { [2] = "robber" } }
+  eq(cmd(2, "/bounty off"), "You can't change this during cops and robbers.")
+  G.cnr = nil
+  eq(#B.open, 2)
+  local evs = evCount("bountyback")
+  chats = {}
+  clock = clock + 3
+  esOnChat(2, "Bob", "/bounty off")
+  eq(table.concat(to(2), " | "), "Nobody can put a bounty on you now. | 2 bounties on you were taken back.")
+  eq(to(1)[1], "Bob doesn't take part in bounties any more - 90 credits came back to you.")
+  eq(to(3)[1], "Bob doesn't take part in bounties any more - 180 credits came back to you.")
+  eq(bal("Alice"), a + 90) eq(bal("Boss"), s + 180) eq(spent("Alice"), 10) eq(spent("Boss"), 20)
+  eq(total(), before, "credits made or lost at the opt-out")
+  eq(#B.open, 0) eq(row("b"), nil)
+  assert(row("o"):find("^o\tBob\t%d+$"), row("o"))
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"why":"optout"', 1, true), lastEv("bountyback"))
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), "990", "the wallet wasn't saved")
+  eq(cmd(2, "/bounty off"), "You already don't take part in bounties.")
+  eq(cmd(2, "/bounties"), "No open bounties. | Bust a player in cops and robbers to collect their bounty. | You don't take part in bounties. /bounty on changes that.")
+  eq(cmd(2, "/bounty on"), "Players can put bounties on you again.")
+  eq(row("o"), nil)
+  eq(cmd(2, "/bounty on"), "You already take part in bounties.")
+  eq(cmd(4, "/bounty off"), "Guests can't use bounties - log in with your BeamMP account.")
+  -- cops and robbers off: placing and the board refuse; off, on and cancel still work
+  place(1, "/bounty Eve 100")
+  write("games.txt", GAMES:gsub("cnr=on", "cnr=off")) G.cfgNow()
+  eq(place(1, "/bounty Boss 100"), "Bounties need cops and robbers, and it is turned off on this server.")
+  eq(cmd(1, "/bounties"), "Bounties need cops and robbers, and it is turned off on this server.")
+  eq(cmdsOf(1):find("/bount", 1, true), nil, "/bounty in the command list with cops and robbers off")
+  before = total()
+  eq(cmd(5, "/bounty off"), "Nobody can put a bounty on you now. | 1 bounties on you were taken back.")
+  eq(total(), before)
+  eq(cmd(5, "/bounty on"), "Players can put bounties on you again.")
+  write("games.txt", GAMES) G.cfgNow()
+end)
+
+test("bounties 12: /bounty cancel takes back the placer's own bounty (the target offline); /bounty clear isn't a command", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 300")
+  local before = total()
+  players[2] = nil                                   -- Bob left
+  eq(cmd(1, "/bounty cancel Eve"), "You have no bounty on Eve.")
+  local evs = evCount("bountyback")
+  local gone = B.open[1]
+  eq(gone.by, "Alice")
+  eq(cmd(1, "/bounty cancel b"), "Bounty on Bob taken back - 90 credits came back to you. The fee isn't paid back.")
+  eq(bal("Alice"), 990) eq(spent("Alice"), 10) eq(bal("Boss"), 700)
+  eq(total(), before, "credits made or lost at a cancel")
+  -- a bounty that isn't open any more (or one given twice) is never paid back again
+  local ok, back = B.refund({ gone, gone }, "cancel")
+  eq(ok, true) eq(back[gone], 0)
+  eq(bal("Alice"), 990) eq(total(), before, "a refund paid twice")
+  eq(evCount("bountyback"), evs + 1)
+  eq(#B.open, 1) eq(B.open[1].by, "Boss")
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"name":"Alice","target":"Bob","back":90,"why":"cancel"', 1, true), lastEv("bountyback"))
+  eq(cmd(1, "/bounty cancel Bob"), "You have no bounty on Bob.")
+  eq(cmd(3, "/bounty clear Bob"), "Use /bounty name credits, for example /bounty Bob 100.")
+  eq(#B.open, 1)
+  players[2] = "Bob"
+  -- credits off: nothing is given back or written
+  credits("on=off\n")
+  local text = read("bounties.tsv")
+  eq(cmd(3, "/bounty cancel Bob"), "Credits are turned off on this server, so there are no bounties.")
+  eq(B.refund({ B.open[1] }, "cancel"), false)
+  eq(read("bounties.tsv"), text) eq(#B.open, 1)
+  credits(MONEY)
+  eq(cmd(3, "/bounty cancel Bob"), "Bounty on Bob taken back - 270 credits came back to you. The fee isn't paid back.")
+  eq(bal("Boss"), 970)
+end)
+
+test("bounties 15: a damaged bounties.tsv pauses bounties, told once; removed, they work again within 10 seconds", function()
+  bfresh()
+  write("bounties.tsv", "#v\t1\nb\tabcdef123456\tAlice\tBob\t90\t10\t1\t2\n")
+  B.load()
+  eq(B.paused, true)
+  local evs = evCount("bountyerror")
+  eq(cmd(1, "/bounty Bob 100"), "Bounties are paused - the bounty file on this server is damaged. An admin can fix it on the dashboard.")
+  eq(cmd(1, "/bounties"), "Bounties are paused - the bounty file on this server is damaged. An admin can fix it on the dashboard.")
+  clock = clock + 11
+  cmd(1, "/bounty")
+  eq(evCount("bountyerror"), evs + 1, "told more than once")
+  eq(bal("Alice"), 1000)
+  -- too many rows of a kind is damaged too
+  local many = { "#v\t1" }
+  for i = 1, B.MAX.open + 1 do many[#many + 1] = string.format("b\t%012x\tAlice\tBob\t9\t1\t1\t2", i) end
+  many[#many + 1] = "#end"
+  write("bounties.tsv", table.concat(many, "\n") .. "\n")
+  clock = clock + 11
+  eq(cmd(1, "/bounties"):find("^Bounties are paused"), 1)
+  os.remove(DIR .. "bounties.tsv")
+  clock = clock + 11
+  eq(cmd(1, "/bounties"), "No open bounties. | Bust a player in cops and robbers to collect their bounty.")
+  eq(B.paused, false)
+  eq(place(1, "/bounty Bob 100"), "Bounty placed: 90 credits on Bob. You have 900 credits left.")
+end)
+
+test("bounties 17: when the wallet or bounties.tsv can't be written, nothing is placed and nothing is taken", function()
+  bfresh()
+  place(1, "/bounty Eve 100")                       -- a file there before
+  local text, before, a = read("bounties.tsv"), total(), bal("Alice")
+  G.F.wallet = DIR .. "no-such-folder/wallet.tsv"     -- like a folder in its place: every write fails
+  eq(place(1, "/bounty Bob 100"), "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+  G.F.wallet = keep.wallet
+  eq(read("bounties.tsv"), text) eq(bal("Alice"), a) eq(total(), before) eq(#B.open, 1) eq(B.nday, 1)
+  -- the wallet written, bounties.tsv not: the credits go back (and are saved)
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  eq(place(1, "/bounty Bob 100"), "Credits can't be saved right now, so the bounty wasn't placed. Try again later.")
+  G.F.bounties = keep.bounties
+  eq(bal("Alice"), a) eq(total(), before) eq(#B.open, 1) eq(B.nday, 1)
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), tostring(a), "the wallet on disk kept the taken credits")
+  eq(read("bounties.tsv"), text)
+  -- a refund that can't be written: the bounty stays open, no wallet changes
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  eq(cmd(1, "/bounty cancel Eve"), "Bounties can't be saved right now. Try again later.")
+  eq(cmd(5, "/bounty off"), "Bounties can't be saved right now. Try again later.")
+  G.F.bounties = keep.bounties
+  eq(B.out.eve, nil) eq(#B.open, 1) eq(bal("Alice"), a) eq(total(), before)
+  -- and placing works again afterwards
+  eq(place(1, "/bounty Bob 100"), string.format("Bounty placed: 90 credits on Bob. You have %d credits left.", a - 100))
+end)
+
+test("bounties 18: /bounties lists the targets, the most first, and tells a player what is on their head", function()
+  bfresh()
+  place(1, "/bounty Bob 100")
+  place(1, "/bounty Eve 100")
+  place(3, "/bounty Eve 67")                         -- a fee of 6.7 rounds up: 60 held
+  eq(cmd(1, "/bounties"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty.")
+  eq(cmd(2, "/bounties"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty. | There are 90 credits on your head.")
+  eq(cmd(2, "/bounty list"), "Open bounties: Eve 150 (2), Bob 90. | Bust a player in cops and robbers to collect their bounty. | There are 90 credits on your head.")
+  local t = cmd(4, "/bounties")                      -- guests may look
+  assert(t:find("^Open bounties: Eve 150"), t)
+  eq(t:find("Alice", 1, true), nil, "a placer shown") eq(t:find("Boss", 1, true), nil, "a placer shown")
+  -- the help
+  eq(cmd(1, "/bounty"), "Bounties: /bounty name credits puts credits on a player's head. A cop who busts that player in cops and robbers gets them. /bounties shows the list. | The fee is 10%. A bounty ends after 72 hours and comes back to you if nobody collects it. | You have 2 bounties open. | Type /bounty off if you don't want bounties on you.")
+  -- more than 8 targets
+  for i = 1, 10 do B.open[#B.open + 1] = { id = string.format("aaaa%04d", i), by = "Boss", on = "T" .. i, held = 1000 + i, fee = 1, t = 1, untilT = clock + 99 } end
+  t = cmd(1, "/bounties")
+  assert(t:find("^Open bounties: T10 1010, T9 1009, T8 1008, T7 1007, T6 1006, T5 1005, T4 1004, T3 1003 and 4 more%."), t)
+end)
+
+test("bounties 19: a second /bounty within 2 seconds is quiet; typed text comes back cut and without colour codes", function()
+  bfresh()
+  chats = {}
+  eq(esOnChat(1, "Alice", "/bounty Bob 100"), 1)
+  eq(esOnChat(1, "Alice", "/bounty Bob 100"), 1)
+  eq(#to(1), 1, "a line inside 2 seconds") eq(#B.open, 0)
+  local long = string.rep("z", 70)
+  eq(cmd(1, "/bounty " .. long .. " 100"), "No player called " .. string.rep("z", 32) .. " is online.")
+  eq(cmd(1, "/bounty Z^4ed 100"), "No player called Zed is online.")
+  eq(cmd(1, "/bounty cancel ^1Z^ced"), "You have no bounty on Zed.")
+end)
+
+test("bounties 20: a file full to every cap stays under 1 MiB; one more row is refused or makes room", function()
+  bfresh()
+  local function n60(i) return ("N" .. i .. string.rep("x", 60)):sub(1, 60) end
+  B.open, B.out, B.nout, B.dset, B.got, B.done, B.ndone = {}, {}, 0, {}, {}, {}, 0
+  for i = 1, B.MAX.open do
+    B.open[i] = { id = string.format("%012x", i), by = n60(i), on = n60(i + 1), held = 100000, fee = 100000, t = 99999999999, untilT = 99999999999 }
+  end
+  for i = 1, B.MAX.out do B.out[n60(i):lower()] = { name = n60(i), t = 99999999999 } end
+  B.nout = B.MAX.out
+  for i = 1, B.MAX.day do B.dset["d\t" .. n60(i):lower() .. "\t" .. n60(i + 1):lower()] = true end
+  B.nday = B.MAX.day
+  for i = 1, B.MAX.done do B.done[n60(i):lower() .. i] = { name = n60(i), n = 999999, credits = 999999999, last = 99999999999 } end
+  B.ndone = B.MAX.done
+  local text = B.text()
+  assert(text and #text <= B.MAX.bytes, "over 1 MiB: " .. (text and #text or "nil"))
+  -- one more opt-out: the list is full
+  eq(cmd(5, "/bounty off"), "The list is full - ask an admin to remove the bounties on you.")
+  -- one more day row: refused (the open list has room)
+  B.open = {}
+  eq(place(1, "/bounty Bob 100"), "There are too many bounties on this server right now. Try again later.")
+  eq(bal("Alice"), 1000)
+  -- one more collected total: the oldest makes room
+  B.done[n60(7):lower() .. 7].last = 5
+  B.addDone("Carol", 90, clock)
+  eq(B.ndone, B.MAX.done) eq(B.done[n60(7):lower() .. 7], nil) eq(B.done.carol.credits, 90)
+  -- a full open list refuses too
+  B.nday, B.dset = 0, {}
+  for i = 1, B.MAX.open do B.open[i] = { id = string.format("%012x", i), by = "X" .. i, on = "Y" .. i, held = 9, fee = 1, t = 1, untilT = clock + 99 } end
+  eq(place(1, "/bounty Bob 100"), "There are too many bounties on this server right now. Try again later.")
+end)
+
+-- ------------------------------------------------------------------ bounties (1.24.0): collecting and refunds
+-- a running game of cops and robbers that began now (roles: pid -> "cop" | "robber" | "out")
+local function bround(roles)
+  local names = {}
+  for pid in pairs(roles) do names[pid] = players[pid] end
+  G.cnr = { state = "on", join = {}, names = names, role = roles, busts = {}, hold = {}, warn = {}, noCar = {}, log = {},
+            startT = clock, headT = clock, endT = clock + 3600, nextRadar = clock + 3600, minutes = 60, toldLeft = 3600,
+            cops = {}, robbers = {}, byName = "Boss" }
+  return G.cnr
+end
+local function bust(cop, robber) chats = {} G.cnrBust(G.cnr, cop, robber) return table.concat(to(cop), " | ") end
+local function secs(n) for _ = 1, n do clock = clock + 1 tick() end end     -- the timer, n seconds
+local function fresh2(text) bfresh(text) B.minT, B.expT = -1e9, -1e9 end
+local function has(list, s) for i, x in ipairs(list) do if x == s then return i end end end
+
+test("bounties 4: a cop busts a robber with a bounty: paid from the bounty, the busted line first", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountypaid")
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  -- the real way in: G.cnrTick sees Boss hold Bob, and calls G.cnrBust
+  chats = {}
+  local gT = 70000
+  for i = 1, 16 do
+    car[2] = { 0, 0, v = 0, tim = gT + i * 0.25 } car[3] = { 6, 0, v = 0, tim = gT + i * 0.25 } car[5] = { 5000, 5000, v = 0, tim = gT + i * 0.25 }
+    tick()
+  end
+  G.cnr = nil
+  local pub = to(-1)
+  local i1, i2 = has(pub, "Boss busted Bob! 1 robber left."), has(pub, "Boss collected a bounty of 90 credits on Bob!")
+  assert(i1 and i2 and i1 < i2, "the busted line, then the bounty line: " .. table.concat(pub, " | "))
+  assert(has(to(3), "+90 credits (bounty)"), table.concat(to(3), " | "))
+  eq(has(to(1), "Boss collected your bounty on Bob.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Boss"), 1090) eq(E.w.boss.games, 90) eq(E.w.boss.dgames, 0, "counted in today's limit for games")
+  eq(#B.open, 0) eq(row("b"), nil)
+  eq(row("p"), "p\talice\tboss") eq(row("g"), "g\tBoss\t90")
+  assert((row("c") or ""):find("^c\tBoss\t1\t90\t%d+$"), row("c"))
+  eq(evCount("bountypaid"), evs + 1)
+  assert(lastEv("bountypaid"):find('"name":"Boss","target":"Bob","by":"Alice","paid":90,"id":"', 1, true), lastEv("bountypaid"))
+  eq(total(), before, "credits made or lost at a collection")
+  eq(walletRow("Boss"):match("^Boss\t(%d+)"), "1090", "the wallet wasn't saved")
+  -- Bob (the robber) heard nothing about it
+  for _, t in ipairs(to(2)) do eq(t:find("bounty", 1, true), nil, t) end
+end)
+
+test("bounties 5: a game with fewer than 3 players who aren't guests pays nothing; the bounty stays", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Bob 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber" })
+  local t = bust(3, 2)
+  eq(t, "This game has fewer than 3 players who aren't guests, so bounties don't count.")   -- once, two bounties
+  eq(#B.open, 2) eq(bal("Boss"), 1000) eq(total(), before)
+  -- the third player is a guest: the same
+  bround({ [3] = "cop", [2] = "robber", [4] = "robber" })
+  eq(bust(3, 2), "This game has fewer than 3 players who aren't guests, so bounties don't count.")
+  eq(#B.open, 2) eq(bal("Boss"), 1000) eq(total(), before)
+  -- a guest cop leaves the bounty open, silently
+  bround({ [4] = "cop", [2] = "robber", [5] = "robber", [3] = "robber" })
+  eq(bust(4, 2), "")
+  eq(#B.open, 2) eq(total(), before)
+  -- a robber without a bounty: no line for the cop
+  bround({ [3] = "cop", [5] = "robber" })
+  eq(bust(3, 5), "")
+  G.cnr = nil
+end)
+
+test("bounties 6: a bounty placed after the game began counts from the next game", function()
+  fresh2()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(place(1, "/bounty Bob 100"), "Bounty placed: 90 credits on Bob. You have 900 credits left. | It counts from the next game of cops and robbers.")
+  local before = total()
+  eq(bust(3, 2), "The bounty on Bob was placed after this game began, so it counts from the next game.")
+  eq(#B.open, 1) eq(bal("Boss"), 1000) eq(total(), before)
+  -- the next game
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  G.cnr = nil
+  eq(#B.open, 0) eq(bal("Boss"), 1090) eq(total(), before)
+end)
+
+test("bounties 7: the placer never collects their own bounty; another placer's on the same robber is paid", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 200")
+  local before, a = total(), bal("Alice")
+  clock = clock + 1
+  bround({ [1] = "cop", [2] = "robber", [5] = "robber" })
+  local t = bust(1, 2)
+  G.cnr = nil
+  eq(t, "You placed the bounty on Bob, so it isn't for you. | +180 credits (bounty)")
+  eq(bal("Alice"), a + 180) eq(#B.open, 1) eq(B.open[1].by, "Alice")
+  eq(total(), before)
+  eq(has(to(3), "Alice collected your bounty on Bob.") ~= nil, true)
+end)
+
+test("bounties 8: one collection per placer and cop a day; the next day it pays", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(1, "/bounty Eve 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  eq(bal("Boss"), 1090)
+  eq(bust(3, 5), "You already collected a bounty from the same player today.")
+  G.cnr = nil
+  eq(bal("Boss"), 1090) eq(#B.open, 1) eq(B.open[1].on, "Eve") eq(total(), before)
+  -- the next day
+  clock = clock + 86400
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 5)
+  G.cnr = nil
+  eq(bal("Boss"), 1180) eq(#B.open, 0) eq(total(), before)
+  eq(row("p"), "p\talice\tboss") eq(row("d"), nil, "yesterday's rows kept")
+  eq(B.done.boss.n, 2) eq(B.done.boss.credits, 180)
+end)
+
+test("bounties 9: cap_day: what one player collects a day; 500 when the file doesn't say", function()
+  fresh2(CFG:gsub("cap_day=500", "cap_day=100"))
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Alice 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [1] = "robber", [5] = "robber" })
+  bust(3, 2)
+  eq(bal("Boss"), 1090)
+  eq(bust(3, 1), "You reached today's limit for bounties.")
+  eq(#B.open, 1) eq(B.open[1].on, "Alice") eq(bal("Boss"), 1090) eq(total(), before)
+  -- no cap_day in the file: 500
+  cfg("on=on\n")
+  B.readCfg(clock)
+  eq(B.c.cap_day, 500)
+  bround({ [3] = "cop", [2] = "robber", [1] = "robber", [5] = "robber" })
+  bust(3, 1)
+  G.cnr = nil
+  eq(bal("Boss"), 1180) eq(#B.open, 0) eq(total(), before)
+end)
+
+test("bounties 10: a bounty nobody collects goes back after its hours; with credits off only once they are on", function()
+  fresh2(CFG:gsub("hours=72", "hours=1"))
+  place(1, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountyback")
+  clock = clock + 3600 - 20
+  secs(15)
+  eq(#B.open, 1, "back before its time")
+  chats = {}
+  clock = clock + 5
+  secs(65)
+  eq(has(to(1), "Your bounty on Bob ran out - 90 credits came back to you.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Alice"), 990) eq(spent("Alice"), 10) eq(#B.open, 0) eq(total(), before)
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"name":"Alice","target":"Bob","back":90,"why":"expired"', 1, true), lastEv("bountyback"))
+  eq(walletRow("Alice"):match("^Alice\t(%d+)"), "990")
+  -- credits off when the time is up: nothing written, nothing back
+  place(1, "/bounty Eve 100")
+  before = total()
+  credits("on=off\n")
+  local text, wallet = read("bounties.tsv"), read("wallet.tsv")
+  clock = clock + 3601
+  secs(130)
+  eq(#B.open, 1) eq(read("bounties.tsv"), text) eq(read("wallet.tsv"), wallet) eq(bal("Alice"), 890)
+  -- credits on again: back within a minute
+  credits(MONEY)
+  secs(65)
+  eq(#B.open, 0) eq(bal("Alice"), 980) eq(total(), before)
+end)
+
+test("bounties 13: a moderator's Remove (remove= in bounties.txt) gives back within 10 seconds, once", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  local before, evs = total(), evCount("bountyback")
+  local id = B.open[1].id
+  eq(B.open[1].on, "Bob")
+  cfg(CFG .. "remove=" .. id .. "\nremove=zzzzzz999\n")
+  chats = {}
+  secs(11)
+  eq(has(to(1), "An admin took back your bounty on Bob - 90 credits came back to you.") ~= nil, true, table.concat(to(1), " | "))
+  eq(bal("Alice"), 990) eq(#B.open, 1) eq(B.open[1].on, "Eve") eq(total(), before)
+  eq(evCount("bountyback"), evs + 1)
+  assert(lastEv("bountyback"):find('"why":"removed","id":"' .. id .. '"', 1, true), lastEv("bountyback"))
+  -- the line stays in the file: nothing a second time
+  local text = read("bounties.tsv")
+  secs(70)
+  eq(evCount("bountyback"), evs + 1) eq(bal("Alice"), 990) eq(read("bounties.tsv"), text)
+  -- with credits off the line waits: nothing written, the wallet unchanged
+  local id2 = B.open[1].id
+  credits("on=off\n")
+  cfg(CFG .. "remove=" .. id2 .. "\n")
+  secs(30)
+  eq(#B.open, 1) eq(read("bounties.tsv"), text) eq(bal("Boss"), 900)
+  credits(MONEY)
+  secs(11)
+  eq(#B.open, 0) eq(bal("Boss"), 990) eq(total(), before)
+end)
+
+test("bounties 14: on=off gives every bounty back within a minute; a missing bounties.txt never does", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Bob 100")
+  local before, evs = total(), evCount("bountyback")
+  cfg("on=off\n")
+  eq(B.cmd(1, "bounty", "Bob 100"), nil) eq(B.cmd(1, "bounties", ""), nil)
+  chats = {}
+  secs(70)
+  eq(#B.open, 0) eq(bal("Alice"), 990) eq(bal("Boss"), 990) eq(total(), before)
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"why":"off"', 1, true), lastEv("bountyback"))
+  eq(has(to(1), "Bounties were turned off - 90 credits came back to you.") ~= nil, true)
+  -- bounties.txt removed (by hand, a restore): /bounty isn't ours, and nothing comes back in 10 minutes
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  before = total()
+  local text = read("bounties.tsv")
+  cfg(nil)
+  eq(B.cmd(1, "bounty", "Bob 100"), nil)
+  B.open[1].untilT = clock                          -- even one whose time is up
+  secs(600)
+  eq(#B.open, 2) eq(read("bounties.tsv"), text) eq(total(), before) eq(bal("Alice"), 900)
+  -- the file back with on=on: still open
+  cfg(CFG)
+  eq(cmd(2, "/bounties"):find("^Open bounties: Bob 90, Eve 90%."), 1)
+  B.open[1].untilT = clock + 3600
+  secs(70)
+  eq(#B.open, 2) eq(total(), before)
+end)
+
+test("bounties 15b: a damaged bounties.tsv pays nothing at a bust and gives nothing back", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local a = bal("Alice")
+  write("bounties.tsv", "#v\t1\nb\tabcdef123456\tAlice\tBob\t90\t10\t1\t2\n")
+  B.load()
+  eq(B.paused, true)
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  G.cnr = nil
+  secs(130)
+  eq(bal("Boss"), 1000) eq(bal("Alice"), a)
+  os.remove(DIR .. "bounties.tsv")
+end)
+
+test("bounties 16: the owner's money changes: reset drops bounties, move and forget give them back", function()
+  local function op(kind, name, text)
+    write("walletops.tsv", string.format("%d\t1\t%s\t%s\t\t%s\tBoss\n", E.seq + 1, kind, name, text))
+    E.opsT = -1e9
+    tick()
+  end
+  -- reset credits: dropped, nothing given back, no wallet made again
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(3, "/bounty Eve 100")
+  local evs = evCount("bountyback")
+  op("reset", "", "credits")
+  eq(next(E.w), nil, "a wallet made again")
+  eq(#B.open, 0) eq(row("b"), nil) eq(total(), 0)
+  eq(evCount("bountyback"), evs + 2)
+  assert(lastEv("bountyback"):find('"back":0,"why":"reset"', 1, true), lastEv("bountyback"))
+  -- move Alice -> Al: her bounty goes back to Al
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before = total()
+  op("move", "Alice", "Al")
+  eq(E.w.alice, nil) eq(bal("Al"), 990) eq(#B.open, 0) eq(total(), before)
+  assert(lastEv("bountyback"):find('"name":"Al","target":"Bob","back":90,"why":"removed"', 1, true), lastEv("bountyback"))
+  -- move: the opt-out and the collected totals go along
+  B.out.bob, B.nout = { name = "Bob", t = 1 }, B.nout + 1
+  B.addDone("Bob", 50, 7) B.addDone("Boss", 20, 9)
+  B.dirty = true
+  op("move", "Bob", "Boss")
+  eq(B.out.bob, nil) eq(B.out.boss.name, "Boss") eq(B.done.bob, nil) eq(B.done.boss.n, 2) eq(B.done.boss.credits, 70)
+  -- forget Bob: bounties on Bob back to their placers, Bob's own dropped, his rows gone
+  fresh2()
+  place(1, "/bounty Bob 100")
+  place(5, "/bounty Bob 100")
+  place(2, "/bounty Eve 100")
+  B.addDone("Bob", 50, 7)
+  B.dirty = true
+  B.save(true)
+  before = total()
+  op("forget", "Bob", "")
+  eq(#B.open, 0) eq(bal("Alice"), 990) eq(bal("Eve"), 990) eq(E.w.bob, nil, "Bob's wallet made again")
+  eq(B.done.bob, nil)
+  eq(total(), before - 900 - 90, "credits made at a forget")        -- Bob's wallet and his own bounty are gone
+end)
+
+test("bounties 17b: bounties.tsv that can't be written at a bust or an expiry: nothing paid, nothing back", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  local t = bust(3, 2)
+  G.F.bounties = keep.bounties
+  eq(t, "", "the cop heard something")
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(B.nday, 1) eq(B.got.boss, nil) eq(B.done.boss, nil) eq(B.ndone, 0)
+  eq(B.dset["p\talice\tboss"], nil)
+  eq(total(), before)
+  eq(has(to(-1), "Boss collected a bounty of 90 credits on Bob!"), nil)
+  -- written again: the next bust pays
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  bust(3, 2)
+  G.cnr = nil
+  eq(bal("Boss"), 1090) eq(#B.open, 0) eq(total(), before)
+  -- an expiry that can't be written: the bounty stays open, the wallet unchanged
+  place(1, "/bounty Eve 100")
+  before = total()
+  B.open[1].untilT = clock
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  secs(70)
+  G.F.bounties = keep.bounties
+  eq(#B.open, 1) eq(bal("Alice"), 800) eq(total(), before)
+  secs(65)
+  eq(#B.open, 0) eq(bal("Alice"), 890) eq(total(), before)
+end)
+
+test("bounties 17c: a failed write at a bust puts back the collected row that made room; credits off or bounties off pay nothing", function()
+  fresh2()
+  place(1, "/bounty Bob 100")
+  -- the collected list is full: Boss's first collection would push out the oldest row
+  local keepMax = B.MAX.done
+  B.MAX.done = 2
+  B.addDone("Old", 5, 1) B.addDone("Older", 5, 2)
+  B.dirty = true B.save(true)
+  local before = total()
+  clock = clock + 1
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  G.F.bounties = DIR .. "no-such-folder/bounties.tsv"
+  bust(3, 2)
+  G.F.bounties = keep.bounties
+  eq(B.ndone, 2) eq(B.done.old ~= nil, true, "the pushed-out row stayed gone") eq(B.done.boss, nil)
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(total(), before)
+  B.MAX.done = keepMax
+  -- credits off: a bust pays nothing and writes nothing
+  local text, wallet = read("bounties.tsv"), read("wallet.tsv")
+  credits("on=off\n")
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  eq(read("bounties.tsv"), text) eq(read("wallet.tsv"), wallet) eq(#B.open, 1) eq(total(), before)
+  credits(MONEY)
+  -- bounties off: the same
+  cfg("on=off\n")
+  bround({ [3] = "cop", [2] = "robber", [5] = "robber" })
+  eq(bust(3, 2), "")
+  eq(read("bounties.tsv"), text) eq(bal("Boss"), 1000) eq(#B.open, 1)
+  cfg(CFG)
+  -- a bounty that fails with an error never breaks the bust itself
+  local keepClaim = B.claim
+  B.claim = function() error("boom") end
+  chats = {}
+  G.cnrBust(G.cnr, 3, 2)
+  B.claim = keepClaim
+  G.cnr = nil
+  eq(has(to(-1), "Boss busted Bob! 1 robber left.") ~= nil, true, table.concat(to(-1), " | "))
+  eq(bal("Boss"), 1000) eq(#B.open, 1) eq(total(), before)
+end)
+
+for _, f in ipairs(FILES) do os.remove(DIR .. f) end
+G.F.wallet, G.F.bounties = keep.wallet, keep.bounties
+B.cfgAt = -1e9
+B.load()
+B.readCfg(clock)
+B.stamp, B.quote = {}, {}
+players = keepPlayers
+MP.IsPlayerGuest = nil
+G.cnr = nil
+write("games.txt", keep.games) G.cfgNow()
+write("money.txt", keep.money) E.cfgAt = -1e9
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ 1.24.0: rules and ban appeals (WP1 plugin)
+do
+local G = esTestG
+local R = G.rules
+local rt, keepPlayers = os.time, players
+local FILES = { "moderation.txt", "vehicles.txt", "bans.txt", "money.txt", "reserved.txt", "maintenance.txt",
+                "allowlist.txt", "rules.txt", "rulesok.tsv", "appeals.txt" }
+local keepFiles = {}
+for _, f in ipairs(FILES) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+local rclock = rt() + 300000000          -- past every clock above, so every reader reads again
+os.time = function(t) if t then return rt(t) end return rclock end
+local function later(s) rclock = rclock + s end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\nblock=Pigeon\n")
+write("money.txt", "on=off\n") G.eco.cfgAt = -1e9
+later(20)
+esOnAuth("Bob", "", false, {}) esOnAuth("Boss", "", false, {}) esOnAuth("Alice", "", false, {})
+local RULES = "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).\non=on\nv=1\nstrict=off\n" ..
+              "line=No ramming or blocking the road.\nline=Be nice in the ^1chat^r.\n"
+local function rules(text)
+  if text then write("rules.txt", text) else os.remove(DIR .. "rules.txt") end
+  R.at = -1e12
+end
+local function rfresh(text)              -- these rules, nobody agreed, nothing queued
+  os.remove(DIR .. "rulesok.tsv")
+  R.ok, R.guest, R.due, R.said, R.shown, R.sig = {}, {}, {}, {}, {}, ""
+  rules(text)
+  R.read(os.time())
+  R.due = {}
+  chats = {}
+end
+local function count(list, s) local n = 0 for _, c in ipairs(list) do if c == s then n = n + 1 end end return n end
+local function has(list, s) for _, c in ipairs(list) do if c:find(s, 1, true) then return true end end return false end
+local ACCEPT = "Type /accept to agree to the rules. /rules shows them again."
+local REMIND = "Please type /accept to agree to the server rules. /rules shows them."
+local STRICT = "Type /accept to agree to the server rules first, then spawn your car. /rules shows them."
+local function spy(ret)                  -- the layer inside the rules' chat layer, recording what reached it
+  local seen, keep = {}, G.prev.rulesChat
+  G.prev.rulesChat = function(id, name, message, cmd, arg) seen[#seen + 1] = { id, message, cmd } return ret end
+  return seen, function() G.prev.rulesChat = keep end
+end
+
+test("rules 1: no rules.txt - /rules and /accept go on untouched, nothing queued, written or blocked", function()
+  rfresh(nil)
+  eq(R.on, false)
+  local seen, undo = spy("X")
+  eq(esExtraChat(2, "Bob", "/rules", "rules", ""), "X")
+  eq(esExtraChat(2, "Bob", "/Accept", "Accept", ""), "X")
+  undo()
+  eq(#seen, 2) eq(seen[2][3], "Accept")
+  esOnJoined(2)
+  eq(next(R.due), nil, "queued while off")
+  R.tick(rclock + 10)
+  eq(has(to(2), "rules"), false)
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), G.prev.rulesSpawn(2, 2, spawnData(2, 2, "etk800")))
+  eq(esVehSpawn(2, 3, spawnData(2, 3, "etk800")) == 1, false)
+  esOnChat(2, "Bob", "/accept")
+  eq(exists("rulesok.tsv"), false, "rulesok.tsv made while off")
+  eq(exists("rules.txt"), false)
+end)
+
+test("rules 2: on - the rules 6 s after joining, as written, then 3 reminders 2 minutes apart", function()
+  rfresh(RULES)
+  local t = rclock
+  esOnJoined(2)
+  R.tick(t + 5)
+  eq(#to(2) > 0 and has(to(2), "Server rules:"), false, "the rules before 6 s")
+  R.tick(t + 7)
+  local out = to(2)
+  eq(out[1], "Server rules:")
+  eq(out[2], "No ramming or blocking the road.")
+  eq(out[3], "Be nice in the ^1chat^r.", "the owner's text as written")
+  eq(out[4], ACCEPT)
+  eq(#out, 4)
+  local n = {}
+  for _, s in ipairs({ 126, 127, 246, 247, 366, 367, 487, 700 }) do
+    chats = {}
+    R.tick(t + s)
+    n[#n + 1] = count(to(2), REMIND)
+  end
+  eq(table.concat(n, ","), "0,1,0,1,0,1,0,0")
+  eq(R.due[2], nil, "still queued after 3 reminders")
+end)
+
+test("rules 3: /accept writes one row, a second says already, a reload keeps it", function()
+  rfresh(RULES)
+  esOnJoined(2)
+  eq(esOnChat(2, "Bob", "/accept"), 1)
+  eq(to(2)[1], "Thanks for agreeing to the rules - have fun!")
+  eq(#to(2), 1, "the strict line while strict is off")
+  eq(read("rulesok.tsv"), "bob\t1\t" .. rclock .. "\n")
+  eq(R.due[2], nil, "reminders after agreeing")
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[1], "You already agreed to the rules.")
+  eq(read("rulesok.tsv"), "bob\t1\t" .. rclock .. "\n", "a second row")
+  R.ok = {}
+  R.load()
+  eq(R.ok.bob, 1)
+  eq(R.agreed(2), true)
+  chats = {}
+  esOnJoined(2)
+  R.tick(rclock + 10)
+  eq(#to(2) == 0 or not has(to(2), "Server rules:"), true, "shown again after agreeing")
+end)
+
+test("rules 4: a new version asks again, with 'changed'; /accept adds a v2 row", function()
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/accept")
+  chats = {}
+  rules(RULES:gsub("v=1", "v=2"))
+  local t = rclock
+  R.tick(t)
+  R.tick(t + 2)
+  local out = to(2)
+  eq(out[1], "The server rules changed:")
+  eq(out[#out], ACCEPT)
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  local text = read("rulesok.tsv")
+  eq(select(2, text:gsub("\n", "")), 2)
+  assert(text:find("bob\t2\t", 1, true), text)
+end)
+
+test("rules 5: strict - no car until /accept, once-in-10-s line, admins pass, blocked cars stay blocked, errors pass", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  esOnJoined(2)
+  R.tick(rclock + 7)
+  eq(to(2)[#to(2)], "You can spawn a car after you type /accept.")
+  chats = {}
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 1)
+  eq(esVehSpawn(2, 2, spawnData(2, 2, "etk800")), 1)
+  eq(count(to(2), STRICT), 1, "the line twice within 10 s")
+  later(10)
+  eq(esVehSpawn(2, 3, spawnData(2, 3, "etk800")), 1)
+  eq(count(to(2), STRICT), 2)
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "etk800")) == 1, false, "the admin was blocked")
+  eq(esVehSpawn(1, 1, spawnData(1, 1, "etk800")), 1, "Alice hasn't agreed either")
+  chats = {}
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[2], "You can spawn a car now.")
+  eq(esVehSpawn(2, 4, spawnData(2, 4, "etk800")) == 1, false, "blocked after /accept")
+  chats = {}
+  eq(esVehSpawn(2, 5, spawnData(2, 5, "pigeon")), 1, "a blocked model after /accept")
+  assert(has(to(2), "isn't allowed"), table.concat(to(2), " | "))
+  local keep = R.blocked
+  R.blocked = function() error("boom") end
+  eq(esVehSpawn(1, 2, spawnData(1, 2, "etk800")) == 1, false, "an error blocked the car")
+  R.blocked = keep
+  eq(G.guarded.spawn, esTestG.guarded.spawn)
+  eq(esVehSpawn(1, "x", spawnData(1, 3, "etk800")), nil, "the guard still drops a forged call first")
+end)
+
+test("rules 6: a guest agrees for this visit only, nothing written", function()
+  rfresh(RULES)
+  esOnAuth("Bob", "", true, {})
+  eq(G.isGuest(2), true)
+  esOnChat(2, "Bob", "/accept")
+  eq(to(2)[1], "Thanks for agreeing to the rules - have fun!")
+  eq(exists("rulesok.tsv"), false, "a row for a guest")
+  eq(R.agreed(2), true)
+  esMsgLeft(2)
+  eq(R.agreed(2), false)
+  esOnJoined(2)
+  assert(R.due[2], "a guest isn't asked again on the next visit")
+  esOnAuth("Bob", "", false, {})
+end)
+
+test("rules 7: odd rules.txt is off; long lines are cut whole, at most 8", function()
+  local many = "on=on\nstrict=on\n"
+  for i = 1, 50 do many = many .. "line=Rule " .. i .. "\n" end
+  local long = "line=a" .. string.rep("\195\169", 2500) .. "\n"        -- "é" x 2500: 5 KB
+  rfresh(many .. long .. "v=abc\n")
+  eq(R.on, false, "v=abc")
+  rfresh(long .. many .. "v=4\n")
+  eq(R.on, true)
+  eq(#R.lines, 8)
+  eq(#R.lines[1], 599, "cut at 600 bytes, the half letter dropped")
+  assert(utf8.len(R.lines[1]), "a broken letter at the end")
+  for _, l in ipairs(R.lines) do assert(#l <= 600) end
+  eq(R.lines[8], "Rule 7")
+  rfresh("on=on\nv=1\nline=   \n")
+  eq(R.on, false, "no line")
+  rfresh("on=yes\nv=1\nline=x\n")
+  eq(R.on, false, "on=yes")
+  rfresh("on=on\nv=0\nline=x\n")
+  eq(R.on, false, "v=0")
+end)
+
+test("rules 8: turned off after on - /rules goes on, strict stops, nothing written", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 1)
+  rules(RULES:gsub("on=on", "on=off"):gsub("strict=off", "strict=on"))
+  local seen, undo = spy(nil)
+  eq(esExtraChat(2, "Bob", "/rules", "rules", ""), nil)
+  esExtraChat(2, "Bob", "/accept", "accept", "")
+  undo()
+  eq(#seen, 2)
+  eq(esVehSpawn(2, 2, spawnData(2, 2, "etk800")) == 1, false, "strict still blocks while off")
+  eq(exists("rulesok.tsv"), false)
+  R.due[2] = { at = 0, full = true, left = 3 }
+  R.tick(rclock + 100)
+  eq(next(R.due), nil, "reminders while off")
+end)
+
+test("rules 9: nothing is sent while the anti-bot check runs; the rules come after it", function()
+  rfresh(RULES)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=on\n")
+  later(11)
+  players[4] = "Newbie"
+  esModJoin(4)
+  esOnJoined(4)
+  R.tick(rclock + 7)
+  R.tick(rclock + 13)
+  eq(has(to(4), "Server rules:"), false, "the rules during the bot check")
+  esModLeft(4)                       -- the check is over (pendingV cleared)
+  R.tick(rclock + 19)
+  eq(count(to(4), "Server rules:"), 1)
+  esMsgLeft(4)
+  players[4] = nil
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+  later(11)
+  esOnAuth("Boss", "", false, {})
+end)
+
+test("rules 10: /help lists /rules only while on, /accept only until agreed", function()
+  rfresh(nil)
+  esOnChat(2, "Bob", "/help")
+  eq(has(to(2), "/rules"), false)
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/help")
+  assert(has(to(2), "/rules  -  Show the server rules"), table.concat(to(2), " | "))
+  assert(has(to(2), "/accept  -  Agree to the server rules"))
+  esOnChat(2, "Bob", "/accept")
+  chats = {}
+  later(5)
+  esOnChat(2, "Bob", "/help")
+  assert(has(to(2), "/rules  -  Show the server rules"))
+  eq(has(to(2), "/accept"), false)
+end)
+
+test("rules 11: a big rulesok.tsv is loaded, compacted only while on; at most 20000 names", function()
+  rfresh(RULES)
+  local rows = {}
+  for i = 1, 85000 do rows[#rows + 1] = "p" .. (i % 1000) .. "\t1\t" .. (1764750000 + i) .. "\n" end
+  rows[#rows + 1] = "p7\t2\t1764900000\n"
+  rows[#rows + 1] = "bad row\n" .. "p8\tx\t1\n"
+  local big = table.concat(rows)
+  assert(#big > 1400000, #big)
+  rules(RULES:gsub("on=on", "on=off"))
+  R.read(os.time())
+  write("rulesok.tsv", big)
+  local size = #read("rulesok.tsv")
+  R.load()
+  eq(R.ok.p7, 2, "the last row wins")
+  eq(R.ok.p999, 1)
+  eq(#read("rulesok.tsv"), size, "rewritten while off")
+  rules(RULES)
+  R.read(os.time())
+  R.load()
+  local text = read("rulesok.tsv")
+  eq(select(2, text:gsub("\n", "")), 1000, "one row per name")
+  assert(text:find("p7\t2\t1764900000\n", 1, true))
+  R.load()
+  eq(R.ok.p7, 2) eq(R.ok.p0, 1)
+  rows = {}
+  for i = 1, 25000 do rows[#rows + 1] = "n" .. i .. "\t1\t" .. (1764750000 + i) .. "\n" end
+  write("rulesok.tsv", table.concat(rows))
+  R.load()
+  local n = 0
+  for _ in pairs(R.ok) do n = n + 1 end
+  eq(n, 20000)
+  eq(R.ok.n25000, 1) eq(R.ok.n5001, 1) eq(R.ok.n5000, nil, "an old name kept")
+  os.remove(DIR .. "rulesok.tsv")
+  R.ok = {}
+end)
+
+test("rules 12: /rules twice within 10 s shows one list", function()
+  rfresh(RULES)
+  esOnChat(2, "Bob", "/rules")
+  eq(esOnChat(2, "Bob", "/rules"), 1)
+  eq(count(to(2), "Server rules:"), 1)
+  eq(count(to(2), ACCEPT), 1)
+  later(10)
+  esOnChat(2, "Bob", "/rules")
+  eq(count(to(2), "Server rules:"), 2)
+end)
+
+test("rules 12b: esModTick runs the reminders; an error is logged once and the tick goes on", function()
+  rfresh(RULES)
+  R.due[2] = { at = 0, full = true, left = 3 }
+  esModTick()
+  eq(count(to(2), "Server rules:"), 1)
+  local keep, out = R.tick, {}
+  R.tick = function() error("boom") end
+  R.failed = false
+  print = function(s) out[#out + 1] = s end
+  esModTick() esModTick()
+  print = _print
+  R.tick = keep
+  eq(#out, 1)
+  assert(out[1]:find("^EasyServerStats: server rules failed: "), out[1])
+end)
+
+local BAN = "You are banned from this server forever. Reason: cheating"      -- as before 1.24.0: no full stop after a reason
+local BANN = BAN .. "."                   -- with an appeal note after it
+local function ap(text) if text then write("appeals.txt", text) else os.remove(DIR .. "appeals.txt") end G.ap.at = -1e12 end
+
+test("ban note 13/14: only the reason column is shown; without appeals.txt the text is as before", function()
+  ap(nil)
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\nDave\t0\t\tBoss\t1764700000\nOld\t0\tthree columns\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  eq(esOnAuth("Dave", "", false, {}), "You are banned from this server forever.")
+  eq(esOnAuth("old", "", false, {}), "You are banned from this server forever. Reason: three columns")
+end)
+
+test("ban note 14b: a guest with a banned name never gets the code", function()
+  ap("on=on\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  eq(esOnAuth("Mallory", "", true, {}), BAN)
+  eq(esOnAuth("Mallory", "", false, {}), BANN .. " Appeal code: K7QM4ZP2 - send it to the server's team.")
+end)
+
+test("rules 14c: a line that isn't a command reaches the layer inside unchanged (2 stays 2, 1 at the guard)", function()
+  rfresh(RULES)
+  local seen, undo = spy(2)
+  eq(G.prev.looksChat(2, "Bob", "hello there", nil, nil), 2, "the rules' layer (just inside the titles)")
+  eq(esOnChat(2, "Bob", "hi all"), 1)
+  eq(esOnChat(2, "Bob", "/8ball"), 1)
+  undo()
+  eq(seen[1][2], "hello there") eq(seen[1][3], nil)
+  eq(seen[#seen][2], "/8ball") eq(seen[#seen][3], nil)
+end)
+
+test("ban note 15: every state and way to appeal", function()
+  local cases = {
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - use /appeal in the server's Discord." },
+    { "how=discord\ncontact=discord.gg/example\ncode=Mallory\tK7QM4ZP2\tnone\t\n",
+      " Appeal code: K7QM4ZP2 - use /appeal in the server's Discord (discord.gg/example)." },
+    { "how=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - send it to the server's team." },
+    { "how=hand\ncontact=a@b.c\ncode=Mallory\tK7QM4ZP2\tnone\t\n", " Appeal code: K7QM4ZP2 - send it to the server's team (a@b.c)." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\topen\t\n", " Your appeal (code K7QM4ZP2) is waiting for an answer." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\trefused\t\n", " Your appeal was refused." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\trefused\tPlease read the rules first.\n", " Your appeal was refused: Please read the rules first." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tshortened\t\n", " Your ban was made shorter after your appeal." },
+    { "how=discord\ncode=Mallory\tK7QM4ZP2\tshortened\tOne more chance.\n", " Your ban was made shorter after your appeal: One more chance." },
+  }
+  for i, c in ipairs(cases) do
+    ap("# Managed by the BeamMP EasyServer dashboard (Players -> Ban appeals). Keep it private.\non=on\n" .. c[1])
+    eq(esOnAuth("Mallory", "", false, {}), BANN .. c[2], "case " .. i)
+  end
+  ap("on=off\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "off")
+  ap("on=on\nhow=hand\ncode=Dave\tQ2W9ZZ4P\tnone\t\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "another name's code")
+end)
+
+test("ban note 16: odd appeals.txt lines are skipped, at most 5000 codes", function()
+  local t = { "on=on", "how=sideways", "contact=" .. string.rep("x", 400) .. "\1",
+              "code=Mallory\tK7QM4Z\tnone\t", "code=Mallory\tK7QM4ZP2\tgone\t", "code=Mallory\tK7QM4ZPI\tnone\t",
+              "code=\tK7QM4ZP2\tnone\t" }
+  for i = 1, 10000 do t[#t + 1] = string.format("code=P%d\tAAAA222%d\tnone\t\0\27x", i, i % 8 + 2) end
+  ap(table.concat(t, "\n") .. "\n")
+  eq(esOnAuth("Mallory", "", false, {}), BAN, "a bad code shown")
+  local n = 0
+  for _ in pairs(G.ap.codes) do n = n + 1 end
+  eq(n, 5000)
+  eq(G.ap.how, "hand")
+  eq(#G.ap.contact, 320)
+  write("bans.txt", "P3\t0\tx\n")
+  ap(table.concat(t, "\n") .. "\n")
+  local why = esOnAuth("P3", "", false, {})
+  eq(why, "You are banned from this server forever. Reason: x. Appeal code: AAAA2225 - send it to the server's team (" .. string.rep("x", 320) .. ").")
+  ap("on=on\ncode=Mallory\tK7QM4ZP2\trefused\t" .. string.rep("\208\175", 300) .. "\n")
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\n")
+  why = esOnAuth("Mallory", "", false, {})
+  local ans = why:match("refused: (.*)$")
+  eq(#ans, 480) assert(utf8.len(ans), "a broken letter")
+end)
+
+test("ban note 17: an error in the appeals reader still refuses, without a note", function()
+  ap("on=on\nhow=hand\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+  local keep = G.ap.read
+  G.ap.read = function() error("boom") end
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  G.ap.read = keep
+  ap(nil)
+  eq(esOnAuth("Mallory", "", false, {}), BAN)
+  eq(exists("appeals.txt"), false)
+end)
+
+test("rules 5b: strict - a guest using an admin's name is blocked; nothing is written for that guest", function()
+  rfresh(RULES:gsub("strict=off", "strict=on"))
+  esOnAuth("Boss", "", true, {})
+  eq(G.isGuest(3), true)
+  eq(esVehSpawn(3, 1, spawnData(3, 1, "etk800")), 1, "a guest named Boss passed as an admin")
+  esOnChat(3, "Boss", "/accept")
+  eq(esVehSpawn(3, 2, spawnData(3, 2, "etk800")) == 1, false, "blocked after the guest's /accept")
+  eq(exists("rulesok.tsv"), false, "a row for a guest")
+  esMsgLeft(3)
+  later(11)
+  esOnAuth("Boss", "", false, {})
+  eq(esVehSpawn(3, 3, spawnData(3, 3, "etk800")) == 1, false, "the real admin was blocked")
+end)
+
+rfresh(nil)
+players = keepPlayers
+for _, f in ipairs(FILES) do
+  if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
+end
+G.eco.cfgAt = -1e9
+R.at, G.ap.at = -1e12, -1e12
+later(20)
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ 1.24.0 final pass
+-- (where the 1.24.0 items meet; a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local R, A, B, E = G.rules, G.afk, G.bounty, G.eco
+local rt, keepPlayers, keepDrop = os.time, players, MP.DropPlayer
+local FILES = { "moderation.txt", "vehicles.txt", "rules.txt", "rulesok.tsv", "appeals.txt", "bans.txt", "afk.txt",
+                "money.txt", "games.txt", "bounties.txt", "bounties.tsv", "wallet.tsv", "garage.tsv", "walletops.tsv",
+                "wallet.tsv.tmp", "garage.tsv.tmp", "bounties.tsv.tmp" }
+local function fexists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local keepFiles = {}
+for _, f in ipairs(FILES) do
+  keepFiles[f] = fexists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+local fclock = realTime() + 400000000       -- past every clock above, so every reader reads again
+os.time = function(t) if t then return realTime(t) end return fclock end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss" }
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\n")
+write("money.txt", "on=off\n") E.cfgAt = -1e9
+fclock = fclock + 20
+esOnAuth("Bob", "", false, {}) esOnAuth("Boss", "", false, {}) esOnAuth("Alice", "", false, {})
+local function rules(text)
+  if text then write("rules.txt", text) else os.remove(DIR .. "rules.txt") end
+  os.remove(DIR .. "rulesok.tsv")
+  R.at, R.ok, R.guest, R.due, R.said, R.shown, R.sig = -1e12, {}, {}, {}, {}, {}, ""
+  R.read(os.time())
+  R.due = {}
+end
+local STRICT = "on=on\nv=1\nstrict=on\nline=No ramming.\n"
+
+test("final 1: a rule of 150 letters in any script reaches the players whole, and so does an 80-letter contact", function()
+  local cyr, cjk, emo = string.rep("\208\175", 150), string.rep("\228\184\173", 150), string.rep("\240\159\154\151", 150)
+  rules("on=on\nv=1\nstrict=off\nline=" .. cyr .. "\nline=" .. cjk .. "\nline=" .. emo .. "\n")
+  eq(R.on, true)
+  eq(R.lines[1], cyr, "150 Cyrillic letters cut") eq(R.lines[2], cjk, "150 CJK letters cut") eq(R.lines[3], emo, "150 emoji cut")
+  local BAN = "You are banned from this server forever. Reason: cheating. Appeal code: K7QM4ZP2 - send it to the server's team ("
+  write("bans.txt", "Mallory\t0\tcheating\tBoss\t0\n")
+  for _, contact in ipairs({ string.rep("\208\175", 80), string.rep("\228\184\173", 80), string.rep("\240\159\154\151", 80) }) do
+    write("appeals.txt", "on=on\nhow=hand\ncontact=" .. contact .. "\ncode=Mallory\tK7QM4ZP2\tnone\t\n")
+    G.ap.at = -1e12
+    eq(esOnAuth("Mallory", "", false, {}), BAN .. contact .. ").", "an 80-letter contact cut")
+  end
+  os.remove(DIR .. "appeals.txt") os.remove(DIR .. "bans.txt") G.ap.at = -1e12
+  rules(nil)
+end)
+
+-- strict rules and AFK kick (3 minutes, always): Bob has no car; the look runs every 5 s with the reminders
+local function afkRun(untilS, accept)
+  local dropT, warnT, t0 = nil, nil, fclock
+  local keepC = A.c
+  A.c = { on = true, minutes = 3, when = "always", reserved = false }
+  A.p, A.anc, A.boot, A.lastDrop = { [2] = { at = t0 } }, {}, true, -1000
+  MP.DropPlayer = function(id) if id == 2 and not dropT then dropT = fclock - t0 end end
+  G.rules.joined(2)
+  chats = {}
+  for s = 5, untilS, 5 do
+    fclock = t0 + s
+    if accept == s then esOnChat(2, "Bob", "/accept") end
+    R.tick(fclock)
+    G.cars = {}
+    G.afk.look(fclock)
+    if not warnT then for _, x in ipairs(to(2)) do if x:find("Move your car", 1, true) then warnT = s end end end
+  end
+  A.c, A.p, A.anc, A.boot = keepC, {}, {}, false
+  MP.DropPlayer = keepDrop
+  fclock = fclock + 1000
+  return dropT, warnT
+end
+
+test("final 2: strict rules keep a new player off the AFK clock while the reminders run; /accept starts it", function()
+  -- not strict: the normal clock (dropped at 3 minutes)
+  rules((STRICT:gsub("strict=on", "strict=off")))
+  local d, w = afkRun(300)
+  eq(d, 180) eq(w, 120)
+  -- strict, never agrees: nothing until the last reminder is over (486 s), then the normal clock
+  rules(STRICT)
+  d, w = afkRun(900)
+  assert(w and w >= 480 + 120, "warned at " .. tostring(w) .. " s while the reminders still ran")
+  assert(d and d >= 480 + 180 and d <= 490 + 200, "dropped at " .. tostring(d) .. " s")
+  -- strict, agrees after 200 s: the clock starts at /accept
+  rules(STRICT)
+  d, w = afkRun(600, 200)
+  eq(w, 200 + 120) eq(d, 200 + 180)
+  eq(R.agreed(2), true)
+  -- an error in the rules never makes a player exempt
+  local keep = R.blocked
+  R.blocked = function() error("boom") end
+  R.due[2] = { at = fclock + 100, full = false, left = 3 }
+  eq(G.afk.exempt(2, "bob"), false)
+  R.blocked = keep
+  rules(nil)
+end)
+
+test("final 3: a refused edit of the delivery job's car ends the job (BeamMP deleted the car)", function()
+  rules(nil)
+  local keepPrev, keepEnd = G.prev.jobEdited, G.job.lastEnd[2]
+  local function job() return { vid = 3, model = "etk800", cargo = "crates", from = { name = "A" }, to = { name = "B" } } end
+  G.job.run[2] = job()
+  G.prev.jobEdited = function() return 1 end
+  chats = {}
+  local ok, r = pcall(esVehEdited, 2, 3, spawnData(2, 3, "pickup"))
+  G.prev.jobEdited = keepPrev
+  local left = G.job.run[2]
+  G.job.run[2] = nil
+  assert(ok, r)
+  eq(r, 1)
+  eq(left, nil, "the job runs on with a deleted car")
+  eq(to(2)[1], "Your car was removed, so the cargo is gone - job cancelled.")
+  -- a refused edit of another car leaves the job alone
+  G.job.run[2] = job()
+  G.prev.jobEdited = function() return 1 end
+  ok, r = pcall(esVehEdited, 2, 4, spawnData(2, 4, "pickup"))
+  G.prev.jobEdited = keepPrev
+  local still = G.job.run[2]
+  G.job.run[2], G.job.lastEnd[2] = nil, keepEnd
+  assert(ok, r)
+  assert(still, "the job ended for another car")
+end)
+
+test("final 4: vehicles.txt is read again after the clock stepped back", function()
+  rules(nil)
+  G.job.run[2] = nil
+  write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\n")
+  fclock = fclock + 100
+  eq(esVehSpawn(2, 11, spawnData(2, 11, "etk800")) == 1, false)
+  fclock = fclock - 3600
+  write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\nblock=etk800\n")
+  eq(esVehSpawn(2, 12, spawnData(2, 12, "etk800")), 1, "the new block waited for the clock")
+  write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\n")
+  fclock = fclock + 3600 + 100
+end)
+
+-- credits on with 1000 for Alice, Bob and Boss, bounties on, no bounty files
+local function bfresh()
+  for _, f in ipairs({ "bounties.tsv", "wallet.tsv", "garage.tsv", "walletops.tsv" }) do os.remove(DIR .. f) end
+  write("games.txt", "race=on\ncnr=on\ntraps=off\nbadges=on\nseasons=off\n") G.cfgNow()
+  write("money.txt", "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\n") E.cfgAt = -1e9
+  E.load()
+  E.quote, E.stamp = {}, {}
+  E.readCfg(os.time())
+  for _, n in ipairs({ "Alice", "Bob", "Boss" }) do
+    local r = E.wallet(n, true)
+    r.bal, r.owner = 1000, 1000
+  end
+  E.dirty = true
+  E.save(true)
+  write("bounties.txt", "on=on\nmin=50\nmax=500\nfee=10\nper_placer=3\nper_target=3\nhours=72\ncap_day=500\nplayers=3\n")
+  B.cfgAt = -1e9
+  B.load()
+  B.stamp, B.quote, B.offSeen, B.later = {}, {}, 0, {}
+  B.readCfg(os.time())
+  B.minT, B.expT = -1e9, -1e9
+  G.cnr = nil
+end
+local function bounty(id, by, on, t)
+  B.open[#B.open + 1] = { id = id, by = by, on = on, held = 90, fee = 10, t = t, untilT = t + 600 }
+  B.dirty = true
+  assert(B.save(true), "bounties.tsv not written")
+end
+
+test("final 5: 'reset credits' while bounties.tsv is damaged still drops the open bounties once the file reads again", function()
+  bfresh()
+  local now = os.time()
+  bounty("abcdef12", "Alice", "Bob", now)
+  local good = read("bounties.tsv")
+  write("bounties.tsv", "#v\t1\nb\tabcdef123456\tAlice\tBob\t90\t10\t1\t2\n")
+  B.load()
+  eq(B.paused, true)
+  write("walletops.tsv", string.format("%d\t1\treset\t\t\tcredits\tBoss\n", E.seq + 1))
+  E.opsT = -1e9
+  tick()
+  eq(next(E.w), nil, "the wallets weren't emptied")
+  write("bounties.tsv", good)                -- restored from a copy
+  fclock = fclock + 11
+  B.cfgAt, B.minT = -1e9, -1e9
+  tick()
+  eq(B.paused, false)
+  eq(#B.open, 0, "a bounty from before the reset is open again")
+  eq(read("bounties.tsv"):find("\nb\t", 1, true), nil, "bounties.tsv still holds it")
+  fclock = now + 700                         -- past its end: nothing to give back, no wallet made
+  B.minT, B.expT = -1e9, -1e9
+  tick()
+  eq(next(E.w), nil, "a wallet made again by a refund")
+end)
+
+test("final 6: a bounty stays open when the cop can't get a wallet", function()
+  bfresh()
+  players[4] = "Carol"
+  esOnAuth("Carol", "", false, {})
+  local now = os.time()
+  bounty("abcdef34", "Alice", "Bob", now - 10)
+  local k = { state = "on", role = { [4] = "cop", [2] = "robber", [1] = "robber" }, startT = now - 5 }
+  local keepMax = E.MAX.wallets
+  E.MAX.wallets = E.nw
+  chats = {}
+  B.claim(k, 4, 2)
+  E.MAX.wallets = keepMax
+  eq(#B.open, 1, "the bounty was used up with nothing paid")
+  eq(E.w.carol, nil)
+  -- with room: paid
+  B.claim(k, 4, 2)
+  eq(#B.open, 0) eq(E.w.carol and E.w.carol.bal, 90)
+  players[4] = nil
+end)
+
+test("final 7: an error in an inner timer layer is printed once; the bounty minute still runs", function()
+  local keepJob, out = G.prev.jobTick, {}
+  G.prev.jobTick = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  B.minT = -1e9
+  local ok, err = pcall(esGameTick)
+  local minT = B.minT
+  fclock = fclock + 1
+  local ok2 = pcall(esGameTick)
+  print = _print
+  G.prev.jobTick = keepJob
+  assert(ok and ok2, err)
+  eq(minT, fclock - 1, "the bounty minute stopped")
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: the timer failed: "), out[1])
+  fclock = fclock + 1
+  tick()
+  eq(G.tickErr.bounty, nil) eq(G.tickErr.afk, nil)
+end)
+
+test("final 8: a spawn refused by strict rules never reaches the car checks: no spawn event, no cooldown, no prop count", function()
+  write("money.txt", "on=off\n") E.cfgAt = -1e9
+  rules(STRICT)
+  local keepGPV = MP.GetPlayerVehicles
+  MP.GetPlayerVehicles = function() return nil end      -- Bob has nothing out
+  write("vehicles.txt", "on=on\ncooldown=30\nspam=0\nexempt=on\nmaxprops=1\nkind=cones\tprop\n")
+  fclock = fclock + 20
+  G.vlim.cars, G.vlim.said = {}, {}
+  local function spawns()
+    if not fexists("events.log") then return 0 end
+    return select(2, read("events.log"):gsub('"ev":"spawn","name":"Bob"', ""))
+  end
+  local before = spawns()
+  chats = {}
+  eq(esVehSpawn(2, 21, spawnData(2, 21, "cones")), 1, "strict let a car through")
+  eq(G.vlim.cars[2], nil, "the refused prop was counted")
+  eq(spawns(), before, "a refused spawn was logged as a spawn")
+  esOnChat(2, "Bob", "/accept")
+  chats = {}
+  local r = esVehSpawn(2, 22, spawnData(2, 22, "cones"))
+  local told = table.concat(to(2), " | ")
+  MP.GetPlayerVehicles = keepGPV
+  write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\n")
+  fclock = fclock + 40
+  G.vlim.cars, G.vlim.said = {}, {}
+  rules(nil)
+  eq(r, 0, "the refused spawn started the cooldown or used up the prop limit: " .. told)
+  eq(spawns(), before + 1)
+end)
+
+for _, f in ipairs(FILES) do
+  if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
+end
+players = keepPlayers
+MP.DropPlayer = keepDrop
+R.at, G.ap.at, E.cfgAt, B.cfgAt = -1e12, -1e12, -1e9, -1e9
+R.due, R.ok = {}, {}
+B.later = {}
+G.cnr = nil
+G.cfgNow()
 os.time = rt
 end
 

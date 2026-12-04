@@ -222,7 +222,8 @@ class Image(unittest.TestCase):
         frm = self.args("FROM")
         self.assertEqual(len(frm), 1)
         self.assertRegex(frm[0], r"^debian:12-slim@sha256:[0-9a-f]{64}$")       # pinned by digest (D10)
-        self.assertEqual(self.args("USER"), ["1000:1000"])
+        # Docker user split (1.24.0): no USER; it starts as root and runs the server (1000) and dashboard (1001)
+        self.assertEqual(self.args("USER"), [])
         self.assertEqual(self.args("STOPSIGNAL"), ["SIGINT"])
         self.assertEqual(self.args("ADD"), [])                                   # no ADD at all (no ADD http...)
         ep = json.loads(self.args("ENTRYPOINT")[0])
@@ -238,13 +239,22 @@ class Image(unittest.TestCase):
         self.assertIn("python3 -m compileall -q /opt/easyserver", run)             # bytecode at build (read-only root)
         self.assertIn("chmod -R a+rX,go-w /opt/easyserver", run)
         self.assertIn("useradd --uid 1000", run)
+        # Docker user split (1.24.0): the dashboard's own user, in the game server's group
+        self.assertIn("groupadd --gid 1001 easydash", run)
+        self.assertIn("useradd --uid 1001 --gid 1001 --no-create-home", run)
+        self.assertIn("usermod -aG container easydash", run)
+        self.assertNotIn("\\n", run)                       # line continuations are real ones, not a typed "\n"
+        self.assertEqual(module_literal(SUP_AST, "SERVER_UID"), 1000)
+        self.assertEqual(module_literal(SUP_AST, "DASH_UID"), 1001)
+        self.assertEqual(module_literal(SUP_AST, "DASH_GID"), 1001)
         self.assertNotIn("TARGETARCH", " ".join(w + " " + a for w, a in self.ins))   # works without BuildKit
         self.assertIn('org.opencontainers.image.version="$EASY_VERSION"', " ".join(self.args("LABEL")))
         self.assertEqual(self.args("ARG"), ["EASY_VERSION"])
 
     def test_program_files_stay_read_only(self):
-        """The code is root's and the container user can't change it (spec 4.1): no chown, one chmod that only
-        takes write rights away, after every COPY and after the bytecode is written."""
+        """The code is root's and the container users can't change it (spec 4.1): no chown, one chmod that only
+        takes write rights away, after every COPY and after the bytecode is written (Docker user split: there is no
+        USER line any more, so the chmod must come after the last COPY)."""
         run = " ".join(self.args("RUN"))
         self.assertNotIn("chown", run)
         chmods = [c for a in self.args("RUN") for c in re.findall(r"chmod\s+[^&]*?(?=\s*(?:&&|$))", a)]
@@ -253,7 +263,7 @@ class Image(unittest.TestCase):
         chmod_at = [i for i, (w, a) in enumerate(self.ins) if w == "RUN" and "chmod" in a][0]
         self.assertLess(max(i for i, w in enumerate(words) if w == "COPY"), chmod_at)
         self.assertIn("compileall", self.ins[chmod_at][1])
-        self.assertLess(chmod_at, words.index("USER"))
+        self.assertNotIn("USER", words)
 
     def test_02_every_program_file_is_copied(self):
         copied = {}
@@ -350,9 +360,18 @@ class Image(unittest.TestCase):
         self.assertNotIn("privileged", c)
         self.assertNotIn("user: root", c)
         # nothing that widens what the container can do or see on the host
-        for bad in ("user:", "cap_add", "network_mode", "pid:", "ipc:", "devices:", "userns_mode", "docker.sock",
+        for bad in ("user:", "network_mode", "pid:", "ipc:", "devices:", "userns_mode", "docker.sock",
                     "seccomp", "apparmor"):
             self.assertNotIn(bad, c)
+        # Docker user split (1.24.0): exactly these six rights come back, right after cap_drop, nothing else
+        self.assertEqual(c.count("cap_add"), 1)
+        self.assertIn("    cap_drop: [ALL]\n", c)
+        lines = c.splitlines()
+        drop_at = lines.index("    cap_drop: [ALL]")
+        add_at = lines.index("    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]")
+        self.assertTrue(drop_at < add_at and all(x.lstrip().startswith("#") for x in lines[drop_at + 1:add_at]))
+        self.assertNotIn("SYS_", c)
+        self.assertNotIn("NET_", c)
         self.assertEqual(re.findall(r'^\s*- ([^"\s#]+:/[^\s#]*)', c, re.M), ["beammp-data:/home/container"])
 
     def test_smoke_script(self):
@@ -375,6 +394,18 @@ class Image(unittest.TestCase):
             self.assertIn(module_literal(SUP_AST, msg), s, msg)
         self.assertIn(module_literal(SUP_AST, "MSG_NO_KEY").split(":")[0], s)
         self.assertIn((module_literal(SUP_AST, "MSG_DASH_URL") % 30815).split(" (")[0], s)
+        # Docker user split (1.24.0): the split sections wait for the supervisor's own lines and answers
+        for msg in ("MSG_USERS_SPLIT", "MSG_MIGRATED", "MSG_NO_HUNT", "MSG_NO_RIGHTS", "ANS_NOT_AVAILABLE"):
+            self.assertIn('="%s"' % module_literal(SUP_AST, msg), s, msg)
+        self.assertIn('="%s"' % (module_literal(SUP_AST, "MSG_USERS_ONE") % 1000), s)
+        self.assertIn('="%s"' % (module_literal(SUP_AST, "MSG_USERS_PANEL") % 988), s)
+        self.assertIn('="%s"' % (module_literal(SUP_AST, "MSG_LINKS_REMOVED") % 1), s)
+        for need in ("{{.Config.User}}", "nosy_server", "check_nosy", "protected_regular", "O_TRUNC", "sleep 600",
+                     "--user 1000:1000", "sudo ln ","Resources/Client 2770 1000 1000",
+                     ". 1770 0 1000", ".easyserver 750 1001 1001", ".easyserver/secrets.container 600 0 0",
+                     "ServerConfig.toml 660 1000 1000", "BeamMP-Server 755 0 0",
+                     "dashboard 1001,1001,1001,1001/1000", "server 1000,1000,1000,1000/"):
+            self.assertIn(need, s)
 
     def test_smoke_script_checks_cannot_be_dropped_quietly(self):
         s = _read("tests", "docker_smoke.sh")
@@ -395,16 +426,46 @@ class Image(unittest.TestCase):
         for ln in runs:
             for need in ("--read-only", "--cap-drop ALL", "--security-opt no-new-privileges:true"):
                 self.assertIn(need, ln)
-        for bad in ("--privileged", "--user 0", "--user root", "--cap-add", "docker.sock", "--network host"):
-            self.assertNotIn(bad, s)
+        for bad in ("--privileged", "--user 0", "--user root", "docker.sock", "--network host", "--pid", "--init",
+                    "--userns"):
+            self.assertNotIn(bad, re.sub(r"(?m)^MSG_\w+=.*$", "", s))      # (console texts may name them)
+        # Docker user split (1.24.0): rights come back only inside run_split, exactly the six of the compose file;
+        # run_split itself starts as root (no --user of its own) like docker-compose.yml, with no panel variable
+        rs = body("run_split")
+        self.assertEqual(sorted(re.findall(r"--cap-add (\w+)", rs)),
+                         ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"])
+        self.assertNotIn("--cap-add", s.replace(rs, ""))
+        for need in ("--read-only", "--tmpfs /tmp:mode=1777", "--cap-drop ALL",
+                     "--security-opt no-new-privileges:true", "-e EASY_OWNER_PASSWORD "):
+            self.assertIn(need, rs)
+        for bad in ("--user", "P_SERVER_UUID"):
+            self.assertNotIn(bad, rs)
         # every container is stopped through stop_box, which checks the exit code and the whole console for leaks
         sb = body("stop_box")
         for need in ('[[ "$code" == 0 ]] || fail', 'log_leaks "$n"', "log_has \"$n\" 'AuthKey = \"'", "Stopped."):
             self.assertIn(need, sb)
-        started = set(re.findall(r"^\s*run_box (smoke-[\w-]+)", s, re.M))
+        started = set(re.findall(r"^\s*run_(?:box|split) (smoke-[\w-]+)", s, re.M))
         stopped = set(re.findall(r"^\s*stop_box (smoke-[\w-]+)", s, re.M))
-        self.assertEqual(started, {"smoke-real", "smoke-1", "smoke-2", "smoke-3", "smoke-4"})
+        self.assertEqual(started, {"smoke-real", "smoke-1", "smoke-2", "smoke-3", "smoke-4",
+                                   "smoke-5a", "smoke-5", "smoke-6"})
         self.assertEqual(started, stopped)
+        # Docker user split (1.24.0): the container without the rights stops by itself; its own block checks that
+        for need in ("NAMES+=(smoke-norights)", 'code="$(timeout 30 docker wait smoke-norights)"',
+                     '[[ "$code" == 1 ]] || fail', 'log_has smoke-norights "$MSG_NO_RIGHTS" || fail',
+                     "if log_leaks smoke-norights; then fail",
+                     'cmp -s "$WORK/v8.before" "$WORK/v8.after" || fail'):
+            self.assertIn(need, s)
+        # ... and the split checks are really there
+        cn = body("check_nosy")
+        for need in ("^probe [a-z0-9-]+: ok$", 'if file_leaks "$f"; then fail', "PRIVATE KEY",
+                     "list-data secrets tls-key settings hardlinked-key ctl-in mv-data mv-binary", "environ-"):
+            self.assertIn(need, cn)
+        self.assertEqual(re.findall(r"^\s*check_nosy (smoke-[\w-]+)", s, re.M), ["smoke-5", "smoke-6"])
+        for need in ('if log_has smoke-5 "$MSG_NO_HUNT"; then fail', 'if log_has smoke-6 "$MSG_MIGRATED"; then fail',
+                     "[[ -z \"$left\" ]] || fail", 'grep -q "sleep 600" <<<"$left" || fail',
+                     'grep -qx "dashboard 1001,1001,1001,1001/1000"',
+                     '[[ -z "$(docker image inspect -f \'{{.Config.User}}\' "$IMAGE")" ]] || fail'):
+            self.assertIn(need, s)
         self.assertIn('grep -qaF -f "$SECRETS_FILE" <<<"$l"', body("log_leaks"))
         # the leak and environment checks are really there
         for need in ('if file_leaks "$WORK/env1"; then fail', 'if file_leaks "$V1/ServerConfig.toml"; then fail',
@@ -2225,7 +2286,11 @@ class Readme(unittest.TestCase):
                      "BEAMMP_AUTH_KEY=", "EASY_OWNER_PASSWORD=", "at least 12 characters", "two-step login",
                      "warns about the certificate", "**two** allocations", "Import Egg",
                      "EASY_RESET_LOGIN=1", "once per switch-on", "Remember this device",
-                     "same user", "unencrypted", "panel backups don't include them",
+                     "unencrypted", "panel backups don't include them",
+                     # Docker user split (1.24): "same user" became the two cases and the way back
+                     "run as one user (uid 1000) and the dashboard as another (uid 1001)", "everything runs as one user",
+                     "**Health → Server plugins**", "listed under `cap_add`", "delete the folder `.easyserver/tls`",
+                     "-R 1000:1000 /home/container", "only the container's main program can read that file",
                      "Only give that access to people you trust", "same number inside and outside",
                      "sudo chown -R 1000:1000 ./data", "not supported", "Settings → Export",
                      "Not in the Docker version", "UPnP", "DuckDNS", "Raspberry Pi", "CPU/RAM limits",
@@ -2752,6 +2817,65 @@ class FinalPassFiles(unittest.TestCase):
         # the tag list can't be read: nothing is published
         self.assertEqual(run("v1.21.0", "", fail="1"), (1, []))
         self.assertEqual(run("v1.21.0", "v1.20.0"), (1, []))
+
+
+# ---------------------------------------------------------------- 1.24.0 owner password hashing
+class OwnerPasswordSwap(Base):
+    """set-secret with expect_sha256 (the dashboard's one-time move of a plain owner password to a hash): written only
+    while the store still holds the value the dashboard read, then read back from the file. MODS_PASSWORD only."""
+    OLD = "made-up-plain-pw-1"
+    NEW = "pbkdf2-sha256$600000$" + "ab" * 16 + "$" + "cd" * 32      # a made-up hash
+
+    def setUp(self):
+        super().setUp()
+        self.st = self.state()
+        self.assertTrue(S.handle(self.st, {"action": "set-secret", "name": "MODS_PASSWORD", "value": self.OLD})["ok"])
+        self.sha = lambda v: __import__("hashlib").sha256(v.encode("utf-8")).hexdigest()
+
+    def file(self):
+        with open(self.st.secrets_file, "rb") as f:
+            return f.read()
+
+    def req(self, **kw):
+        return S.handle(self.st, dict({"action": "set-secret", "name": "MODS_PASSWORD", "value": self.NEW}, **kw))
+
+    def test_mismatch_writes_nothing(self):
+        before = self.file()
+        for expect in (self.sha("another-pw-1"), self.sha("")):
+            self.assertEqual(self.req(expect_sha256=expect), {"ok": False, "msg": "changed"})
+            self.assertEqual(self.file(), before)
+            self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.OLD})
+        for kw in ({"expect_sha256": "x" * 64}, {"expect_sha256": self.sha(self.OLD).upper()}, {"expect_sha256": 5},
+                   {"name": "VT_API_KEY", "expect_sha256": self.sha("")}, {"value": "", "expect_sha256": self.sha(self.OLD)},
+                   {"action": "unset-secret", "expect_sha256": self.sha(self.OLD)}):
+            self.assertEqual(self.req(**kw), {"ok": False, "msg": "invalid value"}, kw)
+            self.assertEqual(self.file(), before)
+
+    def test_match_writes(self):
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(S.load_secrets(self.state(prepare=False)), {"MODS_PASSWORD": self.NEW})
+
+    def test_already_holds_this_value_is_saved(self):
+        # 1.24.0 final pass: an earlier try was written but answered too late; the dashboard sends the same hash again
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        before = self.file()
+        self.assertEqual(self.req(expect_sha256=self.sha(self.OLD)), {"ok": True, "msg": "saved"})
+        self.assertEqual(self.file(), before)
+        self.assertEqual(self.req(value=self.NEW + "x", expect_sha256=self.sha(self.OLD)), {"ok": False, "msg": "changed"})
+        self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.NEW})
+
+    def test_read_back_differs_puts_the_old_value_back(self):
+        for got in (b"", None, b"MODS_PASSWORD=" + __import__("base64").b64encode(b"other") + b"\n"):
+            with mock.patch.object(S, "read_capped", return_value=got):
+                r = self.req(expect_sha256=self.sha(self.OLD))
+            self.assertEqual(r, {"ok": False, "msg": "saved, but reading it back gave something else"})
+            self.assertEqual(self.st.secrets, {"MODS_PASSWORD": self.OLD})
+            self.assertEqual(S.load_secrets(self.state(prepare=False)), {"MODS_PASSWORD": self.OLD})
+
+    def test_other_names_are_not_read_back(self):
+        with mock.patch.object(S, "read_capped", side_effect=AssertionError("no read-back")):
+            self.assertEqual(S.handle(self.st, {"action": "set-secret", "name": "VT_API_KEY", "value": "made-up-vt"}),
+                             {"ok": True, "msg": "saved"})
 
 
 if __name__ == "__main__":

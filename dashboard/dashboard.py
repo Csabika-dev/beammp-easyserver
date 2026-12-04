@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.23.0"
+EASY_VERSION = "1.24.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -72,6 +72,10 @@ IS_WIN = os.name == "nt"
 # Docker / Pterodactyl image (docker/supervisor.py sets it): "docker" or "pterodactyl", anything else = off.
 CONTAINER = os.environ.get("EASY_CONTAINER", "") if not IS_WIN else ""
 CONTAINER = CONTAINER if CONTAINER in ("docker", "pterodactyl") else ""
+# Docker user split (1.24): "split" = server plugins run as their own user; "panel" = a hosting panel runs everything
+# as one user; "user" = plain Docker started with --user (one user). Set by docker/supervisor.py.
+CONTAINER_USERS = os.environ.get("EASY_USER_SPLIT", "") if CONTAINER else ""
+CONTAINER_USERS = CONTAINER_USERS if CONTAINER_USERS in ("split", "panel", "user") else ""
 AUTHKEY_FROM_PANEL = bool(CONTAINER) and os.environ.get("EASY_AUTHKEY_FROM_PANEL") == "1"   # BEAMMP_AUTH_KEY panel variable
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -277,6 +281,8 @@ DEFAULT_SETTINGS = {
     "easy_auto_update": False,     # install new Stable EasyServer versions by themselves
     "easy_auto_hour": 4,           # ...between this hour and 3 hours later (local time), when nobody is playing
     "easy_auto_ack": 0,            # when the owner ticked "I understand" in the risk dialog
+    # 1.24 weekly report: the owner's weekly summary (Settings card). Changed only through /api/weeklyreport.
+    "weekly_report": {"on": False, "day": 0, "hour": 9, "names": False},
 }
 SECURITY_FILE = os.path.join(DATA_DIR, "security.json")
 GUARD_FILE = os.path.join(DATA_DIR, "guard.json")                 # what the guard knows (blocked, good players)
@@ -449,18 +455,27 @@ def ensure_dirs():
         pass
 
 
-def open_shared(path, mode="r"):
+def open_shared(path, mode="r", create=True):
     """Open a file in a folder the game server can also write to.
 
     Never follows links (a hacked game server could point them at the
-    dashboard's own files) and never blocks on FIFOs. Text mode is UTF-8."""
+    dashboard's own files) and never blocks on FIFOs. Text mode is UTF-8.
+    create=False (Docker user split, 1.24): for "w"/"wb" an existing file is opened without O_CREAT, because on a
+    host with fs.protected_regular=2 an O_CREAT open of another user's file in a group-writable sticky folder (the
+    Docker volume's top folder) fails; only a missing file is then made new with O_CREAT | O_EXCL."""
     flags = {"r": os.O_RDONLY, "rb": os.O_RDONLY, "w": os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
              "wb": os.O_WRONLY | os.O_CREAT | os.O_TRUNC, "a": os.O_WRONLY | os.O_CREAT | os.O_APPEND}[mode]
     flags |= (getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) |
               getattr(os, "O_BINARY", 0))
     if not hasattr(os, "O_NOFOLLOW") and os.path.islink(path):
         raise OSError("not a regular file: %s" % path)      # Windows has no O_NOFOLLOW: refuse links by hand
-    fd = os.open(path, flags, 0o664)
+    if not create and mode in ("w", "wb"):
+        try:
+            fd = os.open(path, flags & ~os.O_CREAT, 0o664)
+        except FileNotFoundError:
+            fd = os.open(path, flags | os.O_EXCL, 0o664)
+    else:
+        fd = os.open(path, flags, 0o664)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file: %s" % path)
@@ -599,6 +614,9 @@ if IS_WIN:
 
 
 # ----------------------------------------------------------------------------- secrets
+_WIN_SECRETS_LOCK = threading.Lock()     # 1.24.0 owner password hashing: Secrets._win_write (never held around anything else)
+
+
 class Secrets:
     """Linux: values arrive in memory from launch.sh (decrypted by root) and
     changes go to the root helper. Windows: DPAPI-encrypted secrets.dat."""
@@ -622,7 +640,9 @@ class Secrets:
                 self.cache["BEAMMP_AUTH_KEY"] = "(set)"   # value itself never reaches the dashboard
 
     # -- Windows file format shared with easyserver-common.ps1
-    def _win_lines(self):
+    def _win_lines(self, strict=False):
+        """strict (a rewrite): only a missing file is an empty store; a file that can't be read just now (another
+        program holds it) raises, so the rewrite stops instead of writing a store with only the one new line."""
         m = {}
         try:
             with open(self.file, encoding="utf-8") as f:
@@ -631,8 +651,11 @@ class Secrets:
                     if "=" in line and not line.startswith("#"):
                         k, v = line.split("=", 1)
                         m[k] = v
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            if strict:
+                raise
         return m
 
     def _win_read(self, name):
@@ -645,7 +668,12 @@ class Secrets:
             return ""
 
     def _win_write(self, name, value):
-        m = self._win_lines()
+        with _WIN_SECRETS_LOCK:     # 1.24.0 owner password hashing: one rewrite of secrets.dat at a time
+            self._win_write_(name, value)
+
+    def _win_write_(self, name, value):
+        # (every line is read and written again: two writers at once in this process would undo each other's change)
+        m = self._win_lines(strict=True)
         if value:
             m[name] = base64.b64encode(_dpapi(value.encode("utf-8"), True)).decode()
         else:
@@ -655,6 +683,8 @@ class Secrets:
         lines += ["%s=%s" % (k, m[k]) for k in sorted(m)]
         with open(self.file + ".tmp", "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
+            f.flush()
+            os.fsync(f.fileno())        # on disk before the rename: a power cut never leaves an empty store
         os.replace(self.file + ".tmp", self.file)
 
     def get(self, name):
@@ -1795,12 +1825,13 @@ class Notifier:
         self.s, self.sec = settings, secrets_
         self.items = read_json(NOTIF_FILE, [])
 
-    def add(self, kind, title, message, level="info", send=True, everywhere=False):
+    def add(self, kind, title, message, level="info", send=True, everywhere=False, prefix=True):
+        """prefix=False (1.24 weekly report): no "[server name]" before the title even with several servers."""
         inst = I()
         with LOCK:
             many = len(INSTANCES) > 1
         item = {"id": uuid.uuid4().hex[:12], "t": now(), "kind": kind,
-                "title": ("[%s] %s" % (inst.name, title)) if many else title,
+                "title": ("[%s] %s" % (inst.name, title)) if many and prefix else title,
                 "message": message, "level": level, "read": False, "delivery": [],
                 "server": inst.id, "server_name": inst.name}
         with LOCK:
@@ -2293,6 +2324,66 @@ def reserved_status():
     off = [e["t"] for e in evs if e.get("ev") == "reservedoff" and e.get("why") == "nolimit"]
     return {"used_7d": len(grants), "bypass_miss": reserved_selfcheck(evs, t),
             "no_limit": bool(off) and max(off) > max(grants, default=0)}
+
+
+# ----------------------------------------------------------------------------- AFK kick (1.24)
+# A player whose cars didn't move and who didn't chat for "minutes" gets a warning, then is dropped (not banned) by
+# the game plugin, only while the server is full unless when=always. The settings live in inst.meta["afk"] once the
+# owner saved the card; afk.txt is only written once the feature was turned on. "alert" stays in the dashboard.
+AFK_DEFAULTS = {"on": False, "minutes": 10, "when": "full", "reserved": True, "alert": False}
+AFK_LOCK = threading.Lock()             # one writer of afk.txt at a time
+
+
+def afk_cfg(inst):
+    """This server's AFK kick settings; a value of the wrong type (a hand-edited servers.json) is the default."""
+    m = inst.meta.get("afk")
+    d = dict(AFK_DEFAULTS)
+    if not isinstance(m, dict):
+        return d
+    for k, dv in AFK_DEFAULTS.items():
+        v = m.get(k, dv)
+        if k == "minutes":
+            ok = type(v) is int and 3 <= v <= 60
+        elif k == "when":
+            ok = v in ("full", "always")
+        else:
+            ok = isinstance(v, bool)
+        if ok:
+            d[k] = v
+    return d
+
+
+def afk_text(cfg):
+    """The text of afk.txt (alert is the dashboard's own: never written)."""
+    return "\n".join(["# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+                      "on=%s" % ("on" if cfg["on"] else "off"), "minutes=%d" % cfg["minutes"], "when=%s" % cfg["when"],
+                      "reserved=%s" % ("on" if cfg["reserved"] else "off")]) + "\n"
+
+
+def write_afk(inst):
+    """afk.txt for the game plugin. Never created while the feature is off (turning it off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "afk.txt")
+    with AFK_LOCK:                      # the settings are read inside: the newest save always writes last
+        cfg = afk_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = afk_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def afk_status(cfg):
+    """What the plugin's events of the last 7 days say about AFK kick on the selected server: how many players were
+    dropped, and whether "only when full" can't work because the plugin couldn't read the live Max players (its
+    newest "afkoff"/"nolimit" event is newer than the newest drop). Reads only."""
+    evs = read_events(now() - 7 * 86400)
+    drops = [e["t"] for e in evs if e.get("ev") == "afkkick"]
+    off = [e["t"] for e in evs if e.get("ev") == "afkoff" and e.get("why") == "nolimit"]
+    return {"dropped_7d": len(drops),
+            "no_limit": bool(cfg["on"] and cfg["when"] == "full" and off and max(off) > max(drops, default=0))}
 
 
 def dlink_new_code_how():
@@ -5591,10 +5682,533 @@ def recap_channels():
         out.append("webhook")
     return out
 
+
+# ----------------------------------------------------------------------------- 1.24 weekly report (to the owner)
+# A short summary of every server once a week on the owner's own alert channels. Not the community recap above.
+# Off by default: while off nothing is counted or stored. Like every alert that goes out, the text is English.
+# Every time call gets its time explicitly and "now" is always now(), so a test that patches D.now sees one clock.
+WEEKLY_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+WEEKLY_MAX = 3500                  # characters of the body (under every channel's limit, with room for the title)
+WEEKLY_CRASH_KEEP = 10 * 86400     # a late report's window can start ~9 days before it goes out
+WEEKLY_CRASH_MAX = 50              # crash times kept per server
+
+
+def _wk_int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def weekly_cfg():
+    """The owner's weekly report settings, cleaned: on, day (0 = Monday), hour (0-23), names."""
+    v = APP.settings.get("weekly_report") if APP else None
+    d = {"on": False, "day": 0, "hour": 9, "names": False}
+    if isinstance(v, dict):
+        d["on"] = v.get("on") is True
+        d["names"] = v.get("names") is True
+        if _wk_int(v.get("day"), 0, 6):
+            d["day"] = v["day"]
+        if _wk_int(v.get("hour"), 0, 23):
+            d["hour"] = v["hour"]
+    return d
+
+
+def _weekly_midnight(t, days=0):
+    lt = time.localtime(t)
+    return int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + days, 0, 0, 0, 0, 0, -1)))
+
+
+def weekly_window(day_t):
+    """(t0, t1): local midnight 7 days before day_t's date and day_t's own local midnight (167 or 169 hours in a
+    daylight-saving week)."""
+    return _weekly_midnight(day_t, -7), _weekly_midnight(day_t)
+
+
+def weekly_plan(t, cfg):
+    """(key, due) of the current period: its planned day is the latest date <= today with weekday cfg["day"];
+    key = that date as YYYY-MM-DD, due = that day at cfg["hour"]:00 local time."""
+    lt = time.localtime(t)
+    y, m, d = lt.tm_year, lt.tm_mon, lt.tm_mday - (lt.tm_wday - cfg["day"]) % 7
+    key = time.strftime("%Y-%m-%d", time.localtime(int(time.mktime((y, m, d, 12, 0, 0, 0, 0, -1)))))
+    return key, int(time.mktime((y, m, d, cfg["hour"], 0, 0, 0, 0, -1)))
+
+
+def weekly_hours(sec):
+    """25 min / 4.5 h / 2 h / 23 h (not fmt_hours, which is defined twice and always gives a decimal)."""
+    sec = max(0, sec)
+    if sec < 3600:
+        return "%d min" % min(59, max(1, int(sec / 60.0 + 0.5)))
+    h = sec / 3600.0
+    if h < 10:
+        s = "%.1f" % h
+        return (s[:-2] if s.endswith(".0") else s) + " h"
+    return "%d h" % int(h + 0.5)
+
+
+def _weekly_day(t):
+    lt = time.localtime(t)
+    return "%d %s" % (lt.tm_mday, WEEKLY_MONTHS[lt.tm_mon - 1])
+
+
+def _weekly_dates(t0, t1):
+    """The local dates (YYYY-MM-DD, as uptime.json keeps them) from t0 up to t1."""
+    out, lt = [], time.localtime(t0)
+    for i in range(14):
+        noon = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + i, 12, 0, 0, 0, 0, -1)))
+        if noon >= t1:
+            break
+        out.append(time.strftime("%Y-%m-%d", time.localtime(noon)))
+    return out
+
+
+def _weekly_uptime():
+    d = read_json(UPTIME_FILE, {})
+    return d if isinstance(d, dict) else {}
+
+
+def _uptime_pair(c):
+    return isinstance(c, list) and len(c) == 2 and all(_wk_int(x, 0, 10 ** 6) for x in c)
+
+
+def _weekly_field(x, esc=None):
+    """A map, track, server name or version in one report line: no line breaks or direction marks (a track called
+    "x\\nServer: online 100%" must not forge a line)."""
+    s = _ODD_FIELD_RE.sub(" ", str(x)).strip()[:40]
+    return esc(s) if esc else s
+
+
+def _weekly_name(n, esc=None):
+    s = clean_player_name(n)[:32]
+    return esc(s) if esc else s
+
+
+def weekly_server(inst, t0, t1, names=False):
+    """The numbers of one server's report block for [t0, t1). Puts the thread's previous server back."""
+    prev = getattr(_TL, "inst", None)
+    use_server(inst.id)
+    try:
+        return _weekly_server(inst, t0, t1)
+    finally:
+        _TL.inst = prev
+
+
+def _weekly_server(inst, t0, t1):
+    evs = read_events(t0 - 90 * 86400)          # "new" = not seen in the 90 days before (as retention() counts)
+    sessions, samples = event_sessions(evs, t1)
+    first = {}
+    for n, a, _ in sessions:
+        k = n.lower()
+        if k not in first or a < first[k]:
+            first[k] = a
+    week = [(n, max(a, t0), min(b, t1)) for n, a, b in sessions if b > t0 and a < t1]
+    per, shown = {}, {}
+    for n, a, b in week:
+        k = n.lower()
+        per[k] = per.get(k, 0) + (b - a)
+        shown.setdefault(k, n)
+    new = sorted((k for k in per if t0 <= first[k] < t1), key=lambda k: first[k])
+    best = None
+    for t, n in samples:
+        if t0 <= t < t1 and n > 0 and (best is None or n > best[1]):
+            best = (t, n)
+    # the most played map: like per_map_stats (left as it is), over this window only
+    tl = map_timeline(inst)
+    maps = {}
+    for i, (ta, m) in enumerate(tl):
+        tb = tl[i + 1][0] if i + 1 < len(tl) else now()
+        if not (_wk_int(ta, 0, 10 ** 11) and _wk_int(tb, 0, 10 ** 11)):
+            continue
+        a, b = max(ta, t0), min(tb, t1)
+        for _, sa, sb in week:
+            ov = min(sb, b) - max(sa, a)
+            if ov > 0:
+                maps[str(m)] = maps.get(str(m), 0) + ov
+    top_map = max(maps.items(), key=lambda kv: kv[1]) if maps else None
+    races = cnr = party = laps = kicks = 0
+    tracks, banned = {}, set()
+    for e in evs:
+        if not t0 <= e["t"] < t1:
+            continue
+        ev = e.get("ev")
+        if ev == "race":
+            races += 1
+        elif ev == "cnr":
+            cnr += 1
+        elif ev == "party":
+            party += 1
+        elif ev == "lap":
+            laps += 1
+            if e.get("track") not in (None, ""):
+                tr = str(e.get("track"))[:40]
+                tracks[tr] = tracks.get(tr, 0) + 1
+        elif ev == "kick":
+            kicks += 1
+        elif ev == "ban":
+            if e.get("by") == "vote kick":       # a passed vote kick (10 minutes): the plugin logs it as a ban
+                kicks += 1
+            elif e.get("name"):
+                banned.add(clean_player_name(e["name"]).lower())    # as the monitor saves it into the bans file
+        # any other event (votekick = a vote was started, afkkick = dropped for being away ...) is not moderation here
+    for b in read_bans():
+        # a passed vote kick is saved as a 10-minute ban "in game: vote kick": counted above as a kick, not a ban
+        if t0 <= b["at"] < t1 and b["by"] != "in game: vote kick":
+            banned.add(clean_player_name(b["name"]).lower())
+    reps = load_reports(inst)
+    run = watched = 0
+    srv = _weekly_uptime().get(inst.id)
+    if isinstance(srv, dict):
+        for k in _weekly_dates(t0, t1):
+            c = srv.get(k)
+            if _uptime_pair(c):
+                run += c[0]
+                watched += c[1]
+    with LOCK:
+        wc = APP.state.get("weekly_crash") if APP else None
+        wc = wc if isinstance(wc, dict) else {}
+        ts = wc.get("t") if isinstance(wc.get("t"), dict) else {}
+        ts = list(ts.get(inst.id) or []) if isinstance(ts.get(inst.id), list) else []
+        since = wc.get("since")
+    ups = getattr(APP, "mod_updates", None)      # only set once a mod check ran since the dashboard started
+    return {"players": len(per), "new": len(new), "seconds": sum(per.values()),
+            "top": [(shown[k], s) for k, s in sorted(per.items(), key=lambda kv: -kv[1])[:3]],
+            "new_names": [shown[k] for k in new], "busiest": best, "map": top_map,
+            "races": races, "cnr": cnr, "party": party, "laps": laps,
+            "track": max(tracks, key=tracks.get) if tracks else None,
+            "reports_new": sum(1 for r in reps if _wk_int(r.get("t"), t0, t1 - 1)),
+            "reports_open": sum(1 for r in reps if r.get("open") is True),
+            "kicks": kicks, "bans": len(banned),
+            "running": run, "watched": watched, "pct": min(100, run * 100 // watched) if watched else None,
+            "off_all_week": watched > 0 and run == 0 and not week,
+            "crashes": sum(1 for x in ts if _wk_int(x, t0, t1 - 1)),
+            "crash_since": since if _wk_int(since, t0 + 1, t1 - 1) else None,
+            "mods": sum(1 for u in ((ups.get(inst.id) or {}) if isinstance(ups.get(inst.id), dict) else {}).values()
+                        if isinstance(u, dict) and u.get("update")) if isinstance(ups, dict) else None}
+
+
+def weekly_computer(t0, t1):
+    """The [This computer] part: backups (None when nightly backups are off), updates waiting, and the minutes this
+    computer didn't watch the servers (asleep, off, or the dashboard not running)."""
+    out = {"backups": None, "updates": [], "off_min": 0}
+    if APP.settings.get("backup_on"):
+        bs = [b for b in list_backups() if t0 <= b["t"] < t1]
+        out["backups"] = {"days": len({time.strftime("%Y-%m-%d", time.localtime(b["t"])) for b in bs}),
+                          "newest": bs[0]["t"] if bs else None}
+    if APP.settings.get("update_check"):
+        up = APP.updates if isinstance(APP.updates, dict) else {}
+        if up.get("latest") and up.get("installed") and newer(up["latest"], up["installed"]):
+            out["updates"].append(("BeamMP", up["latest"]))
+        if up.get("easy_latest") and newer(up["easy_latest"], EASY_VERSION):
+            out["updates"].append(("EasyServer", up["easy_latest"]))
+    d = _weekly_uptime()
+    main = d.get("main") if isinstance(d.get("main"), dict) else {}
+    have = [k for k, c in main.items() if _uptime_pair(c)]
+    start = min(have) if have else None             # a dashboard installed mid-week: not the days before it
+    off = 0
+    for k in _weekly_dates(t0, t1):
+        if start is None or k < start:
+            continue
+        off += 1440 - max([srv[k][1] for srv in d.values() if isinstance(srv, dict) and _uptime_pair(srv.get(k))] or [0])
+    out["off_min"] = max(0, off)
+    return out
+
+
+def _weekly_server_lines(s, names, esc=None):
+    if s["off_all_week"]:
+        return ["Server: off all week"]
+    out = []
+    if not s["players"]:
+        out.append("Players: nobody played this week")
+    elif s["new"]:
+        out.append("Players: %d (%d new), %s played in total" % (s["players"], s["new"], weekly_hours(s["seconds"])))
+    else:
+        out.append("Players: %d, %s played in total" % (s["players"], weekly_hours(s["seconds"])))
+    if names and s["players"]:
+        out.append("Most time: %s" % ", ".join("%s %s" % (_weekly_name(n, esc), weekly_hours(sec)) for n, sec in s["top"]))
+    if names and s["new"]:
+        nn = s["new_names"]
+        out.append("New players: %s" % ", ".join(_weekly_name(n, esc) for n in nn[:5]) +
+                   ((" and %d more" % (len(nn) - 5)) if len(nn) > 5 else ""))
+    if s["busiest"]:
+        t, n = s["busiest"]
+        lt = time.localtime(t)
+        out.append(("Busiest: %s around %02d:00, %d player at once" if n == 1 else
+                    "Busiest: %s around %02d:00, %d players at once") % (RECAP_DAYS[lt.tm_wday], lt.tm_hour, n))
+    if s["map"] and s["map"][1] > 0:
+        out.append("Most played map: %s (%s played)" % (_weekly_field(s["map"][0].replace("_", " "), esc),
+                                                        weekly_hours(s["map"][1])))
+    games = []
+    if s["races"]:
+        games.append("1 race" if s["races"] == 1 else "%d races" % s["races"])
+    if s["cnr"]:
+        games.append("1 cops and robbers game" if s["cnr"] == 1 else "%d cops and robbers games" % s["cnr"])
+    if s["party"]:
+        games.append("1 party game" if s["party"] == 1 else "%d party games" % s["party"])
+    if s["laps"]:
+        tr = _weekly_field(s["track"], esc) if s["track"] else ""
+        games.append(("1 lap" if s["laps"] == 1 else "%d laps" % s["laps"]) + ((" (most on %s)" % tr) if tr else ""))
+    if games:
+        out.append("Games: %s" % ", ".join(games))
+    reps = ([("%d new" % s["reports_new"])] if s["reports_new"] else []) + \
+           ([("%d still open" % s["reports_open"])] if s["reports_open"] else [])
+    if reps:
+        out.append("Player reports: %s" % ", ".join(reps))
+    mod = ([("1 kick in the game" if s["kicks"] == 1 else "%d kicks in the game" % s["kicks"])] if s["kicks"] else []) + \
+          ([("1 new ban" if s["bans"] == 1 else "%d new bans" % s["bans"])] if s["bans"] else [])
+    if mod:
+        out.append("Moderation: %s" % ", ".join(mod))
+    if s["pct"] is None:
+        out.append("Server: no data (the computer was asleep or off all week)")
+    else:
+        line = "Server: online %d%% of the time" % s["pct"]
+        if s["crashes"]:
+            line += ", 1 crash" if s["crashes"] == 1 else ", %d crashes" % s["crashes"]
+            if s["crash_since"]:
+                line += " since %s" % RECAP_DAYS[time.localtime(s["crash_since"]).tm_wday]
+        out.append(line)
+    if s["mods"]:
+        out.append("Mod updates waiting: %d" % s["mods"])
+    return out
+
+
+def _weekly_short(name, s):
+    """One server's block in one line, for a report that would be too long."""
+    if s is None:
+        return "[%s] couldn't read this server's data" % name
+    if s["off_all_week"]:
+        return "[%s] off all week" % name
+    if s["pct"] is None:
+        return ("[%s] %d player, no data" if s["players"] == 1 else "[%s] %d players, no data") % (name, s["players"])
+    return ("[%s] %d player, online %d%%" if s["players"] == 1 else "[%s] %d players, online %d%%") % (
+        name, s["players"], s["pct"])
+
+
+def _weekly_computer_lines(c, esc=None):
+    out = []
+    b = c["backups"]
+    if b is not None:
+        if b["days"]:
+            lt = time.localtime(b["newest"])
+            out.append("Backups: made on %d of 7 days, newest %s %02d:%02d" % (b["days"], RECAP_DAYS[lt.tm_wday],
+                                                                              lt.tm_hour, lt.tm_min))
+        else:
+            out.append("Backups: none this week - check Settings → Backups")
+    ups = [("BeamMP %s is ready to install" if what == "BeamMP" else "EasyServer %s is out") % _weekly_field(v, esc)
+           for what, v in c["updates"]]
+    if ups:
+        out.append("Updates: %s" % "; ".join(ups))
+    if c["off_min"] >= 120:            # one daylight-saving hour never shows
+        out.append(("Dashboard off: about %s" if CONTAINER else "Computer asleep or off: about %s") %
+                   weekly_hours(c["off_min"] * 60))
+    return out
+
+
+def _weekly_fits(body, max_bytes):
+    return len(body) <= WEEKLY_MAX and (max_bytes is None or len(body.encode("utf-8")) <= max_bytes)
+
+
+def weekly_text(t0, t1, names, test=False, max_bytes=None, esc=None):
+    """(title, body) of the report for [t0, t1). esc: an escaper for each text field (discord_escape for the Discord
+    copy; the length rules apply after it). max_bytes: also keep the body under this many UTF-8 bytes (ntfy)."""
+    title = "Weekly report: %s - %s" % (_weekly_day(t0), _weekly_day(t1 - 1)) + (" (test)" if test else "")
+    with LOCK:
+        insts = list(INSTANCES.values())
+    insts.sort(key=lambda i: i.id != "main")         # main first, the others in INSTANCES order
+    prev = getattr(_TL, "inst", None)
+    blocks = []
+    try:
+        for inst in insts:
+            name = _weekly_field(inst.name, esc)
+            try:
+                s = weekly_server(inst, t0, t1, names)
+                lines = _weekly_server_lines(s, names, esc)
+            except Exception as e:                   # one broken file: this server's line says so, the others go on
+                log_throttled("weekly report %s: %s" % (inst.id, short_err(e)))
+                s, lines = None, ["Server: couldn't read this server's data"]
+            blocks.append({"lines": lines, "full": "\n".join(["[%s]" % name] + lines), "short": _weekly_short(name, s),
+                           "weight": s["seconds"] if s else -1})
+        try:
+            comp = _weekly_computer_lines(weekly_computer(t0, t1), esc)
+        except Exception as e:
+            log_throttled("weekly report %s: %s" % ("computer", short_err(e)))
+            comp = []
+    finally:
+        _TL.inst = prev                              # not use_server("main"): a request stays on its own server
+    if len(blocks) == 1:
+        body = "\n".join(blocks[0]["lines"] + comp)
+    else:
+        comp_txt = "\n".join(["[This computer]"] + comp) if comp else None
+
+        def render(modes):
+            out = [b["full"] if m == "full" else b["short"] for b, m in zip(blocks, modes) if m != "drop"]
+            k = modes.count("drop")
+            if k:
+                out.append("...and 1 more server - see the dashboard." if k == 1 else
+                           "...and %d more servers - see the dashboard." % k)
+            return "\n\n".join(out + ([comp_txt] if comp_txt else []))
+        modes = ["full"] * len(blocks)
+        body = render(modes)
+        if not _weekly_fits(body, max_bytes):
+            top = max(range(len(blocks)), key=lambda i: blocks[i]["weight"])     # the busiest keeps its block
+            modes = ["full" if i == top else "short" for i in range(len(blocks))]
+            body = render(modes)
+            for i in range(len(blocks) - 1, -1, -1):
+                if _weekly_fits(body, max_bytes):
+                    break
+                if modes[i] == "short":
+                    modes[i] = "drop"
+                    body = render(modes)
+    lines = body.split("\n")                         # last resort (never with the fields' caps): whole lines off the end
+    while len(lines) > 1 and not _weekly_fits("\n".join(lines), max_bytes):
+        lines.pop()
+    body = "\n".join(lines)
+    while body and not _weekly_fits(body, max_bytes):
+        body = body[:-1]
+    return title, body
+
+
+def weekly_count_crash(iid):
+    """A real crash of server iid (called by the monitor, once per pass). Writes nothing while the report is off;
+    keeps 10 days and at most 50 per server; never breaks the monitor."""
+    try:
+        if not APP or not weekly_cfg()["on"]:
+            return
+        t = now()
+        with LOCK:
+            wc = APP.state.get("weekly_crash")
+            wc = dict(wc) if isinstance(wc, dict) else {}
+            if not _wk_int(wc.get("since"), 0, 10 ** 11):
+                wc["since"] = t
+            old = wc.get("t") if isinstance(wc.get("t"), dict) else {}
+            keep = {}
+            for k, v in old.items():
+                if k in INSTANCES and isinstance(v, list):
+                    keep[k] = [x for x in v if _wk_int(x, 0, 10 ** 11) and 0 <= t - x < WEEKLY_CRASH_KEEP]
+            if iid in INSTANCES:
+                keep[iid] = (keep.get(iid, []) + [t])[-WEEKLY_CRASH_MAX:]
+            wc["t"] = keep
+            APP.state["weekly_crash"] = wc
+        APP.save_state()
+    except Exception as e:
+        log_throttled("weekly report crash count: %s" % short_err(e))
+
+
+# 1.24 weekly report, sending: the owner's alert channels (those whose own "send to" switch is on and that are set
+# up, as Notifier._deliver), then a SHORT note on the Notifications page (every role reads that list and it goes into
+# diagnostic reports, so it never holds the report's numbers or names; the full text stays on the owner's card).
+WEEKLY_LOCK = threading.Lock()      # one report or test at a time
+WEEKLY_PREVIEW = {}                 # (t0, names) -> (made at, title, body): the card's preview, 60 s, memory only
+WEEKLY_TEST_T = [0]                 # when the last test was sent (one a minute)
+
+
+def weekly_channels():
+    """The alert channels the report goes to, in sending order: switched on AND set up (as Notifier._deliver with
+    everywhere=False)."""
+    s, sec = APP.settings, APP.secrets
+    out = []
+    if s.get("ntfy_enabled") and sec.has("NTFY_TOPIC"):
+        out.append("phone")
+    if s.get("discord_enabled") and sec.has("DISCORD_WEBHOOK"):
+        out.append("Discord")
+    if s.get("telegram_enabled") and sec.has("TELEGRAM_TOKEN") and s.get("telegram_chat"):
+        out.append("Telegram")
+    if s.get("webhook_enabled") and sec.has("CUSTOM_WEBHOOK"):
+        out.append("webhook")
+    if s.get("email_enabled") and s.get("smtp_host") and s.get("smtp_to"):
+        out.append("email")
+    return out
+
+
+def weekly_join(xs):
+    """"a", "a and b", "a, b and c"."""
+    xs = list(xs)
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if xs else ""
+
+
+def weekly_send(t0, t1, names, test=False):
+    """Builds the report for [t0, t1) and sends it to every channel of weekly_channels(), each in its own try (never
+    retried). -> {"where": [labels], "failed": ["label: error"], "title", "body"}"""
+    chans = weekly_channels()
+    title, body = weekly_text(t0, t1, names, test)
+    body_phone = weekly_text(t0, t1, names, test, max_bytes=3900)[1] if "phone" in chans else None
+    body_dc = weekly_text(t0, t1, names, test, esc=discord_escape)[1] if "Discord" in chans else None
+    senders = {
+        "phone": lambda: ntfy_send(title, body_phone, "info", dashboard_url(None, notify=True)),
+        "Discord": lambda: APP.notifier.send_discord(title, body_dc, "info", footer="BeamMP EasyServer"),
+        "Telegram": lambda: telegram_send("%s\n%s" % (title, body), level="info"),
+        "webhook": lambda: custom_webhook_send(title, body, "info", "weekly", ""),
+        "email": lambda: APP.notifier.send_email(title, body),
+    }
+    where, failed, bad = [], [], []
+    for label in chans:
+        try:
+            senders[label]()
+            where.append(label)
+        except Exception as e:            # the senders keep tokens and webhook addresses out of their errors
+            failed.append("%s: %s" % (label, short_err(e)))
+            bad.append(label)
+    note = ("Sent to %s. Read it under Settings → Weekly report." % weekly_join(where)) if where else \
+        "Read it under Settings → Weekly report."
+    if bad:
+        note += " These didn't work: %s." % weekly_join(bad)
+    prev = getattr(_TL, "inst", None)
+    use_server("main")                    # the report covers every server: the note has no "[server]" prefix
+    try:
+        item = APP.notifier.add("weekly", title, note, "info", send=False, prefix=False)
+        with LOCK:
+            item["delivery"] = where + ["%s failed" % x for x in bad]
+            APP.notifier._save()
+    except Exception as e:
+        log_throttled("weekly report note: %s" % short_err(e))
+    finally:
+        _TL.inst = prev
+    return {"where": where, "failed": failed, "title": title, "body": body}
+
+
+def weekly_preview(names):
+    """The card's preview: the 7 full days before today, kept 60 s (GET writes nothing)."""
+    t = now()
+    t0, t1 = weekly_window(t)
+    hit = WEEKLY_PREVIEW.get((t0, names))
+    if hit and 0 <= t - hit[0] < 60:
+        return hit[1], hit[2]
+    title, body = weekly_text(t0, t1, names)
+    if len(WEEKLY_PREVIEW) > 8:
+        WEEKLY_PREVIEW.clear()
+    WEEKLY_PREVIEW[(t0, names)] = (t, title, body)
+    return title, body
+
+
+def weekly_state():
+    """state.json's record of the scheduled report ({} when there is none)."""
+    with LOCK:
+        st = APP.state.get("weekly_report") if APP else None
+        return dict(st) if isinstance(st, dict) else {}
+
+
+def weekly_next(t, cfg):
+    """The next planned moment while on: this period's, if not reached and not done yet, else a week later."""
+    key, due = weekly_plan(t, cfg)
+    if t < due and weekly_state().get("key") != key:
+        return due
+    lt = time.localtime(due)
+    return int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 7, cfg["hour"], 0, 0, 0, 0, -1)))
+
+
+def weekly_shared_discord(chans):
+    """Discord alerts go to the webhook the community posts use (chat bridge, status message, events, recap,
+    results): players there see the report too."""
+    if "Discord" not in chans:
+        return False
+    s = APP.settings
+    if s.get("discord_bridge") or s.get("discord_status_msg") or s.get("event_ads"):
+        return True
+    with LOCK:
+        insts = list(INSTANCES.values())
+    return any(recap_cfg(i)["on"] or results_post_cfg(i)["on"] for i in insts)
+
 # ----------------------------------------------------------------------------- player profiles
 NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
                   "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin", "job")
+PROFILE_EVENTS += ("afkkick",)          # AFK kick (1.24): "left after N minutes away"
 
 
 def player_profile(name):
@@ -5634,6 +6248,11 @@ def player_profile(name):
             paid = _eco_int(e.get("paid"), 0, JOB_N_MAX) if ok and not isinstance(e.get("paid"), bool) else 0
             item.update({"from": frm, "to": to, "m": m, "paid": paid or 0, "ok": ok,
                          "why": "" if ok else (e.get("why") if e.get("why") in ("fast", "drive") else "")})
+            hist.append(item)
+            continue
+        if ev == "afkkick":                       # AFK kick (1.24): only the minutes, checked; nothing else copied
+            m = e.get("mins")
+            item["mins"] = m if type(m) is int and 1 <= m <= 100000 else 0
             hist.append(item)
             continue
         if ev == "chal":                          # a completed challenge: its kind lets the page name it
@@ -6026,9 +6645,9 @@ def add_report(inst, e):
     return item
 
 
-def read_bans():
+def read_bans(inst=None):
     out, t = [], now()
-    for line in plugin_lines(shared_read(I().BANS_FILE)):
+    for line in plugin_lines(shared_read((inst or I()).BANS_FILE)):
         p = line.split("\t")
         if len(p) >= 2 and p[1].isdigit():
             u = int(p[1])
@@ -6044,17 +6663,50 @@ def write_bans(bans):
                                         for b in bans[:5000]))
 
 
+# 1.24.0 rules and ban appeals: one read-and-rewrite of bans.txt at a time (the monitor saving an in-game ban, a
+# dashboard ban or unban, an appeal's "shorten"), so two saved at the same moment both stay. Never taken before
+# _APPEAL_LOCK: the order is always _APPEAL_LOCK, then _BANS_LOCK; appeals_sync runs after it is released.
+_BANS_LOCK = threading.Lock()
+
+
 def ban_player(name, until, reason, by):
-    bans = [b for b in read_bans() if b["name"].lower() != name.lower()]
-    bans.insert(0, {"name": name, "until": until, "reason": reason, "by": by, "at": now()})
-    write_bans(bans)
+    with _BANS_LOCK:
+        bans = [b for b in read_bans() if b["name"].lower() != name.lower()]
+        bans.insert(0, {"name": name, "until": until, "reason": reason, "by": by, "at": now()})
+        write_bans(bans)
+    _appeals_after_bans()
 
 
-def unban_player(name):
-    bans = read_bans()
-    hit = [b["name"] for b in bans if b["name"].lower() == name.lower()]
-    write_bans([b for b in bans if b["name"].lower() != name.lower()])
+def unban_player(name, at=None):
+    """at (an appeal's answer): only the ban of this name made at that time, never a newer one."""
+    same = lambda b: b["name"].lower() == name.lower() and (at is None or b["at"] == at)
+    with _BANS_LOCK:
+        bans = read_bans()
+        hit = [b["name"] for b in bans if same(b)]
+        write_bans([b for b in bans if not same(b)])
+    _appeals_after_bans()
     return hit[0] if hit else None
+
+
+def shorten_ban(name, until, at=None):
+    """1.24 ban appeals: a ban of this name (made at that time, when at is given) now ends at until; reason, by and
+    at stay (so its appeal code stays). False when there is no such ban (any more)."""
+    with _BANS_LOCK:
+        bans = read_bans()
+        hit = [b for b in bans if b["name"].lower() == name.lower() and (at is None or b["at"] == at)]
+        for b in hit:
+            b["until"] = until
+        if hit:
+            write_bans(bans)
+    return bool(hit)
+
+
+def _appeals_after_bans():
+    """1.24 ban appeals: appeal codes follow a ban or unban right away. Never stops the ban (a cheap no-op while off)."""
+    try:
+        appeals_sync(I())
+    except Exception as e:      # noqa: BLE001
+        log_throttled("ban appeals %s: %s" % (I().id, short_err(e)))
 
 
 _ACTION_LOCK = threading.Lock()
@@ -6071,6 +6723,268 @@ def queue_action(action, name="", num="", text=""):
         seq = max([int(l.split("\t")[0]) for l in lines] or [0]) + 1
         lines = lines[-40:] + ["%d\t%d\t%s\t%s\t%s\t%s" % (seq, now(), action, clean(name), num, clean(text)[:300])]
         shared_write(I().ACTIONS_FILE, "\n".join(lines) + "\n")
+
+
+# ----------------------------------------------------------------------------- server rules (1.24.0 rules and ban appeals)
+# Config -> Server rules. The plugin shows the owner's rules to new players, /accept agrees (rulesok.tsv, written only
+# by the plugin), /rules shows them again; "strict" = no new car until /accept. rules.txt is never created while the
+# rules were never on. "v" is the rules' version: raised only when the owner ticks "Ask everyone to agree again".
+RULES_DEFAULTS = {"on": False, "strict": False, "lines": [], "v": 0}
+RULES_MAX, RULES_LEN, RULES_V_MAX = 8, 150, 1000000
+_RULES_LOCK = threading.Lock()          # one writer of rules.txt at a time (POST, upkeep, import)
+
+
+def rules_lines(raw):
+    """The rules as the card sends them (a list or one text): each cleaned like a chat message, empty ones dropped.
+    Not cut: the caller checks the count and the length."""
+    if isinstance(raw, list):
+        items = raw
+    else:                               # one text; anything else (a number, an object) is no rule at all
+        items = plugin_lines(raw.replace("\r\n", "\n")) if isinstance(raw, str) else []
+    return [x for x in (_ODD_FIELD_RE.sub(" ", s).strip() for s in items if isinstance(s, str)) if x]
+
+
+def rules_cfg(inst):
+    """This server's rules settings; a value of the wrong type (a hand-edited servers.json) is the default. "on" only
+    with at least one rule and a version (the plugin needs both)."""
+    m = inst.meta.get("rules")
+    d = json.loads(json.dumps(RULES_DEFAULTS))
+    if not isinstance(m, dict):
+        return d
+    if isinstance(m.get("lines"), list):
+        d["lines"] = [x[:RULES_LEN] for x in rules_lines(m["lines"])][:RULES_MAX]
+    v = m.get("v")
+    if type(v) is int and 0 <= v <= RULES_V_MAX:
+        d["v"] = v
+    d["strict"] = m.get("strict") is True
+    d["on"] = m.get("on") is True and bool(d["lines"]) and d["v"] >= 1
+    return d
+
+
+def rules_text(cfg):
+    """The text of rules.txt (the rules themselves only while they are on)."""
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+             "on=%s" % ("on" if cfg["on"] else "off"), "v=%d" % cfg["v"], "strict=%s" % ("on" if cfg["strict"] else "off")]
+    if cfg["on"]:
+        lines += ["line=" + x for x in cfg["lines"]]
+    return "\n".join(lines) + "\n"
+
+
+def write_rules(inst):
+    """rules.txt for the game plugin. Never created while the rules are off (turning them off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "rules.txt")
+    with _RULES_LOCK:                   # the settings are read inside: the newest save always writes last
+        cfg = rules_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = rules_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def rules_counts(inst, cfg=None):
+    """How many players agreed to these rules, and how many to an older version only (rulesok.tsv, written by the
+    plugin: lower-cased name<TAB>version<TAB>time; the last row of a name counts). Reads only."""
+    cfg = rules_cfg(inst) if cfg is None else cfg
+    last = {}
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "rulesok.tsv"), 2 * 1024 * 1024)):
+        m = re.fullmatch(r"([^\t]+)\t(\d{1,9})\t(\d{1,12})", line)
+        if m:
+            last[reserved_key(m.group(1))] = int(m.group(2))
+    return {"agreed": sum(1 for v in last.values() if cfg["v"] and v == cfg["v"]),
+            "older": sum(1 for v in last.values() if v < cfg["v"])}
+
+
+# ----------------------------------------------------------------------------- ban appeals (1.24.0 rules and ban appeals)
+# Players -> Ban appeals. A ban with more than a day left (or forever) gets an 8-character code (made here with
+# secrets, like the /link codes); the plugin reads appeals.txt and shows the code, or the answer, in the ban message.
+# The appeal itself comes from the Discord bot's /appeal (add_appeal) or the code passed on by hand (the answer route
+# with {"code"}). Nothing is written while appeals were never on. The store appeals-<id>.json stays on this computer
+# (not exported, like reports-<id>.json).
+APPEALS_DEFAULTS = {"on": False, "contact": ""}
+APPEAL_KEEP, APPEAL_DAYS, APPEAL_LEN, APPEAL_ANSWER_LEN, APPEAL_CONTACT_LEN = 200, 180, 400, 120, 80
+APPEAL_CODE_RE = re.compile(r"[A-HJ-NP-Z2-9]{8}")       # LINK_CODE_CHARS, 8 long (the /link codes are 6: never mixed up)
+APPEAL_CODES_MAX = 5000
+APPEAL_STATES = ("open", "unbanned", "shortened", "refused", "ended")   # ended: the ban ended (or was lifted) unanswered
+APPEAL_MINUTES = (60, 1440, 10080)
+APPEALS_HEADER = "# Managed by the BeamMP EasyServer dashboard (Players -> Ban appeals). Keep it private."
+# re-entrant: the answer route holds it and calls unban_player, whose appeals_sync takes it again
+_APPEAL_LOCK = threading.RLock()
+_ZERO_WIDTH_RE = re.compile("[\u200b-\u200d]")          # not in ODD_CHARS: removed from appeal texts
+
+
+def appeal_text(raw, limit=APPEAL_LEN):
+    """A player's appeal as it is stored: one plain line, no control or bidi characters, no zero-width ones, no
+    [masked](links), runs of spaces as one, at most limit characters. Shown as text only (never HTML)."""
+    t = _ODD_FIELD_RE.sub(" ", str(raw if raw is not None else ""))
+    t = _ZERO_WIDTH_RE.sub("", t).replace("[", "(").replace("]", ")")
+    return re.sub(r"\s+", " ", t).strip()[:limit].strip()
+
+
+def appeals_cfg(inst):
+    """This server's ban appeal settings; a value of the wrong type (a hand-edited servers.json) is the default."""
+    m = inst.meta.get("appeals")
+    d = dict(APPEALS_DEFAULTS)
+    if isinstance(m, dict):
+        d["on"] = m.get("on") is True
+        if isinstance(m.get("contact"), str):
+            d["contact"] = _ODD_FIELD_RE.sub(" ", m["contact"]).strip()[:APPEAL_CONTACT_LEN].strip()
+    return d
+
+
+def appeals_discord_ready():
+    """Can players use /appeal? The Discord bot is turned on, has a server (guild) and a token."""
+    app = APP
+    return bool(app is not None and app.settings.get("discord_bot") and app.settings.get("discord_bot_guild")
+                and app.secrets.has("DISCORD_BOT_TOKEN"))
+
+
+def _appeals_path(inst):
+    return os.path.join(DATA_DIR, "appeals-%s.json" % inst.id)
+
+
+def load_appeals(inst):
+    """The store: {"v": 1, "codes": {code: {"name", "at"}}, "items": [newest first]}; damaged parts are left out."""
+    d = read_json(_appeals_path(inst), None)
+    out = {"v": 1, "codes": {}, "items": []}
+    if not isinstance(d, dict):
+        return out
+    codes = d.get("codes")
+    if isinstance(codes, dict):
+        for k, c in codes.items():
+            if APPEAL_CODE_RE.fullmatch(str(k)) and isinstance(c, dict) and isinstance(c.get("name"), str) \
+                    and type(c.get("at")) is int and len(out["codes"]) < APPEAL_CODES_MAX:
+                out["codes"][k] = {"name": c["name"][:64], "at": c["at"]}
+    items = d.get("items")
+    if isinstance(items, list):
+        out["items"] = [_appeal_item(x) for x in items if isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("code"), str)
+                        and isinstance(x.get("name"), str) and x.get("state") in APPEAL_STATES and type(x.get("t")) is int]
+    return out
+
+
+def _appeal_item(x):
+    """One stored appeal with every field the card and appeals.txt use, of the right type (a hand-edited or damaged
+    store never breaks the card)."""
+    s = lambda v, n: v[:n] if isinstance(v, str) else ""
+    i = lambda v: v if type(v) is int else 0
+    ban = x.get("ban") if isinstance(x.get("ban"), dict) else {}
+    return {"id": x["id"][:32], "code": x["code"][:16], "name": x["name"][:64], "t": x["t"],
+            "text": s(x.get("text"), APPEAL_LEN), "from": "hand" if x.get("from") == "hand" else "discord",
+            "who": s(x.get("who"), 64), "ban": {"until": i(ban.get("until")), "reason": s(ban.get("reason"), 200),
+                                              "by": s(ban.get("by"), 64), "at": i(ban.get("at"))},
+            "state": x["state"], "answer": s(x.get("answer"), APPEAL_ANSWER_LEN), "by": s(x.get("by"), 64),
+            "answered_at": i(x.get("answered_at")), "new_until": x["new_until"] if type(x.get("new_until")) is int else None}
+
+
+def save_appeals(inst, d):
+    """Saved with the newest APPEAL_KEEP items, none older than APPEAL_DAYS."""
+    old = now() - APPEAL_DAYS * 86400
+    d["items"] = [x for x in d["items"] if x["t"] >= old][:APPEAL_KEEP]
+    write_json(_appeals_path(inst), d)
+
+
+def _appeal_codes_in_use():
+    """Every appeal code of every server (also of old appeals): a new code is never one of them."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    used = set()
+    for i in insts:
+        if os.path.exists(_appeals_path(i)):
+            s = load_appeals(i)
+            used |= set(s["codes"]) | {x["code"] for x in s["items"]}
+    return used
+
+
+def _appeal_newest(store, code):
+    return next((x for x in store["items"] if x["code"] == code), None)
+
+
+def _ban_key(b):
+    return (b["name"].lower(), b["at"])
+
+
+def appeals_txt(inst, store, cfg):
+    """The text of appeals.txt (only made while appeals are on): how players appeal, the owner's contact text and
+    one line per code: name<TAB>code<TAB>state of its newest appeal (none/open/refused/shortened)<TAB>answer."""
+    lines = [APPEALS_HEADER, "on=on", "how=%s" % ("discord" if appeals_discord_ready() else "hand"),
+             "contact=" + cfg["contact"]]
+    for code, c in sorted(store["codes"].items(), key=lambda kv: (kv[1]["name"].lower(), kv[0]))[:APPEAL_CODES_MAX]:
+        it = _appeal_newest(store, code)
+        state = it["state"] if it and it["state"] in ("open", "refused", "shortened") else "none"
+        answer = _ODD_FIELD_RE.sub(" ", str(it.get("answer") or "")).strip()[:APPEAL_ANSWER_LEN] if it and state != "none" else ""
+        lines.append("code=%s\t%s\t%s\t%s" % (_ODD_FIELD_RE.sub(" ", c["name"]), code, state, answer))
+    return "\n".join(lines) + "\n"
+
+
+def appeals_sync(inst):
+    """Codes follow the bans, and appeals.txt follows the codes and answers. While off: nothing is written, except
+    on=off into an appeals.txt that is there. A code is made for a ban with more than a day left (or forever) and
+    stays as long as that ban (same name and time it was made) is in bans.txt. True when appeals.txt was written."""
+    if not os.path.isdir(inst.STATS_DIR):
+        return False
+    path = os.path.join(inst.STATS_DIR, "appeals.txt")
+    with _APPEAL_LOCK:
+        cfg = appeals_cfg(inst)
+        if not cfg["on"]:
+            if not os.path.exists(path):
+                return False
+            text = APPEALS_HEADER + "\non=off\n"
+        else:
+            bans, store, t = read_bans(inst), load_appeals(inst), now()
+            active = {_ban_key(b) for b in bans}
+            changed = False
+            for code, c in list(store["codes"].items()):
+                if _ban_key(c) not in active:
+                    del store["codes"][code]            # the ban ended or was lifted: its appeals stay, closed
+                    for x in store["items"]:
+                        if x["code"] == code and x["state"] == "open":
+                            x.update(state="ended", answered_at=t)
+                    changed = True
+            have, used = {_ban_key(c) for c in store["codes"].values()}, None
+            for b in bans:
+                if _ban_key(b) in have or not (b["until"] == 0 or b["until"] - t > 86400):
+                    continue
+                if len(store["codes"]) >= APPEAL_CODES_MAX:
+                    break
+                used = _appeal_codes_in_use() if used is None else used
+                code = ""
+                while not code or code in used:
+                    code = "".join(secrets.choice(LINK_CODE_CHARS) for _ in range(8))
+                used.add(code)
+                have.add(_ban_key(b))
+                store["codes"][code] = {"name": b["name"], "at": b["at"]}
+                changed = True
+            if changed:
+                save_appeals(inst, store)
+            text = appeals_txt(inst, store, cfg)
+        if shared_read(path, 1024 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def add_appeal(inst, code, text, who, frm="discord"):
+    """Store a new appeal for this code (the caller checked the limits: one per ban, the length, how many). The ban
+    is copied as it is now. None when the code has no ban (any more). For the Discord bot's /appeal (WP4)."""
+    with _APPEAL_LOCK:
+        if not appeals_cfg(inst)["on"]:
+            return None                 # nothing is written while off
+        store = load_appeals(inst)
+        c = store["codes"].get(code)
+        ban = next((b for b in read_bans(inst) if c and _ban_key(b) == _ban_key(c)), None)
+        if not ban:
+            return None
+        item = {"id": uuid.uuid4().hex[:12], "code": code, "name": ban["name"], "t": now(),
+                "text": appeal_text(text), "from": "hand" if frm == "hand" else "discord", "who": clean_player_name(who) if who else "",
+                "ban": {"until": ban["until"], "reason": ban["reason"], "by": ban["by"], "at": ban["at"]},
+                "state": "open", "answer": "", "by": "", "answered_at": 0, "new_until": None}
+        store["items"].insert(0, item)
+        save_appeals(inst, store)
+    appeals_sync(inst)
+    return item
 
 
 # ----------------------------------------------------------------------------- welcome message + announcements
@@ -7977,6 +8891,23 @@ def beammp_backend_ok():
 HEALTH_GO = {"process": "overview", "port": "logs", "config": "config", "authkey": "config", "plugin": "logs", "mods": "mods",
              "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods",
              "reserved": "config", "tunnel": "network"}
+HEALTH_GO["plugins_user"] = ""          # Docker user split (1.24): nothing to open, the fix is how the container starts
+
+
+def container_users_check():
+    """Docker user split (1.24): Health check "Server plugins" -> None (not a container, or the supervisor did not say)
+    or (state, detail, fix). Split = pass; a hosting panel = info (nothing the owner can change); --user = warn."""
+    if not CONTAINER or not CONTAINER_USERS:
+        return None
+    if CONTAINER_USERS == "split":
+        return ("pass", "Server plugins run as their own user. They can't read the dashboard's files or your login.", "")
+    if CONTAINER_USERS == "panel":
+        return ("info", "Your hosting panel runs everything as one user, so server plugins can read the dashboard's "
+                        "saved keys and your login.",
+                "Only install server plugins you trust, and only give file access in the panel to people you trust.")
+    return ("warn", "The container was started as one fixed user (for example with --user), so server plugins can read "
+                    "the dashboard's saved keys and your login.",
+            "Start the container without --user (as in docker-compose.yml) so server plugins get their own user.")
 
 
 def tunnel_check(c):
@@ -8079,6 +9010,9 @@ def health_report(deep=False):
           "A server plugin in Resources/Server has an error. Fix or remove that plugin, then restart.")
     else:
         c("plugin", "Plugin loading", "pass", "The EasyServer plugin is loaded%s." % (" and reporting" if running else ""))
+    cu = container_users_check()            # Docker user split (1.24): do server plugins run as their own user?
+    if cu:
+        c("plugins_user", "Server plugins", *cu)
     # 5. mods
     mods = list_mods()
     on = [m for m in mods if m["enabled"]]
@@ -8933,6 +9867,18 @@ def ip_is_lan(ip):
 LOOPBACK_FAIL_CAP = 30
 # Every password login answers after this many seconds, right or wrong, known name or not: the time tells nothing.
 LOGIN_PACE = 0.4
+# 1.24.0 owner password hashing: PBKDF2-HMAC-SHA256 rounds for the owner password (OWASP figure). Team accounts keep
+# 200,000 (hash_password's default). The rounds are stored with each hash, so a later release can raise them.
+OWNER_PW_ROUNDS = 600000
+# 1.24.0: an older install's plain owner password is hashed this long after the dashboard started (App.owner_pw_tick).
+# Later than the self-updater's roll-back window (90 s to start + 60 s alive), so a roll-back to 1.23 always finds
+# the plain value it can read.
+OWNER_PW_MOVE_AFTER = 600
+# its log lines (dashboard.log only; never a password, a hash or a checksum in them)
+OWNER_PW_LOG_DONE = "owner password: now stored as a salted hash\n"
+OWNER_PW_LOG_RETRY = "owner password: could not store the salted hash yet (%s) - trying again in 10 minutes\n"
+OWNER_PW_LOG_CHANGED = "owner password: changed outside the dashboard meanwhile - left alone\n"
+OWNER_PW_LOG_DEVICES = "owner password: remembered devices were not carried over (%s) - they log in again once\n"
 
 
 # One password login is checked at a time, and the brake (is_locked) is looked at again right before it. Without
@@ -10222,6 +11168,9 @@ GAMES_SKIP = {"bridge.txt", "online.json", "livemap.txt", "livemap.json", "signu
 GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
+GAMES_SKIP |= {"afk.txt"}             # 1.24 AFK kick: rebuilt from the settings
+GAMES_SKIP |= {"rules.txt"}           # 1.24 server rules: rebuilt from the settings (rulesok.tsv travels with the server)
+GAMES_SKIP |= {"appeals.txt"}         # 1.24 ban appeals: the codes, secret and rebuilt from this computer's store
 GAMES_MAX = 64 * 1024 ** 2
 # 1.22: Export and the nightly backups (and their Google Drive copies) carry the game data too (games/: credits,
 # garages, lap times, classes, championship, challenges, sign-ups...), all files together at most this much
@@ -10238,6 +11187,9 @@ _IMPORT_GAMES_LOCK = threading.Lock()
 EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events", "event_signup", "event_discord", "timed_msgs", "mod_sets",
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
                     "maintenance", "desc_modsize", "reserved")
+EXPORT_META_KEYS += ("afk",)            # AFK kick (1.24); afk.txt itself is rebuilt on import (GAMES_SKIP)
+EXPORT_META_KEYS += ("rules",)          # 1.24 server rules
+EXPORT_META_KEYS += ("appeals",)        # 1.24 ban appeals (the settings only: appeals-<id>.json stays here)
 
 
 # the dashboard settings an export carries - and so the only ones an import may set. The alert and email ones
@@ -10451,6 +11403,8 @@ def _import_meta_value(k, v, skipped):
         msg = clean_msg(c["message"])[:200] if isinstance(c["message"], str) else ""
         return {"on": c["on"] is True, "message": msg or "The server is in maintenance - back soon!",
                 "allow": allow, "since": since, "kick": c["kick"] is not False}
+    if k == "afk":                      # AFK kick (1.24): bad values fall back to the defaults
+        return afk_cfg(m) if isinstance(v, dict) else None
     if k == "reserved":
         if not isinstance(v, dict):
             return None
@@ -10465,6 +11419,20 @@ def _import_meta_value(k, v, skipped):
             c["on"] = False             # on with nobody on the list: the card never saves it either
         return {"on": c["on"], "places": c["places"], "admins": c["admins"], "team": c["team"],
                 "friends": c["friends"], "role": c["role"]}
+    if k == "rules":                    # 1.24 server rules: as the card could save them, else off
+        if not isinstance(v, dict):
+            return None
+        c = rules_cfg(_MetaOnly(k, v))
+        # the version never goes down: players here agreed to this server's version (rulesok.tsv), and the plugin
+        # counts only that exact version as agreed. A lower one from an older file would ask them all again, and the
+        # next "agree again" would reuse a version they already agreed to
+        c["v"] = max(c["v"], rules_cfg(I())["v"])
+        return {"on": c["on"], "strict": c["strict"], "lines": c["lines"], "v": c["v"]}
+    if k == "appeals":                  # 1.24 ban appeals: on and the contact text, else off
+        if not isinstance(v, dict):
+            return None
+        c = appeals_cfg(_MetaOnly(k, v))
+        return {"on": c["on"], "contact": c["contact"]}
     if k in ("restart", "rotation"):
         if not isinstance(v, dict):
             return None
@@ -10549,7 +11517,10 @@ def import_server_data(z, names, report):
     for what, fn in (("signup.txt", lambda: write_signup_txt(inst)), ("chatlang.tsv", lambda: ensure_chat_lang(inst)),
                      ("discord.txt", lambda: write_dgate(inst)),
                      ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
-                     ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst))):
+                     ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst)),
+                     ("afk.txt", lambda: "afk" in upd and write_afk(inst)),           # AFK kick (1.24)
+                     ("rules.txt", lambda: "rules" in upd and write_rules(inst)),
+                     ("appeals.txt", lambda: "appeals" in upd and appeals_sync(inst))):     # 1.24 ban appeals
         try:
             fn()
         except Exception as e:      # noqa: BLE001
@@ -12342,7 +13313,8 @@ TOOLS_CLIENT_LUA = r"""-- BeamMP EasyServer in-game tools (client side).
 -- off the reset keys while the server has "repair with cooldown" or "no
 -- repairs" switched on. It also shows the server's chat commands as you type
 -- "/" in the chat, and the server's games on screen (race checkpoints, a lap
--- timer, cops and robbers above their cars). It does nothing on other servers
+-- timer, cops and robbers above their cars), and the time of day when the
+-- server's players vote for day or night. It does nothing on other servers
 -- or in single player.
 local M = {}
 
@@ -12905,6 +13877,35 @@ local function onRepair()
   pcall(function() mine:queueLuaCommand("obj:requestReset(RESET_PHYSICS)") end)
 end
 
+-- Day and night (esSky, 1.24.0): the server sends "day", "night" or "normal". Day and night stop the clock at noon or
+-- midnight on this screen; normal puts back the time this screen had when our setting started. Only the time of day:
+-- never the car, never physics. The server sends a word, never a number or code; anything else counts as "normal".
+local sky = { want = nil, saved = nil, T = { day = 0, night = 0.5 } }
+local function skyApply()
+  local env = core_environment
+  if type(env) ~= "table" or type(env.getTimeOfDay) ~= "function" or type(env.setTimeOfDay) ~= "function" then return end
+  local tod = env.getTimeOfDay()
+  if type(tod) ~= "table" then return end
+  if sky.want then
+    if not sky.saved then
+      local t = tonumber(tod.time)
+      if not t or t ~= t or t == math.huge or t == -math.huge then t = 0 end   -- not a number, NaN or endless: noon
+      sky.saved = { time = t - math.floor(t), play = tod.play == true }
+    end
+    tod.time, tod.play = sky.T[sky.want], false
+    env.setTimeOfDay(tod)
+  elseif sky.saved then
+    tod.time, tod.play = sky.saved.time, sky.saved.play
+    sky.saved = nil
+    env.setTimeOfDay(tod)
+  end
+end
+local function onSky(data)
+  sky.want = (type(data) == "string" and sky.T[data]) and data or nil   -- anything else (also "normal") = back to normal
+  local ok, err = pcall(skyApply)
+  if not ok and log then log("E", "easyserverTools", "time of day failed: " .. tostring(err)) end
+end
+
 local registered = false
 local function register()
   if registered or not AddEventHandler then return end
@@ -12917,6 +13918,7 @@ local function register()
   AddEventHandler("esTags", onTags)
   AddEventHandler("esLang", onLang)
   AddEventHandler("esDriftCfg", onDriftCfg)
+  AddEventHandler("esSky", onSky)            -- day and night (1.24.0)
 end
 
 M.onExtensionLoaded = function() register() end
@@ -12940,8 +13942,8 @@ M.onUiReady = function()
   if langJson ~= "{}" then pushLang() end
   if hud then pushHud() end
 end
-M.onExtensionUnloaded = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") end
-M.onClientEndMission = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") end
+M.onExtensionUnloaded = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
+M.onClientEndMission = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
 
 return M
 """
@@ -12993,6 +13995,83 @@ def tools_wanted(d):
     return bool(d["tp"] or d["repair"] != "free" or d.get("suggest", True))
 
 
+# ----------------------------------------------------------------------------- day and night (1.24.0)
+# sky.txt in STATS_DIR (Config -> Day and night), read the way the plugin reads it: "key=value" lines, a missing file
+# or anything but on=on is off. Written only by post_sky (/api/sky); never created for a server that never had it on.
+SKY_DEFAULTS = {"on": False, "votes": False, "admin": False, "day": False, "night": False, "fixed": "off",
+                "minutes": 30, "cooldown": 5, "min": 1}
+SKY_MINUTES = (15, 30, 60, 0)
+SKY_COOLDOWNS = (2, 5, 10, 15)
+
+
+def read_sky(inst=None):
+    inst = inst or I()
+    d = dict(SKY_DEFAULTS)
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "sky.txt"), 16384)):
+        m = re.fullmatch(r"([A-Za-z]+)=(.*)", line, re.S)
+        if not m:
+            continue
+        k, v = m.group(1), m.group(2).strip(" \t\r\n\f\v").translate(_LUA_LOWER)
+        if k in ("on", "votes", "admin", "day", "night"):
+            d[k] = v == "on"
+        elif k == "fixed":
+            d[k] = v if v in ("day", "night") else "off"
+        elif k in ("minutes", "cooldown", "min"):
+            n = int(v) if re.fullmatch(r"[0-9]{1,9}", v) else None     # "030" is 30, as Lua's tonumber reads it
+            if k == "minutes":
+                d[k] = n if n in SKY_MINUTES else 30
+            elif k == "cooldown":
+                d[k] = n if n in SKY_COOLDOWNS else 5
+            else:
+                d[k] = n if n is not None and 1 <= n <= 20 else 1
+    return d
+
+
+_SKY_LOCK = threading.Lock()            # sky.txt: one change at a time
+
+
+def sky_text(d):
+    """sky.txt for the settings d (each value clamped the way read_sky reads it back)."""
+    onoff = lambda k: "on" if d.get(k) is True else "off"
+    fixed = d.get("fixed") if d.get("fixed") in ("day", "night") else "off"
+    num = lambda k, ok, dflt: d.get(k) if type(d.get(k)) is int and ok(d.get(k)) else dflt
+    return ("# Managed by the BeamMP EasyServer dashboard (Config -> Day and night).\n"
+            "on=%s\nvotes=%s\nadmin=%s\nday=%s\nnight=%s\nfixed=%s\nminutes=%d\ncooldown=%d\nmin=%d\n"
+            % (onoff("on"), onoff("votes"), onoff("admin"), onoff("day"), onoff("night"), fixed,
+               num("minutes", lambda n: n in SKY_MINUTES, 30), num("cooldown", lambda n: n in SKY_COOLDOWNS, 5),
+               num("min", lambda n: 1 <= n <= 20, 1)))
+
+
+def write_sky(d, inst=None):
+    """sky.txt (the whole file), only from post_sky. A server that never had the feature on gets no file: it is
+    written when d turns it on, or when the file is already there (turning off writes on=off). True when written."""
+    inst = inst or I()
+    path = os.path.join(inst.STATS_DIR, "sky.txt")
+    if d.get("on") is not True and not os.path.exists(path):
+        return False
+    shared_write(path, sky_text(d))
+    return True
+
+
+def sky_now():
+    """What the plugin last set on this server, from the server's own log (not what each player's screen shows):
+    {"set": "day"|"night", "by": "vote"|"admin", "until": unix time or 0 = until the restart}, or None. Only events
+    after the newest "start" count (the plugin writes "start" when it loads, and a restart ends any setting)."""
+    cur = None
+    for e in read_events(now() - 7 * 86400):
+        ev = e.get("ev")
+        if ev == "start":
+            cur = None
+        elif ev == "sky":
+            cur = e
+    if not cur or cur.get("set") not in ("day", "night") or cur.get("by") not in ("vote", "admin"):
+        return None
+    until = cur.get("until")
+    if type(until) is not int or until < 0 or (until > 0 and until <= now()):
+        return None
+    return {"set": cur["set"], "by": cur["by"], "until": until}
+
+
 # ----------------------------------------------------------------------------- game chat language
 # What the plugin says in the chat (and the helper mod shows on screen), in the language the owner picks
 # (Config -> Welcome message & announcements). The translations are the "game" part of lang/xx.json;
@@ -13042,7 +14121,8 @@ def ensure_chat_lang(inst=None):
 
 
 def games_want_mod(inst):
-    """Races, cops and robbers and lap times are drawn on screen by the same mod."""
+    """Races, cops and robbers and lap times are drawn on screen by the same mod, delivery jobs use it, and it sets
+    the time of day for day and night votes."""
     sd = inst.STATS_DIR
     if re.search(r"^mode=on\s*$", shared_read(os.path.join(sd, "laps.txt"), 4096), re.M):
         return True
@@ -13052,6 +14132,8 @@ def games_want_mod(inst):
         if k in on:
             on[k] = v.strip() == "on"
     if any(on.values()):
+        return True
+    if read_sky(inst)["on"]:                  # day and night (1.24.0): the mod sets the time of day
         return True
     return read_jobs_cfg(inst)["on"]          # delivery jobs (1.23.0): the panel and the drop-off column
 
@@ -13094,12 +14176,18 @@ def ensure_tools_mod(inst=None):
 # or a swap to a blocked model, so the car never appears for anyone.
 # Base-game model names ("jbeam" names). A wrong or old name in these lists
 # does nothing - it just never matches.
+# From public knowledge of the game's vehicle folders, not checked against every game version. A wrong name never
+# matches anything.
 BASE_CARS = ("autobello", "barstow", "bastion", "bluebuck", "bolide", "burnside", "bx", "citybus", "covet", "etk800",
              "etkc", "etki", "fullsize", "hopper", "lansdale", "legran", "md_series", "midsize", "midtruck", "miramar",
              "moonhawk", "pessima", "pickup", "pigeon", "racetruck", "roamer", "rockbouncer", "sbr", "scintilla",
              "sunburst", "us_semi", "van", "vivace", "wendover", "wigeon")
 BASE_TRAILERS = ("boxutility", "boxutility_large", "caravan", "cargotrailer", "dolly", "dryvan", "flatbed",
                  "frameless_dump", "tanker", "tiltdeck")
+# Prop and trailer rules (1.24): the semi-trailers (they hitch to a lorry's fifth wheel) and the converter dolly for
+# double trailers. Every name is also in BASE_TRAILERS. From public knowledge of the game's vehicle folders, not checked
+# against every game version. A wrong name never matches anything.
+BASE_LONG_TRAILERS = ("dryvan", "tanker", "flatbed", "frameless_dump", "dolly")
 BASE_PROPS = ("ball", "barrels", "barrier", "blockwall", "bollard", "cannon", "chair", "christmas_tree", "cones", "couch",
               "flail", "gate", "haybale", "inflated_mat", "kickplate", "mattress", "metal_box", "metal_ramp", "piano",
               "rocks", "roadsigns", "sawhorse", "streetlight", "tirestacks", "tirewall", "trafficbarrel", "tube", "wall",
@@ -13109,7 +14197,8 @@ BASE_HEAVY_PROPS = ("large_angletoy", "large_bridge", "large_cannon", "large_cru
                     "large_spinner", "large_tilt", "large_tire", "shipping_container", "suspensionbridge", "testroller")
 JBM_RE = re.compile(r"[A-Za-z0-9_.\-]{1,80}")
 VEH_DEFAULTS = {"on": False, "cooldown": 0, "spam": 0, "exempt": True, "only": False, "props": False, "trailers": False,
-                "heavyprops": False, "heavymods": False, "cars": [], "allow": []}
+                "heavyprops": False, "heavymods": False, "cars": [], "allow": [],
+                "longtrailers": False, "maxprops": 0, "maxtrailers": 0}       # prop and trailer rules (1.24)
 VEH_PRESETS = {
     "anything": ("Anything goes", "No limits - every car and prop is allowed.",
                  {"on": False, "props": False, "trailers": False, "heavyprops": False, "heavymods": False, "cooldown": 0, "spam": 0}),
@@ -13270,7 +14359,7 @@ def read_veh(inst=None):
         if not m:
             continue
         k, v = m.groups()
-        if k in ("on", "only", "props", "trailers", "heavyprops", "heavymods"):
+        if k in ("on", "only", "props", "trailers", "heavyprops", "heavymods", "longtrailers"):
             d[k] = v.lower() == "on"
         elif k == "exempt":
             d[k] = v.lower() != "off"
@@ -13278,6 +14367,8 @@ def read_veh(inst=None):
             d[k] = int(v)
         elif k == "spam" and v.isdigit() and int(v) <= 120:
             d[k] = int(v)
+        elif k in ("maxprops", "maxtrailers") and v.isascii() and v.isdigit() and int(v) <= (20 if k == "maxprops" else 10):
+            d[k] = int(v)               # prop and trailer rules (1.24); kind= lines match no key and are skipped
         elif k in ("car", "allow") and clean_jbm(v):
             lst = d["cars" if k == "car" else "allow"]
             if v.lower() not in [x.lower() for x in lst] and len(lst) < 500:
@@ -13297,6 +14388,9 @@ def veh_blocklist(d, inst=None):
     if d["trailers"]:
         for j in BASE_TRAILERS:
             out[j] = "trailers are turned off"
+    if d.get("longtrailers"):           # prop and trailer rules (1.24): "trailers are turned off" wins when both are on
+        for j in BASE_LONG_TRAILERS:
+            out.setdefault(j, "long trailers are turned off")
     for v in server_mod_vehicles(inst).values():
         if d["props"] and v["kind"] == "prop":
             out.setdefault(v["jbm"], "props are turned off")
@@ -13309,6 +14403,23 @@ def veh_blocklist(d, inst=None):
     return sorted(out.items(), key=lambda kv: kv[0].lower())
 
 
+def veh_kinds(d, inst=None):
+    """Prop and trailer rules (1.24): [(model, "prop"|"trailer")] for the plugin's per-player limits. Empty unless
+    the rules are on and a limit is set. Stock props, big physics props and trailers, plus the server's mods that say
+    they are a Prop or a Trailer; anything else counts as a car."""
+    if not d.get("on") or not (d.get("maxprops") or d.get("maxtrailers")):
+        return []
+    out = {}
+    for j in BASE_PROPS + BASE_HEAVY_PROPS:
+        out[j.lower()] = (j, "prop")
+    for j in BASE_TRAILERS:
+        out[j.lower()] = (j, "trailer")
+    for v in server_mod_vehicles(inst).values():
+        if v["kind"] in ("prop", "trailer"):
+            out.setdefault(v["jbm"].lower(), (v["jbm"], v["kind"]))
+    return sorted(out.values(), key=lambda kv: kv[0].lower())[:3000]
+
+
 def write_veh(d, inst=None):
     inst = inst or I()
     lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Vehicle rules).",
@@ -13316,9 +14427,18 @@ def write_veh(d, inst=None):
              "exempt=%s" % ("on" if d["exempt"] else "off"), "only=%s" % ("on" if d["only"] else "off")]
     for k in ("props", "trailers", "heavyprops", "heavymods"):
         lines.append("%s=%s" % (k, "on" if d[k] else "off"))
+    # Prop and trailer rules (1.24): only when set (so an unused server keeps the 1.23 file), and before the long lists:
+    # read_veh reads only the first 256 KB.
+    if d.get("longtrailers"):
+        lines.append("longtrailers=on")
+    if d.get("maxprops"):
+        lines.append("maxprops=%d" % d["maxprops"])
+    if d.get("maxtrailers"):
+        lines.append("maxtrailers=%d" % d["maxtrailers"])
     lines += ["car=" + j for j in d["cars"]]
     lines += ["allow=" + j for j in d["allow"]]
     lines += ["block=%s\t%s" % (j, why) for j, why in veh_blocklist(d, inst)]
+    lines += ["kind=%s\t%s" % (j, k) for j, k in veh_kinds(d, inst)]          # prop and trailer rules (1.24): last
     shared_write(os.path.join(inst.STATS_DIR, "vehicles.txt"), "\n".join(lines) + "\n")
 
 
@@ -15107,6 +16227,206 @@ def config_map_raw():
     return v if isinstance(v, str) else ""
 
 
+# ----------------------------------------------------------------------------- bounties (1.24.0)
+# Players put credits on another player's head with /bounty; a cop who busts that player in cops and robbers
+# collects them (G.bounty in main.lua). Two files, each with one writer:
+#   bounties.txt   written here only: the settings and the moderators' Remove lines (remove=<id>)
+#   bounties.tsv   written by the plugin only: the open bounties, who turned bounties off, the day's rows and who
+#                  collected how much
+# Every rule here mirrors the plugin's, so both read the files the same way. Off by default; nothing here writes a
+# file except an admin's save or a moderator's Remove. Bounties make no credits: the plugin moves them from one
+# wallet to another, and the dashboard only ever asks it to give a bounty back.
+BOUNTY_KEYS = {"min": (50, 10, 100000), "max": (500, 10, 100000), "fee": (10, 0, 50), "per_placer": (3, 1, 10),
+               "per_target": (3, 1, 10), "hours": (72, 1, 168), "cap_day": (500, 0, 100000),
+               "players": (3, 2, 8)}               # key: (default, lowest, highest) - the same as G.bounty.KEYS
+BOUNTY_CFG_MAX = 65536                              # the plugin reads no more of bounties.txt than this
+BOUNTY_FILE_MAX = 1024 ** 2                         # a bigger bounties.tsv counts as damaged (as in the plugin)
+BOUNTY_OPEN_MAX, BOUNTY_OUT_MAX, BOUNTY_DAY_MAX = 100, 2000, 2000
+BOUNTY_ROWS_MAX = 5000                              # c rows (collected totals)
+BOUNTY_REMOVE_MAX = 200
+BOUNTY_N_MAX = 10 ** 11                             # the plugin's G.chal.int(x, 0, 1e11) for the numbers in bounties.tsv
+BOUNTY_ID_RE = re.compile(r"[0-9a-z]{6,16}")
+_BOUNTY_LOCK = threading.RLock()                    # bounties.txt and "Start again": one change at a time
+
+
+def read_bounty_cfg(inst=None):
+    """bounties.txt as the plugin reads it (G.bounty.readCfg): {"on", every key of BOUNTY_KEYS, "remove": [ids]
+    in file order, "file": whether bounties.txt is there}. No file: off, with the defaults (and the plugin never
+    gives bounties back for a missing file)."""
+    d = {"on": False, "remove": [], "file": False}
+    d.update({k: v[0] for k, v in BOUNTY_KEYS.items()})
+    raw = _money_bytes(_money_path("bounties.txt", inst), BOUNTY_CFG_MAX)
+    if raw is not None and raw is not False:
+        d["file"] = True
+    raw = raw or b""
+    if len(raw) >= BOUNTY_CFG_MAX:
+        raw = raw[:BOUNTY_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]          # cut off: the last line may be half a line
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"\s*(\w+)\s*=\s*(.*?)\s*", line, re.ASCII)
+        if not m:
+            continue
+        k, v = m.groups()
+        if k == "on":
+            d["on"] = v.translate(_LUA_LOWER) == "on"
+        elif k in BOUNTY_KEYS:
+            dflt, lo, hi = BOUNTY_KEYS[k]
+            n = _chal_int(v, lo, hi)
+            d[k] = dflt if n is None else n
+        elif k == "remove" and BOUNTY_ID_RE.fullmatch(v) and v not in d["remove"] and len(d["remove"]) < BOUNTY_REMOVE_MAX:
+            d["remove"].append(v)
+    if d["max"] < d["min"]:
+        d["min"] = d["max"]                         # the most wins
+    return d
+
+
+def bounty_cfg_text(d, open_ids=None):
+    """bounties.txt from settings shaped like read_bounty_cfg's. A remove= line is kept only while its bounty may
+    still be open: when bounties.tsv wasn't read complete just now (open_ids None: missing for a moment, damaged,
+    or caught while the plugin swaps it) every line stays, so a Remove is never undone. At most BOUNTY_REMOVE_MAX;
+    past that the oldest ids (they start with the time they were made) go first."""
+    def num(k):
+        dflt, lo, hi = BOUNTY_KEYS[k]
+        v = _money_int(d.get(k), lo, hi)
+        return dflt if v is None else v
+    lines = ["# Managed by the dashboard (Games -> Bounties)", "on=%s" % ("on" if d.get("on") is True else "off")]
+    lines += ["%s=%d" % (k, num(k)) for k in BOUNTY_KEYS]
+    keep = None if open_ids is None else set(open_ids)
+    ids = sorted({x for x in (d.get("remove") or []) if isinstance(x, str) and BOUNTY_ID_RE.fullmatch(x)
+                  and (keep is None or x in keep)})[-BOUNTY_REMOVE_MAX:]
+    lines += ["remove=%s" % x for x in ids]
+    return "\n".join(lines) + "\n"
+
+
+def write_bounty_cfg(d, inst=None):
+    """bounties.txt (the whole file), after reading bounties.tsv to drop the remove= lines that are done. Callers
+    that read the file first hold _BOUNTY_LOCK around the read and this write. Returns the text written."""
+    with _BOUNTY_LOCK:
+        state, _ = read_bounties(inst)
+        text = bounty_cfg_text(d, [b["id"] for b in state["open"]] if state["complete"] else None)
+        shared_write(_money_path("bounties.txt", inst), text)
+        return text
+
+
+def read_bounties(inst=None):
+    """bounties.tsv as the plugin loads it (G.bounty.load): (state, damaged), state = {"open": [{"id", "by", "on",
+    "held", "fee", "t", "until"}] oldest first, "out": [names], "done": {lname: {"name", "n", "credits", "last"}},
+    "complete": bool}. No file: empty, not complete (see below). Damaged (too big, no #end line, more rows of a kind than the
+    plugin keeps): empty, not complete, damaged True - the plugin pauses bounties then."""
+    text = _job_open(_money_path("bounties.tsv", inst), BOUNTY_FILE_MAX)
+    empty = {"open": [], "out": [], "done": {}, "complete": False}
+    if text is False:
+        return empty, True
+    num = lambda x: _chal_int(x, 0, BOUNTY_N_MAX)
+    nm = lambda x: x if x is not None and money_name(x) == x else None
+    opened, ids, out, done = [], set(), {}, {}
+    n = {"b": 0, "o": 0, "day": 0, "c": 0}
+    for line in re.split(r"[\r\n]+", text or ""):
+        if not line:
+            continue
+        p = line.split("\t") + [None] * 8
+        k = p[0]
+        if k == "b":
+            n["b"] += 1
+            bid, by, on = p[1] or "", nm(p[2]), nm(p[3])
+            vals = [num(x) for x in p[4:8]]
+            if BOUNTY_ID_RE.fullmatch(bid) and bid not in ids and by and on and None not in vals:
+                ids.add(bid)
+                opened.append({"id": bid, "by": by, "on": on, "held": vals[0], "fee": vals[1], "t": vals[2], "until": vals[3]})
+        elif k == "o":
+            n["o"] += 1
+            name = nm(p[1])
+            if name and name.translate(_LUA_LOWER) not in out:
+                out[name.translate(_LUA_LOWER)] = name
+        elif k in ("d", "p", "g"):
+            n["day"] += 1
+        elif k == "c":
+            n["c"] += 1
+            name = nm(p[1])
+            if name and name.translate(_LUA_LOWER) not in done:
+                done[name.translate(_LUA_LOWER)] = {"name": name, "n": num(p[2]) or 0, "credits": num(p[3]) or 0,
+                                                    "last": num(p[4]) or 0}
+    if n["b"] > BOUNTY_OPEN_MAX or n["o"] > BOUNTY_OUT_MAX or n["day"] > BOUNTY_DAY_MAX or n["c"] > BOUNTY_ROWS_MAX:
+        return empty, True
+    opened.sort(key=lambda b: (b["t"], b["id"]))
+    # a missing file is not "complete": it may be the moment the plugin swaps the new one in, and a remove= line
+    # must never be dropped then (a bounty id is never used twice, so a line kept too long does nothing)
+    return {"open": opened, "out": list(out.values()), "done": done, "complete": text is not None}, False
+
+
+def bounties_recent(days=7):
+    """The bounties collected in events.log (the plugin's "bountypaid" lines) of the last days, newest first, at
+    most 200, every field checked: [{"t", "name", "target", "by", "paid"}]."""
+    out = []
+    for e in reversed(read_events(now() - days * 86400)):
+        if e.get("ev") != "bountypaid":
+            continue
+        names = [e.get(k) if isinstance(e.get(k), str) and money_name(e.get(k)) == e.get(k) else None
+                 for k in ("name", "target", "by")]
+        paid = _eco_int(e.get("paid"), 0, BOUNTY_N_MAX) if not isinstance(e.get("paid"), bool) else None
+        if None in names or paid is None:
+            continue
+        out.append({"t": e["t"], "name": names[0], "target": names[1], "by": names[2], "paid": paid})
+        if len(out) >= 200:
+            break
+    return out
+
+
+def bounties_set_aside(inst=None):
+    """"Start again": a damaged bounties.tsv is moved aside (as bounties.damaged.tsv, replacing an older one) and
+    its .tmp removed, so the plugin starts bounties from zero (the credits held in open bounties are lost). False
+    when the file is not damaged, and then nothing is touched."""
+    with _BOUNTY_LOCK:
+        if not read_bounties(inst)[1]:
+            return False
+        path = _money_path("bounties.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("bounties.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
+def bounties_remove(action, value, inst=None):
+    """A moderator's Remove ("remove": value is a bounty id) or Remove all ("clear": value is the target's name as
+    bounties.tsv keeps it): a remove= line in bounties.txt for each, which the plugin turns into a refund to the
+    placer the next time it reads the file while credits are on. (status, sentence): 200 with the note, else the
+    error. Ids already marked stay marked (nothing is given back twice: the plugin refunds only open bounties)."""
+    if action == "remove":
+        if not isinstance(value, str) or not BOUNTY_ID_RE.fullmatch(value):
+            return 400, "Pick a value from the list"
+    elif action == "clear":
+        if not isinstance(value, str) or money_name(value) != value:
+            return 400, "Pick a value from the list"
+    else:
+        return 400, "Unknown action"
+    with _BOUNTY_LOCK:
+        state, damaged = read_bounties(inst)
+        if damaged:
+            return 409, "The bounty file is damaged - start bounties again first."
+        cfg = read_bounty_cfg(inst)
+        if not cfg["file"]:
+            # a new bounties.txt would say on=off, and the plugin gives every bounty back for that
+            return 409, "Bounties have no settings on this server yet - save the bounty settings first."
+        if action == "remove":
+            hit = [b["id"] for b in state["open"] if b["id"] == value]
+            if not hit:
+                return 400, "That bounty isn't open any more."
+        else:
+            hit = [b["id"] for b in state["open"] if b["on"] == value]
+            if not hit:
+                return 400, "There's no open bounty on that player."
+        cfg["remove"] = list(cfg["remove"]) + [x for x in hit if x not in cfg["remove"]]
+        write_bounty_cfg(cfg, inst)
+    if read_money_cfg(inst)["on"]:
+        return 200, "Removed - the credits go back within 10 seconds."
+    return 200, "Removed - the credits go back once credits are on again."
+
+
 def mod_advice(inst, days=30):
     """Mods players download but don't use: vehicle mods nobody spawned lately, map mods for maps that aren't
     played, and the same vehicle in two mods. With the size and joining time each one costs."""
@@ -16754,11 +18074,15 @@ PUBLIC_KEYS = (
     "Trucks and off-road", "Vans, buses and lorries", "Open (other cars)",
     # delivery jobs (1.23.0): the line in "Games" and the badge
     "Deliveries made: {}", "Courier",
+    # bounties (1.24.0): the line in "Games" (only the bounties the player collected)
+    "Bounties collected: {}",
 )
 PROFILE_BOARDS = (("wins", "Most race wins"), ("busts", "Most busts"), ("escapes", "Most escapes"), ("badges", "Most badges"),
                   ("party", "Party game wins this season"))
 PROFILE_CARD_KEYS = ("slug", "name", "server", "since", "hours", "badges", "laps", "traps", "drift", "games", "km", "champ",
-                     "champ_wins", "titles", "chal", "jobs", "look", "totw", "class_laps")
+                     "champ_wins", "titles", "chal", "jobs", "look", "totw",
+                     "bounty",       # bounties (1.24.0)
+                     "class_laps")
 
 
 def profiles_cfg(inst=None):
@@ -16980,6 +18304,20 @@ def _profile_snapshot(inst, base=""):
         jobs_n[jk] = v["n"]
     for jk in jobs_dup:
         del jobs_n[jk]
+    # bounties collected (1.24.0): one read of bounties.tsv, only the "c" rows (bounties the player collected, never
+    # bounties on the player or who placed one); the jobs rules: damaged or missing gives 0 for everyone, a look-alike
+    # spelling is left out and two spellings Python joins lend neither count
+    b_state, b_bad = read_bounties(inst)
+    bounty_n, bounty_dup = {}, set()
+    for v in ({} if b_bad else b_state["done"]).values():
+        if any(ord(c) > 127 and c.lower().isascii() for c in v["name"]):
+            continue
+        bk = v["name"].lower()
+        if bk in bounty_n:
+            bounty_dup.add(bk)
+        bounty_n[bk] = v["n"]
+    for bk in bounty_dup:
+        del bounty_n[bk]
     # titles and name colours (1.20): only while credits and titles are on and no money file is damaged (the
     # plugin pauses credits then, so the game shows nothing either); a title only while it is in the list and
     # not hidden by the chat filter. One read of cosmetics.tsv; a look-alike spelling never lends its look.
@@ -17022,6 +18360,7 @@ def _profile_snapshot(inst, base=""):
             "games": games, "km": km.get(k), "champ": place.get(k), "champ_wins": champ_wins.get(k, 0),
             "titles": season_titles.get(k, [])[:24], "chal": chal_n.get(k, 0), "look": looks.get(k),
             "class_laps": class_laps.get(k, [])[:10], "totw": totw_n.get(k, 0), "jobs": jobs_n.get(k, 0),
+            "bounty": bounty_n.get(k, 0),
         }
         snap["by_slug"][r["slug"]] = {x: card[x] for x in PROFILE_CARD_KEYS}
     if cfg["board"]:
@@ -17307,7 +18646,8 @@ def render_player_page(card, inst, lang="en", base=""):
     chal = card["chal"] if isinstance(card.get("chal"), int) and card["chal"] > 0 else 0
     totw = card["totw"] if isinstance(card.get("totw"), int) and card["totw"] > 0 else 0
     jobs = card["jobs"] if isinstance(card.get("jobs"), int) and card["jobs"] > 0 else 0
-    if rows or km or chal or totw or jobs:
+    bounty = card["bounty"] if type(card.get("bounty")) is int and card["bounty"] > 0 else 0     # bounties (1.24.0)
+    if rows or km or chal or totw or jobs or bounty:
         html_ = ""
         if rows or km:
             trs = [(T(key), '<span class="num">%d</span>' % g["season"][k], '<span class="num">%d</span>' % g["all"][k]) for key, k in rows]
@@ -17320,6 +18660,8 @@ def render_player_page(card, inst, lang="en", base=""):
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Track of the week wins: {}", totw))
         if jobs:        # delivery jobs (1.23.0), only once the player made one
             html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Deliveries made: {}", jobs))
+        if bounty:      # bounties (1.24.0), only once the player collected one
+            html_ += '<p style="margin:%s">%s</p>' % ("8px 0 0" if html_ else "0", T("Bounties collected: {}", bounty))
         parts.append(section("Games", html_))
     if card["champ"] or card["champ_wins"]:
         bits = []
@@ -20136,6 +21478,10 @@ class DiscordBot:
         self._rw_forgot = 0                   # rw_forgot() at the start of this pass
         self.rw_pending = []                  # gives Discord made whose ledger write failed: (row, gid, forgot)
         self._rw_wstats, self._rw_want_key = {}, None
+        # Ban appeals /appeal (1.24.0 rules and ban appeals): in memory only, a restart forgets them
+        self.ap_tries = {}                    # Discord user id -> [times of /appeal in the last hour] (at most 1000 ids)
+        self.ap_all = collections.deque()     # times of the new appeals stored in the last hour (all servers)
+        self.ap_said = {}                     # server id -> time of the last "Ban appeal from" notification
 
     def info(self):
         s = self.app.settings
@@ -20361,7 +21707,15 @@ class DiscordBot:
              "contexts": [0], "options": [{"type": 3, "name": "code", "description": "The 6-letter code from the game",
                                            "required": True, "min_length": 6, "max_length": 6}]},
             {"name": "unlink", "description": "Unlink your BeamMP name from your Discord account", "type": 1, "contexts": [0]},
-        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) or rw_cfg()["on"] else [])
+        ] if any(dgate_cfg(i)["on"] or signup_cfg(i)["on"] for i in insts) or rw_cfg()["on"] else []) + ([
+            # 1.24.0 rules and ban appeals: only while some server has ban appeals on; any member may use it
+            {"name": "appeal", "description": "Ask the server's team to lift your ban, with the code from the ban message",
+             "type": 1, "contexts": [0],
+             "options": [{"type": 3, "name": "code", "description": "The 8-letter appeal code", "required": True,
+                          "min_length": 8, "max_length": 8},
+                         {"type": 3, "name": "text", "description": "Why the ban should end (leave out to see the answer)",
+                          "required": False, "max_length": APPEAL_LEN}]},
+        ] if any(appeals_cfg(i)["on"] for i in insts) else [])
         # event sign-up pings linked names too, and role rewards give roles to linked names
 
     def sync_commands(self, token):
@@ -20449,6 +21803,13 @@ class DiscordBot:
                 user = member.get("user") or {}
                 msg = (self.do_link(uid, user.get("username") or who, member.get("roles") or [], str(opts.get("code") or ""))
                        if name == "link" else self.do_unlink(uid))
+                return discord_api("POST", cb, body={"type": 4, "data": {"content": msg, "flags": 64,
+                                                                         "allowed_mentions": {"parse": []}}})
+            if name == "appeal":       # 1.24.0 rules and ban appeals: a private answer to that member only
+                user = member.get("user") or {}
+                # the unique Discord handle, never the display name (that can be set to a team member's name)
+                handle = clean_player_name(user.get("username")) if user.get("username") else ""
+                msg = self.do_appeal(uid, "" if handle == "?" else handle, opts)
                 return discord_api("POST", cb, body={"type": 4, "data": {"content": msg, "flags": 64,
                                                                          "allowed_mentions": {"parse": []}}})
             if name == "join":
@@ -20585,6 +21946,93 @@ class DiscordBot:
         if gone:                       # any Discord member can send /unlink: only a real unlink wakes role rewards
             rw_wake_if_used(self)
         return ("Unlinked **%s**." % discord_escape(", ".join(gone))) if gone else "Your Discord isn't linked to a BeamMP name."
+
+    # ---------- ban appeals (1.24.0 rules and ban appeals)
+    @staticmethod
+    def appeal_status(it):
+        """The private reply about an appeal that was sent: its state and the team's answer (players' names and the
+        answer escaped, so they can't format, ping or hide links)."""
+        n = discord_escape(it["name"])
+        if it["state"] == "unbanned":
+            msg = "✅ Your appeal for **%s** was accepted. You can join again." % n
+        elif it["state"] == "shortened":
+            msg = "Your appeal for **%s**: the ban was made shorter. It ends %s." % (n, "<t:%d:R>" % int(it.get("new_until") or now()))
+        elif it["state"] == "refused":
+            msg = "❌ Your appeal for **%s** was refused." % n
+        elif it["state"] == "ended":
+            return "Your appeal for **%s** wasn't answered before the ban ended." % n
+        else:
+            return "Your appeal for **%s** is waiting for an answer." % n
+        return msg + ("\nAnswer: %s" % discord_escape(it["answer"]) if it.get("answer") else "")
+
+    def do_appeal(self, uid, who, opts):
+        """/appeal <code> [text]: send one appeal for a ban (the code from the ban message), or see its answer. The
+        Discord user id is used only for the tries limit, in memory; who is the member's Discord user name."""
+        off = "Ban appeals are turned off on this server."
+        if not uid:                    # never count or store an appeal without a Discord account behind it
+            return off
+        with LOCK:
+            insts = sorted(INSTANCES.values(), key=lambda i: (i.id != "main", i.id))
+        insts = [i for i in insts if appeals_cfg(i)["on"]]
+        if not insts:
+            return off
+        here = I().id
+        try:
+            with _APPEAL_LOCK:
+                t = now()
+                # tries per Discord account: counted before the lookup, so guessing codes costs tries
+                tries = [x for x in self.ap_tries.pop(uid, []) if t - x < 3600]
+                if len(tries) >= 5:
+                    self.ap_tries[uid] = tries
+                    return "Too many tries. Try again in an hour."
+                while len(self.ap_tries) >= 1000:
+                    self.ap_tries.pop(next(iter(self.ap_tries)))         # the account not seen for the longest
+                self.ap_tries[uid] = tries + [t]
+                code = str(opts.get("code") or "").strip().upper()
+                if not APPEAL_CODE_RE.fullmatch(code):
+                    return "That doesn't look like an appeal code. It has 8 letters and numbers, like `K7QM4ZP2`."
+                inst = store = None
+                for i in insts:
+                    use_server(i.id)
+                    s = load_appeals(i)
+                    if code in s["codes"] or _appeal_newest(s, code):
+                        inst, store = i, s
+                        break
+                if not inst:
+                    return "❌ That code isn't known. Check it - or the ban may be over already."
+                text = appeal_text(opts.get("text"))
+                it, c = _appeal_newest(store, code), store["codes"].get(code)
+                if not text:
+                    if it:
+                        return self.appeal_status(it)
+                    return ("This code is for the ban of **%s**. To appeal, use /appeal again with the code and a short text."
+                            % discord_escape(c["name"]))
+                if it:
+                    return self.appeal_status(it) + " You can send only one appeal per ban."
+                if not c:
+                    return "This ban is over already - try to join the server again."
+                if len(text) < 10:
+                    return "Write a little more about why the ban should end (at least 10 letters)."
+                while self.ap_all and t - self.ap_all[0] >= 3600:
+                    self.ap_all.popleft()
+                if len(self.ap_all) >= 30:
+                    return "Appeals are busy right now. Try again later."
+                use_server(inst.id)            # the notifier files its item under I()
+                item = add_appeal(inst, code, text, who)
+                if not item:
+                    return "This ban is over already - try to join the server again."
+                self.ap_all.append(t)
+                tell = t - self.ap_said.get(inst.id, 0) >= 900
+                if tell:
+                    self.ap_said[inst.id] = t
+            if tell:                           # at most one per server every 15 minutes, never with the appeal text
+                self.app.notifier.add("report", "Ban appeal from %s" % clean_player_name(item["name"]),
+                                      "See Players -> Ban appeals in the dashboard.", "warning")
+            activity(who or "someone", "Sent a ban appeal for %s" % item["name"], "discord", server=inst.id)
+            return ("✅ Your appeal for **%s** was sent to the server's team. Try to join again later, or use /appeal "
+                    "with your code here to see the answer." % discord_escape(item["name"]))
+        finally:
+            use_server(here)
 
     def recheck_links(self, token):
         """Still in the Discord, and which roles? Someone who left or lost the role can't join any more."""
@@ -21482,10 +22930,12 @@ USER_RE = re.compile(r"[A-Za-z0-9_.\-]{2,24}")
 # What each role may change (GET pages are open to every role unless listed in ADMIN_GET).
 MOD_GET = {"/api/chat", "/api/reports", "/api/players/profile", "/api/discordgate", "/api/money/players", "/api/profiles",
            "/api/events/signups", "/api/reserved", "/api/jobs/odd"}   # what players wrote (and did), players' names: not for read-only viewers
+MOD_GET |= {"/api/appeals"}             # 1.24 ban appeals: players' words and names
 MOD_WRITE = {"/api/reports/close", "/api/players/act", "/api/bans/add", "/api/bans/remove", "/api/allowlist", "/api/server/action",
              "/api/notifications/read", "/api/notifications/clear", "/api/security/ack", "/api/logout",
              "/api/events/stop", "/api/map", "/api/maintenance", "/api/players/note", "/api/profiles/hide",
              "/api/events/signups/remove"}
+MOD_WRITE |= {"/api/appeals/answer"}    # 1.24 ban appeals: moderators may answer (they can already ban and unban)
 VIEWER_WRITE = {"/api/logout", "/api/license/ok", "/api/notifications/read", "/api/logs/explain", "/api/devices",
                 "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm", "/api/me/2fa/disable",
                 "/api/me/discord/link", "/api/me/discord/unlink"}
@@ -21495,9 +22945,12 @@ OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugi
                "/api/migrate", "/api/migrate/upload", "/api/discordroles",
                # running a third-party program, like plugin installs: never grantable to a custom role (not in _PG_EXACT)
                "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key", "/api/tunnel/remove", "/api/tunnel/address"}
+# 1.24 weekly report: it covers every server, can list player names and goes to the owner's own channels
+OWNER_WRITE |= {"/api/weeklyreport", "/api/weeklyreport/test"}
 # owner-only pages (import a BeamMP server; Discord role rewards: they give roles in the owner's Discord and show
 # Discord user names): never grantable to another role
 OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
+OWNER_GET |= {"/api/weeklyreport"}      # 1.24 weekly report (owner only, see OWNER_WRITE)
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
              "/api/tunnel", "/api/tunnel/test"}
@@ -21557,13 +23010,17 @@ def hash_password(pw, salt=None, rounds=200000):
 
 
 def check_password(pw, stored):
+    """Is pw the password behind stored (a hash_password value)? Anything odd is simply "no", never an error: another
+    format, a damaged or cut-off value, or a round count no real hash has (1.24.0: a planted huge count would make
+    every login hang)."""
     try:
         algo, rounds, salt, want = stored.split("$")
-        if algo != "pbkdf2-sha256":
+        if algo != "pbkdf2-sha256" or not re.fullmatch(r"[0-9]{4,7}", rounds) or not 1000 <= int(rounds) <= 5000000 \
+                or not re.fullmatch(r"(?:[0-9a-f]{2}){1,64}", salt) or not re.fullmatch(r"[0-9a-f]{64}", want):
             return False
         dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), int(rounds))
         return hmac.compare_digest(dk.hex(), want)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, TypeError):     # (a lone surrogate in pw is a UnicodeEncodeError, a ValueError)
         return False
 
 
@@ -21576,6 +23033,99 @@ def _dummy_hash():
     if not _DUMMY_HASH:
         _DUMMY_HASH.append(hash_password(secrets.token_urlsafe(24)))
     return _DUMMY_HASH[0]
+
+
+# ---- 1.24.0 owner password hashing: the owner password (MODS_PASSWORD) is stored as a hash_password value with
+# OWNER_PW_ROUNDS. Installers and reset tools still write it plain; a plain value keeps working (the move of old
+# installs is its own step). Every check of the owner password goes through owner_pw_ok, every write through
+# owner_pw_store.
+_OWNER_PW_LOCK = threading.Lock()   # one owner-password write at a time (setup, change, the move). Lock order:
+                                    # _OWNER_PW_LOCK -> _DEV_LOCK -> LOCK. Never take it while holding _DEV_LOCK or LOCK.
+
+
+def is_pw_hash(s):
+    """Is s a well-formed owner/team password hash (the format hash_password writes)?"""
+    return isinstance(s, str) and bool(re.fullmatch(r"pbkdf2-sha256\$[0-9]{4,8}\$[0-9a-f]{32}\$[0-9a-f]{64}", s))
+
+
+def owner_pw_hashlike(s):
+    """A stored value that is a hash, or meant to be one: a well-formed hash, a damaged or cut-off one, or another
+    hash format. Such a value is never compared as a plain password (typing the stored string itself must not
+    work); only a well-formed hash can ever match, through check_password."""
+    # (the other-format pattern needs two long hex parts, so an old plain password a person typed, say "car$2024$$",
+    # is never taken for a hash: that would lock the owner out)
+    return isinstance(s, str) and (s.startswith("pbkdf2-sha256$") or is_pw_hash(s) or bool(
+        re.fullmatch(r"[a-z][a-z0-9-]{1,31}\$[0-9]{1,12}\$[0-9a-f]{16,}\$[0-9a-f]{16,}", s)))
+
+
+def owner_pw_ok(pw):
+    """Is pw the owner password? A hashed value is checked only as a hash. A plain value (written by an installer
+    or a reset tool, or not moved yet) is compared as before. Never raises: an odd pw or stored value is "no"."""
+    stored = APP.secrets.get("MODS_PASSWORD") if APP else ""
+    if not stored or not isinstance(stored, str) or not isinstance(pw, str) or len(pw) > 2048:
+        return False            # (2048 = the old store limit: no old password is longer; nothing longer is hashed)
+    try:
+        if owner_pw_hashlike(stored):
+            return is_pw_hash(stored) and check_password(pw, stored)
+        return hmac.compare_digest(pw.encode("utf-8"), stored.encode("utf-8"))
+    except (ValueError, UnicodeError, TypeError):    # a lone surrogate from JSON ("\ud800") can't be encoded: just wrong
+        return False
+
+
+def owner_pw_fp(h):
+    """A fingerprint of one stored hash, for the "long password" flag in state.json. It doesn't help a guesser: the
+    salt is inside the hash, and the hash is not in state.json."""
+    return hashlib.sha256(str(h).encode("utf-8")).hexdigest()[:32]
+
+
+def owner_pw_store(pw, first=False):
+    """Save pw as the new owner password (hashed). The "at least 12 characters" flag is written only after the store
+    took the hash, and it names that exact hash: a failed write can never make a short password count as long.
+    first=True (setup): only while no password is stored, looked at again under the lock, so two setups at the same
+    moment can't both win (returns False then, nothing written)."""
+    if not isinstance(pw, str) or not pw:
+        raise ValueError("invalid value")
+    with _OWNER_PW_LOCK:
+        if first and APP.secrets.has("MODS_PASSWORD"):
+            return False
+        h = hash_password(pw, rounds=OWNER_PW_ROUNDS)
+        if not check_password(pw, h):                   # (not assert: asserts vanish under -O)
+            raise RuntimeError("hash check failed")
+        APP.secrets.set("MODS_PASSWORD", h)
+        with LOCK:
+            if len(pw) >= 12:
+                APP.state["owner_pw_long"] = owner_pw_fp(h)
+            else:
+                APP.state.pop("owner_pw_long", None)
+        APP.save_state()
+    return True
+
+
+def owner_pw_long():
+    """Is the owner password at least 12 characters (the rule for internet access)? Plain: its length. Hashed: only
+    when state.json's flag names this exact hash. Anything else (no flag, state.json lost, another hash) is "no":
+    the owner is asked to change the password once, and that sets the flag."""
+    stored = APP.secrets.get("MODS_PASSWORD") if APP else ""
+    if not stored or not isinstance(stored, str):
+        return False
+    if is_pw_hash(stored):
+        flag = APP.state.get("owner_pw_long")
+        return isinstance(flag, str) and hmac.compare_digest(flag, owner_pw_fp(stored))
+    if owner_pw_hashlike(stored):
+        return False
+    return len(stored) >= 12
+
+
+def owner_pw_unusable(pw):
+    """Why a new owner password can't be saved ("" = it can). Setup and change; the minimum length is theirs."""
+    if len(pw) > 1024:
+        return "Use at most 1024 characters"
+    try:
+        pw.encode("utf-8")
+    except UnicodeError:
+        return "That password has a character that can't be saved. Use other characters."
+    return ""
+# ---- end 1.24.0 owner password hashing
 
 
 def _users_sig(users):
@@ -21654,11 +23204,25 @@ _PG_EXACT = {
     "/api/reserved": "players",
     "/api/jobs": "config", "/api/jobs/place": "config", "/api/jobs/reset": "config", "/api/jobs/odd": "players",
 }
+# day and night votes (1.24.0): saving is "Server config"; the GET is a viewer route (no names in it), so no group
+_PG_EXACT["/api/sky"] = "config"
 # server styles (1.23.0): admins, or a custom role with "Server config"; the list and the preview show settings and
 # the moderation state, so they are not for moderators and viewers either
 ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
 _PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
                   "/api/styles/undo": "config"})
+_PG_EXACT["/api/afk"] = "config"        # AFK kick (1.24): GET for every role (like /api/moderation), POST "Server config"
+# bounties (1.24.0): the settings are anyone's to read (no names); who placed a bounty on whom and the Remove buttons
+# are for moderators (or a custom role with "Players"); the settings and "Start again" for admins ("Server config")
+MOD_GET.add("/api/bounties/list")
+MOD_WRITE.add("/api/bounties/remove")
+_PG_EXACT.update({"/api/bounties": "config", "/api/bounties/reset": "config", "/api/bounties/list": "players",
+                  "/api/bounties/remove": "players"})
+# server rules (1.24.0 rules and ban appeals): GET for every role (the rules are no secret), POST for admins or a
+# custom role with "Server config"
+_PG_EXACT.update({"/api/rules": "config"})
+# ban appeals (1.24.0 rules and ban appeals): GET and answer for moderators, the settings for admins; custom roles: "Players"
+_PG_EXACT.update({"/api/appeals": "players", "/api/appeals/answer": "players"})
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -22082,7 +23646,9 @@ def _device_stamp(user):
     """What a remembered device was made under: the account's password and whether it had two-step login (1.23.0).
     A device only works while both are still the same - so a password set again outside the dashboard (the
     reset-login tools) or two-step login turned on or off ends it, even if nobody forgot it in Settings. Only a
-    keyed hash is stored, never the password. "" = can't be told (no accounts key, or the account is gone)."""
+    keyed hash is stored, never the password. "" = can't be told (no accounts key, or the account is gone).
+    1.24.0: for the owner this is the stored value, which is now normally a salted hash. Every new hash (setup, a
+    change, a reset tool) has a new salt, so the stamp still changes then and the devices still end."""
     base = APP.secrets.get("USERS_KEY") if APP else ""
     if not base:
         return ""
@@ -22110,9 +23676,11 @@ def remember_device(user, ip, ua, sess_tok=None):
     t = now()
     if not APP.secrets.has("USERS_KEY"):
         APP.secrets.set("USERS_KEY", secrets.token_hex(32))
-    stamp = _device_stamp(user)
     dev_id = secrets.token_hex(6)
     with _DEV_LOCK:
+        # (1.24.0 owner password hashing: the stamp is made under the lock, so the one-time move, which swaps the
+        # stored value and re-stamps the devices under this lock, can't slip in between and leave a stale stamp)
+        stamp = _device_stamp(user)
         devs = load_devices()
         mine = sorted([d for d in devs if d.get("user", "owner").lower() == user.lower()], key=lambda d: d["last"])
         drop = {id(d) for d in mine[:max(0, len(mine) - DEVICES_PER_USER + 1)]}
@@ -22224,6 +23792,7 @@ ACTION_LABELS = {
 ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
+ACTION_LABELS["/api/afk"] = "Changed AFK kick"         # AFK kick (1.24)
 ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
 ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
 # track of the week (1.23)
@@ -22237,12 +23806,26 @@ ACTION_LABELS["/api/discordroles"] = "Discord role rewards: {action}"
 ACTION_LABELS["/api/jobs"] = "Changed delivery jobs"
 ACTION_LABELS["/api/jobs/place"] = "Delivery places: {action} {name}"
 ACTION_LABELS["/api/jobs/reset"] = "Started delivery jobs again from zero"
+# bounties (1.24.0): remove sends only the id, so its line reads "Bounties: remove"; clear names the player
+ACTION_LABELS["/api/bounties"] = "Changed bounties"
+ACTION_LABELS["/api/bounties/remove"] = "Bounties: {action} {player}"
+ACTION_LABELS["/api/bounties/reset"] = "Started bounties again from zero"
 # (the key route's body is never part of the line: "key" isn't in SAFE_FIELDS)
 ACTION_LABELS["/api/tunnel/switch"] = "Join without port forwarding: {on}"
 ACTION_LABELS["/api/tunnel/download"] = "Downloaded the playit.gg program"
 ACTION_LABELS["/api/tunnel/key"] = "Saved the playit.gg secret key"
 ACTION_LABELS["/api/tunnel/remove"] = "Removed the playit.gg program"
 ACTION_LABELS["/api/tunnel/address"] = "Changed the tunnel addresses"
+# day and night votes (1.24.0)
+ACTION_LABELS["/api/sky"] = "Changed day and night votes"
+# 1.24 weekly report
+ACTION_LABELS["/api/weeklyreport"] = "Changed the weekly report"
+ACTION_LABELS["/api/weeklyreport/test"] = "Sent a test weekly report"
+# server rules (1.24.0 rules and ban appeals)
+ACTION_LABELS["/api/rules"] = "Changed the server rules"
+# ban appeals (1.24.0 rules and ban appeals)
+ACTION_LABELS["/api/appeals"] = "Changed ban appeals"
+ACTION_LABELS["/api/appeals/answer"] = "Answered a ban appeal ({action})"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -22398,6 +23981,9 @@ class App:
         self.easy_rel_next = 0
         self.easy_empty_since = None   # nobody has been online on any server since
         self.monitor_job = ""          # what the monitor loop is doing right now (see easy_busy)
+        self.owner_pw_due = time.time() + OWNER_PW_MOVE_AFTER    # 1.24.0 owner password hashing: the one-time move
+        self.owner_pw_moved = False
+        self.owner_pw_pending = None   # (plain, hash) of a helper try with no clear answer: the next try sends it again
         with open(os.path.join(HERE, "webui.html"), encoding="utf-8") as f:
             self.page = f.read()
         if CONTAINER and os.environ.pop("EASY_LOGIN_RESET", "") == "1":
@@ -22424,6 +24010,107 @@ class App:
         self.notifier.add("login_failed", "Login was reset from the hosting panel",
                           "The owner password was set again from the panel, two-step login was removed and every device "
                           "was logged out. Set up two-step login again now.", "warning")
+
+    # ---------- 1.24.0 owner password hashing: the one-time move of an older install's plain owner password
+    def owner_pw_tick(self):
+        """Monitor tick: the move runs OWNER_PW_MOVE_AFTER after the start, then every 10 minutes until it is done.
+        The next time is set before the move runs, so a move that raises (the monitor would catch it) runs again in
+        10 minutes, not on every round of the monitor."""
+        if self.owner_pw_moved or time.time() < self.owner_pw_due:
+            return
+        self.owner_pw_due = time.time() + 600
+        try:
+            self.owner_pw_move()
+        except Exception as e:      # noqa: BLE001  (only the kind of error, or a file error: never a value)
+            sys.stderr.write(OWNER_PW_LOG_RETRY % (short_err(e) if isinstance(e, OSError) else e.__class__.__name__))
+
+    def owner_pw_move(self):
+        """An older install keeps the owner password plain in the key store (installers and reset tools still write it
+        plain). This stores it as a salted hash instead, once. True = the store holds a hash afterwards.
+        All of it holds _OWNER_PW_LOCK, so setup or a password change can't run in the middle (it would otherwise
+        write its new hash, and the move then the hash of the old password over it). In order:
+        1. the hash is made and checked against the plain value in memory;
+        2. one atomic store write, made only while the store still holds the value read here (a reset tool may have
+           written another one meanwhile: that one wins), then read back. Outside _DEV_LOCK: the root helper may
+           take up to 30 s, and remembered-device logins must not wait for it;
+        3. the cached value and the stamps of the owner's remembered devices change together, under _DEV_LOCK, so
+           those devices stay logged in;
+        4. the "at least 12 characters" flag, for this exact hash.
+        The old value is never removed in a step of its own: the hash replaces it in one write. Stopped anywhere,
+        the store holds the plain value or the hash, and both log in (a crash between 2 and 3 only drops the
+        remembered devices: the owner types the password once)."""
+        with _OWNER_PW_LOCK:
+            plain = self.secrets.get("MODS_PASSWORD")
+            if not plain or owner_pw_hashlike(plain):
+                # nothing to do: no password yet, or a hash already (set or changed in 1.24). A damaged hash is left
+                # as it is: hashing it would turn the stored string itself into a password.
+                self.owner_pw_moved = True
+                return is_pw_hash(plain)
+            pend, self.owner_pw_pending = getattr(self, "owner_pw_pending", None), None
+            try:
+                if not IS_WIN and pend and pend[0] == plain:
+                    # the last try got no clear answer (a timeout): the helper may have stored that hash already, so
+                    # the same one goes again, and the helper answers "saved" when the store holds exactly it
+                    h = pend[1]
+                else:
+                    h = hash_password(plain, rounds=OWNER_PW_ROUNDS)
+            except (ValueError, UnicodeError):  # a value that can't be encoded can't be typed either: leave it
+                self.owner_pw_moved = True
+                return False
+            if not check_password(plain, h):    # (not assert: asserts vanish under -O)
+                sys.stderr.write(OWNER_PW_LOG_RETRY % "hash check failed")
+                return False
+            if IS_WIN:
+                if self.secrets._win_read("MODS_PASSWORD") != plain:     # a reset tool changed it (or DPAPI failed)
+                    sys.stderr.write(OWNER_PW_LOG_CHANGED)
+                    self.owner_pw_moved = True
+                    return False
+                self.secrets._win_write("MODS_PASSWORD", h)             # (tmp file + os.replace: atomic)
+                if self.secrets._win_read("MODS_PASSWORD") != h:
+                    self.secrets._win_write("MODS_PASSWORD", plain)
+                    sys.stderr.write(OWNER_PW_LOG_RETRY % "saved, but reading it back gave something else")
+                    return False
+            else:   # Linux and Mac: the root helper; Docker: the supervisor. Both compare, write and read back.
+                r = control("set-secret", name="MODS_PASSWORD", value=h,
+                            expect_sha256=hashlib.sha256(plain.encode("utf-8")).hexdigest(), timeout=30)
+                if not isinstance(r, dict) or not r.get("ok"):
+                    msg = str(r.get("msg") or "") if isinstance(r, dict) else ""
+                    if msg == "changed":
+                        sys.stderr.write(OWNER_PW_LOG_CHANGED)
+                        self.owner_pw_moved = True
+                    else:
+                        self.owner_pw_pending = (plain, h)
+                        sys.stderr.write(OWNER_PW_LOG_RETRY % (re.sub(r"[^\w .,()'-]", "", msg)[:120] or "could not save"))
+                    return False
+            # the store holds the hash now: the cache and the remembered devices follow (lock order _DEV_LOCK -> LOCK)
+            with _DEV_LOCK:
+                old = _device_stamp("owner")    # (the cache still holds the plain value)
+                with LOCK:
+                    self.secrets.cache["MODS_PASSWORD"] = h     # not Secrets.set: that would write the store again
+                try:
+                    new = _device_stamp("owner")
+                    if old and new:
+                        devs = load_devices()
+                        moved = 0
+                        for d in devs:
+                            if str(d.get("user", "owner")).lower() == "owner" and hmac.compare_digest(
+                                    str(d.get("stamp") or "").encode("utf-8", "replace"), old.encode("utf-8")):
+                                d["stamp"] = new
+                                moved += 1
+                        if moved:               # (save_devices could otherwise make an accounts key for nothing)
+                            save_devices(devs)
+                except Exception as e:      # noqa: BLE001  the owner's remembered devices just log in again
+                    sys.stderr.write(OWNER_PW_LOG_DEVICES % e.__class__.__name__)
+            with LOCK:
+                if len(plain) >= 12:
+                    self.state["owner_pw_long"] = owner_pw_fp(h)
+                else:
+                    self.state.pop("owner_pw_long", None)
+            self.save_state()
+            self.owner_pw_moved = True
+            sys.stderr.write(OWNER_PW_LOG_DONE)
+            return True
+    # ---------- end 1.24.0 owner password hashing
 
     def device_locked(self, ip):
         """The brake for a remembered-device login. Docker: only this address's own lock, not the global
@@ -22502,8 +24189,9 @@ class App:
                 f.write(text)
             os.replace(tmp, I().CONFIG)
         else:
-            # in place: the dashboard user may write the file but not the server folder
-            with open_shared(I().CONFIG, "w") as f:
+            # in place: the dashboard user may write the file but not the server folder; no O_CREAT on an existing
+            # file (Docker user split: sticky top folder + fs.protected_regular=2)
+            with open_shared(I().CONFIG, "w", create=False) as f:
                 f.write(text)
         try:
             m = map_name(toml_parse(text)[0].get("General", {}).get("Map"))
@@ -22611,8 +24299,10 @@ class App:
                              ("duckdns", self.duck_tick), ("resources", self.resource_tick),
                              ("discord status", self.status_msg_tick), ("mod updates", self.mod_update_tick),
                              ("broken mods", self.modwarn_tick), ("sleep", self.sleep_tick), ("health", self.health_tick), ("community", self.community_tick),
+                             ("weekly report", self.weekly_report_tick),      # 1.24 weekly report (only reads; sends in a thread)
                              ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
+                             ("owner password", self.owner_pw_tick),    # 1.24.0 owner password hashing
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
                 # mod update begun now would be cut off half-way. Both catch up afterwards.
@@ -24008,6 +25698,47 @@ class App:
                 sys.stderr.write("event pings: %s\n" % short_err(ex))
                 return
 
+    def weekly_report_tick(self):
+        """1.24 weekly report: at most one scheduled report per period. The period is remembered BEFORE anything is
+        sent (a crash or restart mid-send never sends twice); more than 24 h late, or one sent less than 6 days
+        before: that week is skipped. Building and sending run in a thread, so the monitor never waits on them."""
+        cfg = weekly_cfg()
+        if not cfg["on"]:
+            return                                      # off: nothing, no state
+        t = now()
+        key, due = weekly_plan(t, cfg)
+        st = weekly_state()
+        if t < due or st.get("key") == key:
+            return
+        if WEEKLY_LOCK.locked():
+            return                                      # a test is being sent: look again in 10 s
+        last = st.get("t") if _wk_int(st.get("t"), 0, 10 ** 11) else None
+        recent = last is not None and 0 <= t - last < 6 * 86400    # (a last in the future: the clock went back)
+        late = t - due > 86400
+        with LOCK:
+            self.state["weekly_report"] = {"key": key, "t": last if (recent or late) else t,
+                                           "skipped": "late" if late else "recent" if recent else "",
+                                           "where": [], "failed": []}
+        self.save_state()                               # remembered first: never sent twice
+        if recent or late:
+            return
+        t0, t1 = weekly_window(due)                     # a late report still covers the days before its planned day
+
+        def run():
+            try:
+                with WEEKLY_LOCK:
+                    r = weekly_send(t0, t1, cfg["names"])
+                with LOCK:
+                    cur = self.state.get("weekly_report")
+                    # (a save during the send may have marked a new period: the record is still this send's)
+                    if isinstance(cur, dict) and (cur.get("key") == key or cur.get("t") == t):
+                        cur.update(where=r["where"], failed=r["failed"], text=r["title"] + "\n\n" + r["body"])
+                self.save_state()
+            except Exception as e:
+                sys.stderr.write("weekly report: %s\n" % short_err(e))
+        self.weekly_thread = threading.Thread(target=run, name="weekly-report", daemon=True)
+        self.weekly_thread.start()
+
     def _recap_tick(self, inst):
         """The weekly recap (Games page), once a week at the hour the owner picked."""
         cfg = recap_cfg(inst)
@@ -24130,7 +25861,7 @@ class App:
             # 1.22.1: each piece on its own, so one that fails (an unwritable file, a damaged value) doesn't
             # stop the others; the same line is logged at most once an hour
             moved = how = None
-            for step in ("timeline", "chat", "reserved", "light", "tools"):
+            for step in ("timeline", "chat", "reserved", "rules", "appeals", "light", "tools"):
                 try:
                     if step == "timeline":
                         if not map_timeline(inst):
@@ -24139,6 +25870,10 @@ class App:
                         ensure_chat_lang(inst)           # picks up translations that came with a dashboard update
                     elif step == "reserved":
                         write_reserved(inst)             # follows team changes (accounts, roles, an account's Discord link)
+                    elif step == "rules":
+                        write_rules(inst)                # 1.24 server rules: puts back a rules.txt that was changed or lost
+                    elif step == "appeals":
+                        appeals_sync(inst)               # 1.24 ban appeals: codes follow bans that end or drop below a day
                     elif online_names():                 # never pull mods away under players' feet
                         break
                     elif step == "light":
@@ -24217,14 +25952,19 @@ class App:
         with LOCK:
             expected = srv.expected_stop
         if not IS_WIN:
+            crashed = False                      # 1.24 weekly report: one count per pass, also for restarts + failed
             if st["restarts"] > S["restarts"]:
+                crashed = True
                 self.notifier.add("crash", "Server crashed",
                                   "The BeamMP server crashed and was restarted automatically. "
                                   "Check the Logs page for the reason.", "error")
             if st["state"] == "failed" and last["state"] != "failed":
+                crashed = True
                 self.notifier.add("crash", "Server crashed and is down",
                                   "The server keeps crashing and was stopped. Check the Logs page.", "error")
             S["restarts"] = st["restarts"]
+            if crashed:
+                weekly_count_crash(inst.id)      # 1.24 weekly report (writes nothing while the report is off)
         if last["state"] == "running" and st["state"] in ("stopped", "failed"):
             if expected:
                 with LOCK:
@@ -24233,6 +25973,7 @@ class App:
                 self.notifier.add("crash", "Server crashed",
                                   "The BeamMP server closed unexpectedly." +
                                   (" Restarting it..." if self.settings.get("auto_restart") else ""), "error")
+                weekly_count_crash(inst.id)      # 1.24 weekly report (writes nothing while the report is off)
                 if self.settings.get("auto_restart"):
                     srv._win_start()
             elif st["state"] == "stopped":
@@ -24265,6 +26006,7 @@ class App:
                     S["ev_pos"] += len(raw)
                     chunk = raw.decode("utf-8", "replace")
                 joined, denied, modmsgs, bots, refused, chat, reports = [], [], [], 0, [], [], []
+                afk, afk_n = [], 0                      # AFK kick (1.24): who was dropped (at most 20 names), how many
                 for line in plugin_lines(chunk):
                     try:
                         e = json.loads(line)
@@ -24316,6 +26058,13 @@ class App:
                         S.setdefault("lp_handed", {})[e["code"]] = e["t"]    # linkpool_tick takes it out of the pool
                     elif e.get("ev") == "botkick":
                         bots += 1
+                    elif e.get("ev") == "afkkick":      # AFK kick (1.24): its own event, not a moderator's "kick"
+                        n, mins = clean_player_name(e.get("name")), e.get("mins")
+                        mins = mins if type(mins) is int and 1 <= mins <= 100000 else 0
+                        activity("AFK kick", "Dropped %s after %d minutes away" % (n, mins), "game", server=inst.id)
+                        afk_n += 1
+                        if len(afk) < 20:
+                            afk.append(n)
                     elif e.get("ev") == "refused" and e.get("why") in ("banned", "guest", "name", "per_ip"):
                         refused.append("%s (%s)" % (clean_player_name(e.get("name")), {"banned": "banned", "guest": "guest",
                                        "name": "name not allowed", "per_ip": "too many from one IP"}[e["why"]]))
@@ -24340,6 +26089,11 @@ class App:
                             (["Refused: " + ", ".join(refused[:15])] if refused else [])
                     self.notifier.add("moderation", "Anti-bot / bans blocked %d join%s" % (bots + len(refused), "" if bots + len(refused) == 1 else "s"),
                                       "\n".join(parts), "info", send=False)
+                if afk:                                 # AFK kick (1.24): sent out only with the card's alert box
+                    self.notifier.add("moderation", ("%s left after being away" % afk[0]) if afk_n == 1
+                                      else "%d players left after being away" % afk_n,
+                                      "Dropped for being away: %s. They can join again any time." % ", ".join(afk),
+                                      "info", send=afk_cfg(inst)["alert"])
                 if denied:
                     names = [n + (" (guest)" if g else "") for n, g in denied]
                     links = [n for n, g in denied if not g]
@@ -25458,7 +27212,10 @@ class Handler(BaseHTTPRequestHandler):
         pw = str(b.get("password", ""))
         if len(pw) < 8:
             return self.fail(400, "Use at least 8 characters")
-        app.secrets.set("MODS_PASSWORD", pw)
+        if owner_pw_unusable(pw):           # 1.24.0 owner password hashing: stored as a hash from now on
+            return self.fail(400, owner_pw_unusable(pw))
+        if not owner_pw_store(pw, first=True):  # (another setup won meanwhile)
+            return self.fail(403, "Setup is only possible once, on the server computer itself")
         tok = app.new_session(self.ip)
         self.send(200, {"ok": True}, extra={"Set-Cookie": self.cookie_header(tok)})
 
@@ -25526,8 +27283,7 @@ class Handler(BaseHTTPRequestHandler):
         with _LOGIN_CHECK:
             if app.is_locked(self.ip):        # (again: see _LOGIN_CHECK)
                 return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
-            good = app.secrets.get("MODS_PASSWORD")
-            ok_pw = bool(good) and hmac.compare_digest(pw.encode(), good.encode())
+            ok_pw = owner_pw_ok(pw)         # 1.24.0: a hash or (not moved yet) a plain value; never raises
             has_totp = app.secrets.has("TOTP_SECRET")
             # the code is only checked (and used up) when the password is right, but
             # the answer is the same either way - so it never tells a guesser that
@@ -25737,8 +27493,16 @@ class Handler(BaseHTTPRequestHandler):
             INSTANCES.pop(iid, None)
         save_servers()
         forget_server_addresses(iid)
+        # its ban appeals and player reports (players' texts, Discord names): a new server that gets this id later
+        # must not show them (1.24.0 final pass)
+        with _APPEAL_LOCK:
+            for path in (_appeals_path(inst), _reports_path(inst)):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
         try:
-            APP.bot.ev_orphan(inst)               # its events in Discord's Events list: the bot's worker removes them
+            APP.bot.ev_orphan(inst)              # its events in Discord's Events list: the bot's worker removes them
         except Exception as e:
             sys.stderr.write("discord events %s: %s\n" % (iid, short_err(e)))
         self.send(200, {"ok": True, "note": "%s was deleted." % inst.name})
@@ -26396,6 +28160,176 @@ class Handler(BaseHTTPRequestHandler):
                                  "info", send=False)
         self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed." +
                         (" Players already online stay connected." if cur["on"] and not cfg["on"] else "")})
+
+    # ---------- AFK kick (1.24): Config -> AFK kick. GET for every role (no player names in it), POST for admins
+    # (custom roles: "Server config"). GET writes nothing; POST never creates afk.txt while the feature is off.
+    def get_afk(self, q):
+        inst = I()
+        cfg = afk_cfg(inst)
+        self.send(200, dict(cfg, max=APP.max_players(), reserved_on=reserved_cfg(inst)["on"],
+                            plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")), **afk_status(cfg)))
+
+    def post_afk(self, q):
+        b, inst = self.body_json(), I()
+        cur = afk_cfg(inst)
+        minutes = b.get("minutes", cur["minutes"])
+        if type(minutes) is not int or not 3 <= minutes <= 60:
+            return self.fail(400, "Pick between 3 and 60 minutes")
+        when = b.get("when", cur["when"])
+        if when not in ("full", "always"):
+            return self.fail(400, "Pick when from the list")
+        cfg = {"on": bool(b.get("on", cur["on"])), "minutes": minutes, "when": when,
+               "reserved": bool(b.get("reserved", cur["reserved"])), "alert": bool(b.get("alert", cur["alert"]))}
+        set_server_meta(inst.id, afk=cfg)
+        write_afk(inst)
+        if cfg["on"] != cur["on"]:
+            if cfg["on"] and cfg["when"] == "full":
+                APP.notifier.add("server", "AFK kick turned on", "Players who are away for %d minutes now leave %s when it is full." % (
+                    cfg["minutes"], inst.name), "info", send=False)
+            elif cfg["on"]:
+                APP.notifier.add("server", "AFK kick turned on", "Players who are away for %d minutes now leave %s." % (
+                    cfg["minutes"], inst.name), "info", send=False)
+            else:
+                APP.notifier.add("server", "AFK kick turned off", "%s no longer drops players who are away." % inst.name,
+                                 "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    # ---------- server rules (1.24.0 rules and ban appeals): Config -> Server rules. GET for every role (the rules
+    # are no secret), POST for admins (custom roles: "Server config"). Nothing is written while never turned on.
+    def get_rules(self, q):
+        inst = I()
+        cfg = rules_cfg(inst)
+        self.send(200, dict(cfg, **rules_counts(inst, cfg), plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))))
+
+    def post_rules(self, q):
+        b, inst = self.body_json(), I()
+        cur = rules_cfg(inst)
+        new = rules_lines(b["lines"]) if "lines" in b else list(cur["lines"])
+        if len(new) > RULES_MAX:
+            return self.fail(400, "Use at most 8 rules")
+        if any(len(x) > RULES_LEN for x in new):
+            return self.fail(400, "Each rule can have at most 150 characters")
+        on = b.get("on", cur["on"]) is True
+        if on and not new:
+            return self.fail(400, "Write at least one rule first")
+        v, again = cur["v"], False
+        if on and v == 0:
+            v = 1                           # turned on the first time
+        elif b.get("again") is True and v >= 1 and new != cur["lines"] and v < RULES_V_MAX:
+            v, again = v + 1, True
+        cfg = {"on": on, "strict": b.get("strict", cur["strict"]) is True, "lines": new, "v": v}
+        set_server_meta(inst.id, rules=cfg)
+        write_rules(inst)
+        self.send(200, {"ok": True, "note": "Saved. Everyone is asked to agree to the rules again." if again and on
+                        else "Saved - works right away, no restart needed."})
+
+    # ---------- ban appeals (1.24.0 rules and ban appeals): Players -> Ban appeals. GET and the answers for
+    # moderators (custom roles: "Players"), the settings for admins. Nothing is written while never turned on.
+    def get_appeals(self, q):
+        inst = I()
+        cfg = appeals_cfg(inst)
+        with _APPEAL_LOCK:
+            store = load_appeals(inst)
+        bans = {_ban_key(b): b for b in read_bans(inst)}
+        items = []
+        for x in store["items"][:100]:
+            b = bans.get((x["name"].lower(), x["ban"]["at"]))     # this appeal's own ban, never a newer one
+            items.append(dict(x, ban_now={"until": b["until"]} if b else None))
+        find = None
+        if "code" in q:
+            code = str(q.get("code") or "").strip().upper()
+            c = store["codes"].get(code) if APPEAL_CODE_RE.fullmatch(code) else None
+            b = bans.get(_ban_key(c)) if c else None
+            it = _appeal_newest(store, code) if b else None
+            find = {"name": b["name"], "until": b["until"], "reason": b["reason"], "at": b["at"], "code": code,
+                    "item": it["id"] if it else None} if b else {"none": True}
+        bot = getattr(APP, "bot", None)
+        self.send(200, {"on": cfg["on"], "contact": cfg["contact"],
+                        "discord": {"ready": appeals_discord_ready(), "online": getattr(bot, "state", "") == "online"},
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                        "items": items, "open": sum(1 for x in store["items"] if x["state"] == "open"),
+                        "codes": len(store["codes"]), "find": find})
+
+    def post_appeals(self, q):
+        b, inst = self.body_json(), I()
+        cur = appeals_cfg(inst)
+        raw = b.get("contact", cur["contact"])
+        contact = _ODD_FIELD_RE.sub(" ", raw if isinstance(raw, str) else "").strip()
+        if len(contact) > APPEAL_CONTACT_LEN:
+            return self.fail(400, "The contact text can have at most 80 characters")
+        set_server_meta(inst.id, appeals={"on": b.get("on", cur["on"]) is True, "contact": contact})
+        appeals_sync(inst)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    def post_appeals_answer(self, q):
+        """Answer an appeal ({"id"}), or a ban found by its code ({"code"}: the code passed on by hand; an item
+        "from": "hand" is made for it). unban / shorten (ends in 1 hour, 1 day or 7 days, only if shorter) / refuse,
+        with an optional answer the player sees on their next join attempt."""
+        b, inst = self.body_json(), I()
+        action = b.get("action")
+        if action not in ("unban", "shorten", "refuse"):
+            return self.fail(400, "Pick unban, shorten or refuse")
+        minutes = b.get("minutes")
+        if action == "shorten" and (type(minutes) is not int or minutes not in APPEAL_MINUTES):
+            return self.fail(400, "Pick 1 hour, 1 day or 7 days")
+        raw = b.get("answer")
+        answer = _ODD_FIELD_RE.sub(" ", raw if isinstance(raw, str) else "").strip()
+        if len(answer) > APPEAL_ANSWER_LEN:
+            return self.fail(400, "The answer can have at most 120 characters")
+        by_code = "id" not in b and "code" in b
+        with _APPEAL_LOCK:
+            store = load_appeals(inst)
+            bans = read_bans(inst)
+            if by_code:
+                code = str(b.get("code") or "").strip().upper()
+                c = store["codes"].get(code) if APPEAL_CODE_RE.fullmatch(code) else None
+                ban = next((x for x in bans if c and _ban_key(x) == _ban_key(c)), None)
+                if not ban:
+                    return self.fail(400, "No ban has this code (it may be over)")
+                item = _appeal_newest(store, code)
+                if item is None:            # stored only once the answer is sure to go through
+                    item = {"id": uuid.uuid4().hex[:12], "code": code, "name": ban["name"], "t": now(), "text": "",
+                            "from": "hand", "who": "", "ban": {k: ban[k] for k in ("until", "reason", "by", "at")},
+                            "state": "open", "answer": "", "by": "", "answered_at": 0, "new_until": None}
+            else:
+                item = next((x for x in store["items"] if x["id"] == str(b.get("id") or "")), None)
+                if item is None:
+                    return self.fail(404, "No such appeal")
+            if item["state"] != "open":
+                return self.fail(400, "This appeal was already answered")
+            name, new, at = item["name"], None, item["ban"]["at"]
+            # the ban this appeal is about (same name and time it was made): a newer ban of that name is never touched
+            ban = next((x for x in bans if _ban_key(x) == (name.lower(), at)), None)
+            if not ban and action != "refuse":
+                hit = next((x for x in store["items"] if x["id"] == item["id"]), None)
+                if hit is not None:             # it leaves the open list
+                    hit.update(state="ended", answered_at=now())
+                    save_appeals(inst, store)
+                return self.fail(400, "This ban is already over")
+            if action == "shorten":
+                new = now() + minutes * 60
+                if not (ban["until"] == 0 or new < ban["until"]):
+                    return self.fail(400, "That isn't shorter than the ban now")
+                if not shorten_ban(name, new, at=at):
+                    return self.fail(400, "This ban is already over")
+                queue_action("unban", name)     # the plugin forgets an in-game ban it keeps in memory; bans.txt has the new end
+                note = "The ban of %s now ends %s." % (name, time.strftime("%a %d %b %H:%M", time.localtime(new)))
+                state = "shortened"
+            elif action == "unban":
+                name = unban_player(name, at=at) or name
+                queue_action("unban", name)
+                note, state = "%s can join again." % name, "unbanned"
+            else:
+                note, state = "Appeal refused. %s sees your answer when they try to join." % name, "refused"
+            store = load_appeals(inst)          # unban_player may have saved it (its code is gone now)
+            hit = next((x for x in store["items"] if x["id"] == item["id"]), None)
+            if hit is None:
+                store["items"].insert(0, item)  # the hand path's new item
+                hit = item
+            hit.update(state=state, answer=answer, by=getattr(_TL, "user", "owner"), answered_at=now(), new_until=new)
+            save_appeals(inst, store)
+            appeals_sync(inst)
+        self.send(200, {"ok": True, "note": note, "id": hit["id"]})
 
     def post_authkey(self, q):
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))
@@ -27503,6 +29437,48 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(409, "The file isn't damaged - nothing was changed.")
         return self.send(200, {"ok": True, "note": "Started the track of the week again from zero."})
 
+    # ---------- day and night votes (Config -> Day and night, 1.24.0)
+    def get_sky(self, q):
+        """Every dashboard account: the settings, the choices and what the plugin last set (from events.log; no
+        player names in any of it). Writes nothing."""
+        inst = I()
+        d = read_sky(inst)
+        d.update({"minutes_choices": list(SKY_MINUTES), "cooldown_choices": list(SKY_COOLDOWNS), "now": sky_now(),
+                  "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                  "mod": os.path.exists(os.path.join(inst.CLIENT_DIR, TOOLS_MOD))})
+        self.send(200, d)
+
+    def post_sky(self, q):
+        """Admins: on/off, votes, the admin command, the two choices, the fixed setting, how long, the wait between
+        votes and the fewest players. A key that isn't sent keeps its value. Turning off always saves."""
+        b = self.body_json()
+        with _SKY_LOCK:
+            cfg = read_sky()
+            for k in ("on", "votes", "admin", "day", "night"):
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, ok in (("fixed", ("off", "day", "night")), ("minutes", SKY_MINUTES), ("cooldown", SKY_COOLDOWNS)):
+                if k in b:
+                    v = b[k]
+                    if isinstance(v, bool) or not isinstance(v, (str, int)) or v not in ok:     # False == 0: no bools
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = v
+            if "min" in b:
+                v = b["min"]
+                if type(v) is not int or not 1 <= v <= 20:
+                    return self.fail(400, "Pick between 1 and 20 players")
+                cfg["min"] = v
+            if cfg["on"]:
+                if not cfg["votes"] and not cfg["admin"] and cfg["fixed"] == "off":
+                    return self.fail(400, "Turn on votes, the admin command or a fixed setting first")
+                if (cfg["votes"] or cfg["admin"]) and not cfg["day"] and not cfg["night"]:
+                    return self.fail(400, "Tick day, night or both")
+            write_sky(cfg)
+        note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - day and night votes are off."
+        return self.send(200, {"ok": True, "note": note + self._games_mod_note()})
+
     # ---------- delivery jobs (Games -> Delivery jobs, 1.23.0)
     def get_jobs(self, q):
         """Every dashboard account: the settings, the places on every map, the deliveries that counted in the last
@@ -27665,6 +29641,75 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(409, "The delivery jobs file is fine - nothing to do.")
         return self.send(200, {"ok": True, "note": "Moved the damaged file aside - delivery counts start again from zero."})
 
+    # ---------- bounties (Games -> Bounties, 1.24.0)
+    def get_bounties(self, q):
+        """Every dashboard account: the settings, the warnings and three numbers. No player's name (who has a
+        bounty on them and who placed it are in /api/bounties/list, for moderators). Writes nothing."""
+        inst = I()
+        cfg = read_bounty_cfg(inst)
+        state, damaged = read_bounties(inst)
+        money = read_money_cfg(inst)
+        recent = bounties_recent()
+        self.send(200, {"on": cfg["on"], "cfg": {k: v for k, v in cfg.items() if k not in ("remove", "file")},
+                        "limits": {k: [v[1], v[2]] for k, v in BOUNTY_KEYS.items()},
+                        "credits": money["on"], "start": money["start"], "cnr": read_games_cfg()["cnr"],
+                        "open_n": len(state["open"]), "held": sum(b["held"] for b in state["open"]),
+                        "paid7": {"n": len(recent), "credits": sum(r["paid"] for r in recent)},
+                        "damaged": damaged, "unsaved": save_errors(("bounties.tsv",), inst),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))})
+
+    def get_bounties_list(self, q):
+        """Moderators: the open bounties with who placed them on whom, the collections of the last 7 days and how
+        many players turned bounties off for themselves. Writes nothing."""
+        inst = I()
+        state, _ = read_bounties(inst)
+        marked = set(read_bounty_cfg(inst)["remove"])
+        self.send(200, {"open": [{"id": b["id"], "by": b["by"], "on": b["on"], "held": b["held"], "t": b["t"],
+                                  "until": b["until"], "removing": b["id"] in marked} for b in state["open"]],
+                        "recent": bounties_recent()[:50], "out_n": len(state["out"])})
+
+    def post_bounties(self, q):
+        """Admins: on/off and the limits. A key that isn't sent keeps its value."""
+        b = self.body_json()
+        inst = I()
+        with _BOUNTY_LOCK:
+            cfg = read_bounty_cfg(inst)
+            if "on" in b:
+                if not isinstance(b["on"], bool):
+                    return self.fail(400, "Pick a value from the list")
+                cfg["on"] = b["on"]
+            for k, (_, lo, hi) in BOUNTY_KEYS.items():
+                if k in b:
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if cfg["min"] > cfg["max"]:
+                return self.fail(400, "The least bounty can't be more than the most.")
+            write_bounty_cfg(cfg, inst)
+        if cfg["on"]:
+            note = "Saved - the game picks it up within 10 seconds."
+        else:
+            note = "Saved - bounties are off. Open bounties go back to the players who placed them within a minute while credits are on."
+        return self.send(200, {"ok": True, "note": note})
+
+    def post_bounties_remove(self, q):
+        """Moderators: give one bounty back to its placer ({action: "remove", id}), or every bounty on one player
+        ({action: "clear", player}). The plugin does the refund."""
+        b = self.body_json()
+        act = b.get("action")
+        st, msg = bounties_remove(act, b.get("id") if act == "remove" else b.get("player"), I())
+        if st != 200:
+            return self.fail(st, msg)
+        return self.send(200, {"ok": True, "note": msg})
+
+    def post_bounties_reset(self, q):
+        """Admins: "Start again" - a damaged bounties.tsv is moved aside, so the game starts bounties from zero."""
+        self.body_json()
+        if not bounties_set_aside(I()):
+            return self.fail(409, "The bounty file is fine - nothing to do.")
+        return self.send(200, {"ok": True, "note": "Moved the damaged file aside - bounties start again from zero."})
+
     # ---------- public player pages (Games -> Public player pages)
     def get_profiles(self, q):
         """Moderators: the owner's switches, where the links start, and every player who turned a page on."""
@@ -27775,6 +29820,77 @@ class Handler(BaseHTTPRequestHandler):
                 cfg[k] = v
         set_server_meta(I().id, recap=cfg)
         self.send(200, {"ok": True, "note": ("Saved - it's posted every %s at %02d:00." % (RECAP_DAYS[cfg["day"]], cfg["hour"])) if cfg["on"] else "Saved - the weekly recap is off."})
+
+    # ---------- 1.24 weekly report to the owner (owner only: OWNER_GET / OWNER_WRITE). GET writes nothing.
+    def get_weeklyreport(self, q):
+        cfg = weekly_cfg()
+        t = now()
+        chans = weekly_channels()
+        title, body = weekly_preview(cfg["names"])
+        st = weekly_state()
+        self.send(200, dict(cfg, days=list(RECAP_DAYS), channels=chans, shared_discord=weekly_shared_discord(chans),
+                            names_public=any(c in chans for c in ("Discord", "Telegram", "webhook")),
+                            now=t, container=bool(CONTAINER), preview={"title": title, "text": body},
+                            last=st or None, next=weekly_next(t, cfg) if cfg["on"] else None))
+
+    def post_weeklyreport(self, q):
+        b = self.body_json()
+        old = weekly_cfg()
+        cfg = dict(old)
+        for k in ("on", "names"):
+            if k in b:
+                cfg[k] = b[k] is True
+        for k, hi in (("day", 6), ("hour", 23)):
+            if k in b:
+                if not _wk_int(b[k], 0, hi):
+                    return self.fail(400, "Pick a day and an hour from the lists")
+                cfg[k] = b[k]
+        APP.settings.update({"weekly_report": cfg})
+        if cfg["on"] and (not old["on"] or (cfg["day"], cfg["hour"]) != (old["day"], old["hour"])):
+            # saving never sends: a period whose planned moment is already past counts as done ("Send a test now"
+            # is there for an at-once look); before it, nothing is stored and the report goes at the planned moment
+            t = now()
+            key, due = weekly_plan(t, cfg)
+            changed = False
+            with LOCK:
+                if not old["on"]:                       # the crash counter starts again from here
+                    APP.state["weekly_crash"] = {"since": t, "t": {}}
+                    changed = True
+                st = APP.state.get("weekly_report")
+                st = dict(st) if isinstance(st, dict) else {}
+                if t >= due and st.get("key") != key:
+                    # the earlier send time stays, so the 6-day rule still holds after a change of day
+                    st.update(key=key, skipped="")
+                    st.setdefault("t", None)
+                    st.setdefault("where", [])
+                    st.setdefault("failed", [])
+                    APP.state["weekly_report"] = st
+                    changed = True
+            if changed:
+                APP.save_state()
+        self.send(200, {"ok": True, "note": ("Saved - the report goes out every %s at %02d:00." % (
+            RECAP_DAYS[cfg["day"]], cfg["hour"])) if cfg["on"] else "Saved - the weekly report is off."})
+
+    def post_weeklyreport_test(self, q):
+        t = now()
+        if 0 <= t - WEEKLY_TEST_T[0] < 60:
+            return self.fail(429, "Wait a minute before sending another test")
+        if not WEEKLY_LOCK.acquire(blocking=False):
+            return self.fail(409, "A report is being sent right now - try again in a minute")
+        try:
+            WEEKLY_TEST_T[0] = t
+            r = weekly_send(*weekly_window(t), weekly_cfg()["names"], test=True)
+        finally:
+            WEEKLY_LOCK.release()
+        if r["where"]:
+            note = "Test report sent to %s." % weekly_join(r["where"])
+        elif not r["failed"]:
+            note = "No alert channel is on, so the test went only to the Notifications page. The preview below shows the text."
+        else:
+            note = ""
+        if r["failed"]:
+            note = (note + " These didn't work: %s." % "; ".join(r["failed"])).strip()
+        self.send(200, {"ok": True, "note": note, "where": r["where"], "failed": r["failed"]})
 
     # ---------- player profiles
     def get_players_profile(self, q):
@@ -28809,13 +30925,14 @@ class Handler(BaseHTTPRequestHandler):
                         "presets": [{"id": k, "label": v[0], "about": v[1]} for k, v in VEH_PRESETS.items()],
                         "blocked": [{"jbm": j, "why": w} for j, w in veh_blocklist(d)],
                         "mods": sorted(mods.values(), key=lambda v: (not v["heavy"], v["jbm"].lower())),
-                        "base": {"cars": BASE_CARS, "trailers": BASE_TRAILERS, "props": BASE_PROPS, "heavyprops": BASE_HEAVY_PROPS},
+                        "base": {"cars": BASE_CARS, "trailers": BASE_TRAILERS, "props": BASE_PROPS, "heavyprops": BASE_HEAVY_PROPS,
+                                 "longtrailers": BASE_LONG_TRAILERS},
                         "heavy_limits": {"nodes": HEAVY_NODES, "beams": HEAVY_BEAMS}, "activity": act})
 
     def post_vehicles(self, q):
         b = self.body_json()
         d = read_veh()
-        for k in ("on", "exempt", "only", "props", "trailers", "heavyprops", "heavymods"):
+        for k in ("on", "exempt", "only", "props", "trailers", "heavyprops", "heavymods", "longtrailers"):
             if k in b:
                 d[k] = bool(b[k])
         try:
@@ -28823,8 +30940,15 @@ class Handler(BaseHTTPRequestHandler):
                 d["cooldown"] = max(0, min(3600, int(b["cooldown"] or 0)))
             if "spam" in b:
                 d["spam"] = max(0, min(120, int(b["spam"] or 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):      # OverflowError: JSON 1e400 arrives as inf
             return self.fail(400, "The cooldown and the spawn limit must be numbers")
+        try:                                                # prop and trailer rules (1.24)
+            if "maxprops" in b:
+                d["maxprops"] = max(0, min(20, int(b["maxprops"] or 0)))
+            if "maxtrailers" in b:
+                d["maxtrailers"] = max(0, min(10, int(b["maxtrailers"] or 0)))
+        except (TypeError, ValueError, OverflowError):
+            return self.fail(400, "The prop and trailer limits must be whole numbers")
         for k in ("cars", "allow"):
             if k in b:
                 raw = b[k] if isinstance(b[k], list) else re.split(r"[\s,]+", str(b[k] or ""))
@@ -29556,10 +31680,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail(400, "Windows keeps it locked to that PC's login, so it can't be shown from here. Forgot it? "
                                           "Run Reset-Dashboard-Login.bat in the BeamMP server folder on that PC.")
                 if not pi.get("sudo"):
-                    return self.fail(400, "Look it up on the Raspberry Pi with: beammp dashboard")
+                    return self.fail(400, "Look it up on that computer with: sudo beammp dashboard (EasyServer 1.23 or older). "
+                                          "Newer versions can't show it: run sudo beammp reset-login there.")
                 code, out = pi_ssh(pi, "%s/usr/local/lib/beammp-easyserver/secrets.sh get MODS_PASSWORD"
                                    % ("" if pi.get("root") else "sudo -n "), timeout=30)
                 pw = out.strip().splitlines()[-1] if code == 0 and out.strip() else ""
+                if pw.startswith("pbkdf2-sha256$"):     # 1.24.0 owner password hashing: that computer keeps a hash
+                    return self.fail(400, "That computer keeps only a scrambled copy of its dashboard password, so it "
+                                          "can't be shown. Forgot it? On that computer run: sudo beammp reset-login")
                 if not re.fullmatch(r"\S{4,64}", pw):
                     return self.fail(502, "Couldn't read it - is EasyServer installed on it?" if code != 255 else pi_ssh_error(out))
                 return self.send(200, {"ok": True, "password": pw})
@@ -30621,6 +32749,11 @@ class Handler(BaseHTTPRequestHandler):
         h = health_report(deep=q.get("deep") == "1")
         if not self._may_get("/api/tunnel"):    # the tunnel's state is for admins and the owner (spec 0)
             h["checks"] = [x for x in h["checks"] if x["id"] != "tunnel"]
+        if not self._may_do("POST", "/api/plugins/install"):    # Docker user split (1.24): advice for the owner only
+            h["checks"] = [x for x in h["checks"] if x["id"] != "plugins_user"]
+            if h["checks"] and not any(x["state"] in ("fail", "warn") for x in h["checks"]):
+                h["overall"] = h["checks"][0]["state"]          # a hidden warning must not colour the page
+                h["warned"] = 0
         self.send(200, h)
 
     def _may_get(self, path):
@@ -31222,6 +33355,7 @@ class Handler(BaseHTTPRequestHandler):
         for k in [k for k in s if k.startswith("tunnel_")]:
             del s[k]
         s["tunnel_active"] = tunnel_active()
+        s.pop("weekly_report", None)            # 1.24 weekly report: owner only, the card has its own GET
         if not self._may_do("POST", "/api/settings"):
             # the owner's addresses and accounts: only for who may change these settings (the Settings page)
             for k in PRIVATE_SETTINGS:
@@ -31291,13 +33425,15 @@ class Handler(BaseHTTPRequestHandler):
     def post_password(self, q):
         app = APP
         b = self.body_json()
-        if not hmac.compare_digest(str(b.get("current", "")).encode(), app.secrets.get("MODS_PASSWORD").encode()):
+        if not owner_pw_ok(str(b.get("current", ""))):
             return self.fail(400, "Current password is wrong")
         new = str(b.get("new", ""))
         minlen = 12 if app.settings.get("remote_enabled") else 8
         if len(new) < minlen:
             return self.fail(400, "Use at least %d characters" % minlen)
-        app.secrets.set("MODS_PASSWORD", new)
+        if owner_pw_unusable(new):          # 1.24.0 owner password hashing: stored as a hash from now on
+            return self.fail(400, owner_pw_unusable(new))
+        owner_pw_store(new)
         with LOCK:
             mine = self.cookie("es_session")
             app.sessions = {k: v for k, v in app.sessions.items() if k == mine}
@@ -31352,7 +33488,7 @@ class Handler(BaseHTTPRequestHandler):
         # could be used to try passwords as fast as the computer answers
         if app.is_locked(self.ip):
             return self.fail(429, "Too many wrong attempts. Try again in 15 minutes.")
-        if not hmac.compare_digest(str(self.body_json().get("password", "")).encode(), app.secrets.get("MODS_PASSWORD").encode()):
+        if not owner_pw_ok(str(self.body_json().get("password", ""))):
             time.sleep(0.7)
             app.login_failed(self.ip)
             return self.fail(400, "Wrong password")
@@ -31374,7 +33510,7 @@ class Handler(BaseHTTPRequestHandler):
             want_https = True
             if not app.secrets.has("TOTP_SECRET"):
                 return self.fail(400, "Set up two-step login first")
-            if len(app.secrets.get("MODS_PASSWORD")) < 12:
+            if not owner_pw_long():         # 1.24.0: a hash has no length; owner_pw_store keeps a flag for it
                 return self.fail(400, "Change your password to at least 12 characters first")
         if want_https and not os.path.exists(os.path.join(TLS_DIR, "cert.pem")):
             extra = [x for x in (public_ip(),) if x]
@@ -31560,6 +33696,23 @@ class Handler(BaseHTTPRequestHandler):
                             report["skipped"].append(n[:120])
                             continue
                         report.setdefault("games", []).append(gm.group(1))
+                    # 1.24 bounties: the credits held in open bounties were taken from the wallets. Wallets from a
+                    # file made before the first bounty, next to this server's open bounties, would pay those
+                    # credits out twice: the bounties are set aside, so the plugin starts with none
+                    if "wallet.tsv" in report.get("games", []) and "games/bounties.tsv" not in names:
+                        with _BOUNTY_LOCK:
+                            bpath = _money_path("bounties.tsv")
+                            try:
+                                os.unlink(bpath + ".tmp")
+                            except OSError:
+                                pass
+                            try:
+                                os.replace(bpath, _money_path("bounties.replaced.tsv"))
+                                report.setdefault("set_aside", []).append("bounties.tsv")
+                            except FileNotFoundError:
+                                pass
+                            except OSError:
+                                report["skipped"].append("bounties.tsv (in use)")
                 finally:
                     if stopped:
                         report["restarted"] = bool(I().server.action("start").get("ok"))
