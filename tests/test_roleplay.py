@@ -1553,11 +1553,10 @@ G_EXE = ("BeamNG.drive.exe", os.path.join("Bin64", "BeamNG.drive.x64.exe"))
 USHORT = os.path.join(os.sep, "es-short", "traffic-game", "user")
 FAKE_LAUNCHER = r'''
 import json, os, sys, time
-out = os.environ.get("ES_FAKE_TG_OUT")
-if out:
-    with open(out, "w") as f:
-        json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, f)
-if os.environ.get("ES_FAKE_TG", "live") == "exit":
+here = os.path.dirname(os.path.abspath(__file__))           # (its environment holds no ES_* names: tg_env)
+with open(os.path.join(here, "args.json"), "w") as f:
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": sorted(os.environ)}, f)
+if os.path.exists(os.path.join(here, "exit.flag")):
     sys.exit(2)
 time.sleep(120)
 '''
@@ -1714,6 +1713,102 @@ print("ok")
         self.assertFalse(D.tg_cmd_has_userpath("x -userpath", USHORT))
         self.assertFalse(D.tg_cmd_has_userpath("x -userpath %s2" % USHORT, USHORT))
 
+    def test_the_process_proof_checks_the_start_times(self):
+        """Final review: Windows keeps a dead parent's pid in its children and reuses pid numbers. The hoster's own
+        older game whose old parent's number is now our launcher's (or our game stub's) is never ours."""
+        g = os.path.join(os.sep, "games", "BeamNG.drive")
+        exe, x64 = os.path.join(g, G_EXE[0]), os.path.join(g, G_EXE[1])
+        launcher = os.path.join(os.sep, "appdata", "BeamMP-Launcher", "BeamMP-Launcher.exe")
+        rows = [{"pid": 500, "ppid": 77, "exe": x64, "created": 400, "cmd": x64},                # the hoster's, hours old
+                {"pid": 100, "ppid": 1, "exe": launcher, "created": 1000, "cmd": ""},             # ours, got 500's old ppid
+                {"pid": 101, "ppid": 100, "exe": exe, "created": 1001, "cmd": ""},
+                {"pid": 102, "ppid": 101, "exe": x64, "created": 1002, "cmd": ""},
+                {"pid": 777, "ppid": 101, "exe": x64, "created": 900, "cmd": x64}]                # older than our stub
+        rows[0]["ppid"] = 100
+        self.assertEqual([r["pid"] for r in D.tg_ours(rows, 100, g, USHORT)], [101, 102])
+        # no older than our own start either (the launcher's row may be gone already)
+        self.assertEqual([r["pid"] for r in D.tg_ours(rows[2:], 100, g, USHORT, since=990)], [101, 102])
+        self.assertEqual([r["pid"] for r in D.tg_ours(rows[2:], 100, g, USHORT, since=1001.5)], [102])
+        self.assertEqual(D.tg_ours(rows, 100, g, USHORT, since=5000), [])
+        # the -userpath proof is unchanged
+        rows.append({"pid": 103, "ppid": 3, "exe": x64, "created": 5, "cmd": "%s -userpath %s" % (x64, USHORT)})
+        self.assertEqual([r["pid"] for r in D.tg_ours(rows, 100, g, USHORT, since=5000)], [103])
+        self.assertEqual(D.tg_ms(0), D.TG_FT_EPOCH * 1000)
+
+    def test_the_process_proof_sees_one_folder_by_two_names(self):
+        """Final review: Steam's library path and the running program's path name one folder through a junction (or a
+        link): R2 passes, so the process proof must find the game too."""
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            real = os.path.join(d, "E", "BeamNG.drive")
+            for e in G_EXE:
+                touch(os.path.join(real, e))
+            link = os.path.join(d, "D")
+            if D.IS_WIN:
+                r = subprocess.run(["cmd", "/c", "mklink", "/J", link, os.path.join(d, "E")], capture_output=True)
+                if r.returncode:
+                    self.skipTest("no junction here")
+            else:
+                os.symlink(os.path.join(d, "E"), link)
+            game = os.path.join(link, "BeamNG.drive")
+            self.assertTrue(D._tg_same(game, real))
+            rows = [{"pid": 100, "ppid": 1, "exe": os.path.join(d, "L.exe"), "created": 1, "cmd": ""},
+                    {"pid": 101, "ppid": 100, "exe": os.path.join(real, G_EXE[0]), "created": 2, "cmd": ""}]
+            self.assertEqual([r["pid"] for r in D.tg_ours(rows, 100, game, USHORT)], [101])
+            if D.IS_WIN:
+                os.rmdir(link)                          # (the junction only, never its target's files)
+
+    def test_the_process_list_reads_any_letter(self):
+        """Final review: PowerShell wrote the list in the OEM code page and Python read it in the ANSI one, so a user
+        folder like C:\\Users\\Juergen with the u with two dots lost the whole list. Made-up rows, made-up paths."""
+        uml, acute = "J\u00fcrgen", "B\u00e1lint"
+        la = "C:\\Users\\%s\\AppData\\Roaming\\BeamMP-Launcher\\BeamMP-Launcher.exe" % uml
+        game = "D:\\J\u00e1t\u00e9kok\\steamapps\\common\\BeamNG.drive\\BeamNG.drive.exe"
+        text = ("4100|4|%s|\"%s\" --user-path C:\\Users\\%s\\x\r\n4101|4100|%s|\"%s\" -userpath C:\\%s\r\n"
+                % (la, la, uml, game, game, acute))
+        raw = "\ufeff".encode("utf-8") + text.encode("utf-8")
+        self.assertEqual(D._tg_ps_text(raw), text)
+        self.assertIn("\ufffd", D._tg_ps_text(b"a\x81b|c"))                     # a damaged byte: the rest is kept
+        self.assertEqual(D._tg_ps_text(None), "")
+        info = {4100: (la, 11), 4101: (game, 12)}
+        rows = D.tg_proc_rows(D._tg_ps_text(raw), lambda pid: info.get(pid))
+        self.assertEqual([(r["pid"], r["ppid"], r["exe"], r["created"]) for r in rows],
+                         [(4100, 4, la, 11), (4101, 4100, game, 12)])
+        self.assertIn(acute, rows[1]["cmd"])
+        # the program path kept is the one read on the opened process; another program there: a reused pid
+        info[4101] = ("C:\\Windows\\notepad.exe", 12)
+        self.assertEqual([r["pid"] for r in D.tg_proc_rows(text, lambda pid: info.get(pid))], [4100])
+        # the query itself: UTF-8 on both sides, bytes read (no text=True)
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append((cmd, kw))
+            return types.SimpleNamespace(stdout=raw, returncode=0)
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D.subprocess, "run", run), \
+                mock.patch.object(D, "_win_proc_info", lambda pid: {4100: (la, 11), 4101: (game, 12)}.get(pid)):
+            got = D._tg_procs()
+        self.assertEqual([r["pid"] for r in got], [4100, 4101])
+        (cmd, kw), = calls
+        self.assertTrue(cmd[-1].startswith(D.TG_PS_UTF8), cmd[-1])
+        self.assertFalse(kw.get("text") or kw.get("encoding") or kw.get("universal_newlines"))
+
+    @unittest.skipUnless(D.IS_WIN, "Windows facts")
+    def test_the_graphics_card_list_reads_any_letter(self):
+        keep = dict(D._TG_SYS)
+        self.addCleanup(D._TG_SYS.update, keep)
+        D._TG_SYS["t"] = -1e9
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append((cmd, kw))
+            return types.SimpleNamespace(stdout="Gr\u00fcn Made-up GPU\r\n".encode("utf-8"), returncode=0)
+        with mock.patch.object(D.subprocess, "run", run):
+            got = D._tg_sys()
+        self.assertEqual(got["gpus"], ["Gr\u00fcn Made-up GPU"])
+        (cmd, kw), = calls
+        self.assertTrue(cmd[-1].startswith(D.TG_PS_UTF8))
+        self.assertFalse(kw.get("text"))
+
     def test_the_join_file_is_written_only_inside_the_users_folder(self):
         with tempfile.TemporaryDirectory() as d:
             d = os.path.realpath(d)                     # Windows: the long name, as the dashboard resolves it
@@ -1787,6 +1882,7 @@ class TgWorld(RpBase):
         self.platform = "windows"
         self.st = {"state": "running", "pid": 1, "uptime": 100, "restarts": 0}
         self.clock = [2000000000.0]
+        self.auto_game = True
         self.table = {}                                         # pid -> (exe, created) of the made-up PC's processes
         p = mock.patch.dict(os.environ, {"LOCALAPPDATA": self.la, "APPDATA": self.ap})
         p.start()
@@ -1822,13 +1918,23 @@ class TgWorld(RpBase):
     def fake_spawn(self, argv, cwd):
         p = FakeProc()
         self.spawned.append((list(argv), cwd, p))
+        if self.auto_game:                      # the game the launcher starts: its child, created right after it
+            row = {"pid": p.pid + 100000, "ppid": p.pid, "exe": os.path.join(self.game, G_EXE[0]),
+                   "created": self.ms(1), "cmd": ""}
+            self.procs.append(row)
+            self.table[row["pid"]] = (row["exe"], row["created"])
         return p
+
+    def ms(self, n=0):
+        """A process start time n ms after the made-up clock's now, in the rows' unit."""
+        return D.tg_ms(self.clock[0]) + n
 
     def fake_end(self, pid, exe, created):
         """As the real _tg_end: only a process that runs exactly exe since exactly created."""
         self.ended.append((pid, exe, created))
         if self.table.get(pid) == (exe, created):
             del self.table[pid]
+            self.procs = [r for r in self.procs if r["pid"] != pid]
             return True
         return False
 
@@ -2051,14 +2157,23 @@ class TgRuns(TgWorld):
 
     def test_the_spawn_itself(self):
         calls = []
-        with mock.patch.object(D.subprocess, "Popen", side_effect=lambda *a, **k: calls.append((a, k)) or FakeProc()):
+        made_up = {"VT_API_KEY": "made-up-vt-key-0000", "ES_FAKE_MARK": "1", "MODSCAN_CACHE": "x", "MY_API_TOKEN": "t",
+                   "EASY_RUN": "1", "STEAM_LIKE_PATH": "kept"}
+        with mock.patch.object(D.subprocess, "Popen", side_effect=lambda *a, **k: calls.append((a, k)) or FakeProc()), \
+                mock.patch.dict(os.environ, made_up):
             TgRuns.real_spawn(["L.exe", "--port", "4450"], self.tmp)
         (a, k), = calls
         self.assertEqual(a, (["L.exe", "--port", "4450"],))
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         self.assertEqual((k["shell"], k["cwd"], k["creationflags"], k["stdin"], k["stdout"], k["stderr"]),
                          (False, self.tmp, flags, subprocess.DEVNULL, subprocess.DEVNULL, subprocess.DEVNULL))
-        self.assertNotIn("env", k)                                               # the dashboard's own environment
+        # the dashboard's environment without its own settings and secrets (final review: the VirusTotal key)
+        env = k["env"]
+        for name in ("VT_API_KEY", "ES_FAKE_MARK", "MODSCAN_CACHE", "MY_API_TOKEN", "EASY_RUN"):
+            self.assertNotIn(name, env)
+        self.assertNotIn("made-up-vt-key-0000", json.dumps(env))
+        self.assertEqual(env.get("STEAM_LIKE_PATH"), "kept")
+        self.assertEqual(env.get("LOCALAPPDATA"), self.la)                       # the game's own folders are still there
         if D.IS_WIN:
             self.assertEqual(flags, 0x08000000 | 0x00000200)
 
@@ -2130,31 +2245,31 @@ class TgRuns(TgWorld):
         self.tick(600)
         self.assertEqual(self.tg.state, "starting")                              # nothing to judge by
         lp = self.spawned[-1][2].pid
-        self.procs = [{"pid": 501, "ppid": lp, "exe": os.path.join(self.game, G_EXE[0]), "created": 11, "cmd": ""}]
+        self.procs = [{"pid": 501, "ppid": lp, "exe": os.path.join(self.game, G_EXE[0]), "created": self.ms(11), "cmd": ""}]
         self.online({"cars": 1, "moved": 0})
         self.tick(16)
-        self.assertEqual((self.tg.state, self.minimised), ("joined", [[501]]))
+        self.assertEqual((self.tg.state, self.minimised), ("joined", [[lp + 100000, 501]]))
         self.tick(16)
-        self.assertEqual(self.minimised, [[501]])                                # once per start
+        self.assertEqual(self.minimised, [[lp + 100000, 501]])                   # once per start
 
     def test_stop_ends_only_our_own_processes(self):
         D.APP.settings.update({"traffic_bg": "main"})
         _, _, proc = self.start_run()
         lp = proc.pid
         own_launcher = os.path.join(self.tmp, "hoster", "BeamMP-Launcher.exe")
-        self.procs = [{"pid": lp, "ppid": 1, "exe": self.launcher, "created": 50, "cmd": ""},
-                      {"pid": 601, "ppid": lp, "exe": os.path.join(self.game, G_EXE[0]), "created": 51, "cmd": ""},
-                      {"pid": 602, "ppid": 601, "exe": os.path.join(self.game, G_EXE[1]), "created": 52, "cmd": ""},
-                      {"pid": 603, "ppid": 601, "exe": os.path.join(self.game, "Bin64", "CrashSender.exe"), "created": 53, "cmd": ""},
-                      {"pid": 700, "ppid": 1, "exe": own_launcher, "created": 60, "cmd": ""},           # the hoster's own
-                      {"pid": 701, "ppid": 700, "exe": os.path.join(self.game, G_EXE[0]), "created": 61, "cmd": ""},
-                      {"pid": 702, "ppid": 701, "exe": os.path.join(self.game, G_EXE[1]), "created": 62, "cmd": ""}]
+        self.procs = [{"pid": lp, "ppid": 1, "exe": self.launcher, "created": self.ms(50), "cmd": ""},
+                      {"pid": 601, "ppid": lp, "exe": os.path.join(self.game, G_EXE[0]), "created": self.ms(51), "cmd": ""},
+                      {"pid": 602, "ppid": 601, "exe": os.path.join(self.game, G_EXE[1]), "created": self.ms(52), "cmd": ""},
+                      {"pid": 603, "ppid": 601, "exe": os.path.join(self.game, "Bin64", "CrashSender.exe"), "created": self.ms(53), "cmd": ""},
+                      {"pid": 700, "ppid": 1, "exe": own_launcher, "created": self.ms(60), "cmd": ""},   # the hoster's own
+                      {"pid": 701, "ppid": 700, "exe": os.path.join(self.game, G_EXE[0]), "created": self.ms(61), "cmd": ""},
+                      {"pid": 702, "ppid": 701, "exe": os.path.join(self.game, G_EXE[1]), "created": self.ms(62), "cmd": ""}]
         self.table = {r["pid"]: (r["exe"], r["created"]) for r in self.procs}
         self.tg.scan(force=True)
         self.assertEqual([g["pid"] for g in self.tg.run["games"]], [601, 602])
-        self.assertEqual(self.tg.run["launcher"]["created"], 50)
+        self.assertEqual(self.tg.run["launcher"]["created"], self.ms(50))
         # 602's pid is someone else's by now (another start time): never ended
-        self.table[602] = (os.path.join(self.game, G_EXE[1]), 99)
+        self.table[602] = (os.path.join(self.game, G_EXE[1]), self.ms(99))
         self.procs = [r for r in self.procs if r["pid"] != 602]
         self.tg.stop("owner")
         self.assertEqual(sorted(p for p, _, _ in self.ended), [601, 602])
@@ -2277,9 +2392,10 @@ class TgRuns(TgWorld):
             f.write(FAKE_LAUNCHER)
         out = os.path.join(self.tmp, "args.json")
         D.APP.settings.update({"traffic_bg": "main"})
+        self.auto_game = False
         with mock.patch.object(D, "_tg_spawn", TgRuns.real_spawn), \
                 mock.patch.object(D, "tg_find_launcher", return_value=[sys.executable, script]), \
-                mock.patch.dict(os.environ, {"ES_FAKE_TG": "live", "ES_FAKE_TG_OUT": out}):
+                mock.patch.dict(os.environ, {"VT_API_KEY": "made-up-vt-key-0000"}):
             self.online()
             self.tick()
             self.tick(21)
@@ -2292,18 +2408,155 @@ class TgRuns(TgWorld):
             got = D.read_json(out, {})
             self.assertEqual(got["argv"], D.tg_argv([], self.u, USHORT))
             self.assertTrue(D._tg_same(got["cwd"], os.path.join(self.la, "BeamMP-EasyServer", "traffic-game", "launcher")))
+            self.assertNotIn("VT_API_KEY", got["env"])
+            self.assertNotIn("ES_HTTP_TESTS", got["env"])
             self.online({"cars": 2, "moved": int(self.clock[0])})
             self.tick(10)
             self.assertEqual(self.tg.state, "joined")
             self.tg.stop("owner")
             self.assertIsNotNone(proc.poll())                                    # ended through our own handle
-            os.environ["ES_FAKE_TG"] = "exit"
+            touch(os.path.join(self.tmp, "exit.flag"))
             self.tg.held = False
             self.tick(10)
             proc = self.tg.proc
             proc.wait(30)
             self.tick(10)                                                        # F1
             self.assertEqual((self.tg.state, self.tg.why), ("backoff", "closed"))
+
+    def test_a_game_never_found_gives_up_at_once(self):
+        """Final review: the launcher runs but no game process of ours is ever found (EasyServer couldn't close it):
+        no second game next to it, at once, with its own reason. A launcher that closed by itself still waits."""
+        D.APP.settings.update({"traffic_bg": "main"})
+        self.auto_game = False
+        _, _, p1 = self.start_run()
+        self.tick(241)                                                           # F2 with nothing found
+        self.assertEqual((self.tg.state, self.tg.why, p1.terminated), ("gave_up", "nogame", True))
+        self.assertEqual(self.notes, ["The traffic game gave up"])
+        self.assertEqual(D.tg_line(self.tg.info(self.inst)[1]),
+                         "Traffic game: stopped starting it. EasyServer couldn't find the game's processes, so it couldn't "
+                         "close the game. Close its BeamNG.drive window if it is still open.")
+        for _ in range(10):
+            self.tick(60)
+        self.assertEqual(len(self.spawned), 1)
+        self.tg.server_started_by_hand("main")
+        self.tick(10)
+        _, _, p2 = self.spawned[-1]
+        self.assertEqual(len(self.spawned), 2)
+        p2.die()
+        self.tick(10)                                                            # F1: nothing runs any more
+        self.assertEqual((self.tg.state, self.tg.why), ("backoff", "closed"))
+
+    def test_the_launcher_time_is_read_only_while_it_runs(self):
+        D.APP.settings.update({"traffic_bg": "main"})
+        _, _, proc = self.start_run()
+        proc.die()
+        self.procs = [{"pid": proc.pid, "ppid": 1, "exe": self.launcher, "created": self.ms(5), "cmd": ""}]
+        self.tg.scan(force=True)
+        self.assertIsNone(self.tg.run["launcher"]["created"])                   # its pid may be someone else's now
+
+    def test_an_old_game_on_a_reused_parent_pid_is_never_ours(self):
+        D.APP.settings.update({"traffic_bg": "main"})
+        _, _, proc = self.start_run()
+        lp = proc.pid
+        x64 = os.path.join(self.game, G_EXE[1])
+        self.procs += [{"pid": 900, "ppid": lp, "exe": x64, "created": self.ms(-3 * 3600 * 1000), "cmd": x64},
+                       {"pid": 901, "ppid": lp + 100000, "exe": x64, "created": self.ms(-60000), "cmd": x64}]
+        self.table.update({900: (x64, self.ms(-3 * 3600 * 1000)), 901: (x64, self.ms(-60000))})
+        self.tg.scan(force=True)
+        self.assertEqual([g["pid"] for g in self.tg.run["games"]], [lp + 100000])
+        self.tg.stop("owner")
+        self.assertEqual([p for p, _, _ in self.ended], [lp + 100000])
+        self.assertIn(900, self.table)
+        self.assertIn(901, self.table)
+
+    def test_switching_a_check_cannot_restart_the_game_without_limit(self):
+        """Final review: a role below owner switching AI traffic off and on again (or a check that flaps) started a
+        whole game each time. Now a gap of 2 minutes after a run a check ended, and a run that never joined counts."""
+        D.APP.settings.update({"traffic_bg": "main"})
+        self.start_run()
+        cfg = D.read_rp_cfg()
+        for i in range(60):                                                      # 10 minutes of switching
+            D.write_rp_cfg(dict(cfg, ai=bool(i % 2)))
+            self.tick(10)
+        D.write_rp_cfg(dict(cfg, ai=True))
+        self.assertEqual(len(self.spawned), 3)
+        self.assertEqual((self.tg.state, self.tg.why), ("gave_up", "blocked"))
+        self.assertEqual(D.tg_line(self.tg.info(self.inst)[1]),
+                         "Traffic game: gave up after 3 failed starts. A check stopped passing before it joined.")
+        # a run that joined: not counted, but the next start still waits the gap
+        self.tg.server_started_by_hand("main")
+        self.tick(10)
+        self.assertEqual(len(self.spawned), 4)
+        self.online({"cars": 0, "moved": 0})
+        self.tick(10)
+        self.assertEqual(self.tg.state, "joined")
+        D.write_rp_cfg(dict(cfg, ai=False))
+        self.tick(10)
+        self.assertEqual((self.tg.run, self.tg.fails), (None, []))
+        D.write_rp_cfg(dict(cfg, ai=True))
+        self.tick(10)
+        self.tick(100)
+        self.assertEqual((len(self.spawned), self.tg.state), (4, "waiting"))
+        self.tick(15)
+        self.assertEqual(len(self.spawned), 5)
+
+    def test_nothing_starts_after_the_dashboard_stop(self):
+        """Final review: restart_dashboard stops the game, then a tick that waited on the lock must not start one."""
+        D.APP.settings.update({"traffic_bg": "main"})
+        _, _, proc = self.start_run()
+        self.tg.stop("dashboard")
+        self.assertTrue(proc.terminated)
+        for _ in range(5):
+            self.tick(30)
+        self.assertEqual(len(self.spawned), 1)
+        self.assertIsNone(self.tg._spawn("main", ["x"], self.tmp, False))
+
+    def test_deleting_the_server_switches_the_game_off(self):
+        """Final review: the switch named a deleted server, so a new server that got its id later would start the game
+        without the owner's switch."""
+        import test_servers as TS
+
+        class Fake:
+            def __init__(self, body):
+                self.b, self.out = body, None
+
+            def body_json(self):
+                return self.b
+
+            def send(self, code, body):
+                self.out = (code, body)
+
+            def fail(self, code, msg):
+                self.out = (code, {"error": msg})
+        with D.LOCK:
+            before = set(D.INSTANCES)
+
+        def tidy():
+            with D.LOCK:
+                made = [i for i in D.INSTANCES if i not in before]
+                for i in made:
+                    D.INSTANCES.pop(i, None)
+            for i in made:
+                shutil.rmtree(os.path.join(D.SERVERS_DIR, i), ignore_errors=True)
+            D.save_servers()
+            D.use_server("main")
+        self.addCleanup(tidy)
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "control", side_effect=AssertionError("no helper")):
+            iid, _ = D.create_instance("Goner", 31556, TS.CreateInstance.TEXT, start=False, autostart=False)
+            D.APP.settings.update({"traffic_bg": iid})
+            h = Fake({"id": iid, "confirm": "goner"})
+            with mock.patch.object(D.INSTANCES[iid].server, "action", lambda *a, **k: {"ok": True}):
+                D.Handler.post_servers_delete(h, {})
+        self.assertEqual(h.out[0], 200, h.out)
+        self.assertEqual(D.APP.settings.get("traffic_bg"), "")
+        # another server's switch is left alone
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "control", side_effect=AssertionError("no helper")):
+            iid, _ = D.create_instance("Goner", 31557, TS.CreateInstance.TEXT, start=False, autostart=False)
+            D.APP.settings.update({"traffic_bg": "main"})
+            h = Fake({"id": iid, "confirm": "goner"})
+            with mock.patch.object(D.INSTANCES[iid].server, "action", lambda *a, **k: {"ok": True}):
+                D.Handler.post_servers_delete(h, {})
+        self.assertEqual((h.out[0], D.APP.settings.get("traffic_bg")), (200, "main"))
 
     real_spawn = staticmethod(D._tg_spawn)
 
@@ -2442,6 +2695,60 @@ class TgHttp(TgWorld):
         st, r, _ = self.owner.call("/api/server/action", {"action": "start"})
         self.assertEqual(st, 200, r)
         self.assertFalse(self.tg.gave_up)
+
+
+    def test_another_servers_name_only_for_accounts_that_see_it(self):
+        """Final review: a team account limited to this server never learns the name of the server that uses the
+        traffic game."""
+        with mock.patch.dict(D.INSTANCES, {"other1": types.SimpleNamespace(id="other1", name="Friends only test")}):
+            D.APP.settings.update({"traffic_bg": "other1"})
+            made = {}
+            for name, servers in (("tglim", {"main": "admin"}), ("tgboth", {"main": "admin", "other1": "viewer"})):
+                self.owner.call("/api/users", {"action": "delete", "name": name})
+                st, d, _ = self.owner.call("/api/users", {"action": "add", "name": name, "role": "admin",
+                                                          "password": name + "-password-1", "servers": servers})
+                self.assertEqual(st, 200, d)
+                self.addCleanup(self.owner.call, "/api/users", {"action": "delete", "name": name})
+                c = harness.Client(self.base)
+                self.assertEqual(c.login(name + "-password-1", name), 200)
+                made[name] = c
+            st, d, _ = made["tglim"].call("/api/roleplay")
+            self.assertEqual((st, d["bg"]["why"], d["bg"]["other"]), (200, "other", ""))
+            st, d, _ = made["tglim"].call("/api/roleplay/bg")       # (a limited account can't read this one at all)
+            self.assertEqual(st, 403, d)
+            self.assertNotIn("Friends only test", json.dumps(d))
+            h = types.SimpleNamespace(sess={"user": "tglim"})                      # the sentence without the name
+            self.assertEqual(D.Handler._tg_other_name(h, "Friends only test"), "")
+            self.assertEqual(D.Handler._tg_other_name(types.SimpleNamespace(sess={"user": "tgboth"}), "Friends only test"),
+                             "Friends only test")
+            self.assertEqual(D.TG_OTHER_HIDDEN, "Another server on this PC already uses the background traffic game. "
+                                                "Only one server on a PC can.")
+            self.assertEqual(made["tgboth"].call("/api/roleplay")[1]["bg"]["other"], "Friends only test")
+            self.assertEqual(self.owner.call("/api/roleplay")[1]["bg"]["other"], "Friends only test")
+            D.APP.settings.update({"traffic_bg": ""})
+
+
+class RpReviewFixes(RpBase):
+    def test_duty_switches_never_push_a_fine_off_the_list(self):
+        """Final review: an officer switching /duty for two hours made 300 newer lines, and the fines of the day lost
+        their "Give back" button."""
+        t = D.now()
+        evs = [{"t": t - 7000, "ev": "rpfine", "id": "6750f1a2c3d%d" % i, "name": "Bobbington", "n": 30, "why": "speeding",
+                "by": "Carol"} for i in range(3)]
+        evs += [{"t": t - 6000 + i * 10, "ev": "rpduty", "name": "Carol"} for i in range(400)]
+        self.events(*evs)
+        got = D.rp_recent()
+        self.assertEqual(sorted(x["id"] for x in got if x["ev"] == "rpfine"), ["6750f1a2c3d0", "6750f1a2c3d1", "6750f1a2c3d2"])
+        self.assertEqual(sum(1 for x in got if x["ev"] == "rpduty"), 300)
+        self.assertEqual([x["t"] for x in got], sorted((x["t"] for x in got), reverse=True))
+
+    def test_the_card_offers_put_back_for_the_player_limit_and_promises_no_restart(self):
+        with open(os.path.join(harness.ROOT, "dashboard", "ui", "src", "games.jsx"), encoding="utf-8") as f:
+            ui = f.read()
+        self.assertIn("(d.cfg.maxcars_was > 0 || d.cfg.maxplayers_was > 0)", ui)
+        self.assertIn('"Put the limits back"', ui)
+        self.assertNotIn("The server restarts once", ui)          # on Windows it doesn't: the toast says what happens
+        self.assertNotIn("(the server restarts once)", ui)
 
 
 if __name__ == "__main__":

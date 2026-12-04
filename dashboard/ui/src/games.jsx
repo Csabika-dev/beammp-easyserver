@@ -1425,7 +1425,8 @@ const BG_NOT = {
   container: () => "The background traffic game can't run in Docker or Pterodactyl: there is no screen or graphics card there.",
   linux: () => "The background traffic game needs Windows. On Linux, a player's own game can drive the shared traffic instead (add their name above).",
   mac: () => "BeamNG.drive doesn't run on a Mac, so there is no background traffic game here. A player's own game can drive the shared traffic instead.",
-  other: n => `Server ${n} already uses the background traffic game. Only one server on a PC can.`,
+  other: n => n ? `Server ${n} already uses the background traffic game. Only one server on a PC can.`
+    : "Another server on this PC already uses the background traffic game. Only one server on a PC can.",
 };
 // each requirement line by its code (the server's English text is the fallback)
 const BG_CHECK = {
@@ -1454,7 +1455,8 @@ const BG_CHECK = {
 };
 const bgCheckText = c => BG_CHECK[c.code] ? BG_CHECK[c.code](c.arg) : c.text;
 const BG_FAIL = { closed: () => "It closed by itself.", left: () => "It left the server.", still: () => "It joined but stopped moving.",
-  server: () => "The server stopped before it joined.",
+  server: () => "The server stopped before it joined.", blocked: () => "A check stopped passing before it joined.",
+  nogame: () => "EasyServer couldn't find the game's processes, so it couldn't close the game. Close its BeamNG.drive window if it is still open.",
   nojoin: n => `It didn't join within 4 minutes. Open the set-up and check it is logged in with ${n}.` };
 function bgLine(h, name) {
   const why = BG_FAIL[h.why] ? BG_FAIL[h.why](name || "?") : "";
@@ -1464,7 +1466,7 @@ function bgLine(h, name) {
     case "joined": return h.cars ? `Traffic game: driving ${h.cars} AI cars.` : "Traffic game: online, no AI cars yet.";
     case "stopped": return "Traffic game: stopped with the server.";
     case "backoff": return `Traffic game: ${why} Trying again in ${h.wait_min} min (try ${h.try + 1} of 3).`;
-    case "gave_up": return `Traffic game: gave up after 3 failed starts. ${why}`;
+    case "gave_up": return h.why === "nogame" ? `Traffic game: stopped starting it. ${why}` : `Traffic game: gave up after 3 failed starts. ${why}`;
     case "setup": return "Traffic game: open for set-up.";
     case "blocked": return `Traffic game: not started. ${h.blocked}`;
     case "held": return "Traffic game: stopped. It starts again with the next server start.";
@@ -1543,7 +1545,7 @@ function RpBgOffered({ d, det, again }) {
         <span aria-hidden="true" style={{ color: c.ok ? "var(--ok-ink, inherit)" : "var(--warn-ink)" }}>{c.ok ? "✓ " : "✗ "}</span>{bgCheckText(c)}
         {c.warn && <span className="muted">{" · "}{"16 GB is tight for two games."}</span>}
         {c.id === "r10" && !c.ok && d.cfg.ai && <>{" "}<button className="btn sm" disabled={busy} onClick={async () => {
-          if (!confirm("The server restarts once to use the new car limit.")) return;
+          if (!confirm("Raise the car and player limits in the server's settings?")) return;
           try { const r = await L.api("/api/roleplay/maxcars", { json: { action: "raise" } }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 6000); }
         }}>{"Raise them"}</button></>}</li>)}</ul>
     <p className="small muted" style={{ margin: "6px 0 0" }}>{"The traffic game takes one player place, so the limit goes up by one. That place is kept for the traffic game: other players still see the old limit."}</p>
@@ -1632,7 +1634,7 @@ function RoleplaySettings({ d, det, again }) {
   const shared = d.cfg.ai_mode !== "each";
   return (<div>
     <Toggle id="rp_on" on={d.cfg.on} title="Roleplay mode">{"Players on the police list go on duty with /duty, admins make speed zones with /zone new."}</Toggle>
-    {!d.mod && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Roleplay needs the helper mod: it is added when you save (the server restarts once)."}</p>}
+    {!d.mod && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Roleplay needs the helper mod: it is added when you save."}</p>}
 
     <h3 className="ph">{"Police"}</h3>
     <label className="f" style={{ margin: 0 }}><span>{"Who can go on police duty"}</span>
@@ -1808,9 +1810,12 @@ function Roleplay({ canEdit }) {
       ? "Nobody who may drive the shared traffic is online, so each player's own game drives a few."
       : "Nobody who may drive the shared traffic is online, so there are no AI cars now."}</Warn>}
     {mod && low && <Warn>{`The car limit (MaxCars) is ${d.maxcars}. AI traffic needs at least ${d.maxcars_need}.`}
-      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/maxcars", { action: "raise" }, "The server restarts once to use the new car limit.")}>{`Raise it to ${d.maxcars_need}`}</button></>}</Warn>}
-    {canEdit && d.cfg.maxcars_was > 0 && <div className="row" style={{ marginTop: 6 }}><span className="small muted">{"The server restarts once to use the new car limit."}</span>
-      <span className="spacer" /><button className="btn sm" onClick={() => post("/api/roleplay/maxcars/back", {}, "The server restarts once to use the new car limit.")}>{"Put the car limit back"}</button></div>}
+      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/maxcars", { action: "raise" }, "Raise the car limit in the server's settings?")}>{`Raise it to ${d.maxcars_need}`}</button></>}</Warn>}
+    {canEdit && (d.cfg.maxcars_was > 0 || d.cfg.maxplayers_was > 0) && <div className="row" style={{ marginTop: 6 }}><span className="small muted">{d.cfg.maxplayers_was > 0
+      ? "The car and player limits were raised for AI traffic." : "The car limit was raised for AI traffic."}</span>
+      <span className="spacer" /><button className="btn sm" onClick={() => post("/api/roleplay/maxcars/back", {}, d.cfg.maxplayers_was > 0
+        ? "Put the old car and player limits back in the server's settings?" : "Put the old car limit back in the server's settings?")}>{d.cfg.maxplayers_was > 0
+        ? "Put the limits back" : "Put the car limit back"}</button></div>}
     {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {d.on && d.zones_here === 0 && <p className="small muted" style={{ margin: "6px 0 0" }}>{"No speed zones on this map."}</p>}
     {canEdit && <RoleplaySettings key={cfgKey} d={d} det={det} again={reload} />}

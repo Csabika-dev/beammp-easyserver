@@ -17389,16 +17389,22 @@ def rp_event(e):
     return out
 
 
+RP_RECENT_FINES = 1000
+
+
 def rp_recent(hours=24, inst=None):
-    """Fines, arrests, wanted levels, ram reports and duty of the last hours from events.log, newest first, at most
-    300, each checked. A fine says whether it was given back."""
+    """Fines, arrests, wanted levels, ram reports and duty of the last hours from events.log, newest first, each
+    checked: the newest RP_RECENT_FINES fines and, apart from them, the newest 300 others (so duty switches or contact
+    reports never push a fine off the list where "Give back" is; final review). A fine says whether it was given
+    back."""
     out = []
     for e in read_events(now() - hours * 3600):
         x = rp_event(e)
         if x:
             out.append(x)
     out.sort(key=lambda x: -x["t"])
-    out = out[:300]
+    fines = [x for x in out if x["ev"] == "rpfine"][:RP_RECENT_FINES]
+    out = sorted(fines + [x for x in out if x["ev"] != "rpfine"][:300], key=lambda x: -x["t"])
     done = rp_refunded(inst) if any(x["ev"] == "rpfine" for x in out) else set()
     for x in out:
         if x["ev"] == "rpfine":
@@ -17496,10 +17502,17 @@ TG_NOT_OFFERED = {
            "drive the shared traffic instead.",
     "other": "Server %s already uses the background traffic game. Only one server on a PC can.",
 }
+TG_OTHER_HIDDEN = "Another server on this PC already uses the background traffic game. Only one server on a PC can."
 TG_FAILS = {"closed": "It closed by itself.",
             "nojoin": "It didn't join within 4 minutes. Open the set-up and check it is logged in with %s.",
             "left": "It left the server.", "still": "It joined but stopped moving.",
-            "server": "The server stopped before it joined."}
+            "server": "The server stopped before it joined.",
+            "blocked": "A check stopped passing before it joined.",
+            "nogame": "EasyServer couldn't find the game's processes, so it couldn't close the game. Close its "
+                      "BeamNG.drive window if it is still open."}
+TG_GAVE_UP_NOGAME = ("EasyServer couldn't find the background traffic game's processes, so it stopped starting it. "
+                     "Close its BeamNG.drive window if it is still open, then open Games -> Roleplay and press Try again.")
+TG_REQ_GAP = 120                                     # after a run a check ended: the next start waits this long
 
 # The join file (addendum A9.4): a plain Lua file in the traffic game's own user folder (never a mod: BeamMP switches
 # local mods off for good when it joins). The only value in it is the server's port, written with %d.
@@ -17779,27 +17792,49 @@ def tg_cmd_has_userpath(cmd, ushort):
     return False
 
 
-def tg_ours(rows, launcher_pid, game, ushort, launcher_alive=True):
+TG_FT_EPOCH = 11644473600          # seconds from 1601-01-01 (Windows process times) to 1970-01-01
+TG_CLOCK_SLACK = 2000              # ms
+
+
+def tg_ms(t):
+    """A time.time() value in the unit of the rows' "created" (ms since 1601, as GetProcessTimes gives it)."""
+    return int((t + TG_FT_EPOCH) * 1000)
+
+
+def _tg_real(p):
+    try:
+        return os.path.normcase(os.path.realpath(p))
+    except (OSError, ValueError):
+        return os.path.normcase(os.path.normpath(p))
+
+
+def tg_ours(rows, launcher_pid, game, ushort, launcher_alive=True, since=None):
     """The rows of _tg_procs that are our traffic game: the program is exactly the Steam game's BeamNG.drive.exe or
-    Bin64\\BeamNG.drive.x64.exe, AND either its parents lead to our launcher (only while that launcher still runs,
-    so its pid can't be someone else's) or its command line holds our exact -userpath. Nothing else is ever ours
-    (Bin64\\CrashSender.exe, the hoster's own game and launcher with the same names)."""
-    exes = {os.path.normcase(os.path.normpath(os.path.join(game, e))) for e in TG_GAME_EXES} if game else set()
+    Bin64\\BeamNG.drive.x64.exe (compared as real paths, so a junction or subst drive is the same folder), AND either
+    its parents lead to our launcher (only while that launcher still runs, so its pid can't be someone else's, and
+    only through processes that are each no older than their parent and no older than our start, since (ms): Windows
+    keeps a dead parent's pid in its children and reuses pid numbers) or its command line holds our exact -userpath.
+    Nothing else is ever ours (Bin64\\CrashSender.exe, the hoster's own game and launcher with the same names)."""
+    exes = {_tg_real(os.path.join(game, e)) for e in TG_GAME_EXES} if game else set()
     by = {r["pid"]: r for r in rows}
+    num = lambda x: x if isinstance(x, int) and not isinstance(x, bool) else None
     out = []
     for r in rows:
-        if os.path.normcase(os.path.normpath(r.get("exe") or "x")) not in exes:
+        if not exes or _tg_real(r.get("exe") or "x") not in exes:
             continue
-        ok, p = False, r.get("ppid")
-        if launcher_alive:
+        ok, p, child = False, r.get("ppid"), r
+        if launcher_alive and (since is None or (num(r.get("created")) or -1) >= since):
             for _ in range(8):
+                q = by.get(p)
+                if q is not None and num(q.get("created")) is not None and \
+                        (num(child.get("created")) is None or child["created"] < q["created"]):
+                    break                               # a child older than its "parent": a reused pid number
                 if p == launcher_pid:
                     ok = True
                     break
-                q = by.get(p)
                 if q is None or q is r:
                     break
-                p = q.get("ppid")
+                child, p = q, q.get("ppid")
         if ok or tg_cmd_has_userpath(r.get("cmd"), ushort):
             out.append(r)
     return out
@@ -17845,27 +17880,45 @@ def _tg_procs():
     created (ms, read on the opened process), cmd} (the existing PowerShell/CIM query style). [] elsewhere."""
     if not IS_WIN:
         return []
-    ps = ("Get-CimInstance Win32_Process -Filter \"Name='BeamNG.drive.exe' OR Name='BeamNG.drive.x64.exe' OR "
-          "Name='BeamMP-Launcher.exe'\" | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProcessId, $_.ParentProcessId, "
+    ps = (TG_PS_UTF8 + "Get-CimInstance Win32_Process -Filter \"Name='BeamNG.drive.exe' OR Name='BeamNG.drive.x64.exe' "
+          "OR Name='BeamMP-Launcher.exe'\" | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProcessId, $_.ParentProcessId, "
           "$_.ExecutablePath, $_.CommandLine }")
     try:
-        out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True, text=True,
-                             timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        out = _tg_ps_text(subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps], capture_output=True,
+                                         timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout)
     except (OSError, subprocess.TimeoutExpired):
         return []
+    return tg_proc_rows(out, _win_proc_info)
+
+
+# PowerShell writes to a pipe in the OEM code page; Python would read it in the ANSI one, so a letter like the u with
+# two dots in a user name lost the whole list (final review). Both sides use UTF-8 now.
+TG_PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+
+
+def _tg_ps_text(raw):
+    """The bytes PowerShell wrote (after TG_PS_UTF8) as text; a damaged byte never loses the rest."""
+    if isinstance(raw, str):
+        return raw.lstrip("\ufeff")
+    return (raw or b"").decode("utf-8", errors="replace").lstrip("\ufeff")
+
+
+def tg_proc_rows(out, info_of):
+    """The rows of _tg_procs from the query's text lines "pid|ppid|program|command line". Each pid is opened
+    (info_of: pid -> (program, created ms) or None); the program path kept is the one read on the opened process
+    (real Unicode), and it must be the program CIM listed, else the pid was reused meanwhile."""
     rows = []
     for line in (out or "").splitlines()[:200]:
         p = line.strip().split("|", 3)
         if len(p) < 4 or not p[0].isdigit() or not p[1].isdigit():
             continue
         try:
-            info = _win_proc_info(int(p[0]))
+            info = info_of(int(p[0]))
         except (OSError, AttributeError, ValueError):
             info = None
-        # the opened process must be the one CIM listed (same program), else the pid was reused meanwhile
-        if not info or not p[2].strip() or not _tg_same(info[0], p[2].strip()):
+        if not info or not info[0] or not p[2].strip() or not _tg_same(info[0], p[2].strip()):
             continue
-        rows.append({"pid": int(p[0]), "ppid": int(p[1]), "exe": p[2].strip(), "created": info[1], "cmd": p[3][:4000]})
+        rows.append({"pid": int(p[0]), "ppid": int(p[1]), "exe": info[0], "created": info[1], "cmd": p[3][:4000]})
     return rows
 
 
@@ -17903,12 +17956,28 @@ def _tg_end(pid, exe, created):
         return False
 
 
+TG_ENV_DROP_PREFIX = ("ES_", "EASY_", "MODSCAN_", "BEAMMP_", "DASHBOARD_")
+TG_ENV_DROP_WORDS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL")
+
+
+def tg_env():
+    """The launcher's environment: the dashboard's, without its own settings and anything that could be a secret (the
+    VirusTotal key the dashboard keeps for the mod scan, final review). The game and every client mod's Lua run in it."""
+    out = {}
+    for k, v in os.environ.items():
+        u = k.upper()
+        if u.startswith(TG_ENV_DROP_PREFIX) or any(w in u for w in TG_ENV_DROP_WORDS) or u == "SERVER_PORT":
+            continue
+        out[k] = v
+    return out
+
+
 def _tg_spawn(argv, cwd):
     """Start the launcher: a fixed list, no shell, its console hidden, nothing kept from its output, in the dashboard's
-    own environment (the game window itself appears)."""
+    environment without its secrets (tg_env; the game window itself appears)."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     return subprocess.Popen(list(argv), cwd=cwd, shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+                            stderr=subprocess.DEVNULL, creationflags=flags, close_fds=True, env=tg_env())
 
 
 _TG_SYS = {"t": -1e9, "gpus": [], "mem_gb": 0.0}
@@ -17937,10 +18006,10 @@ def _tg_sys():
         gpus, mem = [], 0.0
         try:
             r = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
-                                "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }"],
-                               capture_output=True, text=True, timeout=20,
+                                TG_PS_UTF8 + "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }"],
+                               capture_output=True, timeout=20,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            gpus = [x.strip()[:100] for x in (r.stdout or "").splitlines() if x.strip()][:10]
+            gpus = [x.strip()[:100] for x in _tg_ps_text(r.stdout).splitlines() if x.strip()][:10]
         except (OSError, subprocess.TimeoutExpired):
             pass
         try:
@@ -18119,8 +18188,10 @@ class TrafficGame:
         self.blocked = ""           # the first requirement that fails
         self.fails = []             # times of the failed runs in a row (inside 30 minutes)
         self.wait_until = 0
+        self.gap_until = 0          # after a run a requirement ended: no new start before then (final review)
         self.gave_up = False
         self.held = False
+        self.closing = False        # the dashboard is about to exit: nothing starts any more
         self.up_since = None        # the server was first seen running at
         self.with_server = False    # the last run was stopped because the server stopped
         self.joined_at = self.left_at = self.cars_since = 0
@@ -18157,13 +18228,15 @@ class TrafficGame:
                 return
             self.next_scan = self.now() + (TG_FAST_EVERY if self.now() - run["started"] < TG_FAST else TG_SLOW_EVERY)
             rows = _tg_procs()
-            lp, changed = run["launcher"], False
-            if lp.get("created") is None:
+            lp, changed, alive = run["launcher"], False, self.alive()
+            since = tg_ms(run["started"]) - TG_CLOCK_SLACK
+            if lp.get("created") is None and alive:     # (an ended launcher's pid may be someone else's by now)
                 for r in rows:
-                    if r["pid"] == lp["pid"] and _tg_same(r.get("exe") or "", lp["exe"]):
+                    if r["pid"] == lp["pid"] and _tg_same(r.get("exe") or "", lp["exe"]) \
+                            and isinstance(r.get("created"), int) and r["created"] >= since:
                         lp["created"], changed = r["created"], True
             known = {g["pid"] for g in run["games"]}
-            for r in tg_ours(rows, lp["pid"], run["game"], run["ushort"], self.alive()):
+            for r in tg_ours(rows, lp["pid"], run["game"], run["ushort"], alive, since):
                 if r["pid"] not in known and isinstance(r.get("created"), int) and len(run["games"]) < 8:
                     run["games"].append({"pid": r["pid"], "exe": r["exe"], "created": r["created"]})
                     changed = True
@@ -18221,6 +18294,8 @@ class TrafficGame:
 
     def stop(self, why=""):
         with self.lock:
+            if why == "dashboard":
+                self.closing = True                     # a tick waiting on the lock must not start a new game
             had = self.run is not None and not self.run.get("setup")
             never = had and not self.joined_at
             self._end()
@@ -18252,7 +18327,7 @@ class TrafficGame:
     # ---------- starting
     def _spawn(self, sid, argv, cwd, setup):
         """The only caller of _tg_spawn: checks the platform, the switch (this server) and R1 again itself."""
-        if not TRAFFIC_BG_OFFERED or tg_platform() != "windows":
+        if self.closing or not TRAFFIC_BG_OFFERED or tg_platform() != "windows":
             return None
         if not setup and (self.s("traffic_bg") or "") != sid:
             return None
@@ -18300,20 +18375,27 @@ class TrafficGame:
         threading.Thread(target=self._fast_scans, args=(self.run,), daemon=True).start()
         return ""
 
-    def _count(self, code, t):
-        """One more failed run in a row (inside 30 minutes); the 3rd gives up and tells the owner. True = gave up."""
+    def _count(self, code, t, now=False):
+        """One more failed run in a row (inside 30 minutes); the 3rd gives up and tells the owner (now=True: this one
+        gives up at once). True = gave up."""
         self.fails = [x for x in self.fails if t - x < TG_TRIES_WINDOW] + [t]
         self.why = code
-        if len(self.fails) < TG_TRIES:
+        if len(self.fails) < TG_TRIES and not now:
             return False
         self.gave_up, self.state = True, "gave_up"
-        self.app.notifier.add("crash", "The traffic game gave up",
+        self.app.notifier.add("crash", "The traffic game gave up", TG_GAVE_UP_NOGAME if code == "nogame" else
                               "The background traffic game failed 3 times in a row, so EasyServer stopped starting it. "
                               "Open Games -> Roleplay and press Try again.", "error")
         return True
 
     def _fail(self, code, t):
-        self._end()
+        # the launcher still runs but no game process of ours was ever found: EasyServer can't close a game it can't
+        # see, so it never starts another one next to it (final review: copies piled up)
+        run, alive = self.run, self.alive()
+        self._end()                                     # (its last look may still find them: run["games"])
+        if code != "closed" and run is not None and alive and not run["games"]:
+            self._count("nogame", t, now=True)
+            return
         if not self._count(code, t):
             self.wait_until, self.state = t + TG_WAITS[len(self.fails) - 1], "backoff"
 
@@ -18323,6 +18405,8 @@ class TrafficGame:
             return                                      # never anything on Linux, a Mac or in a container
         t = self.now()
         with self.lock:
+            if self.closing:
+                return                                  # the dashboard is exiting (restart_dashboard)
             run = self.run
             if run is not None:
                 with LOCK:
@@ -18368,6 +18452,9 @@ class TrafficGame:
                 if not all(c["ok"] for c in checks):
                     self.state, self.blocked = "blocked", tg_first_fail(checks)
                     return
+                if t < self.gap_until:
+                    self.state = "waiting"              # a check ended the last run a moment ago
+                    return
                 why = self.start(inst)
                 if why:
                     self.state, self.blocked = "blocked", why
@@ -18397,9 +18484,17 @@ class TrafficGame:
             return
         checks = tg_checks(inst, running=True) if mine else None
         if not mine or not all(c["ok"] for c in checks):
+            never = not self.joined_at
             self._end()
             self.state = "blocked" if mine else "off"
             self.blocked = tg_first_fail(checks) if checks else ""
+            if mine:
+                # a check that roles below owner can switch (AI traffic, the limits, a ban, maintenance) or one that
+                # flaps must not start whole games again and again: a gap before the next start, and a run ended
+                # before it joined counts toward the start limit (final review)
+                self.gap_until = t + TG_REQ_GAP
+                if never:
+                    self._count("blocked", t)
             return
         fresh, bg = self._online(inst)
         if not fresh:
@@ -18484,6 +18579,8 @@ def tg_line(h, name=""):
     if st == "backoff":
         return "Traffic game: %s Trying again in %d min (try %d of 3)." % (why, h.get("wait_min") or 1, (h.get("try") or 0) + 1)
     if st == "gave_up":
+        if h.get("why") == "nogame":
+            return "Traffic game: stopped starting it. %s" % why
         return "Traffic game: gave up after 3 failed starts. %s" % why
     if st == "setup":
         return "Traffic game: open for set-up."
@@ -29598,6 +29695,13 @@ class Handler(BaseHTTPRequestHandler):
             INSTANCES.pop(iid, None)
         save_servers()
         forget_server_addresses(iid)
+        # the background traffic game's switch named this server: off, so a new server that gets this id later doesn't
+        # start the game without the owner switching it on (1.25.0 final review)
+        if (APP.settings.get("traffic_bg") or "") == iid:
+            with APP.tgame.lock:
+                if APP.tgame.run is not None and APP.tgame.run["sid"] == iid:
+                    APP.tgame.stop("off")
+                APP.settings.update({"traffic_bg": ""})
         # its ban appeals and player reports (players' texts, Discord names): a new server that gets this id later
         # must not show them (1.24.0 final pass)
         with _APPEAL_LOCK:
@@ -31837,13 +31941,22 @@ class Handler(BaseHTTPRequestHandler):
                         "hosts": len(cfg["host"]), "bg_set": bool(cfg["bg_name"]), "host_on": rp_host_online(cfg),
                         "bg": self._rp_bg_offer(inst)})
 
-    @staticmethod
-    def _rp_bg_offer(inst):
+    def _tg_other_name(self, other):
+        """The name of the server that uses the traffic game, only for an account that may see that server (a team
+        account limited to some servers never learns another one's name; final review), else ""."""
+        sess = getattr(self, "sess", None) or {}
+        if not other or sess.get("user", "owner") == "owner":
+            return other
+        sid = APP.settings.get("traffic_bg") or ""
+        return other if sid and user_role_for(find_user(sess["user"]) or {"servers": {}}, sid) else ""
+
+    def _rp_bg_offer(self, inst):
         """Whether the background traffic game is offered here (1.25.0 A9.1), for every account: no names but a
-        server's name when another server uses it, no paths."""
+        server's name when another server uses it (only to accounts that may see that server), no paths."""
         if not TRAFFIC_BG_OFFERED:
             return {"shown": False}
         ok, why, other = tg_offered(inst)
+        other = self._tg_other_name(other)
         return {"shown": True, "offered": ok, "why": why, "other": other,
                 "on": bool(APP.settings.get("traffic_bg")) and APP.settings.get("traffic_bg") == inst.id}
 
@@ -31969,6 +32082,7 @@ class Handler(BaseHTTPRequestHandler):
     def get_roleplay_bg(self, q):
         inst = I()
         ok, why, other = tg_offered(inst)
+        other = self._tg_other_name(other)
         cfg = read_rp_cfg(inst)
         on, h = APP.tgame.info(inst)
         checks = []
@@ -31976,8 +32090,8 @@ class Handler(BaseHTTPRequestHandler):
             running = APP.tgame.run is not None and APP.tgame.run["sid"] == inst.id
             checks = [{k: c[k] for k in ("id", "ok", "text", "warn", "hide", "code", "arg")}
                       for c in tg_checks(inst, cfg, running=running)]
-        self.send(200, {"offered": ok, "why": why, "why_text": (TG_NOT_OFFERED[why] % other if why == "other" else
-                                                               TG_NOT_OFFERED.get(why, "")),
+        self.send(200, {"offered": ok, "why": why, "why_text": ((TG_NOT_OFFERED[why] % other if other else TG_OTHER_HIDDEN)
+                                                               if why == "other" else TG_NOT_OFFERED.get(why, "")),
                         "other": other, "on": on and ok, "checks": checks, "state": h["state"], "h": h,
                         "line": tg_line(h, cfg["bg_name"]), "ok_at": APP.settings.get("traffic_bg_ok") or 0,
                         "minimise": bool(APP.settings.get("traffic_bg_min")), "port": TG_PORT})
