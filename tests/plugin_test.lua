@@ -8274,5 +8274,678 @@ G.cfgNow()
 os.time = rt
 end
 
+-- ------------------------------------------------------------------ roleplay (1.25.0): rules core (WP1)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local R, E = G.rp, G.eco
+local rt, keepPlayers = os.time, players
+local keepPos, keepVeh, keepGuest, keepRemove = MP.GetPositionRaw, MP.GetPlayerVehicles, MP.IsPlayerGuest, MP.RemoveVehicle
+local keepMap = esTestLap.map
+local FILES = { "roleplay.txt", "rpzones.tsv", "rpzones.tsv.tmp", "moderation.txt", "vehicles.txt", "tools.txt", "money.txt",
+                "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp", "rules.txt", "games.txt",
+                "afk.txt", "jobs.txt" }
+local function fexists(name) local f = io.open(DIR .. name, "r") if f then f:close() end return f ~= nil end
+local keepFiles = {}
+for _, f in ipairs(FILES) do
+  keepFiles[f] = fexists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+local rclock = realTime() + 600000000       -- past every clock above, so every reader reads again
+os.time = function(t) if t then return realTime(t) end return rclock end
+players = { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carol", [5] = "Eve" }
+MP.IsPlayerGuest = function(pid) return pid == 5 end                -- Eve is a guest
+esTestLap.map = "testmap"
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+write("vehicles.txt", "on=off\n")
+write("tools.txt", "tp=on\ntp_cd=0\nrepair=free\n")
+write("games.txt", "race=on\ncnr=on\ntraps=off\nbadges=off\nseasons=off\n") G.cfgNow()
+G.rules.at, G.rules.on = -1e12, false
+G.job.run = {}
+for _, n in ipairs({ "Alice", "Bob", "Boss", "Carol" }) do esOnAuth(n, "", false, {}) end
+-- the cars: pid -> { x, y, z, tim, v = km/h, dir }; every tick the car moves v for one second of its clock, back and
+-- forth (so it stays where it is put)
+local car = {}
+local removed = 0
+local keepInGame, busy = G.inGame, {}             -- busy[pid]: in a race (paused from roleplay)
+G.inGame = function(pid) if busy[pid] then return "a race" end return keepInGame(pid) end
+MP.RemoveVehicle = function() removed = removed + 1 end
+MP.GetPlayerVehicles = function(pid)
+  local c = car[pid]
+  if not c then return {} end
+  local out = {}
+  for _, vid in ipairs(c.vids or { 0 }) do out[vid] = spawnData(pid, vid, "etk800") end
+  return out
+end
+MP.GetPositionRaw = function(pid, vid)
+  local c = car[pid]
+  if not c or vid ~= (c.vids or { 0 })[1] then return nil end
+  return { pos = { c.x, c.y, c.z }, vel = { c.v / 3.6, 0, 0 }, tim = c.tim }
+end
+local function put(pid, x, y, v) car[pid] = { x = x, y = y or 0, z = 0, tim = 100, v = v or 0, dir = 1 } end
+local function tick(n)
+  for _ = 1, (n or 1) do
+    rclock = rclock + 1
+    for _, c in pairs(car) do
+      c.tim = c.tim + 1
+      c.x = c.x + c.dir * c.v / 3.6
+      c.dir = -c.dir
+    end
+    esGameTick()
+  end
+end
+local function said(id) return table.concat(to(id), " | ") end
+local function n(text, s) local c, i = 0, 1 while true do local a, b = text:find(s, i, true) if not a then return c end c, i = c + 1, b + 1 end end
+local function log() return read("events.log") end
+local function bal(name) local r = E.w[name:lower()] return r and r.bal or 0 end
+local function count(l) return #R.recent(l, rclock) end
+local function rpSent(id) local out = {} for _, c in ipairs(client) do if c.id == id and c.ev == "esRp" then out[#out + 1] = c.data end end return out end
+local function cmd(id, msg)                 -- past the 2-second stamp; what the player was told, and esOnChat's answer
+  rclock = rclock + 3
+  chats = {}
+  local r = esOnChat(id, players[id], msg)
+  return said(id), r
+end
+local MONEY = "on=on\nminute=0\nstart=0\ncap_play=240\ncap_games=500\n"
+local function credits(text)
+  for _, f in ipairs({ "wallet.tsv", "garage.tsv", "walletops.tsv", "wallet.tsv.tmp", "garage.tsv.tmp" }) do os.remove(DIR .. f) end
+  if text then write("money.txt", text) else os.remove(DIR .. "money.txt") end
+  E.cfgAt = -1e9
+  E.load()
+  E.readCfg(rclock)
+  if text and text:find("on=on", 1, true) then
+    for _, nm in ipairs({ "Alice", "Bob", "Boss", "Carol" }) do
+      local r = E.wallet(nm, true)
+      r.bal, r.owner = 1000, 1000
+    end
+    E.dirty = true
+    E.save(true)
+  end
+end
+-- the zone Main (dashboard-made): x 0, y 0, radius 300 m, 50 km/h on this map
+local MAIN = "zone=zmain01\tMain\ttestmap\t0\t0\t0\t300\t50\n"
+local CFG = "# Managed by the dashboard (Games -> Roleplay)\non=on\nduty=list\ncop=Carol\n" .. MAIN
+-- this roleplay.txt (nil = none), no rpzones.tsv, nothing in memory, no cars
+local function fresh(text)
+  if text then write("roleplay.txt", text) else os.remove(DIR .. "roleplay.txt") end
+  os.remove(DIR .. "rpzones.tsv")
+  R.c = { on = false, file = false }
+  R.clear()
+  R.hello, R.sent, R.zgame, R.zbad, R.zones, R.failed, R.secT, R.pruneT = {}, {}, {}, false, {}, false, -1000, -1000
+  R.cfgAt = -1e12
+  car = {}
+  G.job.run, busy = {}, {}
+  rclock = rclock + 100
+  for _, r in pairs(E.w) do r.bal = 1000 end
+  R.readCfg(rclock)
+  G.cars, G.last = {}, {}
+  chats, client = {}, {}
+end
+-- the names in the stats folder (the plugin's folder in this test)
+local function listing()
+  local dir = DIR:sub(1, -2)
+  local how = package.config:sub(1, 1) == "\\" and ('dir /b "' .. dir:gsub("/", "\\") .. '"') or ('ls -A "' .. dir .. '"')
+  local p = io.popen(how)
+  local t = p:read("a")
+  p:close()
+  local names = {}
+  for x in t:gmatch("[^\r\n]+") do names[#names + 1] = x end
+  table.sort(names)
+  return table.concat(names, "\n")
+end
+
+credits(MONEY)
+
+test("roleplay 1: off (no roleplay.txt) - commands not handled, nothing written, no fines, one esRp of zeros on hello", function()
+  fresh(nil)
+  local files, ev = listing(), log()
+  for _, x in ipairs({ { "duty", "" }, { "zone", "new Main 50" }, { "zones", "" }, { "rp", "" } }) do
+    eq(R.cmd(4, x[1], x[2]), nil, "/" .. x[1] .. " handled while off")
+  end
+  put(3, 0, 0, 0)
+  local _, r = cmd(3, "/zone new Main 50")
+  assert(r == nil or not said(3):find("Zone", 1, true), "answered as a zone: " .. said(3))
+  eq(fexists("rpzones.tsv"), false, "made a zone while off")
+  put(2, 0, 0, 160)                                  -- 160 km/h where a zone would be
+  tick(70)
+  for _ = 1, 6 do esOnReset(2, 0) end
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 0)
+  esVehEdited(2, 0, spawnData(2, 0, "etk800"))
+  tick(5)
+  eq(n(said(2), "Speeding"), 0) eq(n(said(2), "Reset"), 0) eq(n(said(2), "wanted"), 0)
+  eq(bal("Bob"), 1000, "a fine while off")
+  eq(next(R.resets), nil, "counted resets while off") eq(next(R.want), nil)
+  esToolsHello(2)
+  eq(table.concat(rpSent(2), " "), '{"b":0,"ai":0,"pol":0,"hw":0,"gh":0}', "hello while off")
+  client = {}
+  esToolsHello(2) tick(20)
+  eq(#rpSent(2), 0, "sent again while off")
+  eq(listing(), files, "the stats folder changed while off")
+  eq(log():sub(#ev + 1):find('"ev":"rp', 1, true), nil, "a roleplay event while off")
+end)
+
+test("roleplay 2: settings - bad numbers take the default, out of range is clamped, words from the list", function()
+  fresh("on=on\ngrace=abc\nfine_speed=99999\nwanted_mins=0\nlimit_all=10\nresets_block=2\nduty=ANYONE\nai_police=nocops\n" ..
+        "ram=on\nai=yes\ncop=#bad\ncop=Carol\ncop=carol\ncop=" .. string.rep("x", 33) .. "\nstop_secs=1e2\nfine_hour=0x10\n" ..
+        "zone=BAD\tX\ttestmap\t0\t0\t0\t60\t50\nzone=zok0001\tOk\ttestmap\t1e3\t0\t0\t60\t50\nzone=zok0002\tOk2\ttestmap\t5\t0\t0\t999\t5\n")
+  local c = R.c
+  eq(c.on, true) eq(c.grace, 10) eq(c.fine_speed, 1000) eq(c.wanted_mins, 1) eq(c.limit_all, 30) eq(c.resets_block, 4)
+  eq(c.duty, "anyone") eq(c.ai_police, "nocops") eq(c.ram, true) eq(c.ai, false) eq(c.stop_secs, 60) eq(c.fine_hour, 300)
+  eq(c.cop.carol, true) eq(c.cop["#bad"], nil)
+  local names = 0 for _ in pairs(c.cop) do names = names + 1 end
+  eq(names, 1, "a name of 33 letters or a second Carol")
+  eq(#c.zone, 1, "a bad zone line was taken") eq(c.zone[1].r, 300, "radius clamped") eq(c.zone[1].lim, 20, "limit clamped")
+  fresh("on=on\nlimit_all=0\nresets_block=0\n")
+  eq(R.c.limit_all, 0) eq(R.c.resets_block, 0) eq(R.c.duty, "list")
+  local many = { "on=on" }
+  for i = 1, 250 do many[#many + 1] = "copd=Cop" .. i end
+  fresh(table.concat(many, "\n") .. "\n")
+  names = 0 for _ in pairs(R.c.copd) do names = names + 1 end
+  eq(names, 200, "more than 200 names")
+end)
+
+test("roleplay 3: 82 km/h in a 50 zone is fined exactly once a minute (grace and two looks in a row)", function()
+  fresh(CFG)
+  put(2, 0, 0, 82)
+  tick(2)
+  eq(n(said(2), "Speeding"), 0, "fined on the first look")
+  tick(1)
+  eq(said(2), "Speeding: 82 km/h in a 50 zone (Main). Fine: 40 credits.")
+  eq(bal("Bob"), 960)
+  assert(log():find('"ev":"rpfine","id":"%x+","name":"Bob","n":40,"why":"speeding","by":""'), "no rpfine event")
+  tick(59)
+  eq(n(said(2), "Speeding"), 1, "a second ticket within 60 s")
+  tick(1)
+  eq(n(said(2), "Speeding"), 2, "no ticket after 60 s")
+  eq(R.lvl("bob"), 0, "32 over made Bob wanted")
+  -- the grace: 59 km/h (limit 50 + grace 10) is no ticket, 61 is
+  fresh(CFG)
+  put(2, 0, 0, 59) tick(10)
+  eq(n(said(2), "Speeding"), 0, "fined inside the grace")
+  car[2].v = 61 tick(3)
+  eq(said(2), "Speeding: 61 km/h in a 50 zone (Main). Fine: 20 credits.")
+  -- one fast look between slow ones is no ticket
+  fresh(CFG)
+  put(2, 0, 0, 40) tick(3)
+  for _ = 1, 10 do car[2].v = 90 tick(1) car[2].v = 40 tick(1) end
+  eq(n(said(2), "Speeding"), 0, "one look over the limit was fined")
+  -- outside every zone with no limit_all: never
+  fresh(CFG)
+  put(2, 1000, 0, 200) tick(10)
+  eq(n(said(2), "Speeding"), 0)
+  -- limit_all applies outside the zones
+  fresh(CFG .. "limit_all=100\n")
+  put(2, 1000, 0, 130) tick(3)
+  eq(said(2), "Speeding: 130 km/h where the limit is 100. Fine: 40 credits.")
+end)
+
+test("roleplay 4: heavy speeding makes a player wanted; the level drops after 5 minutes; busy players are paused", function()
+  fresh(CFG)
+  put(2, 0, 0, 95)
+  tick(3)
+  eq(said(2), "Speeding: 95 km/h in a 50 zone (Main). Fine: 50 credits. | You're now wanted (level 1) for heavy speeding.")
+  eq(R.lvl("bob"), 1)
+  assert(log():find('"ev":"rpwanted","name":"Bob","lvl":1,"why":"speed"', 1, true), "no rpwanted event")
+  car[2].v = 0
+  tick(250)
+  eq(R.lvl("bob"), 1, "dropped early")
+  busy[2] = true                                     -- in a race: the clock waits, nothing is fined
+  car[2].v = 120
+  tick(120)
+  busy[2] = nil
+  eq(R.lvl("bob"), 1, "dropped while busy")
+  eq(n(said(2), "Speeding"), 1, "fined while busy")
+  car[2].v = 0
+  chats = {}
+  tick(60)
+  eq(R.lvl("bob"), 0)
+  eq(said(2), "You're no longer wanted.")
+  -- level 2 drops to 1 first
+  R.want.bob = { lvl = 2, idle = 0 }
+  chats = {}
+  tick(301)
+  eq(said(2), "Wanted level down to 1.")
+end)
+
+test("roleplay 5: the 4th reset in an hour costs 25; the hour rolls; the key block goes on and off", function()
+  fresh(CFG .. "resets_block=5\n")
+  put(2, 2000, 0, 0)
+  esToolsHello(2)
+  eq(rpSent(2)[1], '{"b":0,"ai":0,"pol":0,"hw":0,"gh":0}')
+  for i = 1, 3 do rclock = rclock + 10 esOnReset(2, 0) end
+  eq(said(2), "That was your last free reset this hour.")
+  eq(bal("Bob"), 1000)
+  chats = {}
+  rclock = rclock + 10 esOnReset(2, 0)
+  eq(said(2), "Reset: 25 credits (over 3 free resets this hour).")
+  eq(bal("Bob"), 975)
+  chats, client = {}, {}
+  rclock = rclock + 10 esOnReset(2, 0)
+  eq(said(2), "Reset: 25 credits (over 3 free resets this hour). | Too many resets this hour - resetting is off for you for now.")
+  eq(rpSent(2)[1], '{"b":1,"ai":0,"pol":0,"hw":0,"gh":0}', "block not sent")
+  local _, r = cmd(2, "/repair")
+  eq(r, 1) eq(said(2), "Too many resets this hour - resetting is off for you for now.")
+  eq(sent(2, "esRepair"), nil, "repaired while blocked")
+  chats, client = {}, {}
+  rclock = rclock + 3600
+  tick(2)
+  eq(said(2), "Resetting is back on for you.")
+  eq(rpSent(2)[1], '{"b":0,"ai":0,"pol":0,"hw":0,"gh":0}')
+  eq(count("bob"), 0)
+  chats = {}
+  esOnReset(2, 0)
+  eq(said(2), "", "the hour didn't roll")
+end)
+
+test("roleplay 6: spawns and edits count as resets, but not the first car after joining or after 5 minutes", function()
+  fresh(CFG)
+  esOnJoined(2)
+  eq(esVehSpawn(2, 0, spawnData(2, 0, "etk800")), 0)
+  eq(count("bob"), 0, "the first car counted")
+  put(2, 2000, 0, 0)
+  car[2].vids = { 0 }
+  eq(esVehSpawn(2, 1, spawnData(2, 1, "etk800")), 0)
+  eq(count("bob"), 1, "a second car didn't count")
+  esVehEdited(2, 0, spawnData(2, 0, "etk800"))
+  eq(count("bob"), 2, "an edit didn't count")
+  car[2] = nil
+  esOnDeleted(2, 0)
+  rclock = rclock + 60
+  esVehSpawn(2, 2, spawnData(2, 2, "etk800"))
+  eq(count("bob"), 3, "delete and spawn again didn't count")
+  esOnDeleted(2, 2)
+  rclock = rclock + 301
+  esVehSpawn(2, 3, spawnData(2, 3, "etk800"))
+  eq(count("bob"), 3, "the first car after 5 minutes without one counted")
+  -- a spawn the vehicle rules refuse never counts
+  write("vehicles.txt", "on=on\ncooldown=0\nspam=0\nexempt=on\nblock=pigeon\n")
+  rclock = rclock + 20
+  put(2, 2000, 0, 0)
+  eq(esVehSpawn(2, 4, spawnData(2, 4, "pigeon")), 1)
+  eq(count("bob"), 3, "a refused spawn counted")
+  write("vehicles.txt", "on=off\n")
+  rclock = rclock + 20
+end)
+
+test("roleplay 7: a position jump counts only while wanted (and not twice with its reset)", function()
+  fresh(CFG)
+  put(2, 2000, 0, 0)
+  tick(3)
+  car[2].x = 2600 tick(1)                            -- 600 m in one second
+  eq(count("bob"), 0, "a jump counted while not wanted")
+  R.want.bob = { lvl = 1, idle = 0 }
+  tick(3)
+  chats = {}
+  car[2].x = 3200 tick(1)
+  eq(count("bob"), 1, "the jump while wanted")
+  eq(R.lvl("bob"), 2)
+  eq(said(2), "You're now wanted (level 2) for resetting while wanted. | Fine: 50 credits.")
+  esOnReset(2, 0)                                    -- the reset event that came with the jump
+  eq(count("bob"), 1, "counted twice")
+  rclock = rclock + 5
+  esOnReset(2, 0)                                    -- a reset while wanted later: wanted +1 and the arrest fine
+  eq(count("bob"), 2) eq(R.lvl("bob"), 3)
+  -- 2 s of clock and 150 m is a drive, not a jump
+  fresh(CFG)
+  R.want.bob = { lvl = 1, idle = 0 }
+  put(2, 2000, 0, 0) tick(3)
+  car[2].tim = car[2].tim + 1 car[2].x = car[2].x + 150 tick(1)
+  eq(count("bob"), 0, "a fast drive was a jump")
+end)
+
+test("roleplay 8: /repair is counted once - by its reset, or by the command when no reset comes", function()
+  fresh(CFG)
+  put(2, 2000, 0, 0)
+  local _, r = cmd(2, "/repair")
+  eq(r, 1) assert(sent(2, "esRepair"), "not repaired")
+  esOnReset(2, 0)
+  tick(6)
+  eq(count("bob"), 1, "a repair with its reset")
+  cmd(2, "/repair")
+  tick(2)
+  eq(count("bob"), 1, "counted before the 3 s")
+  tick(3)
+  eq(count("bob"), 2, "a repair without a reset")
+end)
+
+test("roleplay 9: /tp is refused while wanted; otherwise the move counts as a reset", function()
+  fresh(CFG)
+  put(2, 2000, 0, 0) put(1, 3000, 0, 0)
+  R.want.bob = { lvl = 1, idle = 0 }
+  local out, r = cmd(2, "/tp alice")
+  eq(r, 1) eq(out, "You can't teleport while the police want you.")
+  eq(#to(1), 0, "Alice was asked")
+  R.want.bob = nil
+  cmd(2, "/tp alice")
+  cmd(1, "/tpaccept")
+  assert(sent(2, "esTpTo"), "no teleport")
+  tick(5)
+  eq(count("bob"), 1, "the teleport didn't count")
+  -- Alice accepts after Bob became wanted
+  rclock = rclock + 20
+  cmd(2, "/tp alice")
+  R.want.bob = { lvl = 1, idle = 0 }
+  client = {}
+  cmd(1, "/tpaccept")
+  eq(sent(2, "esTpTo"), nil, "a wanted player teleported")
+end)
+
+test("roleplay 10: a guest gets warnings, never pays, never goes on duty", function()
+  fresh(CFG .. "duty=anyone\n")
+  put(5, 0, 0, 82)
+  tick(3)
+  eq(said(5), "Speeding: 82 km/h in a 50 zone (Main). This is a warning.")
+  car[5] = nil
+  for _ = 1, 4 do rclock = rclock + 5 esOnReset(5, 0) end
+  assert(said(5):find("Reset: over 3 free resets this hour. This is a warning.", 1, true), said(5))
+  eq(E.w.eve, nil, "a wallet for a guest")
+  local out = cmd(5, "/duty")
+  eq(out, "Guests can't go on police duty - join with a BeamMP account.")
+  eq(R.duty[5], nil)
+  -- credits off: everyone gets warnings
+  credits("on=off\n")
+  fresh(CFG)
+  put(2, 0, 0, 82) tick(3)
+  eq(said(2), "Speeding: 82 km/h in a 50 zone (Main). This is a warning.")
+  credits(MONEY)
+end)
+
+test("roleplay 11: at most fine_hour credits of fines an hour, then warnings and one line", function()
+  fresh(CFG .. "fine_hour=50\n")
+  put(2, 0, 0, 82) tick(3)
+  eq(bal("Bob"), 960)
+  car[2] = nil
+  for _ = 1, 4 do rclock = rclock + 5 esOnReset(2, 0) end
+  assert(said(2):find("Reset: 10 credits (over 3 free resets this hour).", 1, true), said(2))
+  eq(bal("Bob"), 950)
+  chats = {}
+  rclock = rclock + 5 esOnReset(2, 0)
+  eq(said(2), "No more fines for you this hour - but the police can still stop you. | Reset: over 3 free resets this hour. This is a warning.")
+  chats = {}
+  rclock = rclock + 5 esOnReset(2, 0)
+  eq(said(2), "Reset: over 3 free resets this hour. This is a warning.", "the cap line twice")
+  eq(bal("Bob"), 950)
+end)
+
+test("roleplay 12: /duty - the list, admins, guests, wanted, no car, busy, the most at once, 10 s between switches", function()
+  fresh(CFG)
+  put(4, 2000, 0, 0) put(1, 2100, 0, 0) put(3, 2200, 0, 0)
+  local out, r = cmd(1, "/duty")
+  eq(r, 1) eq(out, "Only the server's police can go on duty.")
+  chats = {}
+  rclock = rclock + 3
+  esOnChat(4, "Carol", "/duty")
+  eq(said(4), "You're on police duty. Type /duty again to go off duty.")
+  eq(said(-1), "Carol is now on police duty.")
+  assert(log():find('"ev":"rpduty","name":"Carol"', 1, true), "no rpduty event")
+  eq(cmd(4, "/duty"), "Wait a few seconds before asking again.")
+  rclock = rclock + 10
+  eq(cmd(4, "/duty"), "You're off police duty.")
+  eq(R.duty[4], nil)
+  rclock = rclock + 10
+  eq(cmd(3, "/duty"), "You're on police duty. Type /duty again to go off duty.", "an admin")
+  -- the most at once
+  fresh(CFG .. "cops_max=1\n")
+  put(4, 2000, 0, 0) put(3, 2200, 0, 0)
+  cmd(4, "/duty")
+  eq(cmd(3, "/duty"), "There are already 1 police on duty.")
+  -- no car, wanted, busy
+  fresh(CFG)
+  eq(cmd(4, "/duty"), "Spawn a car first.")
+  put(4, 2000, 0, 0)
+  R.want.carol = { lvl = 1, idle = 0 }
+  eq(cmd(4, "/duty"), "You can't go on duty while you're wanted.")
+  R.want.carol = nil
+  busy[4] = true
+  eq(cmd(4, "/duty"), "Finish your game first.")
+  busy[4] = nil
+  -- on duty: a job ends duty; heavy speeding ends duty first, then counts
+  cmd(4, "/duty")
+  busy[4] = true
+  chats = {}
+  tick(2)
+  busy[4] = nil
+  eq(said(4), "You're off police duty.")
+  rclock = rclock + 10
+  cmd(4, "/duty")
+  chats = {}
+  car[4] = { x = 0, y = 0, z = 0, tim = 100, v = 95, dir = 1 }
+  tick(3)
+  eq(said(4), "Speeding: 95 km/h in a 50 zone (Main). Fine: 50 credits. | You're off police duty. | You're now wanted (level 1) for heavy speeding.")
+  -- duty=anyone
+  fresh(CFG .. "duty=anyone\n")
+  put(1, 2100, 0, 0)
+  eq(cmd(1, "/duty"), "You're on police duty. Type /duty again to go off duty.")
+end)
+
+test("roleplay 13: /zone new, /zones, /zone delete; only admins; zones need room; del= and over= lines", function()
+  fresh("on=on\n")
+  put(3, 500, 0, 0)
+  local out, r = cmd(3, "/zone new Main 50")
+  eq(r, 1) eq(out, "Zone Main made here: 50 km/h, 60 m.")
+  local text = read("rpzones.tsv")
+  assert(text:find("^#v\t1\nz\t%x+\tMain\ttestmap\t500%.00\t0%.00\t0%.00\t60\t50\t%d+\tBoss\n#end\n$"), text)
+  eq(cmd(3, "/zone new School 30"), "A zone is already within 60 m of here.")
+  car[3].x = 1000
+  eq(cmd(3, "/zone new School 30 100"), "Zone School made here: 30 km/h, 100 m.")
+  eq(cmd(3, "/zone new School"), "Use /zone new name kmh, or /zone new name kmh radius (20-300 m).")
+  eq(cmd(3, "/zone new Far 10"), "Use /zone new name kmh, or /zone new name kmh radius (20-300 m).", "10 km/h")
+  eq(cmd(3, "/zone new Far 50 500"), "Use /zone new name kmh, or /zone new name kmh radius (20-300 m).", "500 m")
+  eq(cmd(1, "/zone new Mine 50"), "Only admins can make speed zones.")
+  eq(cmd(1, "/zones"), "Speed zones here: Main 50 km/h, School 30 km/h")
+  -- speeding in a zone made in the game
+  put(2, 1000, 0, 60) tick(3)
+  eq(said(2), "Speeding: 60 km/h in a 30 zone (School). Fine: 40 credits.")
+  car[2] = nil
+  eq(cmd(3, "/zone delete Nope"), "No zone called Nope on this map.")
+  eq(cmd(3, "/zone delete school"), "Deleted the zone School.")
+  eq(cmd(1, "/zones"), "Speed zones here: Main 50 km/h")
+  -- the dashboard: over= renames and changes the limit; del= takes it out of rpzones.tsv
+  local id = read("rpzones.tsv"):match("\nz\t(%x+)\tMain")
+  write("roleplay.txt", "on=on\nover=" .. id .. "\tHigh street\t40\ton\n") R.cfgAt = -1e12
+  eq(cmd(1, "/zones"), "Speed zones here: High street 40 km/h")
+  write("roleplay.txt", "on=on\nover=" .. id .. "\tHigh street\t40\toff\n") R.cfgAt = -1e12
+  eq(cmd(1, "/zones"), "No speed zones on this map.")
+  write("roleplay.txt", "on=on\ndel=" .. id .. "\n") R.cfgAt = -1e12
+  R.readCfg(rclock)
+  eq(read("rpzones.tsv"), "#v\t1\n#end\n", "del= not applied")
+  -- another map's zones don't count here
+  write("roleplay.txt", "on=on\nzone=zother1\tElse\tothermap\t0\t0\t0\t60\t50\n") R.cfgAt = -1e12
+  eq(cmd(1, "/zones"), "No speed zones on this map.")
+end)
+
+test("roleplay 14: a damaged rpzones.tsv pauses every zone (one rperror), until it is fixed", function()
+  fresh(CFG)
+  write("rpzones.tsv", "#v\t1\nz\tzgame01\tGame\ttestmap\t2000\t0\t0\t60\t50\t0\tBoss\n")      -- no #end
+  R.cfgAt = -1e12 R.readCfg(rclock)
+  eq(R.zbad, true)
+  R.cfgAt = -1e12 R.readCfg(rclock)
+  eq(n(log(), '"ev":"rperror","file":"rpzones.tsv"'), 1, "rperror not once")
+  eq(cmd(1, "/zones"), "Speed zones are paused: the zone file is damaged.")
+  eq(cmd(3, "/zone new X 50"), "Speed zones are paused: the zone file is damaged.")
+  put(2, 0, 0, 95) tick(3)
+  eq(n(said(2), "Speeding"), 0, "fined in a paused zone")
+  eq(read("rpzones.tsv"):find("#end", 1, true), nil, "the damaged file was written")
+  write("rpzones.tsv", "#v\t1\nz\tzgame01\tGame\ttestmap\t2000\t0\t0\t60\t50\t0\tBoss\n#end\n")
+  R.cfgAt = -1e12 R.readCfg(rclock)
+  eq(R.zbad, false)
+  eq(cmd(1, "/zones"), "Speed zones here: Game 50 km/h, Main 50 km/h")
+end)
+
+test("roleplay 15: /rp shows the status; /help lists the commands while on", function()
+  fresh(CFG)
+  put(4, 2000, 0, 0)
+  R.want.bob = { lvl = 1, idle = 0 }
+  R.resets.bob = { rclock - 10 }
+  eq(cmd(2, "/rp"), "Roleplay: wanted level 1. Resets left this hour: 2. Police on duty: 0.")
+  cmd(4, "/duty")
+  eq(cmd(4, "/rp"), "Roleplay: you're on police duty. Police on duty: 1. Wanted drivers: 1.")
+  local help = cmd(4, "/help")
+  assert(help:find("/duty", 1, true) and help:find("/rp", 1, true) and help:find("/zones", 1, true), help)
+  assert(not help:find("/zone new", 1, true), "a player sees the admin command")
+  help = cmd(1, "/help")
+  assert(not help:find("/duty", 1, true), "/duty offered to a player who may not go on duty")
+  assert(cmd(3, "/help"):find("/zone new name kmh", 1, true), "the admin command is missing")
+  fresh(nil)
+  assert(not cmd(4, "/help"):find("/duty", 1, true), "/duty listed while off")
+end)
+
+test("roleplay 16: switching off forgets duty, wanted levels and counts; ai=on does nothing yet", function()
+  fresh(CFG)
+  put(4, 2000, 0, 0)
+  cmd(4, "/duty")
+  R.want.bob = { lvl = 2, idle = 0 }
+  esOnReset(2, 0)
+  write("roleplay.txt", "on=off\n") R.cfgAt = -1e12
+  tick(2)
+  eq(R.c.on, false) eq(next(R.duty), nil) eq(next(R.want), nil) eq(next(R.resets), nil)
+  eq(R.cmd(4, "duty", ""), nil)
+  -- AI traffic is a later part: the setting is read and kept, nothing happens with it
+  fresh(CFG .. "ai=on\nai_each=3\nai_total=12\nai_police=nocops\n")
+  eq(R.c.ai, true) eq(R.c.ai_each, 3)
+  put(2, 2000, 0, 0)
+  esToolsHello(2)
+  tick(40)
+  eq(table.concat(rpSent(2), " "), '{"b":0,"ai":0,"pol":0,"hw":0,"gh":0}')
+  eq(removed, 0, "a car was removed")
+  eq(next(R.ai.mark), nil)
+end)
+
+test("roleplay 17: leaving keeps the wanted level and counts by name for 30 minutes", function()
+  fresh(CFG)
+  R.want.bob = { lvl = 2, idle = 0 }
+  for _ = 1, 2 do rclock = rclock + 5 esOnReset(2, 0) end
+  eq(R.lvl("bob"), 3)
+  local keep = players[2]
+  esOnLeave(2)
+  players[2] = nil
+  rclock = rclock + 1200 tick(61)
+  players[2] = keep
+  esOnJoined(2)
+  eq(R.lvl("bob"), 3, "forgotten within 30 minutes")
+  eq(count("bob"), 2)
+  esOnLeave(2)
+  players[2] = nil
+  rclock = rclock + 1801 tick(61)
+  players[2] = keep
+  eq(R.lvl("bob"), 0, "kept after 30 minutes")
+  eq(R.resets.bob, nil)
+end)
+
+test("roleplay 18: an error inside is printed once and the game tick keeps running", function()
+  fresh(CFG)
+  put(2, 0, 0, 82)
+  local keepAt, out, t0 = R.zoneAt, {}, G.ticks
+  R.zoneAt = function() error("boom") end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(tick, 10)
+  print = _print
+  R.zoneAt = keepAt
+  assert(ok, err)
+  eq(G.ticks - t0, 10, "the other handlers stopped")
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: roleplay failed: "), out[1])
+  R.failed = false
+end)
+
+test("roleplay 19: the look at the cars with 20 players and 3 cars each (timing for the lane report)", function()
+  fresh(CFG)
+  local many = {}
+  for i = 1, 20 do many[i] = "P" .. i end
+  local keepP = players
+  players = many
+  for i = 1, 20 do car[i] = { x = i * 50, y = 0, z = 0, tim = 100, v = 60, dir = 1, vids = { 0, 1, 2 } } end
+  local keepRaw = MP.GetPositionRaw
+  MP.GetPositionRaw = function(pid, vid)
+    local c = car[pid]
+    if not c then return nil end
+    return { pos = { c.x + vid * 5, c.y, c.z }, vel = { c.v / 3.6, 0, 0 }, tim = c.tim }
+  end
+  local runs = 200
+  local t0 = os.clock()
+  for _ = 1, runs do
+    for _, c in pairs(car) do c.tim = c.tim + 0.25 c.x = c.x + c.dir * 4 c.dir = -c.dir end
+    G.sample()
+    R.speedTick(rclock)
+  end
+  local ms = (os.clock() - t0) * 1000 / runs
+  MP.GetPositionRaw = keepRaw
+  players = keepP
+  eq(#G.cars, 60)
+  _print(string.format("roleplay: G.sample + speeding with 20 players x 3 cars: %.3f ms a look", ms))
+  assert(ms < 50, "too slow")
+end)
+
+test("roleplay 20 (review): two /repair, props and trailers, a reset spam at level 3, an offence restarts the wanted clock", function()
+  -- two repairs within 3 s and no reset: both count; two repairs with their two resets: two, never four
+  fresh(CFG)
+  put(2, 2000, 0, 0)
+  cmd(2, "/repair") rclock = rclock - 2 cmd(2, "/repair")
+  tick(5)
+  eq(count("bob"), 2, "two repairs without resets")
+  fresh(CFG)
+  put(2, 2000, 0, 0)
+  cmd(2, "/repair") rclock = rclock - 2 cmd(2, "/repair")
+  esOnReset(2, 0) esOnReset(2, 0)
+  tick(5)
+  eq(count("bob"), 2, "two repairs with their resets")
+  -- a prop or a trailer (the vehicle rules' kind lines) is not a reset; a car is
+  write("vehicles.txt", "on=off\nkind=cones\tprop\nkind=tanker\ttrailer\n")
+  rclock = rclock + 20
+  fresh(CFG)
+  put(2, 2000, 0, 0)
+  esOnJoined(2)
+  esVehSpawn(2, 0, spawnData(2, 0, "etk800"))
+  car[2].vids = { 0 }
+  esVehSpawn(2, 1, spawnData(2, 1, "cones"))
+  esVehSpawn(2, 2, spawnData(2, 2, "tanker"))
+  esVehEdited(2, 1, spawnData(2, 1, "cones"))
+  eq(count("bob"), 0, "a prop or a trailer counted")
+  esVehSpawn(2, 3, spawnData(2, 3, "etk800"))
+  eq(count("bob"), 1, "a second car didn't count")
+  write("vehicles.txt", "on=off\n")
+  rclock = rclock + 20
+  -- at level 3 a reset spam writes no more wanted events or lines (the fines stay capped by fine_hour)
+  fresh(CFG)
+  R.want.bob = { lvl = 3, idle = 0 }
+  local before = n(log(), '"ev":"rpwanted"')
+  chats = {}
+  for _ = 1, 5 do rclock = rclock + 1 esOnReset(2, 0) end
+  eq(n(log(), '"ev":"rpwanted"'), before, "a wanted event at level 3")
+  eq(n(said(2), "You're now wanted"), 0)
+  eq(R.lvl("bob"), 3)
+  -- a speeding ticket (under wanted_over) starts the wanted level's clock again
+  fresh(CFG)
+  R.want.bob = { lvl = 1, idle = 0 }
+  put(2, 0, 0, 0)
+  tick(200)
+  car[2].v = 70
+  tick(3)
+  eq(n(said(2), "Speeding"), 1)
+  car[2].v = 0
+  tick(150)
+  eq(R.lvl("bob"), 1, "the clock didn't start again after an offence")
+  tick(160)
+  eq(R.lvl("bob"), 0)
+end)
+
+-- put everything back
+for _, f in ipairs(FILES) do
+  if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
+end
+R.c = { on = false, file = false }
+R.clear()
+R.hello, R.sent, R.zgame, R.zbad, R.zones, R.cfgAt = {}, {}, {}, false, {}, -1e12
+players = keepPlayers
+MP.GetPositionRaw, MP.GetPlayerVehicles, MP.IsPlayerGuest, MP.RemoveVehicle = keepPos, keepVeh, keepGuest, keepRemove
+esTestLap.map = keepMap
+G.job.run = {}
+G.inGame = keepInGame
+G.cars, G.last = {}, {}
+E.cfgAt = -1e9
+G.cfgNow()
+os.time = rt
+end
+
 _print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
