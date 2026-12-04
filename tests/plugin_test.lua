@@ -9257,6 +9257,100 @@ test("roleplay 29: 3 stops per pair an hour unless wanted; 30 s per officer; 120
   eq(next(R.stop), nil)
 end)
 
+test("roleplay 29b (review): 150 m apart is fleeing only when the driver opened the gap, not the officer", function()
+  P.setup(2050, 60)
+  cmd(4, "/pullover")
+  car[2].v = 30 tick(1)                              -- braking in good faith
+  car[4].x = 1930 tick(1)
+  car[4].x = 1880 tick(1)                            -- Carol drives off: 170 m apart
+  eq(R.lvl("bob"), 0, "wanted because the officer drove away")
+  eq(R.stop[2], nil) eq(n(said(2), "The stop ended."), 1)
+  -- the driver driving off with the officer standing: still fled (roleplay 25)
+  P.setup(2050, 0)
+  cmd(4, "/pullover")
+  tick(1)
+  car[2].x = 2120 tick(1)
+  car[2].x = 2190 tick(1)
+  eq(R.lvl("bob"), 1, "150 m away")
+end)
+
+test("roleplay 29c (review): no delivery job or game during a stop, the arrest freeze or while wanted", function()
+  local line = "You can't join a game or take a job while you're wanted or stopped by the police."
+  P.setup(2050, 40)
+  cmd(4, "/pullover")
+  chats = {}
+  G.job.take(2, "")
+  eq(said(2), line) eq(G.job.run[2], nil)
+  eq(cmd(2, "/cnr start"), line) eq(G.cnr, nil)
+  assert(R.stop[2], "the refused job ended the stop")
+  -- wanted, no stop
+  P.setup(2050, 0)
+  R.want.bob = { lvl = 1, idle = 0 }
+  eq(cmd(2, "/cnr start"), line) eq(G.cnr, nil)
+  -- not wanted: the job's own checks go on
+  R.want.bob = nil
+  chats = {}
+  G.job.take(2, "")
+  assert(not said(2):find(line, 1, true), said(2))
+end)
+
+test("roleplay 29d (review): the police watch the car the driver drives, not a parked second car", function()
+  P.setup(2050, 60)
+  car[2].vids = { 0, 1 }
+  local raw = MP.GetPositionRaw
+  MP.GetPositionRaw = function(pid, vid)
+    if pid == 2 and vid == 1 then return { pos = { 5000, 0, 0 }, vel = { 0, 0, 0 }, tim = car[2].tim } end
+    return raw(pid, vid)
+  end
+  local ok, err = pcall(function()
+    tick(2)
+    eq(G.carOf(2).vid, 1, "the parked car isn't the first (the test shows nothing)")
+    eq(R.car(2).vid, 0)
+    eq(cmd(4, "/pullover Bob"), "You're pulling Bob over. Stay close.")
+    chats = {}
+    tick(20)
+    eq(R.lvl("bob"), 1, "drove on in the other car and wasn't wanted")
+    -- stopped next to the officer: the stopped car stays the one watched
+    car[2].v, car[2].x = 0, car[4].x + 5
+    tick(5)
+    eq(R.car(2).vid, 0)
+    eq(n(said(-1), "Carol arrested Bob!"), 1, "no arrest of the driven car")
+  end)
+  MP.GetPositionRaw = raw
+  car[2].vids = nil
+  assert(ok, err)
+end)
+
+test("roleplay 29e (review): the wanted clock waits while the player has no car", function()
+  P.setup(2050, 0)
+  R.want.bob = { lvl = 1, idle = 0 }
+  local keep = car[2]
+  car[2] = nil
+  tick(400)
+  eq(R.lvl("bob"), 1, "the level dropped with no car")
+  car[2] = keep
+  tick(301)
+  eq(R.lvl("bob"), 0)
+end)
+
+test("roleplay 29f (review): an empty wallet gets the warning line, never 'Fine: 0 credits'", function()
+  fresh(CFG)
+  put(2, 0, 0, 0)
+  tick(200)
+  E.w.bob.bal = 0
+  car[2].v = 82
+  tick(3)
+  assert(said(2):find("Speeding: 82 km/h in a 50 zone (Main). This is a warning.", 1, true), said(2))
+  eq(n(said(2), "Fine: 0"), 0)
+  fresh(CFG .. "resets_free=0\nreset_cost=10\n")
+  put(2, 2000, 0, 0)
+  tick(2)
+  E.w.bob.bal = 0
+  chats = {}
+  esOnReset(2, 0)
+  eq(said(2), "Reset: over 0 free resets this hour. This is a warning.")
+end)
+
 test("roleplay 30: the panel (esHud kind rp) has only the 7.1 fields, in range; COP and WANTED tags", function()
   P.setup(2050, 0)
   tick(1)
@@ -9691,13 +9785,24 @@ test("roleplay AI 3: reports - 12 items for a share of 12, a 13th drops the repo
     R.upAt[2] = nil esRpUp(2, d)
   end
   eq(R.aiMarks(2), 6)
-  -- pending and never reported: removed after 30 s (one log line, no chat line)
+  -- pending and never reported: removed after 45 s (one log line, no chat line)
   AI.setup("ai_total=6\nhost=Bob\n")
   AI.till(function() return AI.ai(2) > 0 end, 120)
   AI.spawn(2, 1, "simple_traffic")
   chats = {}
-  AI.tick(29) eq(#AI.removed, 0)
+  AI.tick(44) eq(#AI.removed, 0)
   AI.tick(2) eq(AI.removed[1], "2-1") eq(said(2), "")
+  -- (review) a car that got its id just after the helper's first report (3 s) is first reported 30 s later: it is
+  -- still pending then, and marked
+  AI.setup("ai_total=6\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.spawn(2, 1, "simple_traffic")
+  AI.tick(3) AI.report(2, { "2-1" })
+  AI.spawn(2, 2, "simple_traffic")
+  AI.tick(31)
+  eq(#AI.removed, 0, "removed as late before the next report")
+  AI.report(2, { "2-1", "2-2" })
+  eq(R.ai.mark["2:2"], 2) eq(R.aiMarks(2), 2)
 end)
 
 test("roleplay AI 4: AI cars skip the reset count, the inner spawn and edit layers; an edit to another model drops the mark", function()
@@ -9726,13 +9831,24 @@ test("roleplay AI 5: 140 km/h on two looks, near a stop, and a still clock for 2
   AI.tick(2)
   eq(AI.removed[1], "2-1") eq(R.isAI(2, 2), true, "100 km/h was removed")
   eq(said(2), "The AI car was driven like a player's car and was removed.")
-  -- within 10 m of a car in a police stop
-  AI.cars[2][2].x, AI.cars[2][2].v = AI.cars[1][0].x + 6, 0
-  AI.tick(1)
+  -- within 10 m of a car in a police stop: traffic driving past stays; kept there slow for 3 looks it goes, and the
+  -- host is not told it was driven like a player's car (review: nobody may have driven it)
+  AI.cars[2][2].x, AI.cars[2][2].v = AI.cars[1][0].x + 6 - 50 / 3.6, 50
+  AI.tick(1)                                         -- 6 m from Alice's car at 50 km/h
+  eq(math.floor(AI.cars[2][2].x - AI.cars[1][0].x + 0.5), 6)
   R.stop[1] = { cop = 4, st = "held", at = rclock, dl = rclock + 60, act = rclock, tim0 = 0, tim = 0, moved = false, ext = 0 }
+  for _ = 1, 3 do R.aiLook(rclock) end
+  eq(AI.removed[2], nil, "an AI car driving past a stop was removed")
+  AI.cars[2][2].x, AI.cars[2][2].v = AI.cars[1][0].x + 6, 0
+  AI.tick(2)
+  R.stop[1] = { cop = 4, st = "held", at = rclock, dl = rclock + 60, act = rclock, tim0 = 0, tim = 0, moved = false, ext = 0 }
+  chats = {}
+  R.aiLook(rclock) R.aiLook(rclock)
+  eq(AI.removed[2], nil, "removed on two looks")
   R.aiLook(rclock)
   R.stop[1] = nil
   eq(AI.removed[2], "2-2", "an AI car next to a stop stayed")
+  eq(said(2), "", "the host was told an AI car near a stop was driven like a player's car")
   -- a clock that stands still for 20 s
   AI.spawn(2, 3, "simple_traffic") AI.report(2, { "2-3" })
   AI.cars[2][3].still = true
@@ -10020,6 +10136,51 @@ test("roleplay AI 15: an AI car edited into an own car past the own-cars cap goe
   players[6] = nil
 end)
 
+test("roleplay AI 16 (review): AI cars time no lap and are never 'here' for /zone new or a job; the traffic game casts no sky vote", function()
+  AI.setup("ai_mode=each\nai_each=1\n")
+  -- lap timing: an AI car driving a sprint track sets no lap; the same car not AI does (the test drives for real)
+  local keepT, keepL, keepLaps = read("tracks.tsv"), read("laptimes.tsv"), read("laps.txt")
+  write("tracks.tsv", "sp9\tMain St\t\tsprint\t0.00,0.00,0.00;300.00,0.00,0.00\n")
+  write("laptimes.tsv", "")
+  write("laps.txt", "mode=on\nradius=10\n")
+  esTestLap.read = -1000
+  local function drive(pid, vid)
+    local c = AI.cars[pid][vid]
+    for _, x in ipairs({ -20, 20, 150, 290, 310 }) do c.x, c.tim = x, c.tim + 4 esLapTick() end
+    c.x = 50000 esLapTick()
+  end
+  AI.put(2, 1, "simple_traffic", -20)
+  R.ai.mark["2:1"] = 2
+  local before = n(log(), '"ev":"lap","track":"Main St"')
+  drive(2, 1)
+  eq(n(log(), '"ev":"lap","track":"Main St"'), before, "an AI car timed a lap")
+  eq(read("laptimes.tsv"), "", "an AI car's lap was saved")
+  R.ai.mark["2:1"] = nil
+  AI.cars[2][1].x = -20 esLapTick()
+  drive(2, 1)
+  eq(n(log(), '"ev":"lap","track":"Main St"'), before + 1, "the test timed no lap")
+  write("tracks.tsv", keepT) write("laptimes.tsv", keepL) write("laps.txt", keepLaps)
+  esTestLap.read = -1000
+  AI.cars[2][1] = nil
+  -- /zone new and the delivery job's cars: Boss's own car (vid 0, x 8000), never his AI car (vid 1, x 9000, the first
+  -- in pairs order)
+  AI.put(3, 1, "simple_traffic", 9000)
+  R.ai.mark["3:1"] = 3
+  local first
+  for vid in pairs(MP.GetPlayerVehicles(3)) do first = first or vid end
+  eq(first, 1, "the AI car isn't the first car (the test shows nothing)")
+  eq(cmd(3, "/zone new School 30"), "Zone School made here: 30 km/h, 60 m.")
+  assert(read("rpzones.tsv"):find("\tSchool\ttestmap\t8000%.00\t"), read("rpzones.tsv"))
+  local cars = G.job.cars(3)
+  eq(#cars, 1) eq(cars[1].vid, 0)
+  -- the day/night vote: Alice, Bob, Boss and Carol count (Eve is a guest); the traffic game doesn't
+  players[6] = "Traffic"
+  AI.setup("bg_name=Traffic\n")
+  eq(esRpBg(6), true)
+  eq(G.sky.voters(), 4) eq(G.sky.needed(), 3)
+  players[6] = nil
+end)
+
 -- ------------------------------------------------------------------ roleplay: AI patrol (WP6, experimental)
 -- pol of the last esRp sent to a player; a spawn with the config file named; a "pur" report
 function AI.pol(pid)
@@ -10086,17 +10247,23 @@ test("roleplay AI patrol 2: one police car of a police config is AI with pol 1; 
   eq(R.ai.mark["1:2"], 1) eq(R.ai.mark["1:4"], 1) eq(R.ai.mark["1:3"], nil)
   eq(R.aiMarks(1), 1) eq(R.polCount(1, true), 1)
   -- an edit keeps the police car AI only as a police model
-  eq(esVehEdited(1, 2, spawnData(1, 2, "fullsize")), nil) eq(R.isAI(1, 2), true)
+  local function cfgData(vid, m, cfg)
+    return string.format('1-%d:{"jbm":"%s","vcf":{"model":"%s","partConfigFilename":"vehicles/%s/%s.pc","parts":{}},"pos":[0,0,0]}',
+      vid, m, m, m, cfg)
+  end
+  eq(esVehEdited(1, 2, cfgData(2, "fullsize", "interceptor")), nil) eq(R.isAI(1, 2), true)
   esVehEdited(1, 2, spawnData(1, 2, "simple_traffic"))
   eq(R.isAI(1, 2), false, "a police car edited into a traffic car stayed AI")
-  -- no config named in the spawn: the model decides; a model that has no police config never
+  -- (review) no config named in the spawn: never the police car (a player's own fast car of a police model, or a
+  -- crafted spawn, would skip the inner layers); a model that has no police config never
   AI.setup(AI.EACH)
   AI.till(function() return AI.ai(1) > 0 end, 60)
-  eq(AI.spawn(1, 1, "etk800"), nil) eq(R.ai.isPol["1:1"], 1)
-  AI.setup(AI.EACH)
-  AI.till(function() return AI.ai(1) > 0 end, 60)
-  eq(AI.spawn(1, 1, "covet"), nil) eq(AI.spawn(1, 2, "etki"), 0)
-  eq(R.ai.isPol["1:1"], 1) eq(R.isAI(1, 2), false, "an etki became the police car")
+  eq(AI.spawn(1, 1, "scintilla"), 0) eq(R.isAI(1, 1), false, "a scintilla without a config became the police car")
+  eq(AI.spawn(1, 2, "etk800"), 0) eq(R.ai.isPol["1:2"], nil)
+  eq(AI.spawnCfg(1, 3, "covet", "police"), nil) eq(AI.spawn(1, 4, "etki"), 0)
+  eq(R.ai.isPol["1:3"], 1) eq(R.isAI(1, 4), false, "an etki became the police car")
+  -- an edit of the police car that names no config: no longer AI
+  esVehEdited(1, 3, spawnData(1, 3, "covet")) eq(R.isAI(1, 3), false,"an edit without a config kept the police car AI")
   -- shared mode: a police car of the host is never AI
   AI.setup("ai_total=6\nai_police=nocops\nhost=Bob\n")
   AI.till(function() return AI.ai(2) > 0 end, 120)
