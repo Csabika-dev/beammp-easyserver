@@ -8212,6 +8212,12 @@ def fresh_t(t, t_now=None, max_age=120):
     return -FUTURE_SLACK <= age < max_age
 
 
+def is_bg_event(e):
+    """A join or leave line of the roleplay background traffic game ("bg":true, 1.25.0): no player, so every reader
+    of joins and leaves (sessions, activity, Discord join alerts, graphs) skips it."""
+    return e.get("bg") is True and e.get("ev") in ("join", "leave")
+
+
 def read_events(since=0):
     """events.log (and the one before) from since on. A line dated in the future is never read: the file can be
     written by the game server (and came from imports before 1.23), and such a line would count as newest forever."""
@@ -8226,7 +8232,8 @@ def read_events(since=0):
                 for line in plugin_lines(f.read(32 * 1024 ** 2).decode("utf-8", "replace")):
                     try:
                         e = json.loads(line)
-                        if isinstance(e, dict) and isinstance(e.get("t"), int) and since <= e["t"] <= until:
+                        if isinstance(e, dict) and isinstance(e.get("t"), int) and since <= e["t"] <= until \
+                                and not is_bg_event(e):
                             evs.append(e)
                     except ValueError:
                         continue
@@ -13756,7 +13763,8 @@ local function onHud(data)
 end
 -- above a car: the words and the colour for each kind of tag the server sends
 local TAG_LOOK = { cop = { "COP", 30, 90, 230 }, robber = { "ROBBER", 215, 35, 35 }, it = { "IT", 215, 35, 35 },
-                   seek = { "SEEKER", 230, 120, 20 }, king = { "KING", 220, 160, 20 }, wanted = { "WANTED", 215, 35, 35 } }
+                   seek = { "SEEKER", 230, 120, 20 }, king = { "KING", 220, 160, 20 }, wanted = { "WANTED", 215, 35, 35 },
+                   ai = { "AI", 140, 140, 140 } }
 local function onTags(data)
   local ok, d = pcall(jsonDecode, data or "[]")
   tags = {}
@@ -13936,7 +13944,8 @@ local RESET_ACTIONS = { "reset_physics", "reset_all_physics", "recover_vehicle",
   "dropPlayerAtCamera", "dropPlayerAtCameraNoReset", "goto_checkpoint" }
 local blocking = false
 -- roleplay (1.25.0, esRp): b = the server blocks this player's reset keys (too many resets this hour); hw = watch
--- the own car for crashes (ramming); ai, pol and gh belong to later parts and are only kept
+-- the own car for crashes (ramming); ai = AI traffic cars this game drives (0-12); pol and gh belong to later parts
+-- and are only kept
 local rp = { b = 0, ai = 0, pol = 0, hw = 0, gh = 0 }
 
 local function setBlock(on)
@@ -14091,13 +14100,202 @@ local function onCrashEnded(data)
   while #crash.q > 3 do table.remove(crash.q, 1) end
 end
 
+-- AI traffic (experimental; the server sends ai > 0 only when the owner switched it on and this game was picked to
+-- drive AI cars): the game's own traffic module drives "ai" simplified traffic cars (n -> 0: delete; 0 -> n: set up;
+-- n -> m: delete, wait 5 s, set up again). Their server ids are reported 3 s after the set-up and then every 30 s
+-- (esRpUp "ai", at most 12). As the shared traffic game, esRpSrc lists the players' cars to spread the traffic over:
+-- the game's traffic sources go round them (else the focus does), and those cars get two local marks so no traffic
+-- car spawns right next to them. Every game call goes through try(): a missing function does nothing.
+local function try(f, ...)
+  if type(f) == "function" then return pcall(f, ...) end
+  return false
+end
+local tr = { n = 0, pol = 0, wait = 0, rep = -1 }
+local src = { new = nil, last = nil, ids = nil, wait = 0, timer = 0, i = 0, mode = nil }
+
+-- only the game's simplified traffic cars (configs of the type "PropTraffic"), whatever the player's own setting
+local function simpleGroup(n)
+  local U, S = gameplay_traffic_trafficUtils, core_multiSpawn
+  if type(U) ~= "table" or type(S) ~= "table" then return nil end
+  local ok, params = try(U.getBaseGroupParams)
+  if not ok or type(params) ~= "table" then return nil end
+  params.allMods, params.allConfigs, params.minPop = false, true, 0
+  if type(params.filters) ~= "table" then params.filters = {} end
+  params.filters.Type = { proptraffic = 1 }
+  local ok2, grp = try(S.createGroup, n, params)
+  if ok2 and type(grp) == "table" and #grp > 0 then return grp end
+  return nil
+end
+
+local function srcOff()
+  if src.mode == "source" then
+    local S = gameplay_traffic_source
+    if type(S) == "table" then
+      try(S.resetSources)
+      try(S.setSourceMode, "off")
+    end
+  elseif src.mode == "focus" then
+    local T = gameplay_traffic
+    if type(T) == "table" then try(T.setFocus) end
+  end
+  src.mode, src.ids, src.i, src.timer = nil, nil, 0, 0
+end
+
+local function srcApply(ids)
+  src.last = ids
+  if type(extensions) == "table" then try(extensions.load, "gameplay_traffic_source") end
+  local S = gameplay_traffic_source
+  local added = 0
+  if type(S) == "table" then
+    try(S.resetSources)                            -- clears the earlier sources and their marks
+    for _, id in ipairs(ids) do
+      local ok, r = try(S.addSource, "vehicle", id)
+      if ok and r ~= false then added = added + 1 end
+    end
+    local okMe, me = pcall(function() return be:getPlayerVehicleID(0) end)
+    if okMe and type(me) == "number" and me > 0 then try(S.addSource, "vehicle", me) end
+  end
+  for _, id in ipairs(ids) do                      -- the marks: after resetSources, never before
+    local okB, obj = pcall(function() return be:getObjectByID(id) end)
+    if okB and obj then
+      local okF, f = pcall(function() return obj.setDynDataFieldbyName end)
+      if okF then
+        try(f, obj, "trafficClearRadius", 0, "160")
+        try(f, obj, "ignoreTraffic", 0, "true")
+      end
+    end
+  end
+  if added > 0 then
+    try(S.setSourceMode, "default", { interval = 5 })
+    if type(gameplay_traffic) == "table" then try(gameplay_traffic.setTrafficVars, { enableDynamicValues = false }) end
+    src.mode = "source"
+  else
+    src.mode = "focus"
+  end
+  src.ids, src.i, src.timer = ids, 0, 0
+end
+
+local function srcTurn()
+  if src.mode == "source" then
+    local S = gameplay_traffic_source
+    if type(S) == "table" then try(S.updateSource) end
+  elseif src.mode == "focus" and src.ids and #src.ids > 0 then
+    local T = gameplay_traffic
+    if type(T) ~= "table" then return end
+    src.i = src.i % #src.ids + 1
+    try(T.setFocus, "vehicle", { vehId = src.ids[src.i], auto = false })
+  end
+end
+
+-- esRpSrc: {"s":["3-0","5-1"]} - at most the first 16, each a server car id of another player's car in this game
+local function onRpSrc(data)
+  local ok, d = pcall(jsonDecode, data or "")
+  if not ok or type(d) ~= "table" or type(d.s) ~= "table" then return end
+  -- (kept until our traffic is set up: the server may send the list just before the esRp that asks for AI cars)
+  if type(MPVehicleGE) ~= "table" then return end
+  local ids = {}
+  for i = 1, 16 do
+    local s = d.s[i]
+    if s == nil then break end
+    if type(s) == "string" and #s <= 12 and s:match("^%d+%-%d+$") then
+      local okG, gid = try(MPVehicleGE.getGameVehicleID, s)
+      local okO, own = false, true
+      if okG and type(gid) == "number" and gid > 0 then okO, own = try(MPVehicleGE.isOwn, gid) end
+      local okB, obj = false, nil
+      if okO and not own then okB, obj = pcall(function() return be:getObjectByID(gid) end) end
+      if okB and obj then ids[#ids + 1] = gid end
+    end
+  end
+  src.new = ids
+end
+
+local function trDelete()
+  local T = gameplay_traffic
+  if type(T) == "table" then try(T.deleteVehicles) end
+  tr.n, tr.rep = 0, -1
+end
+
+local function trSetup(n)
+  if type(extensions) == "table" then try(extensions.load, "gameplay_traffic") end
+  local T = gameplay_traffic
+  if type(T) ~= "table" then return end
+  try(T.setTrafficVars, { enableRandomEvents = false })
+  try(T.setupTraffic, n, { simpleVehs = true, police = rp.pol == 1, activeAmount = n, vehGroup = simpleGroup(n) })
+  try(T.setActiveAmount, n)
+  tr.n, tr.pol, tr.rep = n, rp.pol, 3
+  if src.last and not src.new then src.new = src.last end   -- spread the new traffic over the same players
+end
+
+-- esRpUp "ai": the server ids of our own traffic cars, at most 12
+local function trReport()
+  local T = gameplay_traffic
+  if type(T) ~= "table" or not TriggerServerEvent then return end
+  if type(MPVehicleGE) ~= "table" then return end
+  local ok, list = try(T.getTrafficList)
+  if not ok or type(list) ~= "table" then return end
+  local items = {}
+  for _, id in ipairs(list) do
+    if #items >= 12 then break end
+    local okO, own = false, false
+    if type(id) == "number" then okO, own = try(MPVehicleGE.isOwn, id) end
+    if okO and own then
+      local okS, sid = try(MPVehicleGE.getServerVehicleID, id)
+      if okS and type(sid) == "string" and #sid <= 12 and sid:match("^%d+%-%d+$") then items[#items + 1] = '"' .. sid .. '"' end
+    end
+  end
+  local msg = '{"k":"ai","v":[' .. table.concat(items, ",") .. ']}'
+  if #msg <= 300 then TriggerServerEvent("esRpUp", msg) end
+end
+
+local function trOff()
+  srcOff()
+  src.new, src.last, src.wait = nil, nil, 0
+  if tr.n > 0 then trDelete() end
+  tr.wait = 0
+end
+
+local function trStep(dt)
+  local want = rp.ai
+  if want == 0 then
+    if tr.n > 0 or src.mode then trOff() end
+    return
+  end
+  if tr.n > 0 and (want ~= tr.n or rp.pol ~= tr.pol) then
+    srcOff()
+    trDelete()
+    tr.wait = 5
+  elseif tr.n == 0 then
+    if tr.wait > 0 then tr.wait = tr.wait - dt else trSetup(want) end
+  end
+  if tr.n > 0 and tr.rep >= 0 then
+    tr.rep = tr.rep - dt
+    if tr.rep <= 0 then
+      tr.rep = 30
+      trReport()
+    end
+  end
+  src.wait = src.wait - dt
+  if src.new and tr.n > 0 and src.wait <= 0 then
+    local ids = src.new
+    src.new, src.wait = nil, 5                     -- a new list at most once per 5 s (the newest one waits)
+    if #ids > 0 then srcApply(ids) else srcOff() src.last = nil end
+  end
+  if src.mode then
+    src.timer = src.timer + dt
+    if src.timer >= 5 then
+      src.timer = 0
+      srcTurn()
+    end
+  end
+end
+
 -- esRp: the full roleplay state, sent by the server on hello and on change; anything odd counts as all zeros
 local function onRp(data)
   local ok, d = pcall(jsonDecode, data or "")
   if not ok or type(d) ~= "table" then d = {} end
   local ai = tonumber(d.ai)
   rp.b, rp.hw, rp.gh = d.b == 1 and 1 or 0, d.hw == 1 and 1 or 0, d.gh == 1 and 1 or 0
-  rp.ai = (ai and ai == ai) and math.max(0, math.min(3, math.floor(ai))) or 0
+  rp.ai = (ai and ai == ai and ai ~= math.huge and ai ~= -math.huge) and math.max(0, math.min(12, math.floor(ai))) or 0
   rp.pol = (rp.ai >= 1 and d.pol == 1) and 1 or 0
   setBlock(cfg.repair ~= "free" or rp.b == 1)
   watchSet(rp.hw == 1)
@@ -14106,6 +14304,7 @@ local function rpOff()
   rp.b, rp.ai, rp.pol, rp.hw, rp.gh = 0, 0, 0, 0, 0
   watchSet(false)
   unfreeze()
+  pcall(trOff)
 end
 
 -- Day and night (esSky, 1.24.0): the server sends "day", "night" or "normal". Day and night stop the clock at noon or
@@ -14152,6 +14351,7 @@ local function register()
   AddEventHandler("esSky", onSky)            -- day and night (1.24.0)
   AddEventHandler("esRp", onRp)              -- roleplay (1.25.0)
   AddEventHandler("esRpFz", onRpFz)
+  AddEventHandler("esRpSrc", onRpSrc)        -- AI traffic: where the shared traffic game spreads its cars
 end
 
 M.onExtensionLoaded = function() register() end
@@ -14165,6 +14365,10 @@ M.onPreRender = function(dt, dtSim)
   if frz.id then
     local ok, err = pcall(freezeStep, dt)
     if not ok then frz.id, frz.left = nil, 0 log("E", "easyserverTools", "roleplay freeze failed: " .. tostring(err)) end
+  end
+  if rp.ai > 0 or tr.n > 0 or src.mode then
+    local ok, err = pcall(trStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
+    if not ok then rp.ai = 0 pcall(trOff) log("E", "easyserverTools", "AI traffic failed: " .. tostring(err)) end
   end
   if crash.on then
     local ok, err = pcall(watchStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
@@ -14337,7 +14541,7 @@ GAME_HUD_TEXT = (
     "Delivery to {}", "DROP-OFF",
     # roleplay (1.25.0): the panel, the WANTED tag, and the directions to the nearest wanted driver
     "POLICE", "ON DUTY", "WANTED", "Wanted level", "PULL OVER", "Stop in", "STOPPED", "UNDER ARREST", "FLEEING", "Limit",
-    "Resets left", "Nearest wanted", "CIVILIAN", "Held", "km/h",
+    "Resets left", "Nearest wanted", "CIVILIAN", "Held", "km/h", "AI",
     "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west",
 )
 
@@ -16708,18 +16912,25 @@ RP_KEYS = {"cops_max": (0, 0, 50), "grace": (10, 0, 40), "fine_speed": (20, 0, 1
            "fine_arrest": (50, 0, 1000), "ticket_max": (50, 0, 1000), "cop_reward": (20, 0, 200),
            "fine_hour": (300, 0, 10000), "resets_free": (3, 0, 30), "reset_cost": (25, 0, 1000),
            "fine_ram": (50, 0, 1000), "ai_each": (1, 1, 3), "ai_total": (6, 1, 12), "own_cars": (2, 1, 5),
-           "maxcars_was": (0, 0, 50)}                # key: (default, lowest, highest) - the same as G.rp.KEYS
+           "maxcars_was": (0, 0, 50), "maxplayers_was": (0, 0, 1000)}   # key: (default, lowest, highest) - as G.rp.KEYS
+# written only by the limits routes, never taken from POST /api/roleplay
+RP_WAS = ("maxcars_was", "maxplayers_was")
+# who drives the AI cars (1.25.0 addendum A2): the owner's alone (POST /api/roleplay/traffic); POST /api/roleplay
+# refuses them
+RP_OWNER_KEYS = ("ai_mode", "host", "hosts", "bg_name", "host_fallback")
+RP_HOSTS_MAX = 4
 # limit_all and resets_block are 0 (off) or a number in a range: (default, lowest when on, highest)
 RP_GAPPED = {"limit_all": (0, 30, 250), "resets_block": (0, 4, 20)}
 # the switches: the plugin's word for "on" (anything else is the other)
 RP_WORDS = {"duty": ("list", "anyone"), "ram": ("off", "on"), "ai": ("off", "on"), "ai_ghost": ("off", "on"),
-            "ticket_free": ("off", "on"), "ai_police": ("off", "nocops")}
+            "ticket_free": ("off", "on"), "ai_police": ("off", "nocops"), "ai_mode": ("host", "each"),
+            "host_fallback": ("none", "each")}
 RP_BOOLS = ("ram", "ai", "ai_ghost", "ticket_free")
 # the order of the lines in roleplay.txt (as section 6.1 of the 1.25 spec)
 RP_ORDER = ("cops_max", "grace", "fine_speed", "fine_per10", "wanted_over", "wanted_mins", "limit_all", "stop_radius",
             "stop_secs", "catch", "hold", "jail", "fine_arrest", "ticket_max", "ticket_free", "cop_reward", "fine_hour",
             "resets_free", "reset_cost", "resets_block", "ram", "fine_ram", "ai", "ai_each", "ai_total", "own_cars",
-            "maxcars_was", "ai_ghost", "ai_police")
+            "maxcars_was", "maxplayers_was", "ai_ghost", "ai_police")
 RP_EXPERIMENTS = {"ram": False, "ai": False, "ai_ghost": False, "ai_police": "off", "resets_block": 0}
 RP_CFG_MAX = 65536                                  # the plugin reads no more of roleplay.txt than this
 RP_ZONES_MAX = 256 * 1024                           # a bigger rpzones.tsv is damaged (as in the plugin)
@@ -16741,6 +16952,7 @@ def rp_defaults():
     d.update({k: v[0] for k, v in RP_GAPPED.items()})
     d.update({k: False for k in RP_BOOLS})
     d["ai_police"] = "off"
+    d.update(ai_mode="host", host=[], bg_name="", host_fallback="none")
     return d
 
 
@@ -16773,7 +16985,7 @@ def read_rp_cfg(inst=None):
     if len(raw) >= RP_CFG_MAX:
         raw = raw[:RP_CFG_MAX]
         raw = raw[:raw.rfind(b"\n") + 1]            # cut off: the last line may be half a line
-    seen, names = set(), {"cop": set(), "copd": set()}
+    seen, names, bgline = set(), {"cop": set(), "copd": set(), "host": set()}, False
     for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
         m = re.fullmatch(r"[ \t\n\r\f\v]*(\w+)[ \t\n\r\f\v]*=[ \t\n\r\f\v]*(.*?)[ \t\n\r\f\v]*", line, re.ASCII | re.S)
         if not m:
@@ -16788,6 +17000,19 @@ def read_rp_cfg(inst=None):
             d[k] = low == "on"
         elif k == "ai_police":
             d["ai_police"] = "nocops" if low == "nocops" else "off"
+        elif k == "ai_mode":
+            d["ai_mode"] = "each" if low == "each" else "host"
+        elif k == "host_fallback":
+            d["host_fallback"] = "each" if low == "each" else "none"
+        elif k == "host":                           # at most 4, in the file's order (a bad one is skipped)
+            n = rp_name(v)
+            if n and n.translate(_LUA_LOWER) not in names["host"] and len(d["host"]) < RP_HOSTS_MAX:
+                names["host"].add(n.translate(_LUA_LOWER))
+                d["host"].append(n)
+        elif k == "bg_name":                        # only the first line counts, also when its name is no good
+            if not bgline:
+                bgline = True
+                d["bg_name"] = rp_name(v) or ""
         elif k in RP_GAPPED:
             dflt, lo, hi = RP_GAPPED[k]
             x = _chal_int(v, 0, hi) or 0
@@ -16818,6 +17043,9 @@ def read_rp_cfg(inst=None):
         elif k == "del":
             if RP_ZONE_ID_RE.fullmatch(v) and v not in d["del"] and len(d["del"]) < RP_DEL_MAX:
                 d["del"].append(v)
+    if d["bg_name"]:                                # a name on both lists is only the background game
+        bg = d["bg_name"].translate(_LUA_LOWER)
+        d["host"] = [n for n in d["host"] if n.translate(_LUA_LOWER) != bg]
     return d
 
 
@@ -16851,6 +17079,17 @@ def rp_cfg_text(d, game_ids=None):
             lines.append("ai_police=%s" % ("nocops" if d.get(k) == "nocops" else "off"))
         else:
             lines.append("%s=%d" % (k, num(k)))
+    lines.append("ai_mode=%s" % ("each" if d.get("ai_mode") == "each" else "host"))
+    seen = set()
+    for n in d.get("host") or []:
+        n = rp_name(n) if isinstance(n, str) else None
+        if n and n.translate(_LUA_LOWER) not in seen and len(seen) < RP_HOSTS_MAX:
+            seen.add(n.translate(_LUA_LOWER))
+            lines.append("host=" + n)
+    bg = rp_name(d.get("bg_name")) if isinstance(d.get("bg_name"), str) else None
+    if bg:
+        lines.append("bg_name=" + bg)
+    lines.append("host_fallback=%s" % ("each" if d.get("host_fallback") == "each" else "none"))
     seen = set()
     for z in d.get("zone") or []:
         ok = _rp_zone((z.get("id"), z.get("name"), z.get("map"), "%.2f" % z["x"], "%.2f" % z["y"], "%.2f" % z["z"],
@@ -17075,6 +17314,21 @@ def rp_set_aside(inst=None):
         return True
 
 
+def rp_host_online(cfg):
+    """Is anyone who may drive the shared AI traffic online now (the background game's name or a host= name), by
+    online.json's names and its "bg" part (the background game is left out of the names)? Shared mode only."""
+    if cfg.get("ai_mode") == "each":
+        return False
+    on = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
+    if not isinstance(on, dict) or not fresh_t(on.get("t")):
+        return False
+    if cfg.get("bg_name") and isinstance(on.get("bg"), dict):
+        return True
+    players = on.get("players") if isinstance(on.get("players"), list) else []
+    names = {n.translate(_LUA_LOWER) for n in players[:200] if isinstance(n, str)}
+    return any(h.translate(_LUA_LOWER) in names for h in cfg.get("host") or [])
+
+
 def rp_maxcars():
     """MaxCars of this server's config as written (None when it isn't a whole number)."""
     v = toml_parse(APP.read_config_text())[0].get("General", {}).get("MaxCars")
@@ -17082,8 +17336,14 @@ def rp_maxcars():
 
 
 def rp_maxcars_need(cfg):
-    """The MaxCars AI traffic needs: the own cars each player keeps plus the AI cars of a player."""
-    return cfg["own_cars"] + cfg["ai_each"]
+    """The MaxCars AI traffic needs: the own cars each player keeps plus the AI cars one player's game may drive -
+    ai_total for the shared traffic game (ai_mode=host), ai_each when each player's own game drives them (also as the
+    host_fallback=each)."""
+    each = cfg["own_cars"] + cfg["ai_each"]
+    if cfg.get("ai_mode") == "each":
+        return each
+    shared = cfg["own_cars"] + cfg["ai_total"]
+    return max(shared, each) if cfg.get("host_fallback") == "each" else shared
 
 
 def mod_advice(inst, days=30):
@@ -23606,6 +23866,8 @@ OWNER_WRITE = {"/api/roles", "/api/teaminvite", "/api/discordlogin", "/api/plugi
                "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key", "/api/tunnel/remove", "/api/tunnel/address"}
 # 1.24 weekly report: it covers every server, can list player names and goes to the owner's own channels
 OWNER_WRITE |= {"/api/weeklyreport", "/api/weeklyreport/test"}
+# who drives the AI traffic (roleplay, 1.25.0): a name there may drive up to 12 cars that skip the car rules
+OWNER_WRITE |= {"/api/roleplay/traffic"}
 # owner-only pages (import a BeamMP server; Discord role rewards: they give roles in the owner's Discord and show
 # Discord user names): never grantable to another role
 OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
@@ -24499,6 +24761,7 @@ ACTION_LABELS["/api/roleplay/reset"] = "Started speed zones again from zero"
 ACTION_LABELS["/api/roleplay/maxcars"] = "Raised the car limit for AI traffic"
 ACTION_LABELS["/api/roleplay/maxcars/back"] = "Put the car limit back"
 ACTION_LABELS["/api/roleplay/refund"] = "Gave back a roleplay fine to {player}"
+ACTION_LABELS["/api/roleplay/traffic"] = "Changed who drives the AI traffic"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -26689,7 +26952,7 @@ class App:
                         continue
                     # a time in the future would raise last_t and hide every later line
                     if not isinstance(e, dict) or not isinstance(e.get("t"), int) or e["t"] < S["last_t"] \
-                            or e["t"] > now() + FUTURE_SLACK:
+                            or e["t"] > now() + FUTURE_SLACK or is_bg_event(e):
                         continue
                     if e.get("ev") == "join":
                         joined.append(clean_player_name(e.get("name")))
@@ -30393,15 +30656,16 @@ class Handler(BaseHTTPRequestHandler):
         cfg = read_rp_cfg(inst)
         game, damaged = read_rp_zones(inst)
         zones = rp_zone_list(cfg, game, config_map_raw())
-        hide = ("cop", "copd", "role_id", "zone", "over", "del")
-        limits = {k: [v[1], v[2]] for k, v in RP_KEYS.items() if k != "maxcars_was"}
+        hide = ("cop", "copd", "role_id", "zone", "over", "del", "host", "bg_name")
+        limits = {k: [v[1], v[2]] for k, v in RP_KEYS.items() if k not in RP_WAS}
         limits.update({k: [v[1], v[2]] for k, v in RP_GAPPED.items()})
         self.send(200, {"on": cfg["on"], "cfg": {k: v for k, v in cfg.items() if k not in hide}, "limits": limits,
                         "credits": read_money_cfg(inst)["on"], "maxcars": rp_maxcars(), "maxcars_need": rp_maxcars_need(cfg),
                         "zones_n": sum(1 for z in zones if z["on"]), "zones_here": sum(1 for z in zones if z["on"] and z["here"]),
                         "damaged": damaged, "unsaved": save_errors(("rpzones.tsv",), inst),
                         "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
-                        "mod": os.path.exists(os.path.join(inst.CLIENT_DIR, TOOLS_MOD))})
+                        "mod": os.path.exists(os.path.join(inst.CLIENT_DIR, TOOLS_MOD)),
+                        "hosts": len(cfg["host"]), "bg_set": bool(cfg["bg_name"]), "host_on": rp_host_online(cfg)})
 
     def get_roleplay_detail(self, q):
         """Moderators: the police lists, the Discord role, every zone with who made it, the players online (for "Add a
@@ -30411,16 +30675,20 @@ class Handler(BaseHTTPRequestHandler):
         cfg = read_rp_cfg(inst)
         game, _ = read_rp_zones(inst)
         zones = rp_zone_list(cfg, game, config_map_raw())
-        self.send(200, {"cops": cfg["cop"], "copd": cfg["copd"], "role_id": cfg["role_id"],
+        self.send(200, {"cops": cfg["cop"], "copd": cfg["copd"], "role_id": cfg["role_id"], "hosts": cfg["host"],
+                        "bg_name": cfg["bg_name"],
                         "zones": [dict({k: z[k] for k in ("id", "name", "map", "r", "kmh", "on", "by", "src", "here")},
                                        map_name=map_name(z["map"]) or z["map"]) for z in zones],
                         "online": online_names(), "recent": rp_recent(inst=inst)})
 
     def post_roleplay(self, q):
         """Admins: on/off, who may go on duty, the police list, the Discord role, the rules and the experimental
-        parts. A key that isn't sent keeps its value (maxcars_was is never taken from here)."""
+        parts. A key that isn't sent keeps its value (maxcars_was and maxplayers_was are never taken from here; who
+        drives the AI traffic is the owner's, POST /api/roleplay/traffic, and is refused here)."""
         b = self.body_json()
         inst = I()
+        if any(k in b for k in RP_OWNER_KEYS):
+            return self.fail(400, "Only the owner can change who drives the AI traffic.")
         with _RP_LOCK:
             cfg = read_rp_cfg(inst)
             for k in ("on",) + RP_BOOLS:
@@ -30434,7 +30702,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.fail(400, "Pick a value from the list")
                     cfg[k] = b[k]
             for k, (_, lo, hi) in RP_KEYS.items():
-                if k in b and k != "maxcars_was":
+                if k in b and k not in RP_WAS:
                     v = _money_int(b[k], lo, hi)
                     if v is None:
                         return self.fail(400, "Pick a value in the allowed range")
@@ -30470,6 +30738,51 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "The roleplay settings file is full - delete a zone first.")
         note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - roleplay is off."
         return self.send(200, {"ok": True, "note": note + self._games_mod_note()})
+
+    def post_roleplay_traffic(self, q):
+        """The owner: who drives the AI traffic ({ai_mode, hosts: [names], bg_name, host_fallback}; addendum A2). A key
+        that isn't sent keeps its value. A name on this list may drive up to 12 cars that skip the car rules, so only
+        names the owner typed: at most 4 hosts, and the background game's name on no other list (police, hosts,
+        in-game admins)."""
+        b = self.body_json()
+        inst = I()
+        with _RP_LOCK:
+            cfg = read_rp_cfg(inst)
+            for k in ("ai_mode", "host_fallback"):
+                if k in b:
+                    if not isinstance(b[k], str) or b[k] not in RP_WORDS[k]:
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            if "hosts" in b:
+                if not isinstance(b["hosts"], list):
+                    return self.fail(400, "Type the player's name as the game shows it")
+                names, seen = [], set()
+                for n in b["hosts"]:
+                    if not isinstance(n, str) or rp_name(n) != n:
+                        return self.fail(400, "Type the player's name as the game shows it")
+                    if n.translate(_LUA_LOWER) not in seen:
+                        seen.add(n.translate(_LUA_LOWER))
+                        names.append(n)
+                if len(names) > RP_HOSTS_MAX:
+                    return self.fail(400, "Only up to 4 names.")
+                cfg["host"] = names
+            if "bg_name" in b:
+                v = b["bg_name"]
+                if not isinstance(v, str) or (v and rp_name(v) != v):
+                    return self.fail(400, "Type the player's name as the game shows it")
+                cfg["bg_name"] = v
+            bg = cfg["bg_name"].translate(_LUA_LOWER)
+            if bg:
+                others = {n.translate(_LUA_LOWER) for n in cfg["host"] + cfg["cop"] + cfg["copd"]}
+                others |= {a.translate(_LUA_LOWER) for a in read_mod(inst)["admins"] if isinstance(a, str)}
+                if bg in others:
+                    return self.fail(400, "That name is already on another list.")
+            try:
+                write_rp_cfg(cfg, inst)
+            except ValueError:
+                return self.fail(400, "The roleplay settings file is full - delete a zone first.")
+        note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - roleplay is off."
+        return self.send(200, {"ok": True, "note": note})
 
     def post_roleplay_zone(self, q):
         """Admins: add a speed zone where an online player's car is now ({action: "add", player, name, kmh, r}), or
@@ -30623,8 +30936,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_roleplay_maxcars_back(self, q):
         """Admins: put MaxCars back to the value before the raise (maxcars_was) and forget that value. Switching AI
-        traffic off doesn't do this by itself (1.25 spec D20; the own-cars cap that goes with it comes with AI traffic,
-        which isn't built yet - the card offers no raise until then)."""
+        traffic off doesn't do this by itself (1.25 spec D20): the plugin keeps the own-cars cap while maxcars_was
+        is set."""
         self.body_json()
         inst = I()
         with _RP_LOCK:

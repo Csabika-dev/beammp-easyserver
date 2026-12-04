@@ -9525,6 +9525,507 @@ test("roleplay 35 (review): fault goes by the speeds when the cars came close, n
   eq(H.waiting(), 0) eq(H.since(ev):find('"ev":"rpcontact"', 1, true), nil, "a far-away one-sided report was logged")
 end)
 
+-- ------------------------------------------------------------------ roleplay: AI traffic (WP5, experimental)
+-- Every car here comes from AI.cars (pid -> vid -> { x, y, z, tim, v, jbm, still, ping }); each tick is one second,
+-- each moving car goes on by v for one second of its own clock. One table for the helpers (the main part's locals).
+local AI = { cars = {}, removed = {}, keepRaw = MP.GetPositionRaw, keepVeh = MP.GetPlayerVehicles,
+             keepRm = MP.RemoveVehicle, keepSet = MP.Settings, keepGet = MP.Get, keepPlayers = players,
+             keepBlocked = G.rules.blocked }
+function AI.fake()
+  MP.GetPlayerVehicles = function(pid)
+    local out = {}
+    for vid, c in pairs(AI.cars[pid] or {}) do out[vid] = spawnData(pid, vid, c.jbm) end
+    return out
+  end
+  MP.GetPositionRaw = function(pid, vid)
+    local c = (AI.cars[pid] or {})[vid]
+    if not c then return nil end
+    return { pos = { c.x, c.y, c.z }, vel = { c.v / 3.6, 0, 0 }, tim = c.tim, ping = c.ping }
+  end
+  MP.RemoveVehicle = function(pid, vid)
+    AI.removed[#AI.removed + 1] = pid .. "-" .. vid
+    if AI.cars[pid] then AI.cars[pid][vid] = nil end
+    esOnDeleted(pid, vid)
+  end
+end
+function AI.put(pid, vid, jbm, x, v)
+  AI.cars[pid] = AI.cars[pid] or {}
+  AI.cars[pid][vid] = { x = x or 5000 + pid * 1000, y = 0, z = 0, tim = 100, v = v or 0, jbm = jbm or "etk800" }
+end
+function AI.spawn(pid, vid, jbm, x, v)
+  AI.put(pid, vid, jbm, x, v)
+  local r = esVehSpawn(pid, vid, spawnData(pid, vid, jbm or "etk800"))
+  if r == 1 then AI.cars[pid][vid] = nil end
+  return r
+end
+function AI.tick(n)
+  for _ = 1, (n or 1) do
+    rclock = rclock + 1
+    for _, cs in pairs(AI.cars) do
+      for _, c in pairs(cs) do if not c.still then c.tim, c.x = c.tim + 1, c.x + c.v / 3.6 end end
+    end
+    esGameTick()
+  end
+end
+-- tick until f() is true (at most max seconds); the seconds it took, or nil
+function AI.till(f, max)
+  for i = 1, max do AI.tick(1) if f() then return i end end
+  return nil
+end
+-- the "ai" of the last esRp sent to a player, and the esRpSrc lists sent to a player
+function AI.ai(pid)
+  local s = rpSent(pid)
+  return s[#s] and tonumber(s[#s]:match('"ai":(%d+)')) or 0
+end
+function AI.src(pid)
+  local out = {}
+  for _, c in ipairs(client) do if c.id == pid and c.ev == "esRpSrc" then out[#out + 1] = c.data end end
+  return out
+end
+function AI.report(pid, ids)
+  R.upAt[pid] = nil
+  local items = {}
+  for i, s in ipairs(ids) do items[i] = '"' .. s .. '"' end
+  esRpUp(pid, '{"k":"ai","v":[' .. table.concat(items, ",") .. ']}')
+end
+-- roleplay on with AI traffic: this roleplay.txt; every player online has a car (Eve, the guest, too unless noEve),
+-- a hello, and joined in pid order; the shared host is chosen 30 + 60 s later
+function AI.setup(extra, opts)
+  opts = opts or {}
+  fresh(CFG .. "ai=on\n" .. (extra or ""))
+  AI.cars, AI.removed = {}, {}
+  AI.fake()
+  for pid in pairs(players) do
+    if not (opts.noEve and pid == 5) and not (opts.noCar and opts.noCar[pid]) then AI.put(pid, 0) end
+    R.hello[pid] = rclock
+  end
+  R.ai.jt, R.ai.seq = {}, 0
+  for pid = 1, 12 do if players[pid] then R.ai.jt[pid] = { t = rclock, n = pid } R.ai.seq = pid end end
+  chats, client = {}, {}
+end
+function AI.ups(pid)                                 -- how often the player's share went from 0 to more
+  local n, was = 0, 0
+  for _, s in ipairs(rpSent(pid)) do
+    local a = tonumber(s:match('"ai":(%d+)')) or 0
+    if a > 0 and was == 0 then n = n + 1 end
+    was = a
+  end
+  return n
+end
+
+test("roleplay AI 1: off by default - ai=off sends no AI, no esRpSrc, writes nothing, online.json has no bg part", function()
+  AI.setup("")
+  fresh(CFG .. "bg_name=Traffic\nhost=Bob\n")             -- ai=off (the default); names set
+  eq(R.c.ai_mode, "host", "the default mode")
+  AI.fake()
+  for pid in pairs(players) do AI.put(pid, 0) R.hello[pid] = rclock end
+  local files = listing()
+  AI.tick(130)
+  for pid in pairs(players) do
+    for _, s in ipairs(rpSent(pid)) do eq(s:find('"ai":0', 1, true) ~= nil, true, "ai while off: " .. s) end
+    eq(#AI.src(pid), 0, "esRpSrc while off")
+  end
+  eq(#AI.removed, 0, "a car was removed")
+  eq(listing(), files, "something was written")
+  eq(esRpBg(2), false) eq((esRpBgN()), 0)
+  esOnJoin(1)
+  eq(read("online.json"):find('"bg"', 1, true), nil, "online.json changed while off")
+  -- AI on but nobody named: shared mode with no host - no AI for anyone
+  AI.setup("")
+  AI.tick(400)
+  for pid in pairs(players) do eq(AI.ai(pid), 0, "AI without a host") end
+end)
+
+test("roleplay AI 2: the shared host - host= in file order, 30 + 60 s, share = ai_total, the window and the marks", function()
+  AI.setup("ai_total=6\nai_police=nocops\nhost=Bob\nhost=Alice\nhost=Eve\n")
+  local t = AI.till(function() return AI.ai(2) > 0 end, 120)
+  assert(t and t >= 89 and t <= 91, "Bob took over after " .. tostring(t) .. " s")
+  eq(AI.ai(2), 6) eq(AI.ai(1), 0, "the second name drives too") eq(AI.ai(5), 0, "a guest drives")
+  local s = rpSent(2)
+  eq(s[#s], '{"b":0,"ai":6,"pol":0,"hw":0,"gh":0}', "pol isn't 0 in shared mode")
+  eq(said(2), "Your game drives the shared AI traffic now: 6 cars. Type /rp ai off to stop.")
+  -- inside the window: a simplified traffic car is pending AI; a pickup (or anything else) stays Bob's own car
+  eq(AI.spawn(2, 1, "simple_traffic"), nil, "a pending AI car went to the inner layers")
+  eq(R.isAI(2, 1), true)
+  AI.spawn(2, 2, "pickup")
+  eq(R.isAI(2, 2), false, "a pickup in the window became AI")
+  AI.spawn(1, 1, "simple_traffic")
+  eq(R.isAI(1, 1), false, "a player who isn't the host got an AI car")
+  -- the report: only Bob's own pending cars become AI
+  AI.report(2, { "2-1", "2-2", "1-1", "2-9" })
+  eq(R.ai.mark["2:1"], 2) eq(R.ai.mark["2:2"], nil) eq(R.ai.mark["1:1"], nil) eq(R.ai.pend["2:1"], nil)
+  -- AI cars are out of the look at the cars: G.carOf never gives one, the tag says AI
+  AI.tick(2)
+  for _, c in ipairs(G.cars) do eq(c.key ~= "2:1", true, "an AI car in G.cars") end
+  eq(G.carOf(2).vid ~= 1, true, "G.carOf gave the AI car")
+  assert(G.tagsJson():find('{"r":"ai","v":"2-1"}', 1, true), G.tagsJson())
+  -- a guest named on host= is never the host; nor Alice while Bob is online
+  esOnLeave(2) players[2] = nil AI.cars[2] = nil
+  t = AI.till(function() return AI.ai(1) > 0 end, 70)
+  assert(t and t >= 59, "Alice took over after " .. tostring(t) .. " s")
+  eq(AI.ai(5), 0)
+  players[2] = "Bob"
+end)
+
+test("roleplay AI 3: reports - 12 items for a share of 12, a 13th drops the report, 12 for a share of 6 marks 6", function()
+  AI.setup("ai_total=12\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  eq(AI.ai(2), 12)
+  local ids = {}
+  for vid = 1, 13 do AI.spawn(2, vid, "simple_traffic") ids[vid] = "2-" .. vid end
+  eq(R.isAI(2, 13), false, "more pending cars than the share")
+  AI.report(2, ids)
+  eq(R.aiMarks(2), 0, "a report of 13 items was used")
+  table.remove(ids)
+  AI.report(2, ids)
+  eq(R.aiMarks(2), 12)
+  -- a report of 12 when the share is 6
+  AI.setup("ai_total=6\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  ids = {}
+  for vid = 1, 12 do AI.spawn(2, vid, "simple_traffic") ids[vid] = "2-" .. vid end
+  AI.report(2, ids)
+  eq(R.aiMarks(2), 6)
+  -- odd reports are dropped
+  for _, d in ipairs({ '{"k":"ai","v":["2-7" ]}', '{"k":"ai","v":[2-7]}', '{"k":"ai","v":["2-7"],"x":1}', '{"k":"ai","v":["2-7",]}' }) do
+    R.upAt[2] = nil esRpUp(2, d)
+  end
+  eq(R.aiMarks(2), 6)
+  -- pending and never reported: removed after 30 s (one log line, no chat line)
+  AI.setup("ai_total=6\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.spawn(2, 1, "simple_traffic")
+  chats = {}
+  AI.tick(29) eq(#AI.removed, 0)
+  AI.tick(2) eq(AI.removed[1], "2-1") eq(said(2), "")
+end)
+
+test("roleplay AI 4: AI cars skip the reset count, the inner spawn and edit layers; an edit to another model drops the mark", function()
+  AI.setup("ai_total=6\nhost=Bob\nresets_free=0\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.spawn(2, 1, "simple_traffic") AI.report(2, { "2-1" })
+  local before = count("bob")
+  esOnReset(2, 1)
+  eq(count("bob"), before, "an AI car's reset counted")
+  eq(esVehEdited(2, 1, spawnData(2, 1, "simple_traffic")), nil)
+  eq(R.isAI(2, 1), true)
+  esVehEdited(2, 1, spawnData(2, 1, "pickup"))
+  eq(R.isAI(2, 1), false, "an edit to a pickup kept the mark")
+  AI.spawn(2, 2, "simple_traffic") AI.report(2, { "2-2" })
+  esOnDeleted(2, 2)
+  eq(R.isAI(2, 2), false, "a deleted car kept its mark")
+end)
+
+test("roleplay AI 5: 140 km/h on two looks, near a stop, and a still clock for 20 s remove an AI car", function()
+  AI.setup("ai_total=6\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.spawn(2, 1, "simple_traffic", 20000, 150) AI.spawn(2, 2, "simple_traffic", 30000, 100)
+  AI.report(2, { "2-1", "2-2" })
+  chats = {}
+  AI.tick(1) eq(#AI.removed, 0, "removed on one look")
+  AI.tick(2)
+  eq(AI.removed[1], "2-1") eq(R.isAI(2, 2), true, "100 km/h was removed")
+  eq(said(2), "The AI car was driven like a player's car and was removed.")
+  -- within 10 m of a car in a police stop
+  AI.cars[2][2].x, AI.cars[2][2].v = AI.cars[1][0].x + 6, 0
+  AI.tick(1)
+  R.stop[1] = { cop = 4, st = "held", at = rclock, dl = rclock + 60, act = rclock, tim0 = 0, tim = 0, moved = false, ext = 0 }
+  R.aiLook(rclock)
+  R.stop[1] = nil
+  eq(AI.removed[2], "2-2", "an AI car next to a stop stayed")
+  -- a clock that stands still for 20 s
+  AI.spawn(2, 3, "simple_traffic") AI.report(2, { "2-3" })
+  AI.cars[2][3].still = true
+  chats = {}
+  AI.tick(19) eq(AI.removed[3], nil)
+  AI.tick(2) eq(AI.removed[3], "2-3") eq(said(2), "", "a line for a still car")
+end)
+
+test("roleplay AI 6: esRpSrc - only to the active host, the covered players, at most 16, not resent unchanged, 5 s apart, again after hello", function()
+  for pid = 6, 20 do players[pid] = "P" .. pid end
+  AI.setup("ai_total=6\nhost=Bob\n", { noCar = { [3] = true } })
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.tick(1)
+  local l = AI.src(2)
+  -- Alice, Carol, Eve (a guest is covered), P6..P18: 16 in join order; Bob (the host) and Boss (no car) are not
+  eq(l[#l], '{"s":["1-0","4-0","5-0","6-0","7-0","8-0","9-0","10-0","11-0","12-0","13-0","14-0","15-0","16-0","17-0","18-0"]}')
+  for pid in pairs(players) do if pid ~= 2 then eq(#AI.src(pid), 0, "esRpSrc to " .. pid) end end
+  local n = #AI.src(2)
+  AI.tick(10) eq(#AI.src(2), n, "an unchanged list was sent again")
+  for pid = 6, 20 do players[pid] = nil AI.cars[pid] = nil end
+  -- busy, AFK, held by the server rules: not covered; the list changes at most every 5 s
+  busy[1] = true
+  write("afk.txt", "on=on\nminutes=10\n") G.afk.at = -1e12 G.afk.read(rclock)
+  G.afk.p[4] = { at = rclock, warnAt = rclock }
+  G.rules.blocked = function(pid) return pid == 5 end
+  AI.tick(1)
+  l = AI.src(2)
+  eq(l[#l], '{"s":[]}')
+  local m = #l
+  busy[1] = nil
+  AI.tick(1) eq(#AI.src(2), m, "sent again within 5 s")
+  AI.tick(5) l = AI.src(2) eq(l[#l], '{"s":["1-0"]}')
+  G.rules.blocked = AI.keepBlocked
+  G.afk.p[4] = nil os.remove(DIR .. "afk.txt") G.afk.at = -1e12 G.afk.read(rclock)
+  -- the same list again after a hello
+  AI.tick(6) l = AI.src(2) eq(l[#l], '{"s":["1-0","4-0","5-0"]}', "Carol and Eve back")
+  n = #AI.src(2)
+  R.hello[2] = rclock
+  AI.tick(1) eq(#AI.src(2), n + 1, "not sent again after a hello")
+  -- "each" mode: never
+  AI.setup("ai_mode=each\n")
+  AI.tick(200)
+  for pid in pairs(players) do eq(#AI.src(pid), 0) end
+end)
+
+test("roleplay AI 7: refill - marks below the share for 30 s: 0, then the share 10 s later; not again within 2 minutes", function()
+  AI.setup("ai_total=3\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  AI.spawn(2, 1, "simple_traffic") AI.report(2, { "2-1" })
+  local t = AI.till(function() return AI.ai(2) == 0 end, 120)
+  assert(t and t >= 88 and t <= 92, "refill asked after " .. tostring(t) .. " s")   -- 60 s window + 30 s
+  local srcs = AI.src(2)
+  local nsrc, lastSrc = #srcs, srcs[#srcs]
+  assert(nsrc > 0 and lastSrc, "no esRpSrc before the refill")
+  t = AI.till(function() return AI.ai(2) == 3 end, 20)
+  assert(t and t >= 9 and t <= 11, "the share came back after " .. tostring(t) .. " s")
+  -- the helper forgot its list with ai 0: the same list is sent again with the cars
+  AI.tick(1)
+  srcs = AI.src(2)
+  eq(#srcs, nsrc + 1, "the list wasn't sent again after the refill") eq(srcs[#srcs], lastSrc)
+  eq(said(2), "Your game drives the shared AI traffic now: 3 cars. Type /rp ai off to stop.", "a line for the refill")
+  t = AI.till(function() return AI.ai(2) == 0 end, 200)
+  assert(t and t >= 100, "a second refill after " .. tostring(t) .. " s")
+end)
+
+test("roleplay AI 8: hand-over - 60 s, left -> next after 60 s, fallback each after 180 s and 5 minutes, 120 s after busy", function()
+  AI.setup("ai_total=6\nai_each=1\nhost=Bob\nhost=Alice\nhost_fallback=each\n", { noEve = true })
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  esOnLeave(2) players[2] = nil AI.cars[2] = nil
+  local t = AI.till(function() return AI.ai(1) > 0 end, 100)
+  assert(t and t >= 60 and t <= 62, "Alice after " .. tostring(t) .. " s")
+  -- Alice busy: the role goes at once; the fallback only 5 minutes after Alice took over
+  chats = {}
+  busy[1] = true AI.tick(1)
+  eq(AI.ai(1), 0) eq(said(1), "Your game no longer drives the shared AI traffic.")
+  t = AI.till(function() return AI.ai(3) > 0 end, 400)
+  assert(t and t >= 296 and t <= 300, "the fallback after " .. tostring(t) .. " s")
+  eq((AI.ai(3)), 1) eq(AI.ai(4), 1) eq(AI.ai(1), 0)
+  -- Alice free again 250 s later: she waits 120 s of being free (not 60) and takes over from the fallback
+  AI.tick(250) busy[1] = nil
+  t = AI.till(function() return AI.ai(1) == 6 end, 200)       -- (the fallback may give her a share meanwhile)
+  assert(t and t >= 119 and t <= 122, "Alice back after " .. tostring(t) .. " s")
+  eq(AI.ai(3), 0) eq(AI.ai(4), 0)
+  players[2] = "Bob"
+  -- a host that flips between busy and free every 20 s for 30 minutes: at most 6 changes; fallback none: nobody else
+  AI.setup("ai_total=6\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  for i = 1, 90 do busy[2] = (i % 2 == 1) or nil AI.tick(20) end
+  busy[2] = nil
+  assert(AI.ups(2) <= 6, "changes: " .. AI.ups(2))
+  for pid in pairs(players) do if pid ~= 2 then eq(AI.ai(pid), 0) end end
+  -- a join starts the 60 s calm; the background game's own join doesn't
+  AI.setup("ai_total=6\nhost=Bob\nbg_name=Traffic\n")
+  players[6] = "Traffic"
+  R.ai.calmT = 0
+  esOnJoined(6)
+  eq(R.ai.calmT, 0, "the traffic game's join started the calm")
+  esOnJoined(1)
+  eq(R.ai.calmT, rclock + 60)
+  players[6] = nil
+end)
+
+test("roleplay AI 9: each mode - shares, /rp ai off and on, the own-cars cap (also while ai=off)", function()
+  AI.setup("ai_mode=each\nai_each=2\nai_total=3\n", { noEve = true })
+  local t = AI.till(function() return AI.ai(1) > 0 end, 60)
+  assert(t and t >= 30 and t <= 32, "each mode started after " .. tostring(t))
+  -- 4 hosts (Alice, Bob, Boss, Carol): min(2, floor(3 / 4)) = 0, so the 3 who joined first get 1
+  eq(AI.ai(1), 1) eq(AI.ai(2), 1) eq(AI.ai(3), 1) eq(AI.ai(4), 0)
+  eq(to(1)[1], "Your game drives 1 AI cars near you. Type /rp ai off to stop.")
+  local s, r = cmd(1, "/rp ai off")
+  eq(s, "Your game won't drive AI traffic.") eq(r, 1)
+  AI.tick(1) eq(AI.ai(1), 0)
+  AI.tick(16) eq(AI.ai(4), 1, "Carol didn't get Alice's car")
+  s = cmd(1, "/rp ai on")
+  eq(s, "Your game can drive AI traffic again.")
+  -- the own-cars cap: while the car limit is raised (maxcars_was), at most own_cars cars of one's own
+  AI.setup("ai_mode=each\nown_cars=2\nmaxcars_was=4\n")
+  eq(AI.spawn(1, 1, "pickup"), 0)
+  chats = {}
+  eq(AI.spawn(1, 2, "pickup"), 1, "a third own car")
+  eq(said(1), "Too many cars - you can have 2 of your own while AI traffic is on.")
+  fresh(CFG .. "own_cars=2\nmaxcars_was=4\n") AI.fake()
+  eq(AI.spawn(1, 2, "pickup"), 1, "the cap went with ai=off")
+  fresh(CFG .. "ai=on\nown_cars=2\n") AI.fake()
+  eq(AI.spawn(1, 2, "pickup"), 0, "capped without a raised car limit")
+end)
+
+test("roleplay AI 10: the background game - first host, its own cars, chat, AFK, rules, credits, bot check, bans, police", function()
+  players[6] = "Traffic"
+  AI.setup("ai_total=6\nhost=Bob\nbg_name=Traffic\n", { noCar = { [6] = true } })
+  eq(esRpBg(6), true) eq(esRpBg(2), false)
+  local t = AI.till(function() return AI.ai(6) > 0 end, 120)
+  assert(t and t >= 89 and t <= 91, "the traffic game took over after " .. tostring(t))
+  eq(AI.ai(2), 0, "Bob drives too") eq(said(6), "", "a line to the traffic game")
+  -- its own car that isn't AI goes after 10 s; a pending AI car stays (the 30 s pending rule)
+  AI.spawn(6, 1, "etk800") AI.spawn(6, 2, "simple_traffic")
+  eq(R.isAI(6, 1), false) eq(R.isAI(6, 2), true)
+  AI.tick(9) eq(#AI.removed, 0)
+  AI.tick(2) eq(AI.removed[1], "6-1") eq(#AI.removed, 1)
+  AI.report(6, { "6-2" })
+  eq(R.aiMarks(6), 1)
+  -- chat dropped, never AFK, never held by the rules, never paid, never in the police's reach
+  eq(esOnChat(6, "Traffic", "hello everyone"), 1)
+  eq(esOnChat(6, "Traffic", "/rp"), 1)
+  eq(G.afk.exempt(6, "traffic"), true)
+  eq(G.rules.blocked(6), false)
+  eq(E.pay("Traffic", 50, "drive"), 0)
+  eq(R.busy(6), false)
+  eq(R.wantUp(6, "speed"), 0) eq(R.want.traffic, nil)
+  eq(R.charge(6, 10, "speeding"), nil)
+  eq(R.countReset(6, 2, "reset"), nil)
+  -- no bot code (Bob still gets one)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=on\n") rclock = rclock + 11
+  esModJoin(6) esModJoin(2)
+  eq(R.ok(6), true, "asked for a bot code") eq(R.ok(2), false)
+  esModLeft(6) esModLeft(2)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n") rclock = rclock + 11
+  -- a banned bg_name is refused like anyone
+  write("bans.txt", "Traffic\t0\tx\tBoss\t0\n") rclock = rclock + 11
+  local why = esOnAuth("Traffic", "", false, {})
+  assert(why and why:find("banned"), "a banned traffic game got in: " .. tostring(why))
+  os.remove(DIR .. "bans.txt") rclock = rclock + 11
+  players[6] = nil
+end)
+
+test("roleplay AI 11: esRpBg and esRpBgN - off, ai off, each mode, a guest, and errors inside give false and 0", function()
+  players[6] = "Traffic"
+  AI.setup("bg_name=Traffic\n")
+  eq(esRpBg(6), true) eq((esRpBgN()), 1)
+  for _, text in ipairs({ CFG .. "bg_name=Traffic\n", CFG .. "ai=on\nai_mode=each\nbg_name=Traffic\n",
+                          "on=off\nai=on\nbg_name=Traffic\n" }) do
+    fresh(text)
+    eq(esRpBg(6), false, text) eq((esRpBgN()), 0, text)
+  end
+  fresh(CFG .. "ai=on\nbg_name=Eve\n")                  -- Eve is a guest
+  eq(esRpBg(5), false) eq((esRpBgN()), 0)
+  fresh(CFG .. "ai=on\nbg_name=Traffic\n")
+  local keepBg, keepInfo = R.isBg, R.bgInfo
+  R.isBg = function() error("boom") end
+  R.bgInfo = function() error("boom") end
+  eq(esRpBg(6), false) eq(select("#", esRpBgN()), 3) eq((esRpBgN()), 0)
+  R.isBg, R.bgInfo = keepBg, keepInfo
+  players[6] = nil
+end)
+
+test("roleplay AI 12: online.json, join and leave lines, the stats folder, votes, vote kick of the traffic game", function()
+  players[6] = "Traffic"
+  AI.setup("bg_name=Traffic\n")
+  AI.cars[1][0].ping, AI.cars[6][0].ping = 100, 900
+  R.ai.mark["6:7"], R.ai.mark["6:8"], R.ai.movedT = 6, 6, 12345
+  esOnJoin(1)
+  local files = listing()
+  local o = read("online.json")
+  eq(o:find('"Traffic"', 1, true), nil, "the traffic game is listed")
+  assert(o:find('"Alice"', 1, true) and o:find(',"bg":{"cars":2,"moved":12345}', 1, true), o)
+  assert(o:find('"ping":100', 1, true), "the ping average counted the traffic game: " .. o)
+  local mark = #log()
+  esOnJoin(6) esOnJoined(6) esOnLeave(6)
+  local ev = log():sub(mark + 1)
+  assert(ev:find('"ev":"join","id":6,"name":"Traffic","bg":true}', 1, true), ev)
+  assert(ev:find('"ev":"leave","id":6,"name":"Traffic","bg":true}', 1, true), ev)
+  eq(listing(), files, "the traffic game's visit wrote a file")
+  -- the map vote: one vote fewer needed (Alice, Bob, Boss, Carol, Eve and the traffic game online: 5 count)
+  write("mapvote.txt", "mode=on\nitaly\nutah\n")
+  chats = {}
+  esOnChat(1, "Alice", "/vote italy")
+  eq(to(-1)[#to(-1)], "Alice voted for italy (1/3 votes). Type /vote to join in.")
+  os.remove(DIR .. "mapvote.txt")
+  -- vote kick: the traffic game can't be voted out; a vote needs one fewer (no admin online)
+  players[3] = nil
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\nvotekick=on\nvotekick_min=2\n") rclock = rclock + 11
+  chats = {}
+  esOnChat(1, "Alice", "/votekick Traffic driving into people")
+  eq(to(1)[1], "You can't vote to kick the server's traffic game.")
+  esOnChat(1, "Alice", "/votekick Eve driving into people")
+  assert(to(-1)[1] and to(-1)[1]:find("2 votes needed", 1, true), tostring(to(-1)[1]))
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n") rclock = rclock + 400
+  esModTick()
+  players[3], players[6] = "Boss", nil
+end)
+
+test("roleplay AI 13: the extra player place is kept for the traffic game (auth, reserved places, AFK full)", function()
+  MP.Settings = { MaxPlayers = 3 }
+  MP.Get = function(k) if k == 3 then return 11 end end
+  AI.setup("bg_name=Traffic\nmaxplayers_was=10\n")
+  players = {}
+  for pid = 1, 10 do players[pid] = "N" .. pid end
+  eq(esOnAuth("Newbie", "", false, {}), "The server is full (10 players). Try again in a few minutes.")
+  eq(esOnAuth("Traffic", "", false, {}), nil, "the traffic game was refused")
+  write("afk.txt", "on=on\nminutes=10\nwhen=full\n") G.afk.at = -1e12 G.afk.read(rclock)
+  eq(G.afk.full(), true, "AFK: 10 of 10 isn't full")
+  players[10], players[11] = nil, "Traffic"
+  eq(esOnAuth("Newbie", "", false, {}), nil, "9 players and the traffic game: refused")
+  eq(G.afk.full(), false)
+  players[10], players[11] = "N10", nil
+  -- a reserved name still gets its reserved place
+  write("reserved.txt", "on=on\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e12
+  eq(esOnAuth("Dani", "", false, {}), 2)
+  eq(esOnAuth("Newbie", "", false, {}), "The server is full (10 players). Try again in a few minutes.")
+  os.remove(DIR .. "reserved.txt") G.res.at, G.res.granted = -1e12, {}
+  -- without the raise (maxplayers_was=0) nothing changes
+  fresh(CFG .. "ai=on\nbg_name=Traffic\n")
+  eq(esOnAuth("Newbie", "", false, {}), nil)
+  os.remove(DIR .. "afk.txt") G.afk.at = -1e12 G.afk.read(rclock)
+  players = AI.keepPlayers
+  players[1], players[2], players[3], players[4], players[5] = "Alice", "Bob", "Boss", "Carol", "Eve"
+  for pid = 6, 12 do players[pid] = nil end
+  MP.Settings, MP.Get = AI.keepSet, AI.keepGet
+end)
+
+test("roleplay AI 14: roleplay.txt - 6 host lines, a bad bg_name, ai_mode=xyz and no host_fallback", function()
+  fresh(CFG .. "ai=on\nai_mode=xyz\nhost=H1\nhost=h1\nhost=H2\nhost=#x\nhost=H3\nhost=H4\nhost=H5\nhost=H6\nbg_name=#bad\nbg_name=Late\n")
+  eq(table.concat(R.c.hosts, ","), "h1,h2,h3,h4") eq(R.c.bg_name, "") eq(R.c.ai_mode, "host") eq(R.c.host_fallback, "none")
+  fresh(CFG .. "ai=on\nhost=Traffic\nhost=Bob\nbg_name=traffic\nhost_fallback=EACH\nmaxplayers_was=12\n")
+  eq(table.concat(R.c.hosts, ","), "bob", "a name on both lists stayed a host") eq(R.c.bg_name, "traffic")
+  eq(R.c.host_fallback, "each") eq(R.c.maxplayers_was, 12)
+end)
+
+test("roleplay AI 15: an AI car edited into an own car past the own-cars cap goes; AI cars and the traffic game set no driving records", function()
+  AI.setup("ai_total=6\nhost=Bob\nown_cars=1\nmaxcars_was=2\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  eq(AI.spawn(2, 1, "simple_traffic"), nil) AI.report(2, { "2-1" })
+  eq(R.isAI(2, 1), true)
+  chats = {}
+  eq(esVehEdited(2, 1, spawnData(2, 1, "pickup")), 1, "an edit past the cap went through")
+  eq(AI.removed[#AI.removed], "2-1") eq(R.isAI(2, 1), false)
+  eq(said(2), "Too many cars - you can have 1 of your own while AI traffic is on.")
+  -- the old driving records (/top, records.tsv): the traffic game's AI car drives, Alice drives; only Alice counts
+  players[6] = "Traffic"
+  AI.setup("ai_total=6\nbg_name=Traffic\n", { noCar = { [6] = true } })
+  AI.till(function() return AI.ai(6) > 0 end, 120)
+  AI.spawn(6, 1, "simple_traffic", 9000, 100) AI.report(6, { "6-1" })
+  eq(R.aiMarks(6), 1)
+  AI.cars[1][0].v = 60
+  local keepRec = exists("records.tsv") and read("records.tsv") or nil
+  write("extras.txt", "top=on\nclear=off\n") rclock = rclock + 11
+  for _ = 1, 130 do AI.tick(1) esTick() end
+  local rec = read("records.tsv") or ""
+  assert(rec:find("Alice\t", 1, true), "the test drove nobody: " .. rec)
+  eq(rec:find("Traffic\t", 1, true), nil, "the traffic game got a driving record")
+  eq(R.aiMarks(6), 1, "the AI car was removed as idle or by a rule")
+  os.remove(DIR .. "extras.txt")
+  if keepRec then write("records.tsv", keepRec) else os.remove(DIR .. "records.tsv") end
+  AI.cars[1][0].v = 0
+  players[6] = nil
+end)
+
+-- (AI traffic's own fakes back)
+MP.GetPositionRaw, MP.GetPlayerVehicles, MP.RemoveVehicle = AI.keepRaw, AI.keepVeh, AI.keepRm
+MP.Settings, MP.Get, G.rules.blocked = AI.keepSet, AI.keepGet, AI.keepBlocked
+os.remove(DIR .. "mapvote.txt") os.remove(DIR .. "reserved.txt") os.remove(DIR .. "bans.txt")
+busy = {}
+
 -- put everything back
 for _, f in ipairs(FILES) do
   if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end

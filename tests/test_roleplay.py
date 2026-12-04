@@ -110,7 +110,8 @@ class HelperModStatic(unittest.TestCase):
         for ev in ("esRp", "esRpFz"):
             self.assertIn('AddEventHandler("%s", ' % ev, self.lua)
         self.assertIn('TriggerServerEvent("esRpUp", table.remove(crash.q, 1))', self.lua)
-        self.assertEqual(self.lua.count('TriggerServerEvent("esRpUp"'), 1)
+        self.assertIn('TriggerServerEvent("esRpUp", msg)', body_of(self.lua, "trReport"))   # AI traffic (WP5)
+        self.assertEqual(self.lua.count('TriggerServerEvent("esRpUp"'), 2)
         self.assertIn('wanted = { "WANTED", 215, 35, 35 }', self.lua)
         self.assertIn("civ = true", self.lua)
 
@@ -685,7 +686,8 @@ class RpHttp(RpBase):
         raw = json.dumps(d)
         for name in ("Carolina", "Zachary", "Bobbington", "555555", "Main"):
             self.assertNotIn(name, raw)
-        self.assertEqual((d["on"], d["zones_n"], d["zones_here"], d["damaged"], d["maxcars_need"]), (True, 2, 2, False, 3))
+        # (shared AI traffic is the default since WP5: own_cars + ai_total)
+        self.assertEqual((d["on"], d["zones_n"], d["zones_here"], d["damaged"], d["maxcars_need"]), (True, 2, 2, False, 8))
         self.assertEqual(d["limits"]["limit_all"], [30, 250])
         self.assertNotIn("maxcars_was", d["limits"])
         self.assertEqual(view.call("/api/roleplay/detail")[0], 403)
@@ -825,7 +827,7 @@ class RpHttp(RpBase):
         D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 2))
         st, r, _ = self.owner.call("/api/roleplay/maxcars", {"action": "raise"})
         self.assertEqual((st, r.get("error")), (409, "Switch AI traffic on first."))
-        D.write_rp_cfg(dict(D.read_rp_cfg(), ai=True, own_cars=3, ai_each=2))
+        D.write_rp_cfg(dict(D.read_rp_cfg(), ai=True, own_cars=3, ai_each=2, ai_mode="each"))
         self.assertEqual(self.owner.call("/api/roleplay")[1]["maxcars"], 2)
         st, r, _ = self.owner.call("/api/roleplay/maxcars", {"action": "raise"})
         self.assertEqual((st, r.get("note")), (200, self.restart_note("Raised the car limit")), r)
@@ -1004,6 +1006,369 @@ end
                                                     low(c["cop"]), low(c["copd"]), "ram" if c["ram"] else "noram", c["ai_police"],
                                                     "bad" if bad and c["on"] else "ok", ";".join(zs))
             self.assertEqual(mine.rstrip(" "), lua[str(i)].rstrip(" "), "case %d: %r" % (i, cfg[:120]))
+
+
+# ---------------------------------------------------------------------------------------------- AI traffic (WP5)
+class AiTrafficClientStatic(unittest.TestCase):
+    """The helper mod's AI traffic part (1.25.0 WP5, addendum A5): every game call goes through try(), the traffic
+    call has the fixed two-argument form, the esRpSrc data is checked, and the marks are set after resetSources."""
+
+    def setUp(self):
+        self.lua = D.TOOLS_CLIENT_LUA
+
+    def test_every_traffic_and_source_call_goes_through_try(self):
+        self.assertIn('local function try(f, ...)\n  if type(f) == "function" then return pcall(f, ...) end', self.lua)
+        # no direct call of a traffic module function anywhere (gameplay_traffic.x(...), T.x(...), S.x(...))
+        self.assertEqual(re.findall(r"\bgameplay_traffic(?:_source|_trafficUtils)?[.:]\w+\s*\(", self.lua), [])
+        for fn in ("srcOff", "srcApply", "srcTurn", "trDelete", "trSetup", "trReport", "simpleGroup"):
+            body = body_of(self.lua, fn)
+            self.assertEqual(re.findall(r"\b[TSU]\.\w+\s*\(", body), [], fn)
+            self.assertEqual(re.findall(r"core_multiSpawn[.:]\w+\s*\(", body), [], fn)
+        self.assertIn('try(extensions.load, "gameplay_traffic")', self.lua)
+        self.assertIn('try(extensions.load, "gameplay_traffic_source")', self.lua)
+
+    def test_the_traffic_call_has_two_arguments_and_simple_cars(self):
+        calls = re.findall(r"setupTraffic\b.*", self.lua)
+        self.assertEqual(calls, ["setupTraffic, n, { simpleVehs = true, police = rp.pol == 1, activeAmount = n, vehGroup = simpleGroup(n) })"])
+        self.assertIn("try(T.setActiveAmount, n)", body_of(self.lua, "trSetup"))
+        self.assertNotIn("autoLoadFromFile", self.lua)
+        grp = body_of(self.lua, "simpleGroup")
+        self.assertIn("params.filters.Type = { proptraffic = 1 }", grp)
+        self.assertIn("params.allMods, params.allConfigs, params.minPop = false, true, 0", grp)
+
+    def test_source_mode_is_only_default_or_off(self):
+        modes = re.findall(r'setSourceMode, "([^"]*)"', self.lua)
+        self.assertTrue(modes)
+        self.assertEqual(set(modes), {"default", "off"})
+        self.assertEqual(self.lua.count("setSourceMode"), len(modes))
+
+    def test_the_marks_come_after_reset_sources(self):
+        body = body_of(self.lua, "srcApply")
+        reset, add = body.index("try(S.resetSources)"), body.index('try(S.addSource, "vehicle", id)')
+        marks = [m.start() for m in re.finditer("trafficClearRadius|ignoreTraffic", body)]
+        self.assertEqual(len(marks), 2)
+        self.assertTrue(reset < add < min(marks), body)
+        self.assertIn('"trafficClearRadius", 0, "160"', body)
+        self.assertIn('"ignoreTraffic", 0, "true"', body)
+
+    def test_esrpsrc_checks_every_item(self):
+        body = body_of(self.lua, "onRpSrc")
+        for want in ("pcall(jsonDecode, data", "for i = 1, 16 do", '#s <= 12 and s:match("^%d+%-%d+$")',
+                     "try(MPVehicleGE.isOwn, gid)", "okO and not own", "gid > 0", "be:getObjectByID(gid)",
+                     "try(MPVehicleGE.getGameVehicleID, s)"):
+            self.assertIn(want, body)
+        self.assertIn('AddEventHandler("esRpSrc", onRpSrc)', self.lua)
+
+    def test_ai_is_clamped_to_12_and_the_report_holds_at_most_12(self):
+        self.assertIn("math.max(0, math.min(12, math.floor(ai)))", body_of(self.lua, "onRp"))
+        rep = body_of(self.lua, "trReport")
+        self.assertIn("if #items >= 12 then break end", rep)
+        self.assertIn("try(MPVehicleGE.isOwn, id)", rep)
+        self.assertIn("try(MPVehicleGE.getServerVehicleID, id)", rep)
+        self.assertIn("if #msg <= 300 then", rep)
+
+    def test_the_ai_tag_and_word(self):
+        self.assertIn('ai = { "AI", 140, 140, 140 }', self.lua)
+        self.assertIn("AI", D.GAME_HUD_TEXT)
+
+
+AI_SIM = r"""
+local calls, setupArgs, groupParams = {}, nil, nil
+local function rec(name) return function(...) local p = {} for i = 1, select("#", ...) do p[#p + 1] = tostring((select(i, ...))) end calls[#calls + 1] = name .. "(" .. table.concat(p, ",") .. ")" end end
+local function has(s) for _, c in ipairs(calls) do if c == s then return true end end return false end
+local function idx(s) for i, c in ipairs(calls) do if c == s then return i end end return nil end
+gameplay_traffic = {
+  setupTraffic = function(...) setupArgs = table.pack(...) calls[#calls + 1] = "setup" end,
+  setActiveAmount = rec("active"), deleteVehicles = rec("delete"), setTrafficVars = rec("vars"), setFocus = rec("focus"),
+  getTrafficList = function() return { 12, 11, 7 } end,
+}
+gameplay_traffic_trafficUtils = { getBaseGroupParams = function() return { filters = { Country = 1 } } end }
+core_multiSpawn = { createGroup = function(n, p) groupParams = p return { { model = "simple_traffic" } } end }
+local addOk = true
+gameplay_traffic_source = {
+  resetSources = function() calls[#calls + 1] = "reset" for _, o in pairs(OBJ) do o.marks = nil end end,
+  addSource = function(m, id) calls[#calls + 1] = "add " .. m .. " " .. id return addOk end,
+  setSourceMode = function(m, o) calls[#calls + 1] = "mode " .. m .. (o and (" " .. tostring(o.interval)) or "") end,
+  updateSource = rec("update"),
+}
+for _, id in ipairs({ 7, 8, 9, 11, 12 }) do
+  OBJ[id].setDynDataFieldbyName = function(self, k, i, v) self.marks = self.marks or {} self.marks[k] = v
+    calls[#calls + 1] = "mark " .. id .. " " .. k end
+end
+be.getPlayerVehicleID = function() return -1 end
+MPVehicleGE.getGameVehicleID = function(s) return ({ ["3-0"] = 7, ["4-0"] = 8, ["0-1"] = 12 })[s] or -1 end
+local function reports() local n = 0 for _, s in ipairs(sent) do if s:find('^esRpUp {"k":"ai"') then n = n + 1 end end return n end
+"""
+
+
+@unittest.skipUnless(LUA, "no Lua interpreter installed")
+class AiTrafficClientRuns(unittest.TestCase):
+    def test_setup_report_change_and_off(self):
+        run_sim(self, AI_SIM + r"""
+DEC['ai2'] = { b = 0, ai = 2, pol = 0, hw = 0, gh = 0 }
+DEC['ai3'] = { ai = 3 }
+DEC['ai0'] = { ai = 0 }
+DEC['ai99'] = { ai = 99 }
+DEC['aineg'] = { ai = -4 }
+local h = handlers
+h.esRp("aineg") frames(1)
+assert(#calls == 0 and #loaded == 0, "traffic for ai < 0")
+h.esRp("ai2") frames(0.1)
+assert(loaded[1] == "gameplay_traffic", tostring(loaded[1]))
+assert(setupArgs and setupArgs.n == 2 and setupArgs[1] == 2, "setupTraffic arguments")
+local o = setupArgs[2]
+assert(type(o) == "table" and o.simpleVehs == true and o.police == false and o.activeAmount == 2 and type(o.vehGroup) == "table")
+assert(groupParams.filters.Type.proptraffic == 1 and groupParams.allMods == false and groupParams.filters.Country == 1)
+assert(has("active(2)"), table.concat(calls, ","))
+-- the report 3 s after the set-up: our own traffic cars only (12 and 11; 7 is another player's)
+frames(2.5) assert(reports() == 0)
+frames(0.6)
+assert(reports() == 1 and last(sent) == 'esRpUp {"k":"ai","v":["0-1","0-0"]}', tostring(last(sent)))
+frames(29) assert(reports() == 1) frames(1.1) assert(reports() == 2, "no report after 30 s")
+-- n -> m: delete, wait 5 s, set up again
+calls = {} setupArgs = nil
+h.esRp("ai3") frames(0.1)
+assert(calls[1] == "delete()" and setupArgs == nil, table.concat(calls, ","))
+frames(4.8) assert(setupArgs == nil, "set up again before 5 s")
+frames(0.4) assert(setupArgs and setupArgs[1] == 3, "not set up again after 5 s")
+-- 99 is 12 at most
+h.esRp("ai99") frames(5.5)
+assert(setupArgs[1] == 12, tostring(setupArgs[1]))
+-- 0: deleted at once, nothing more
+calls = {}
+h.esRp("ai0") frames(0.1)
+assert(calls[1] == "delete()", table.concat(calls, ","))
+frames(40) assert(#calls == 1, table.concat(calls, ","))
+-- unload and the end of a mission clear the traffic
+h.esRp("ai2") frames(0.2) calls = {}
+M.onClientEndMission()
+assert(has("delete()"), "not cleared at the end of the mission")
+h.esRp("ai2") frames(0.2) calls = {}
+M.onExtensionUnloaded()
+assert(has("delete()"), "not cleared on unload")
+assert(#logs == 0, table.concat(logs, ","))
+""")
+
+    def test_esrpsrc_spreads_the_traffic_and_checks_the_data(self):
+        run_sim(self, AI_SIM + r"""
+DEC['ai6'] = { ai = 6 }
+DEC['ai0'] = { ai = 0 }
+DEC['src'] = { s = { "3-0", "4-0", "0-1", "9-9", "x", 5, string.rep("1", 13), "3-0x" } }
+DEC['src2'] = { s = { "4-0" } }
+DEC['empty'] = { s = {} }
+DEC['bad'] = { s = "3-0" }
+local long = {} for i = 1, 20 do long[i] = "3-0" end
+DEC['long'] = { s = long }
+local h = handlers
+-- before ai > 0 nothing is done with a list
+h.esRpSrc("src") frames(1)
+assert(#calls == 0, "a list was used while ai = 0")
+h.esRp("ai6") frames(0.1)
+-- the stored list is applied once the traffic is set up: reset, sources, marks after the reset, then the mode
+local r, a7, m7, md = idx("reset"), idx("add vehicle 7"), idx("mark 7 trafficClearRadius"), idx("mode default 5")
+assert(r and a7 and m7 and md and r < a7 and a7 < m7, table.concat(calls, ","))
+assert(has("add vehicle 8") and not has("add vehicle 12") and not has("add vehicle 9"), table.concat(calls, ","))
+assert(OBJ[7].marks.trafficClearRadius == "160" and OBJ[7].marks.ignoreTraffic == "true" and OBJ[8].marks.ignoreTraffic == "true")
+assert(OBJ[12].marks == nil and OBJ[11].marks == nil, "our own car was marked")
+-- our own 5 s timer moves the source on
+frames(5.1) assert(has("update()"), "updateSource not called")
+-- a new list at most once per 5 s; the newest one waits
+calls = {}
+h.esRpSrc("src2") h.esRpSrc("src") h.esRpSrc("src2") frames(0.2)
+local n1 = 0 for _, c in ipairs(calls) do if c == "reset" then n1 = n1 + 1 end end
+assert(n1 <= 1, "applied more than once")
+frames(5.1)
+assert(not has("add vehicle 7") or idx("add vehicle 8") > idx("add vehicle 7"), table.concat(calls, ","))
+-- odd data is ignored; at most 16 entries are read
+calls = {}
+h.esRpSrc("bad") h.esRpSrc("nope") h.esRpSrc(nil) frames(5.2)
+assert(not has("reset"), "odd data was used")
+h.esRpSrc("long") frames(5.2)
+local adds = 0 for _, c in ipairs(calls) do if c == "add vehicle 7" then adds = adds + 1 end end
+assert(adds == 16, "read " .. adds .. " entries")
+-- fallback: the source module takes no car -> the focus goes round the list
+addOk = false calls = {}
+h.esRpSrc("src") frames(5.2)
+frames(5.1)
+local f = 0 for _, c in ipairs(calls) do if c:find("^focus%(vehicle") then f = f + 1 end end
+assert(f >= 1, table.concat(calls, ","))
+-- an empty list and ai 0 put the traffic back on the camera
+calls = {}
+h.esRpSrc("empty") frames(5.2)
+assert(has("focus()") or has("reset"), table.concat(calls, ","))
+addOk = true h.esRpSrc("src") frames(5.2) calls = {}
+h.esRp("ai0") frames(0.1)
+assert(has("reset") and has("mode off") and has("delete()"), table.concat(calls, ","))
+-- missing modules: nothing breaks
+gameplay_traffic_source, gameplay_traffic = nil, nil
+h.esRp("ai6") frames(1) h.esRpSrc("src") frames(6) h.esRp("ai0") frames(1)
+assert(#logs == 0, table.concat(logs, ","))
+""")
+
+
+class AiTrafficConfig(RpBase):
+    def test_defaults_and_damaged_lines(self):
+        c = D.read_rp_cfg()
+        self.assertEqual((c["ai_mode"], c["host"], c["bg_name"], c["host_fallback"], c["maxplayers_was"]), ("host", [], "", "none", 0))
+        self.write("roleplay.txt", "on=on\nai=on\nai_mode=xyz\n" + "".join("host=Host%d\n" % i for i in range(6))
+                   + "host=host1\nbg_name=#bad\nbg_name=Second\nmaxplayers_was=2000\n")
+        c = D.read_rp_cfg()
+        self.assertEqual((c["ai_mode"], c["host"], c["bg_name"], c["host_fallback"], c["maxplayers_was"]),
+                         ("host", ["Host0", "Host1", "Host2", "Host3"], "", "none", 1000))    # clamped, as in the plugin
+        self.write("roleplay.txt", "ai_mode=EACH\nhost_fallback=each\nhost=Alice\nhost=MyServer Traffic\nbg_name=myserver traffic\n")
+        c = D.read_rp_cfg()
+        self.assertEqual((c["ai_mode"], c["host_fallback"], c["host"], c["bg_name"]), ("each", "each", ["Alice"], "myserver traffic"))
+
+    def test_round_trip_and_the_car_limit_needed(self):
+        c = D.read_rp_cfg()
+        c.update(on=True, ai=True, host=["Alice", "alice", "Bob", "x\nhost=evil"], bg_name="MyServer Traffic", host_fallback="each",
+                 maxplayers_was=11)
+        text = D.write_rp_cfg(c)
+        for line in ("ai_mode=host", "host=Alice", "host=Bob", "host=xhost=evil", "bg_name=MyServer Traffic", "host_fallback=each",
+                     "maxplayers_was=11"):
+            self.assertIn("\n" + line + "\n", text)
+        self.assertEqual(text.count("\nhost="), 3)
+        back = D.read_rp_cfg()
+        self.assertEqual((back["host"], back["bg_name"], back["maxplayers_was"]), (["Alice", "Bob", "xhost=evil"], "MyServer Traffic", 11))
+        need = lambda **kw: D.rp_maxcars_need(dict(D.rp_defaults(), **kw))
+        self.assertEqual(need(), 2 + 6)                                       # shared: own_cars + ai_total
+        self.assertEqual(need(ai_mode="each"), 2 + 1)                         # each: own_cars + ai_each
+        self.assertEqual(need(host_fallback="each", ai_total=1, ai_each=3), 2 + 3)
+
+    def test_background_join_and_leave_lines_are_skipped(self):
+        t = D.now() - 30
+        self.events({"t": t, "ev": "join", "id": 1, "name": "Alice"}, {"t": t, "ev": "join", "id": 2, "name": "Traffic", "bg": True},
+                    {"t": t + 1, "ev": "leave", "id": 2, "name": "Traffic", "bg": True}, {"t": t + 1, "ev": "count", "n": 1},
+                    {"t": t + 2, "ev": "join", "id": 3, "name": "Faker", "bg": "true"})
+        evs = D.read_events(t - 1)
+        self.assertEqual([(e["ev"], e.get("name")) for e in evs], [("join", "Alice"), ("count", None), ("join", "Faker")])
+        self.assertTrue(D.is_bg_event({"ev": "leave", "bg": True}))
+        self.assertFalse(D.is_bg_event({"ev": "rpfine", "bg": True}))
+
+    def test_routes(self):
+        p = "/api/roleplay/traffic"
+        self.assertEqual(D.required_role("POST", p), "owner")
+        self.assertIn(p, D.OWNER_WRITE)
+        self.assertNotIn(p, D._PG_EXACT)
+        self.assertTrue(callable(getattr(D.Handler, D.api_handler_name("POST", p), None)))
+        self.assertEqual(D.describe_action(p, {"ai_mode": "host"}), "Changed who drives the AI traffic")
+        for k in ("hosts", "bg_name"):
+            self.assertNotIn(k, D.SAFE_FIELDS)
+
+
+@unittest.skipUnless(not D.IS_WIN or os.environ.get("ES_HTTP_TESTS") == "1", "live tests run on Linux")
+class AiTrafficHttp(RpBase):
+    setUpClass = classmethod(RpHttp.setUpClass.__func__)
+    user, role, logged = RpHttp.user, RpHttp.role, RpHttp.logged
+
+    def test_who_drives_is_the_owners(self):
+        D.write_rp_cfg(dict(D.read_rp_cfg(), on=True, ai=True, cop=["Carol"]))
+        before = self.read("roleplay.txt")
+        # admins change the rest, never who drives the AI traffic
+        for k, v in (("ai_mode", "each"), ("hosts", ["Eve"]), ("host", ["Eve"]), ("bg_name", "Eve"), ("host_fallback", "each")):
+            st, r, _ = self.owner.call("/api/roleplay", {k: v, "grace": 12})
+            self.assertEqual((st, r.get("error")), (400, "Only the owner can change who drives the AI traffic."), k)
+        st, r, _ = self.owner.call("/api/roleplay", {"maxplayers_was": 30, "grace": 12})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(D.read_rp_cfg()["maxplayers_was"], 0)          # never from here
+        before = self.read("roleplay.txt")
+        admin = self.user("rpadm", "admin")
+        body = {"ai_mode": "host", "hosts": ["Alice"], "bg_name": "MyServer Traffic", "host_fallback": "each"}
+        for who in (admin, self.user("rpmod3", "moderator"), self.user("rpcfg3", self.role(["config"]))):
+            self.assertEqual(who.call("/api/roleplay/traffic", body)[0], 403)
+        nocsrf = harness.Client(self.base)
+        nocsrf.jar, nocsrf.op = self.owner.jar, self.owner.op
+        self.assertEqual(nocsrf.call("/api/roleplay/traffic", body)[0], 403)
+        self.assertEqual(self.read("roleplay.txt"), before)
+        for bad, err in (({"hosts": ["A", "B", "C", "D", "E"]}, "Only up to 4 names."),
+                         ({"hosts": ["Al\tice"]}, "Type the player's name as the game shows it"),
+                         ({"hosts": ["C" * 33]}, "Type the player's name as the game shows it"),
+                         ({"hosts": "Alice"}, "Type the player's name as the game shows it"),
+                         ({"bg_name": " Pad"}, "Type the player's name as the game shows it"),
+                         ({"bg_name": 5}, "Type the player's name as the game shows it"),
+                         ({"ai_mode": "shared"}, "Pick a value from the list"), ({"host_fallback": True}, "Pick a value from the list"),
+                         ({"bg_name": "carol"}, "That name is already on another list."),
+                         ({"bg_name": "Alice", "hosts": ["ALICE"]}, "That name is already on another list.")):
+            st, r, _ = self.owner.call("/api/roleplay/traffic", bad)
+            self.assertEqual((st, r.get("error")), (400, err), bad)
+        self.assertEqual(self.read("roleplay.txt"), before)
+        st, r, _ = self.owner.call("/api/roleplay/traffic", dict(body, hosts=["Alice", "alice", "Bob"]))
+        self.assertEqual(st, 200, r)
+        c = D.read_rp_cfg()
+        self.assertEqual((c["ai_mode"], c["host"], c["bg_name"], c["host_fallback"], c["cop"], c["grace"]),
+                         ("host", ["Alice", "Bob"], "MyServer Traffic", "each", ["Carol"], 12))
+        self.logged("owner", "Changed who drives the AI traffic")
+        # every account sees whether a host is set, never the names; moderators see the names
+        view = self.user("rpview3", "viewer")
+        self.write("online.json", json.dumps({"t": D.now(), "players": ["Zed"]}))
+        d = view.call("/api/roleplay")[1]
+        self.assertNotIn("Alice", json.dumps(d))
+        self.assertNotIn("MyServer", json.dumps(d))
+        self.assertEqual((d["hosts"], d["bg_set"], d["host_on"], d["maxcars_need"]), (2, True, False, 8))
+        self.assertNotIn("maxplayers_was", d["limits"])
+        self.write("online.json", json.dumps({"t": D.now(), "players": ["Zed"], "bg": {"cars": 3, "moved": D.now()}}))
+        self.assertTrue(view.call("/api/roleplay")[1]["host_on"])
+        self.write("online.json", json.dumps({"t": D.now(), "players": ["bob"]}))
+        self.assertTrue(view.call("/api/roleplay")[1]["host_on"])
+        det = self.owner.call("/api/roleplay/detail")[1]
+        self.assertEqual((det["hosts"], det["bg_name"]), (["Alice", "Bob"], "MyServer Traffic"))
+        # a key not sent keeps its value; the owner clears the background name
+        self.assertEqual(self.owner.call("/api/roleplay/traffic", {"bg_name": ""})[0], 200)
+        c = D.read_rp_cfg()
+        self.assertEqual((c["bg_name"], c["host"], c["host_fallback"]), ("", ["Alice", "Bob"], "each"))
+        self.assertNotIn("bg_name=", self.read("roleplay.txt"))
+
+
+class AiTrafficParity(unittest.TestCase):
+    """The plugin's G.rp.readCfg and the dashboard read the AI keys the same way."""
+    BODY = r'''
+local R = esTestG.rp
+local i = 1
+while true do
+  local f = io.open(DIR .. "cfg" .. i .. ".bin", "rb")
+  if not f then break end
+  local b = f:read("a") f:close()
+  local g = assert(io.open(DIR .. "roleplay.txt", "wb")) g:write(b) g:close()
+  R.cfgAt = -1e9 R.c = { on = false }
+  R.readCfg(os.time())
+  local c = R.c
+  _print(string.format("CASE %d %s|%s|%s|%s|%d", i, tostring(c.ai_mode), table.concat(c.hosts or {}, ","), tostring(c.bg_name),
+    tostring(c.host_fallback), c.maxplayers_was or -1))
+  i = i + 1
+end
+'''
+    CASES = ("on=on\nai=on\n",
+             "on=on\nai_mode=each\nhost_fallback=EACH\nhost=Alice\nhost= Bob \nhost=alice\nbg_name=Traffic One\nmaxplayers_was=12\n",
+             "on=on\n" + "".join("host=H%d\n" % i for i in range(7)) + "bg_name=#x\nbg_name=Late\nai_mode=xyz\nmaxplayers_was=5000\n",
+             "on=on\nhost=Traffic\nhost=" + "N" * 33 + "\nhost=Ok\nbg_name=traffic\nhost_fallback=nope\n",
+             "on=off\nai_mode=each\nhost=Alice\n")
+
+    @unittest.skipUnless(SP.LUA, "no Lua interpreter installed")
+    def test_the_plugin_and_the_dashboard_read_the_ai_keys_the_same(self):
+        d = tempfile.mkdtemp(prefix="es-rpai-")
+        self.addCleanup(shutil.rmtree, d, True)
+        data = os.path.join(d, "data")
+        os.mkdir(data)
+        for i, cfg in enumerate(self.CASES, 1):
+            with open(os.path.join(data, "cfg%d.bin" % i), "wb") as f:
+                f.write(cfg.encode("utf-8"))
+        script = os.path.join(d, "rp_ai_parity.lua")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(SP.PRELUDE % self.BODY)
+        r = subprocess.run([SP.LUA, script, SP.MAIN, data], capture_output=True, timeout=180)
+        out = r.stdout.decode("utf-8", "replace")
+        self.assertEqual(r.returncode, 0, out + r.stderr.decode("utf-8", "replace"))
+        lua = dict(re.findall(r"^CASE (\d+) (.*?)\r?$", out, re.M))
+        self.assertEqual(len(lua), len(self.CASES), out)
+        inst = types.SimpleNamespace(id="not-a-server", meta={}, STATS_DIR=data)
+        for i, cfg in enumerate(self.CASES, 1):
+            with open(os.path.join(data, "roleplay.txt"), "wb") as f:
+                f.write(cfg.encode("utf-8"))
+            c = D.read_rp_cfg(inst)
+            low = lambda s: s.translate(D._LUA_LOWER)
+            mine = "%s|%s|%s|%s|%d" % (c["ai_mode"], ",".join(low(h) for h in c["host"]), low(c["bg_name"]), c["host_fallback"],
+                                       c["maxplayers_was"])
+            self.assertEqual(mine, lua[str(i)], "case %d: %r" % (i, cfg))
 
 
 if __name__ == "__main__":
