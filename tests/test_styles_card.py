@@ -100,7 +100,8 @@ class Card(unittest.TestCase):
             self.assertIn('case "%s":' % why, self.card, why)
         self.assertIn("p.missing", self.card)            # missing_pack: said on the pack row
         groups = re.findall(r'\["(\w+)", "', self.card[self.card.index("const GROUPS = ["):self.card.index("const STEP_NAMES")])
-        self.assertEqual(groups, ["games", "laps", "economy", "vehicles", "extras", "moderation", "chat", "event"])
+        self.assertEqual(groups, ["games", "laps", "economy", "vehicles", "extras", "moderation", "chat", "roleplay", "tools",
+                                  "event"])      # roleplay and the in-game tools: 1.25.0
 
     def test_requests_match_the_routes(self):
         """Apply sends the ticked line ids (never a skip list), the token and the id; undo sends the apply's t."""

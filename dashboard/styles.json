@@ -69,7 +69,9 @@
                           {"after": 30, "do": "say", "text": "Photo stop: park somewhere nice and take a screenshot."},
                           {"after": 80, "do": "say", "text": "10 minutes left - thanks for cruising!"}]},
       "timed": {"days": [4, 6], "at": "18:00", "text": "{event} every {day} at {time} (server time). See you there!"},
-      "packs": ["everyday", "work", "open-roads"]
+      "packs": ["everyday", "work", "open-roads"],
+      "roleplay": {"on": true},
+      "tools": {"tp": false, "repair": "free"}
     },
     {
       "id": "derby",

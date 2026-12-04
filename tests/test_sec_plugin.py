@@ -1212,9 +1212,27 @@ class PluginSource(unittest.TestCase):
         self.assertEqual(out[2], "Bob|plain ^ text")
 
     def test_no_new_event_or_timer(self):
-        # titles and name colours add no handler and no timer of their own (spec-119 R2)
-        self.assertEqual(len(re.findall(r"^MP\.RegisterEvent", self.src, re.M)), 17)
+        # titles and name colours add no handler and no timer of their own (spec-119 R2).
+        # 1.25.0 changes this on purpose: roleplay adds one event, esRpUp (the helper mod's crash reports, checked
+        # in test_roleplay_reports_one_event below); still no new timer.
+        self.assertEqual(len(re.findall(r"^MP\.RegisterEvent", self.src, re.M)), 18)
         self.assertEqual(len(re.findall(r"^MP\.CreateEventTimer", self.src, re.M)), 6)
+
+    def test_roleplay_reports_one_event(self):
+        # roleplay (1.25.0): 18 events (the new one is esRpUp), 6 timers, 6 position readers (speeds and positions
+        # come from G.cars), and esRpUp only ever runs inside pcall, with the size checked before anything else
+        self.assertEqual(len(re.findall(r"^MP\.RegisterEvent", self.src, re.M)), 18)
+        self.assertEqual(len(re.findall(r"^MP\.CreateEventTimer", self.src, re.M)), 6)
+        self.assertEqual(self.src.count("MP.GetPositionRaw"), 6)
+        self.assertEqual(len(re.findall(r'^MP\.RegisterEvent\("esRpUp", "esRpUp"\)$', self.src, re.M)), 1)
+        handler = re.search(r"^function esRpUp\(pid, data\)\n((?:.*\n)*?)end$", self.src, re.M)
+        self.assertEqual(handler.group(1), "  local ok, err = pcall(G.rp.up, pid, data)\n  if not ok then G.rp.oops(err) end\n")
+        up = re.search(r"^function G\.rp\.up\(pid, data\)\n((?:.*\n)*?)end$", self.src, re.M).group(1)
+        self.assertIn('if not pid or type(data) ~= "string" or #data > 300 then return end', up.splitlines()[2])
+        self.assertIn("pendingV[pid]", up)
+        hit = re.search(r"^function G\.rp\.hit\(pid, data\)\n((?:.*\n)*?)end$", self.src, re.M).group(1)
+        self.assertIn("""data:match('^{"k":"hit","o":"(%d+)%-(%d+)","v":"(%d+)%-(%d+)","s":(%d+)}$')""", hit)
+        self.assertIn("op ~= pid", hit)
 
     def test_the_title_line_is_the_outermost_extra_chat_and_never_said(self):
         # the title layer is the last esExtraChat (so everything else has passed on a line first), it re-sends

@@ -135,7 +135,8 @@ class Plan(unittest.TestCase):
             ids = [l["id"] for l in lines]
             self.assertEqual(len(ids), len(set(ids)), sid)
             for l in lines:
-                self.assertIn(l["group"], ("games", "laps", "economy", "vehicles", "extras", "moderation", "chat", "event"))
+                self.assertIn(l["group"], ("games", "laps", "economy", "vehicles", "extras", "moderation", "chat", "event",
+                                           "roleplay", "tools"))      # roleplay (1.25.0)
                 if l["kind"] == "info":
                     self.assertEqual((l["can"], l["tick"]), (False, False))
             ev = line(lines, "event.add")["to"]

@@ -1919,6 +1919,9 @@ class Ui(unittest.TestCase):
                            "/api/tunnel", "/api/tunnel/switch", "/api/tunnel/download", "/api/tunnel/key",
                            "/api/tunnel/address", "/api/tunnel/test", "/api/tunnel/remove"},
             "legacy.js": {"/api/upnp", "/api/power/sleep"},                 # invite (skipped in Docker), Sleep PC
+            # 1.25 roleplay background traffic game: RpBgOffered is rendered only when GET /api/roleplay says it is
+            # offered, which it never is in Docker (RpBackground shows one line instead)
+            "games.jsx": {"/api/roleplay/bg"},
             "pages.jsx": {"/api/servers/create", "/api/servers/delete", "/api/servers/limits", "/api/updates/easyinstall"},
             "pi.jsx": {"/api/pi", "/api/machines"},
             "power.jsx": {"/api/power", "/api/power/offline", "/api/power/wol", "/api/power/helper"},

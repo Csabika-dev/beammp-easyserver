@@ -177,7 +177,7 @@ class Loader(Base):
         self.assertEqual((r["error"], r["dropped"], self.log), ("", 0, ""))
         self.assertEqual(set(r["styles"][0]), {"id", "name", "about", "games", "laps", "classes", "champ", "money",
                                                "challenges", "vehicles", "extras", "spam", "welcome", "messages",
-                                               "event", "timed", "packs"})
+                                               "event", "timed", "packs", "roleplay", "tools"})     # roleplay, tools: 1.25.0
 
     def test_broken_files_give_the_error(self):
         cases = {"not a dict": [data()], "wrong format": data(format="easyserver-modpacks"),

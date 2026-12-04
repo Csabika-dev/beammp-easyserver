@@ -33,6 +33,8 @@
 --   rules.txt      written by the dashboard: server rules (on=on|off, v=version, strict=on|off, line=...)
 --   rulesok.tsv    who agreed to the rules: lower-case name<TAB>version<TAB>time (only while the rules are on)
 --   appeals.txt    written by the dashboard: ban appeals (on=, how=, contact=, code=name<TAB>code<TAB>state<TAB>answer)
+--   roleplay.txt   written by the dashboard: roleplay (police duty, speed zones, wanted levels, fines; see below)
+--   rpzones.tsv    speed zones made in the game with /zone new (written here only, see below)
 
 local DIR = "Resources/Server/EasyServerStats/"
 local EVENTS = DIR .. "events.log"
@@ -273,13 +275,15 @@ end
 local function writeOnline()
   local names = {}
   local players = MP.GetPlayers() or {}
-  for _, name in pairs(players) do
-    names[#names + 1] = '"' .. jsonEscape(name) .. '"'
+  -- the roleplay background traffic game (esRpBg, a global like esGameNow) is no player for the lists or the ping
+  for pid, name in pairs(players) do
+    if not (esRpBg and esRpBg(pid)) then names[#names + 1] = '"' .. jsonEscape(name) .. '"' end
   end
   -- the players' average ping, for the dashboard's lag graph (the game sends it with every position)
   local sum, n = 0, 0
   for pid, _ in pairs(players) do
     local ok, vs = pcall(MP.GetPlayerVehicles, pid)
+    if esRpBg and esRpBg(pid) then ok = false end
     if ok and type(vs) == "table" then
       for vid, _ in pairs(vs) do
         local ok2, raw = pcall(MP.GetPositionRaw, pid, vid)
@@ -293,17 +297,20 @@ local function writeOnline()
     end
   end
   local game = esGameNow and esGameNow()      -- a race or game running (see esGameNow)
+  local bgN, bgCars, bgMoved = 0, 0, 0
+  if esRpBgN then bgN, bgCars, bgMoved = esRpBgN() end
   local f = io.open(ONLINE .. ".tmp", "w")
   if not f then return end
-  f:write(string.format('{"t":%d,"players":[%s]%s%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or "",
-    game and string.format(',"game":"%s"', game) or ""))
+  f:write(string.format('{"t":%d,"players":[%s]%s%s%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or "",
+    game and string.format(',"game":"%s"', game) or "",
+    bgN > 0 and string.format(',"bg":{"cars":%d,"moved":%d}', bgCars, bgMoved) or ""))
   f:close()
   os.remove(ONLINE)
   os.rename(ONLINE .. ".tmp", ONLINE)
 end
 
 function esOnJoin(id)
-  event("join", string.format(',"id":%d,"name":"%s"', id, jsonEscape(MP.GetPlayerName(id))))
+  event("join", string.format(',"id":%d,"name":"%s"%s', id, jsonEscape(MP.GetPlayerName(id)), (esRpBg and esRpBg(id)) and ',"bg":true' or ""))
   writeOnline()
   if esModJoin then esModJoin(id) end
 end
@@ -319,8 +326,9 @@ function esOnLeave(id)
   votes[id] = nil
   if esMsgLeft then esMsgLeft(id) end
   if esPlayerLeft then esPlayerLeft(id) end
+  local bg = esRpBg and esRpBg(id)            -- asked before the roleplay leave layer forgets the player
   if esModLeft then esModLeft(id) end
-  event("leave", string.format(',"id":%d,"name":"%s"', id, jsonEscape(MP.GetPlayerName(id))))
+  event("leave", string.format(',"id":%d,"name":"%s"%s', id, jsonEscape(MP.GetPlayerName(id)), bg and ',"bg":true' or ""))
   writeOnline()
 end
 
@@ -472,8 +480,8 @@ function esOnChat(id, name, message)
   votes[id] = pick
   local n = 0
   for _, m in pairs(votes) do if m == pick then n = n + 1 end end
-  local online = MP.GetPlayerCount() or 1
-  local needed = math.floor(online / 2) + 1
+  local online = (MP.GetPlayerCount() or 1) - (esRpBgN and esRpBgN() or 0)   -- the traffic game never votes
+  local needed = math.floor(math.max(1, online) / 2) + 1
   if n >= needed then
     pending, lastChange, votes = pick, os.time(), {}
     event("mapvote", string.format(',"map":"%s","by":"%s"', jsonEscape(pick), jsonEscape(name)))
@@ -647,11 +655,13 @@ local function sampleTick(now)
   if not (cfg.afk or cfg.top) then seen = {} return end
   local still = {}
   for pid, _ in pairs(players()) do
-    local vs = MP.GetPlayerVehicles(pid)
+    -- roleplay AI traffic (globals, like esGameNow): the background traffic game and AI cars set no records and
+    -- are never removed as idle here (the roleplay part removes AI cars whose clock stands still)
+    local vs = not (esRpBg and esRpBg(pid)) and MP.GetPlayerVehicles(pid) or nil
     local moved = false
     if type(vs) == "table" then
       for vid, _ in pairs(vs) do
-        local raw = MP.GetPositionRaw(pid, vid)
+        local raw = not (esRpAI and esRpAI(pid, vid)) and MP.GetPositionRaw(pid, vid) or nil
         local px, py, pz = vec3(type(raw) == "table" and raw.pos)
         if px then
           local key = pid .. ":" .. vid
@@ -983,7 +993,7 @@ function esModJoin(id)
   local lname = name:lower()
   idIp[id] = authIp[lname]
   readMod(now_())
-  if mod.antibot and mod.verify and not isVerified(lname) and not isAdmin(lname) then
+  if mod.antibot and mod.verify and not isVerified(lname) and not isAdmin(lname) and not (esRpBg and esRpBg(id)) then
     pendingV[id] = { code = tostring(math.random(1000, 9999)), deadline = now_() + 120, nextMsg = now_() }
   end
 end
@@ -1307,7 +1317,9 @@ end
 
 local function fill(text, pid)
   local count = 0
-  for _ in pairs(players()) do count = count + 1 end
+  for p in pairs(players()) do
+    if not (esRpBg and esRpBg(p)) then count = count + 1 end   -- (never the roleplay background traffic game)
+  end
   local name = pid and tostring(MP.GetPlayerName(pid) or "") or ""
   return (text:gsub("{name}", function() return name end):gsub("{players}", tostring(count)))
 end
@@ -1363,7 +1375,7 @@ end
 
 function esMinute(fromPlayer)
   if fromPlayer ~= nil then return end
-  event("count", string.format(',"n":%d', MP.GetPlayerCount() or 0))
+  event("count", string.format(',"n":%d', math.max(0, (MP.GetPlayerCount() or 0) - (esRpBgN and esRpBgN() or 0))))
 end
 
 function esHalfMinute(fromPlayer)
@@ -1423,7 +1435,9 @@ local function firstVehicle(pid)
   local vs = MP.GetPlayerVehicles(pid)
   if type(vs) ~= "table" then return nil end
   local best
-  for vid, _ in pairs(vs) do if not best or vid < best then best = vid end end
+  for vid, _ in pairs(vs) do
+    if (not best or vid < best) and not (esRpAI and esRpAI(pid, vid)) then best = vid end   -- never a roleplay AI car
+  end
   return best
 end
 
@@ -1851,7 +1865,7 @@ end
 local function settled(id, t) return t - (joinedAt[id] or startT) >= VK_SETTLE end
 
 local function vkNeeded()
-  local online = MP.GetPlayerCount() or 0
+  local online = (MP.GetPlayerCount() or 0) - (esRpBgN and esRpBgN() or 0)   -- nor does the traffic game
   return math.floor(math.max(1, online - 1) / 2) + 1     -- the player the vote is about doesn't count
 end
 
@@ -1926,13 +1940,14 @@ local function votekickCmd(id, name, arg, t)
   reason = trim(U.plain(reason or ""))
   if not who or reason == "" then say(id, "Use: /votekick <player> <reason>") return 1 end
   if esModText(id, name, reason) then return 1 end
-  if (MP.GetPlayerCount() or 0) < mod.votekick_min then
+  if (MP.GetPlayerCount() or 0) - (esRpBgN and esRpBgN() or 0) < mod.votekick_min then
     say(id, "Vote kick needs at least " .. mod.votekick_min .. " players online." .. (mod.report and " Use /report to tell the admins." or "")) return 1
   end
   if #adminsOnline() > 0 then say(id, "An admin is online - use /report " .. who .. " <what happened> instead.") return 1 end
   local pid, many = findPlayer(who)
   if not pid then say(id, many and "More than one player matches - type more of the name." or "No player called " .. who .. " is online.") return 1 end
   if pid == id then say(id, "You can't start a vote about yourself.") return 1 end
+  if esRpBg and esRpBg(pid) then say(id, "You can't vote to kick the server's traffic game.") return 1 end
   local target = tostring(MP.GetPlayerName(pid))
   local lt = target:lower()
   if isAdmin(lt) then say(id, target .. " is an admin - use /report instead.") return 1 end
@@ -2494,10 +2509,12 @@ function esLapTick(fromPlayer)
   if #tracks == 0 then return end
   local r, keep = lap.radius, {}
   for pid, _ in pairs(players()) do
-    local vs = MP.GetPlayerVehicles(pid)
+    -- roleplay AI traffic (as sampleTick): the background traffic game and AI cars never time a lap (not kept, so a
+    -- lap they had started is dropped)
+    local vs = not (esRpBg and esRpBg(pid)) and MP.GetPlayerVehicles(pid) or nil
     if type(vs) == "table" then
       for vid, _ in pairs(vs) do
-        local raw = MP.GetPositionRaw(pid, vid)
+        local raw = not (esRpAI and esRpAI(pid, vid)) and MP.GetPositionRaw(pid, vid) or nil
         local px, py, pz = vec3(type(raw) == "table" and raw.pos)
         local tim = type(raw) == "table" and carClock(raw.tim)
         if px and tim then
@@ -2579,7 +2596,7 @@ local function carPos(pid)
   local vs = MP.GetPlayerVehicles(pid)
   if type(vs) ~= "table" then return nil end
   for vid, _ in pairs(vs) do
-    local raw = MP.GetPositionRaw(pid, vid)
+    local raw = not (esRpAI and esRpAI(pid, vid)) and MP.GetPositionRaw(pid, vid) or nil   -- never a roleplay AI car
     local px, py, pz = vec3(type(raw) == "table" and raw.pos)
     if px then return { px, py, pz } end
   end
@@ -3322,6 +3339,7 @@ function G.raceCmd(id, name, arg)
     if r.state ~= "join" then say(id, "This race has already started - wait for the next one.") return 1 end
     if G.cnr and G.cnr.role and G.cnr.role[id] then say(id, "You're playing cops and robbers - one game at a time.") return 1 end
     if r.ent[id] then say(id, "You're already in.") return 1 end
+    if G.rp.noRound(id) then return 1 end
     r.ent[id] = { name = name, idx = 2, lap = 0 }
     say(-1, name .. " joined the race on " .. r.track.name .. ".")
     G.toStart(id, r)
@@ -3365,6 +3383,7 @@ function G.raceCmd(id, name, arg)
   if t.kind == "sprint" then laps = 1 end
   local now = os.time()
   if G.lastRace[id] and now - G.lastRace[id] < 60 then say(id, "Wait a minute before starting another race.") return 1 end
+  if G.rp.noRound(id) then return 1 end
   G.lastRace[id] = now
   G.race = { track = t, laps = laps, by = id, byName = name, byAdmin = isAdmin(name:lower()) and true or false, state = "join",
              untilT = now + G.JOIN_SECONDS, ent = {} }
@@ -3861,6 +3880,7 @@ function G.cnrCmd(id, name, arg)
     if k then say(id, "A game is already on - type /cnr join" .. (k.state == "join" and "" or " for the next one") .. ".") return 1 end
     if G.race then say(id, "A race is on - start cops and robbers when it's over.") return 1 end
     if not G.may(id, G.cfg.cnr_who) then say(id, "Only admins can start cops and robbers on this server.") return 1 end
+    if G.rp.noRound(id) then return 1 end
     -- no number: the server's own length. Anything but a whole number from 3 to 60: said, and no game starts
     local mins = G.cfg.cnr_minutes
     if rest ~= "" then mins = U.num(rest:match("^%S+"), 3, 60) end
@@ -3875,6 +3895,7 @@ function G.cnrCmd(id, name, arg)
     if not k then say(id, "No game is starting. Start one: /cnr start") return 1 end
     if k.state ~= "join" then say(id, "This game has already started - wait for the next one.") return 1 end
     if G.race and G.race.ent[id] then say(id, "You're in a race - one game at a time.") return 1 end
+    if G.rp.noRound(id) then return 1 end
     local want = rest:lower():match("^cop") and "cop" or rest:lower():match("^rob") and "robber" or "any"
     local was = k.join[id]
     k.join[id], k.names[id] = want, name
@@ -4891,6 +4912,7 @@ function G.partyCmd(mode, id, name, arg)
     local busy = G.busyWith()
     if busy then say(id, busy .. " is on - one game at a time.") return 1 end
     if not G.may(id, G.cfg.party_who) then say(id, "Only admins can start " .. info.title .. " on this server.") return 1 end
+    if G.rp.noRound(id) then return 1 end
     -- no number: the server's own length. Anything but a whole number from 3 to 30: said, and no game starts
     local mins = G.cfg.party_minutes
     if rest ~= "" then mins = U.num(rest:match("^%S+"), 3, 30) end
@@ -4903,6 +4925,7 @@ function G.partyCmd(mode, id, name, arg)
   if sub == "join" then
     if not k or k.mode ~= mode then say(id, "No game is starting. Start one: /" .. mode .. " start") return 1 end
     if k.state ~= "join" then say(id, "This game has already started - wait for the next one.") return 1 end
+    if G.rp.noRound(id) then return 1 end
     if not k.join[id] then
       k.join[id], k.names[id] = true, name
       say(-1, string.format("%s joined %s.", name, info.title))
@@ -5380,7 +5403,8 @@ function sug.list(id)
 end
 
 -- How long joining really takes: from "joining" (downloading the mods, loading the map) to
--- driving. Players who leave before that gave up waiting. The Mods page shows both.
+-- driving. Players who leave before that gave up waiting. The Mods page shows both. The roleplay background traffic
+-- game's own loads (each restart too) are no player waiting: never counted.
 local loadingSince = {}
 local joiningBeforeWait = esOnJoin
 function esOnJoin(id)
@@ -5391,14 +5415,14 @@ local joinedBeforeWait = esOnJoined
 function esOnJoined(id)
   local t = loadingSince[id]
   loadingSince[id] = nil
-  if t then event("loaded", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  if t and not (esRpBg and esRpBg(id)) then event("loaded", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
   joinedBeforeWait(id)
 end
 local leaveBeforeWait = esOnLeave
 function esOnLeave(id)
   local t = loadingSince[id]
   loadingSince[id] = nil
-  if t then event("gaveup", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  if t and not (esRpBg and esRpBg(id)) then event("gaveup", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
   leaveBeforeWait(id)
 end
 
@@ -5817,6 +5841,7 @@ end
 -- the same; it moves credits a player paid in, and bounties have their own daily limit). what: said to the player as "+20 credits (race)"; driving is paid without a word.
 -- Returns what was paid.
 function G.eco.pay(name, amount, kind, what)
+  if G.rp and G.rp.isBgName and G.rp.isBgName(name) then return 0 end   -- the roleplay traffic game never earns
   local e = G.eco
   if type(name) ~= "string" or not G.eco.on() then return 0 end
   amount = G.eco.int(amount, 0, e.MAX.bal) or 0
@@ -5847,6 +5872,27 @@ function G.eco.pay(name, amount, kind, what)
     end
   end
   return give
+end
+
+-- A fine (roleplay, 1.25.0): takes what the player has, up to amount, never below 0 (no debt); fines leave the game
+-- (nobody receives them). Only a connected player who isn't a guest, while credits are on: else nil, and the caller
+-- says "This is a warning.". Otherwise what was really taken (0 for an empty or missing wallet). Each fine taken is
+-- an rpfine event with an id, so an admin can give it back from the dashboard. by: the officer's name, or nil.
+function G.eco.charge(name, amount, why, by)
+  local e = G.eco
+  if type(name) ~= "string" or not G.eco.on() then return nil end
+  local pid = G.pidOf(name:lower())
+  if pid == nil or G.isGuest(pid) then return nil end
+  amount = G.eco.int(amount, 0, e.MAX.bal) or 0
+  G.eco.day()
+  local r = e.w[G.pname(pid):lower()]
+  local taken = r and math.min(amount, r.bal) or 0
+  if taken <= 0 then return 0 end
+  r.bal, r.spent, r.seen, e.dirty = r.bal - taken, r.spent + taken, os.time(), true
+  event("rpfine", string.format(',"id":"%x%04x","name":"%s","n":%d,"why":"%s","by":"%s"', os.time(), math.random(0, 65535),
+    jsonEscape(r.name), taken, jsonEscape(tostring(why or "")), jsonEscape(tostring(by or ""))))
+  G.eco.save(false)
+  return taken
 end
 
 -- A game ended (G.emit). Only what the server saw counts: who took part, the places and the time.
@@ -8546,7 +8592,7 @@ function G.job.cars(pid)
   local vs = MP.GetPlayerVehicles(pid)
   if type(vs) ~= "table" then return out end
   for vid, data in pairs(vs) do
-    local raw = MP.GetPositionRaw(pid, vid)
+    local raw = not (esRpAI and esRpAI(pid, vid)) and MP.GetPositionRaw(pid, vid) or nil   -- never a roleplay AI car
     local x, y, z = vec3(type(raw) == "table" and raw.pos)
     local tim = type(raw) == "table" and carClock(raw.tim)
     if x and tim then out[#out + 1] = { vid = vid, x = x, y = y, z = z, tim = tim, data = data } end
@@ -8583,6 +8629,7 @@ function G.job.take(id, arg)
   local j = jb.run[id]
   if j then say(id, string.format("You already have a job: %s to %s. Type /job cancel to stop it.", j.from.name, j.to.name)) return 1 end
   if G.job.busy(id) then say(id, "You're in a game right now - finish it first.") return 1 end
+  if G.rp.noRound(id) then return 1 end
   if jb.lastEnd[id] and math.abs(now - jb.lastEnd[id]) < 15 then
     say(id, string.format("Wait %d seconds before the next job.", 15 - math.abs(now - jb.lastEnd[id])))
     return 1
@@ -9280,7 +9327,11 @@ function G.bounty.place(id, q, credits, now, qt)
   local tl = tname:lower()
   if tl == l then say(id, "You can't put a bounty on yourself.") return 1 end
   if G.isGuest(tpid) then say(id, string.format("%s is a guest - guests can't have bounties.", tname)) return 1 end
-  if G.eco.name(tname) ~= tname or b.out[tl] then say(id, string.format("%s doesn't take part in bounties.", tname)) return 1 end
+  -- (nor does the roleplay background traffic game: it never plays, so nobody could collect)
+  if G.eco.name(tname) ~= tname or b.out[tl] or esRpBg(tpid) then
+    say(id, string.format("%s doesn't take part in bounties.", tname))
+    return 1
+  end
   for _, x in ipairs(b.open) do
     if x.by:lower() == l and x.on:lower() == tl then
       say(id, string.format("You already have a bounty on %s. /bounty cancel %s takes it back.", tname, tname))
@@ -10363,16 +10414,20 @@ function G.reserveCheck(name, isGuest)
   G.readReserved(t)
   local r = G.res
   if not r.on then return nil end
+  -- the roleplay traffic game's extra place (G.rp.bgSlot): it is never refused here, and the others see the old limit
+  if G.rp.bgName(name, isGuest) then return nil end
   local max = G.reserveMax()
   if max < 1 then
     if not r.noLive then r.noLive = true; event("reservedoff", ',"why":"nolimit"') end
     return nil
   end
+  max = max - G.rp.bgSlot()
   for k, h in pairs(r.hello) do if math.abs(t - h) > 300 then r.hello[k] = nil end end
   local online = {}
   for _, p in pairs(MP.GetPlayers() or {}) do online[tostring(p):lower()] = true end
   local n = MP.GetPlayerCount()
   n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
+  n = math.max(0, n - esRpBgN())
   -- a player let in a moment ago may not be counted yet: two friends at the same second can't both get the last place
   for k, gt in pairs(r.granted) do
     if online[k] or math.abs(t - gt) > 30 then r.granted[k] = nil else n = n + 1 end
@@ -10399,6 +10454,13 @@ function esOnAuth(name, role, isGuest, identifiers)
   name = tostring(name or "")
   G.res.hello[name:lower()] = nil           -- only a grant of this very login sends the line on joining
   local ok, r = pcall(G.reserveCheck, name, isGuest)
+  if ok and r == nil then
+    -- a player limit raised for the roleplay background traffic game keeps that place for it (G.rp.authFull; the
+    -- roleplay section is further down, so it is looked up when called). Asked here, so this stays the outer layer.
+    local ok2, r2 = pcall(function() return G.rp.authFull(name, isGuest) end)
+    if ok2 then return r2 end
+    return nil
+  end
   if ok then return r end
   if not G.res.failed then
     G.res.failed = true
@@ -10495,10 +10557,10 @@ function G.sky.push(t)
   end
 end
 
--- logged-in players online (guests can't vote and aren't counted)
+-- logged-in players online (guests can't vote and aren't counted, nor the roleplay background traffic game)
 function G.sky.voters()
   local n = 0
-  for pid in pairs(players()) do if not G.isGuest(pid) then n = n + 1 end end
+  for pid in pairs(players()) do if not G.isGuest(pid) and not esRpBg(pid) then n = n + 1 end end
   return n
 end
 
@@ -10826,7 +10888,7 @@ function G.afk.full()
   end
   local n = MP.GetPlayerCount()
   n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
-  return n >= max
+  return math.max(0, n - esRpBgN()) >= max - G.rp.bgSlot()   -- without the roleplay traffic game and its place
 end
 
 function G.afk.drop(pid, now)
@@ -10924,6 +10986,2451 @@ G.prev.afkLeft = esMsgLeft
 function esMsgLeft(id)
   G.prev.afkLeft(id)
   G.afk.p[id] = nil                                -- anchors of its cars go at the next look (rebuilt from G.cars)
+end
+
+-- ------------------------------------------------------------------ roleplay (1.25.0)
+-- Off until the owner switches it on (dashboard: Games -> Roleplay). Players on the police list (and admins) go on
+-- duty with /duty; admins make speed zones with /zone new where their car is. The server is the judge: it clocks
+-- speed in the zones (G.trapSpeed: the game's speed capped by what the car really moved, over the limit plus the
+-- grace on two looks in a row), counts resets an hour (a reset, a spawn or an edit, /repair and /tp once each, and a
+-- position jump while wanted), raises a wanted level and takes fines out of credits (G.eco.charge: never below 0,
+-- at most fine_hour an hour; credits off or a guest: a warning). Wanted levels, duty and counts are kept in memory
+-- only, by lower-case name, for 30 minutes after a leave. Players in a race, a game or a delivery job are paused
+-- from roleplay; players who still have to pass the bot check or agree to strict server rules are left out too.
+-- Guests never go on duty and never pay, but the rules still apply to them as warnings.
+--   roleplay.txt  written by the dashboard: on=, duty=list|anyone, cop=, copd= (names), the numbers below, the
+--                 words ram=, ai=, ai_ghost=, ticket_free=, ai_police=, zone=<id TAB name TAB map TAB x TAB y TAB z
+--                 TAB radius TAB limit TAB on|off> (made on the dashboard), over=<id TAB name TAB limit TAB on|off> and
+--                 del=<id> (the owner's changes to zones made in the game)
+--   rpzones.tsv   written here only (/zone new, /zone delete, an applied del=): #v, then z TAB id, name, map, x, y,
+--                 z, radius, limit, made (unix), made by, then #end. Not there until the first /zone new. Damaged
+--                 (no #end, too big, too many rows): every speed zone pauses until it is fixed.
+-- On-duty police pull drivers over (/pullover or /po, then /ticket credits or /release) and arrest wanted drivers
+-- (close and slow for a few seconds, as in cops and robbers); the panel on screen (esHud "rp") and the COP and
+-- WANTED tags come from here too; an arrest tells the driver's helper mod to hold the car (esRpFz).
+-- Off (no file, on=off): /duty, /pullover, /po, /ticket, /release, /zone, /zones and /rp are passed on untouched,
+-- nothing but roleplay.txt is read (every 10 seconds) and nothing is written; a helper mod that says hello gets
+-- esRp with all zeros once.
+-- Crash reports (G.rp.ram), AI traffic (G.rp.ai, experimental, ai=on: see "AI traffic" below) and AI patrol
+-- (experimental, ai_police=nocops: see "AI patrol" below) hang on the seams here; the background game's start and stop
+-- are on the dashboard. Nothing in this section is a top-level local (Lua's limit).
+G.F.rpcfg, G.F.rpzones = DIR .. "roleplay.txt", DIR .. "rpzones.tsv"
+G.rp = { c = { on = false, file = false }, cfgAt = -1000, ready = false, paused = false,
+         duty = {}, want = {}, stop = {}, resets = {}, fines = {}, owe = {}, ram = {}, gone = {},
+         ai = { share = {}, win = {}, pend = {}, mark = {}, hosts = 0, calmT = 0 }, zones = {}, here = {},
+         stamp = {}, said = {}, upAt = {}, sent = {} }
+
+-- the tables with many entries are built here, inside a function (the main chunk is near Lua's register limit)
+function G.rp.init()
+  local R = G.rp
+  -- key = { default, lowest, highest }; limit_all (0 or 30..250) and resets_block (0 or 4..20) are read apart
+  R.KEYS = { cops_max = { 0, 0, 50 }, grace = { 10, 0, 40 }, fine_speed = { 20, 0, 1000 }, fine_per10 = { 10, 0, 500 },
+             wanted_over = { 40, 10, 150 }, wanted_mins = { 5, 1, 60 }, stop_radius = { 80, 20, 300 },
+             stop_secs = { 20, 5, 60 }, catch = { 10, 4, 30 }, hold = { 3, 1, 10 }, jail = { 10, 0, 30 },
+             fine_arrest = { 50, 0, 1000 }, ticket_max = { 50, 0, 1000 }, cop_reward = { 20, 0, 200 },
+             fine_hour = { 300, 0, 10000 }, resets_free = { 3, 0, 30 }, reset_cost = { 25, 0, 1000 },
+             fine_ram = { 50, 0, 1000 }, ai_each = { 1, 1, 3 }, ai_total = { 6, 1, 12 }, own_cars = { 2, 1, 5 },
+             maxcars_was = { 0, 0, 50 }, maxplayers_was = { 0, 0, 1000 } }
+  -- AI traffic (experimental): the models the game's simplified traffic cars have, as the server reads them (U.car).
+  -- Only these can ever be AI cars: a player's own car or trailer spawned while the AI window is open stays their own.
+  R.AIMOD = { simple_traffic = true }
+  -- AI patrol (experimental, ai_police=nocops, "each" mode only): the one police car a host's game adds is always the
+  -- game's own plain patrol car, model fullsize with config "police" (the helper mod spawns only this one). A police
+  -- car counts as AI only as exactly this model and config, named in the spawn - no fast or special police car, so a
+  -- player who spawns this car by hand in the AI window gains nothing worth having (and it goes as "late").
+  R.POLMOD, R.POLCFG = { fullsize = true }, { ["fullsize/police"] = true }
+  -- the game police's offence words (esRpUp "pur" kind "off"; only logged)
+  R.OFFENCE = { speeding = true, racing = true, hitPolice = true, hitTraffic = true, reckless = true, wrongWay = true,
+                intersection = true }
+  -- lower-case name -> the last AI police arrest (at most one in 2 minutes), the last "got away" line (and, under
+  -- name .. TAB .. "off", the last offence log line)
+  R.aiArr, R.evAt = {}, {}
+  R.MAX = { cfg = 65536, zbytes = 256 * 1024, perMap = 100, game = 500, dash = 300, over = 500, del = 500, names = 200,
+            keep = 1000, resets = 50, list = 20 }
+  -- pid -> when: on duty since (duty), last /duty switch, helper mod hello; pid -> first car seen, no car since,
+  -- a /repair or /tp waiting for its reset; "pid:vid" -> last reset/spawn/edit, last jump counted, last look over
+  -- the limit; lower-case name -> ticket stamps, wanted-for-speed stamp, last offence, keys blocked, cap told
+  R.dutyAt, R.hello, R.seen, R.noneAt, R.rep, R.resetAt, R.jumpAt, R.look = {}, {}, {}, {}, {}, {}, {}, {}
+  R.tkt, R.wsAt, R.offAt, R.blk, R.capAt, R.zgame = {}, {}, {}, {}, {}, {}
+  R.zbad, R.failed, R.secT, R.pruneT = false, false, -1000, -1000
+  -- police stops and arrests: suspect pid -> the officer holding them for an arrest { cop, since (car clock) } and
+  -- the arrest freeze { at, till }; pid -> when the driver fled (the panel says so for 10 s), the officer's last
+  -- /pullover; "officer<TAB>driver" (lower-case names) -> stop times this hour, the end of the last released or
+  -- ticketed stop, the last arrest reward; officer's lower-case name -> times of tickets with credits this hour
+  R.hold, R.jail, R.fledAt, R.poAt, R.pairs, R.pairT, R.paid, R.tix = {}, {}, {}, {}, {}, {}, {}, {}
+  -- ramming (experimental, ram=on): "pid:vid|pid:vid" -> a crash report waiting 3 s for the other game's report;
+  -- "pid:vid|pid:vid" (sorted) -> when that pair was last judged; the last 8 s of looks at the cars (positions and
+  -- speeds); pid -> the last "too many esRpUp" log line
+  R.hits, R.hitDone, R.hist, R.upLog = {}, {}, {}, {}
+  R.drive = {}                                   -- pid -> the vid of the car they drive (G.rp.driveTick)
+  R.dutySaid = {}                                -- lower-case name -> the last "is now on police duty" line
+  R.cfgFail = 0                                  -- roleplay.txt reads in a row that failed with the file there
+end
+G.rp.init()
+
+function G.rp.oops(err)
+  if G.rp.failed then return end
+  G.rp.failed = true
+  print("EasyServerStats: roleplay failed: " .. tostring(err))
+end
+
+-- a zone id as both files keep it
+function G.rp.okId(id) return type(id) == "string" and #id >= 6 and #id <= 16 and id:match("^[0-9a-z]+$") ~= nil end
+
+-- one zone from the columns of a file, or nil when anything is wrong with it. Radius 20-300 m, limit 20-250 km/h
+-- (clamped); the id, name, map and position as delivery places check them.
+function G.rp.parseZone(id, name, map, x, y, z, r, lim)
+  local pl = G.job.parse(id, name, map, tostring(x or "") .. "," .. tostring(y or "") .. "," .. tostring(z or ""))
+  r, lim = G.chal.int(r, 20, 300), G.chal.int(lim, 20, 250)
+  if not pl or not r or not lim then return nil end
+  pl.r, pl.lim = r, lim
+  return pl
+end
+
+-- roleplay.txt at most every 10 seconds; while on, rpzones.tsv with it
+function G.rp.readCfg(now)
+  local R = G.rp
+  if math.abs(now - R.cfgAt) < 10 then return end
+  R.cfgAt = now
+  local c = { on = false, file = false, duty = "list", cop = {}, copd = {}, ram = false, ai = false, ai_ghost = false,
+              ticket_free = false, ai_police = "off", limit_all = 0, resets_block = 0, zone = {}, over = {}, del = {},
+              ai_mode = "host", hosts = {}, bg_name = "", host_fallback = "none" }
+  for k, d in pairs(R.KEYS) do c[k] = d[1] end
+  local f, _, code = U.open(G.F.rpcfg)
+  -- a file that is there but can't be opened right now (a virus scanner's or a backup's lock): the last settings
+  -- stay for up to 3 reads in a row, so a moment's lock never switches roleplay off and wipes every wanted level
+  -- (only a file that says on=off, or no file - "No such file", 2 - does that at once)
+  if not f and code ~= 2 and R.c.on and R.cfgFail < 3 then
+    R.cfgFail = R.cfgFail + 1
+    return
+  end
+  R.cfgFail = 0
+  if f then
+    c.file = true
+    local text = f:read(R.MAX.cfg) or ""
+    f:close()
+    if #text >= R.MAX.cfg then text = text:match("^(.*)\n[^\n]*$") or "" end   -- cut off: the last line may be half a line
+    local n, seen, hseen, bgline = { cop = 0, copd = 0, zone = 0, over = 0, del = 0 }, {}, {}, false
+    for line in text:gmatch("[^\r\n]+") do
+      local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+      if k == "on" then c.on = v:lower() == "on"
+      elseif k == "duty" then c.duty = v:lower() == "anyone" and "anyone" or "list"
+      elseif k == "ram" or k == "ai" or k == "ai_ghost" or k == "ticket_free" then c[k] = v:lower() == "on"
+      elseif k == "ai_police" then c.ai_police = v:lower() == "nocops" and "nocops" or "off"
+      elseif k == "ai_mode" then c.ai_mode = v:lower() == "each" and "each" or "host"
+      elseif k == "host_fallback" then c.host_fallback = v:lower() == "each" and "each" or "none"
+      elseif k == "host" then                   -- (at most 4, in the file's order: the first one online drives)
+        local nm = G.eco.name(v)
+        if nm and #nm <= 32 and #c.hosts < 4 and not hseen[nm:lower()] then
+          hseen[nm:lower()] = true
+          c.hosts[#c.hosts + 1] = nm:lower()
+        end
+      elseif k == "bg_name" then                -- only the first bg_name= line counts, also when its name is no good
+        if not bgline then
+          bgline = true
+          local nm = G.eco.name(v)
+          c.bg_name = (nm and #nm <= 32) and nm:lower() or ""
+        end
+      elseif k == "limit_all" then
+        local x = G.chal.int(v, 0, 250) or 0
+        c.limit_all = x > 0 and math.max(30, x) or 0
+      elseif k == "resets_block" then
+        local x = G.chal.int(v, 0, 20) or 0
+        c.resets_block = x > 0 and math.max(4, x) or 0
+      elseif R.KEYS[k] then
+        local d = R.KEYS[k]
+        c[k] = G.chal.int(v, d[2], d[3]) or d[1]
+      elseif k == "cop" or k == "copd" then
+        local nm = G.eco.name(v)
+        if nm and #nm <= 32 and not c[k][nm:lower()] and n[k] < R.MAX.names then
+          c[k][nm:lower()], n[k] = true, n[k] + 1
+        end
+      elseif k == "zone" then
+        local p = G.eco.split(v)
+        local z = R.parseZone(p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8])
+        if z and not seen[z.id] and n.zone < R.MAX.dash then
+          seen[z.id], n.zone = true, n.zone + 1
+          z.on, z.src = (p[9] or ""):lower() ~= "off", "dash"     -- the 9th column: the card's Turn off
+          c.zone[#c.zone + 1] = z
+        end
+      elseif k == "over" then
+        local p = G.eco.split(v)
+        if R.okId(p[1]) and not c.over[p[1]] and n.over < R.MAX.over then
+          n.over = n.over + 1
+          c.over[p[1]] = { name = G.job.cleanName(p[2]), lim = G.chal.int(p[3], 20, 250), on = (p[4] or ""):lower() ~= "off" }
+        end
+      elseif k == "del" then
+        if R.okId(v) and not c.del[v] and n.del < R.MAX.del then c.del[v], n.del = true, n.del + 1 end
+      end
+    end
+  end
+  if c.bg_name ~= "" then                      -- a name on both lists is only the background game
+    local keep = {}
+    for _, l in ipairs(c.hosts) do if l ~= c.bg_name then keep[#keep + 1] = l end end
+    c.hosts = keep
+  end
+  local was = R.c.on
+  R.c = c
+  if not c.on then
+    if was then R.clear() end            -- switched off: stops end silently; duty, wanted levels and counts go
+    R.zgame, R.zbad, R.zones = {}, false, {}
+    return
+  end
+  R.loadZones()
+  R.applyDel()
+  R.build()
+end
+
+function G.rp.on()
+  local R = G.rp
+  R.readCfg(os.time())
+  return R.c.on and true or false
+end
+
+-- everything in memory, when roleplay is switched off (the hellos stay: the helper mods then get all zeros)
+function G.rp.clear()
+  local R = G.rp
+  R.duty, R.want, R.stop, R.resets, R.fines, R.owe, R.ram, R.gone = {}, {}, {}, {}, {}, {}, {}, {}
+  R.ai = R.aiNew()
+  R.dutyAt, R.seen, R.noneAt, R.rep, R.resetAt, R.jumpAt, R.look = {}, {}, {}, {}, {}, {}, {}
+  R.tkt, R.wsAt, R.offAt, R.blk, R.capAt, R.stamp, R.said = {}, {}, {}, {}, {}, {}, {}
+  R.hold, R.jail, R.fledAt, R.poAt, R.pairs, R.pairT, R.paid, R.tix, R.map = {}, {}, {}, {}, {}, {}, {}, {}, nil
+  R.hits, R.hitDone, R.hist, R.upAt, R.upLog = {}, {}, {}, {}, {}
+  R.aiArr, R.evAt, R.drive, R.dutySaid = {}, {}, {}, {}
+end
+
+-- rpzones.tsv into G.rp.zgame. Damaged: no zones at all (also the dashboard's), one rperror event per damaged spell.
+function G.rp.loadZones()
+  local R = G.rp
+  local text = G.job.open(G.F.rpzones, R.MAX.zbytes)
+  local rows, bad, n, per, seen = {}, text == nil, 0, {}, {}
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local p = G.eco.split(line)
+    if p[1] == "z" then
+      n = n + 1
+      local z = R.parseZone(p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9])
+      if z and not seen[z.id] then
+        seen[z.id] = true
+        per[z.map] = (per[z.map] or 0) + 1
+        z.t, z.by, z.src = G.chal.int(p[10], 0, 1e11) or 0, G.job.cut(p[11], 60), "game"
+        rows[#rows + 1] = z
+      end
+    end
+  end
+  if n > R.MAX.game then bad = true end
+  for _, k in pairs(per) do if k > R.MAX.perMap then bad = true end end
+  if bad and not R.zbad then
+    event("rperror", ',"file":"rpzones.tsv"')
+    print("EasyServerStats: rpzones.tsv is damaged - speed zones are paused until it is fixed or started again")
+  end
+  R.zbad, R.zgame = bad, bad and {} or rows
+end
+
+-- rpzones.tsv from these rows (sorted by id). True when written.
+function G.rp.saveZones(rows)
+  local out = { "#v\t1" }
+  local list = {}
+  for i, z in ipairs(rows) do list[i] = z end
+  table.sort(list, function(a, b) return a.id < b.id end)
+  for _, z in ipairs(list) do
+    out[#out + 1] = string.format("z\t%s\t%s\t%s\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%s", z.id, z.name, z.map, z.x, z.y, z.z, z.r,
+      z.lim, z.t or 0, z.by or "")
+  end
+  out[#out + 1] = "#end"
+  local text = table.concat(out, "\n") .. "\n"
+  if #text > G.rp.MAX.zbytes then return false end
+  if not G.eco.put(G.F.rpzones, text) then return false end
+  G.rp.zgame = list
+  return true
+end
+
+-- del= lines from the dashboard: those game-made zones leave rpzones.tsv (tried again at the next read on a failure)
+function G.rp.applyDel()
+  local R = G.rp
+  if R.zbad or not next(R.c.del) then return end
+  local keep, gone = {}, false
+  for _, z in ipairs(R.zgame) do
+    if R.c.del[z.id] then gone = true else keep[#keep + 1] = z end
+  end
+  if gone then R.saveZones(keep) end
+end
+
+-- the zones of THIS map (both files, the owner's over= lines applied; on and off). Damaged file: none.
+function G.rp.build()
+  local R, map = G.rp, currentMap()
+  local list, ids = {}, {}
+  if not R.zbad and G.job.okMap(map) then
+    for _, z in ipairs(R.c.zone) do
+      if z.map == map and not ids[z.id] then
+        ids[z.id] = true
+        list[#list + 1] = { id = z.id, name = z.name, x = z.x, y = z.y, z = z.z, r = z.r, lim = z.lim, on = z.on, src = "dash" }
+      end
+    end
+    for _, z in ipairs(R.zgame) do
+      local o = R.c.over[z.id]
+      if z.map == map and not ids[z.id] and not R.c.del[z.id] then
+        ids[z.id] = true
+        list[#list + 1] = { id = z.id, name = (o and o.name) or z.name, x = z.x, y = z.y, z = z.z, r = z.r,
+                            lim = (o and o.lim) or z.lim, on = not (o and not o.on), src = "game" }
+      end
+    end
+  end
+  R.zones = list
+end
+
+-- the zone a car is in (the smallest limit when zones overlap), or nil. Circles on the ground (x and y).
+function G.rp.zoneAt(car)
+  local best
+  for _, z in ipairs(G.rp.zones) do
+    if z.on and G.job.flat(z, car) <= z.r and (not best or z.lim < best.lim) then best = z end
+  end
+  return best
+end
+
+-- ---- who is who
+function G.rp.lvl(lname) local w = G.rp.want[lname] return w and w.lvl or 0 end
+
+-- an offence the server saw (kept 15 minutes for tickets); a wanted level's clock starts again
+function G.rp.offence(lname, now)
+  G.rp.offAt[lname] = now
+  local w = G.rp.want[lname]
+  if w then w.idle = 0 end
+end
+
+-- a running police stop with this player as the driver
+function G.rp.inStop(pid) return G.rp.stop[pid] ~= nil end
+
+-- held by the arrest freeze right now (a reset, a spawn or a jump in this time is fleeing again)
+function G.rp.jailed(pid)
+  local j, now = G.rp.jail[pid], os.time()
+  return j ~= nil and now >= j.at and now < j.till
+end
+
+-- an AI traffic car: reported by its host's helper mod (mark) or spawned in the host's window and not reported yet
+function G.rp.isAI(pid, vid)
+  local k = tostring(pid) .. ":" .. tostring(vid)
+  return (G.rp.ai.mark[k] ~= nil or G.rp.ai.pend[k] ~= nil)
+end
+
+-- in a race, a game or a delivery job: paused from roleplay (wanted levels stay, their clock waits)
+function G.rp.busy(pid) return (G.inGame(pid) or G.job.run[pid]) and true or false end
+
+-- a round or a delivery job is no way out of the police: joining or starting one (or taking a job) is refused, with
+-- one line, during a police stop, the arrest freeze or while wanted. true = refused.
+function G.rp.noRound(id)
+  local R = G.rp
+  local ok, held = pcall(function()
+    return R.on() and not R.isBg(id) and (R.inStop(id) or R.jailed(id) or R.lvl(G.pname(id):lower()) > 0)
+  end)
+  if not (ok and held) then return false end
+  say(id, "You can't join a game or take a job while you're wanted or stopped by the police.")
+  return true
+end
+
+-- a player the rules apply to right now: online, past the bot check, not held by strict server rules, not busy
+function G.rp.ok(pid)
+  if pendingV[pid] or G.pname(pid) == "" or G.rp.busy(pid) then return false end
+  local ok, held = pcall(G.rules.blocked, pid)
+  return not (ok and held)
+end
+
+-- may go on police duty: never a guest; an in-game admin, a name on either list, or everyone (duty=anyone)
+function G.rp.allowed(pid)
+  if G.isGuest(pid) then return false end
+  readMod(os.time())
+  local l, c = G.pname(pid):lower(), G.rp.c
+  return (isAdmin(l) or c.cop[l] or c.copd[l] or c.duty == "anyone") and true or false
+end
+
+-- vehicles the player has besides vid (AI cars don't count)
+function G.rp.others(pid, vid)
+  local ok, vs = pcall(MP.GetPlayerVehicles, pid)
+  if not ok or type(vs) ~= "table" then return 0 end
+  local n = 0
+  for v in pairs(vs) do
+    if tostring(v) ~= tostring(vid) and not G.rp.isAI(pid, v) then n = n + 1 end
+  end
+  return n
+end
+
+function G.rp.copsOn()
+  local n = 0
+  for pid in pairs(G.rp.duty) do if G.pname(pid) ~= "" then n = n + 1 end end
+  return n
+end
+
+-- ---- duty and wanted levels
+function G.rp.offDuty(pid)
+  local R = G.rp
+  if not R.duty[pid] then return end
+  R.duty[pid] = nil
+  for sp, s in pairs(R.stop) do                    -- every stop this officer runs ends
+    if s.cop == pid then R.stop[sp] = nil say(sp, "The stop ended.") end
+  end
+  for sp, h in pairs(R.hold) do if h.cop == pid then R.hold[sp] = nil end end
+  say(pid, "You're off police duty.")
+end
+
+-- +1 (at most 3) for an offence the server saw; an officer on duty goes off duty first. The new level.
+function G.rp.wantUp(pid, why)
+  local R, now = G.rp, os.time()
+  local name = G.pname(pid)
+  if name == "" or R.isBg(pid) then return 0 end   -- the background traffic game is never wanted
+  local l = name:lower()
+  if R.duty[pid] then R.offDuty(pid) end
+  local w = R.want[l] or { lvl = 0, idle = 0 }
+  local was = w.lvl
+  w.lvl, w.idle = math.min(3, w.lvl + 1), 0
+  R.want[l], R.offAt[l] = w, now
+  if w.lvl == was then return w.lvl end          -- already at the top: no new line or event (a reset spam stays quiet)
+  if why == "speed" then
+    say(pid, string.format("You're now wanted (level %d) for heavy speeding.", w.lvl))
+  elseif why == "reset" then
+    if R.inStop(pid) then say(pid, string.format("You're now wanted (level %d) for resetting during a police stop.", w.lvl))
+    else say(pid, string.format("You're now wanted (level %d) for resetting while wanted.", w.lvl)) end
+  elseif why == "flee" then
+    say(pid, string.format("You didn't stop - you're now wanted (level %d).", w.lvl))
+  elseif why == "ram" then
+    say(pid, string.format("You're now wanted (level %d) for ramming.", w.lvl))
+  elseif why == "aipol" then
+    say(pid, string.format("You're now wanted (level %d) - the AI police saw you.", w.lvl))
+  end
+  event("rpwanted", string.format(',"name":"%s","lvl":%d,"why":"%s"', jsonEscape(name), w.lvl, jsonEscape(tostring(why or ""))))
+  return w.lvl
+end
+
+-- every second: wanted levels drop by one after wanted_mins without a new offence (the clock runs only while the
+-- player is online and in roleplay, and has a car the police can reach: deleting it and waiting is no way out)
+function G.rp.wantTick(dt)
+  local R = G.rp
+  for pid in pairs(players()) do
+    local l = G.pname(pid):lower()
+    local w = R.want[l]
+    if w and w.lvl > 0 and R.ok(pid) and R.car(pid) then
+      w.idle = w.idle + dt
+      if w.idle >= R.c.wanted_mins * 60 then
+        w.lvl, w.idle = w.lvl - 1, 0
+        if w.lvl > 0 then say(pid, string.format("Wanted level down to %d.", w.lvl))
+        else R.want[l] = nil say(pid, "You're no longer wanted.") end
+      end
+    end
+  end
+end
+
+-- /duty: on or off (at most one switch every 10 seconds)
+function G.rp.dutyCmd(id)
+  local R, now = G.rp, os.time()
+  if G.isGuest(id) then say(id, "Guests can't go on police duty - join with a BeamMP account.") return 1 end
+  if R.dutyAt[id] and math.abs(now - R.dutyAt[id]) < 10 then say(id, "Wait a few seconds before asking again.") return 1 end
+  if R.duty[id] then
+    R.dutyAt[id] = now
+    R.offDuty(id)
+    return 1
+  end
+  if not R.allowed(id) then say(id, "Only the server's police can go on duty.") return 1 end
+  local name = G.pname(id)
+  if R.lvl(name:lower()) > 0 then say(id, "You can't go on duty while you're wanted.") return 1 end
+  if R.inStop(id) or R.jailed(id) then say(id, "You can't go on duty during a police stop.") return 1 end
+  if R.busy(id) then say(id, "Finish your game first.") return 1 end
+  local ok, held = pcall(G.rules.blocked, id)
+  if ok and held then say(id, "Please type /accept to agree to the server rules. /rules shows them.") return 1 end
+  if R.others(id, nil) == 0 then say(id, "Spawn a car first.") return 1 end
+  if R.c.cops_max > 0 and R.copsOn() >= R.c.cops_max then
+    say(id, string.format("There are already %d police on duty.", R.c.cops_max))
+    return 1
+  end
+  R.dutyAt[id], R.duty[id] = now, now
+  say(id, "You're on police duty. Type /duty again to go off duty.")
+  -- the line to everyone and the dashboard's rpduty event: at most once in 5 minutes per officer, so switching duty
+  -- on and off fills neither the chat nor the "Last 24 hours" list
+  local l = name:lower()
+  local t = R.dutySaid[l]
+  if not (t and now >= t and now - t < 300) then
+    R.dutySaid[l] = now
+    say(-1, string.format("%s is now on police duty.", name))
+    event("rpduty", string.format(',"name":"%s"', jsonEscape(name)))
+  end
+  return 1
+end
+
+-- ---- fines
+-- A fine with the hourly cap (fine_hour): what was taken, or nil when it is only a warning (credits off or paused,
+-- a guest, or the cap reached - said once an hour).
+function G.rp.charge(pid, n, why, by)
+  local R, now = G.rp, os.time()
+  if not G.eco.on() or G.isGuest(pid) or R.isBg(pid) then return nil end
+  local l = G.pname(pid):lower()
+  local keep, sum = {}, 0
+  for _, x in ipairs(R.fines[l] or {}) do
+    if now >= x.t and now - x.t < 3600 then keep[#keep + 1] = x sum = sum + x.n end
+  end
+  R.fines[l] = keep
+  local room = R.c.fine_hour - sum
+  if room <= 0 then
+    local t = R.capAt[l]
+    if not (t and now >= t and now - t < 3600) then
+      R.capAt[l] = now
+      say(pid, "No more fines for you this hour - but the police can still stop you.")
+    end
+    return nil
+  end
+  local taken = G.eco.charge(G.pname(pid), math.min(math.max(0, math.floor(n)), room), why, by)
+  if taken and taken > 0 then keep[#keep + 1] = { t = now, n = taken } end
+  return taken
+end
+
+-- ---- speeding
+-- an officer on duty is let off only while running a stop or near a wanted player (a chase)
+function G.rp.exempt(pid, car)
+  local R = G.rp
+  if not R.duty[pid] then return false end
+  for _, s in pairs(R.stop) do if s.cop == pid then return true end end
+  for _, o in ipairs(G.cars) do
+    if o.pid ~= pid and R.lvl(G.pname(o.pid):lower()) > 0 and G.dist(o, car) <= 300 then return true end
+  end
+  return false
+end
+
+function G.rp.speeding(car, z, lim, speed, now)
+  local R, c, pid = G.rp, G.rp.c, car.pid
+  local name = G.pname(pid)
+  local l = name:lower()
+  local tk = l .. "@" .. (z and z.id or "*")
+  local t = R.tkt[tk]
+  if t and now >= t and now - t < 60 then return end   -- one ticket per player per zone a minute
+  R.tkt[tk] = now
+  R.offence(l, now)
+  local kmh = math.floor(speed + 0.5)
+  local fine = math.min(c.fine_speed * 5, c.fine_speed + c.fine_per10 * math.floor((speed - lim - c.grace) / 10))
+  local taken = fine > 0 and R.charge(pid, fine, "speeding") or nil
+  if z then
+    if taken and taken > 0 then say(pid, string.format("Speeding: %d km/h in a %d zone (%s). Fine: %d credits.", kmh, lim, z.name, taken))
+    else say(pid, string.format("Speeding: %d km/h in a %d zone (%s). This is a warning.", kmh, lim, z.name)) end
+  else
+    if taken and taken > 0 then say(pid, string.format("Speeding: %d km/h where the limit is %d. Fine: %d credits.", kmh, lim, taken))
+    else say(pid, string.format("Speeding: %d km/h where the limit is %d. This is a warning.", kmh, lim)) end
+  end
+  if speed - lim >= c.wanted_over then
+    local w = R.wsAt[l]
+    if not (w and now >= w and now - w < 60) then
+      R.wsAt[l] = now
+      R.wantUp(pid, "speed")
+    end
+  end
+end
+
+-- each fresh look at the cars: over limit + grace on two looks in a row (different car clocks, same zone) is a ticket
+function G.rp.speedTick(now)
+  local R, c = G.rp, G.rp.c
+  local look = {}
+  for _, car in ipairs(G.cars) do
+    local prev = R.look[car.key]
+    if prev and prev.tim == car.tim then
+      look[car.key] = prev                         -- the same packet looked at again: no new look
+    elseif not R.isAI(car.pid, car.vid) then
+      local z = R.zoneAt(car)
+      local lim = z and z.lim or (c.limit_all > 0 and c.limit_all or nil)
+      local speed = lim and G.trapSpeed(car)
+      if speed and speed > lim + c.grace and R.ok(car.pid) and not R.exempt(car.pid, car) then
+        local zk = z and z.id or "*"
+        if prev and prev.z == zk then R.speeding(car, z, lim, speed, now) end
+        look[car.key] = { z = zk, tim = car.tim }
+      end
+    end
+  end
+  R.look = look
+end
+
+-- ---- resets
+-- the times of this name's resets in the last hour (at most 50 kept)
+function G.rp.recent(l, now)
+  local keep = {}
+  for _, t in ipairs(G.rp.resets[l] or {}) do if now >= t and now - t < 3600 then keep[#keep + 1] = t end end
+  while #keep > G.rp.MAX.resets do table.remove(keep, 1) end
+  G.rp.resets[l] = keep
+  return keep
+end
+
+-- One reset of a roleplay player: a reset, a spawn or edit (not the first car), /repair or /tp (once), or a position
+-- jump while wanted. While wanted or in a stop it is an offence (wanted +1 and fine_arrest); otherwise the ones over
+-- resets_free cost reset_cost. The count of this hour, or nil when it didn't count.
+function G.rp.countReset(pid, vid, why)
+  local R, c, now = G.rp, G.rp.c, os.time()
+  if not R.on() or not R.ok(pid) or R.isBg(pid) then return nil end
+  local l = G.pname(pid):lower()
+  local list = R.recent(l, now)
+  list[#list + 1] = now
+  while #list > R.MAX.resets do table.remove(list, 1) end
+  local n = #list
+  if R.jailed(pid) then                          -- breaking out of the arrest freeze: fleeing again (no extra fine)
+    R.jail[pid] = nil
+    R.fledAt[pid] = now
+    R.wantUp(pid, "flee")
+  elseif R.lvl(l) > 0 or R.inStop(pid) then
+    R.wantUp(pid, "reset")
+    local taken = c.fine_arrest > 0 and R.charge(pid, c.fine_arrest, "reset") or nil
+    if taken and taken > 0 then say(pid, string.format("Fine: %d credits.", taken)) end
+    local s = R.stop[pid]                        -- a reset during a stop is fleeing: the stop ends, the arrest check runs
+    if s then
+      R.stop[pid], R.fledAt[pid] = nil, now
+      say(s.cop, string.format("%s didn't stop - they're wanted now.", G.pname(pid)))
+    end
+  elseif n > c.resets_free then
+    R.offence(l, now)
+    if c.reset_cost > 0 then
+      local taken = R.charge(pid, c.reset_cost, "reset")
+      if taken and taken > 0 then say(pid, string.format("Reset: %d credits (over %d free resets this hour).", taken, c.resets_free))
+      else say(pid, string.format("Reset: over %d free resets this hour. This is a warning.", c.resets_free)) end
+    end
+  elseif n == c.resets_free then
+    say(pid, "That was your last free reset this hour.")
+  end
+  if c.resets_block > 0 and n >= c.resets_block and not R.blk[l] then
+    R.blk[l] = true
+    say(pid, "Too many resets this hour - resetting is off for you for now.")
+    R.send(pid)
+  end
+  return n
+end
+
+-- a reset event of a car (not an AI car): counted once - a /repair or /tp waiting for it is this reset
+function G.rp.reset(pid, vid)
+  local R, now = G.rp, os.time()
+  local key = tostring(pid) .. ":" .. tostring(vid)
+  if not R.on() then return end
+  local j = R.jumpAt[key]
+  R.resetAt[key] = now
+  local p = R.rep[pid]                           -- a /repair or /tp waiting for its reset: this is it
+  if p then
+    p.n = (p.n or 1) - 1
+    if p.n <= 0 then R.rep[pid] = nil end
+  end
+  if j and now >= j and now - j <= 2 then return end   -- the jump the sampler saw just before was this reset
+  R.countReset(pid, vid, "reset")
+end
+
+-- an accepted spawn: the first car after joining (or after 5 minutes with no car) is free, every other one counts
+-- a prop or a trailer by the vehicle rules' kind lists (only model names the server reads for certain): placing one
+-- is not a reset of the player's car
+function G.rp.propOnly(data)
+  readVeh(os.time())
+  local ms, sure = U.car(data)
+  if not sure or #ms == 0 then return false end
+  for _, m in ipairs(ms) do if not veh.kind[tostring(m):lower()] then return false end end
+  return true
+end
+
+function G.rp.spawned(pid, vid, data)
+  local R, now = G.rp, os.time()
+  if not R.on() then return end
+  R.resetAt[tostring(pid) .. ":" .. tostring(vid)] = now
+  if R.propOnly(data) then return end
+  local none = R.noneAt[pid]
+  local first = R.others(pid, vid) == 0 and (not R.seen[pid] or (none and now >= none and now - none >= 300))
+  R.seen[pid], R.noneAt[pid] = true, nil
+  if not first then R.countReset(pid, vid, "spawn") end
+end
+
+-- an accepted edit respawns the car (repaired): it counts
+function G.rp.edited(pid, vid, data)
+  local R = G.rp
+  if not R.on() then return end
+  R.resetAt[tostring(pid) .. ":" .. tostring(vid)] = os.time()
+  if R.propOnly(data) then return end
+  R.countReset(pid, vid, "edit")
+end
+
+function G.rp.deleted(pid, vid)
+  local R = G.rp
+  local key = tostring(pid) .. ":" .. tostring(vid)
+  R.ai.mark[key], R.ai.pend[key], R.ai.still[key], R.ai.fast[key], R.ai.prev[key] = nil, nil, nil, nil, nil
+  R.ai.isPol[key], R.ai.polGone[key] = nil, nil
+  R.resetAt[key], R.jumpAt[key], R.look[key] = nil, nil, nil
+  if R.c.on and R.others(pid, vid) == 0 then R.noneAt[pid] = os.time() end
+end
+
+-- After each look at the cars: a car whose clock moved on by at most 2 s while it moved more than 30 + 70 m a second
+-- jumped (recovery, a teleport). It counts as a reset only while the driver is wanted, in a stop or held by the
+-- arrest freeze: a lagging packet
+-- must never fine an innocent driver. A reset, spawn or edit of that car in the last 2 s is not a jump.
+function G.rp.jumps(old)
+  local R, now = G.rp, os.time()
+  for _, car in ipairs(G.cars) do
+    local o = old[car.key]
+    if o and not R.isAI(car.pid, car.vid) then
+      local dt = car.tim - o.tim
+      local r = R.resetAt[car.key]
+      if dt >= 0 and dt <= 2 and G.dist(o, car) > 30 + 70 * dt and not (r and now >= r and now - r <= 2) then
+        local l = G.pname(car.pid):lower()
+        if R.lvl(l) > 0 or R.inStop(car.pid) or R.jailed(car.pid) then
+          R.jumpAt[car.key], R.resetAt[car.key] = now, now
+          R.countReset(car.pid, car.vid, "jump")
+        end
+      end
+    end
+  end
+end
+
+-- AI cars never reach the games, credits, traps or the live map: out of G.cars and G.last. They are kept apart in
+-- G.rp.ai.cars (this look) and G.rp.ai.prev (their last positions, put back before the next look so the sampler can
+-- clock them for the 140 km/h rule).
+function G.rp.dropAI()
+  local A = G.rp.ai
+  A.cars, A.prev = {}, {}
+  if not next(A.mark) and not next(A.pend) then return end
+  local keep = {}
+  for _, car in ipairs(G.cars) do
+    if A.mark[car.key] or A.pend[car.key] then
+      A.cars[#A.cars + 1], A.prev[car.key], G.last[car.key] = car, G.last[car.key], nil
+    else
+      keep[#keep + 1] = car
+    end
+  end
+  G.cars = keep
+end
+
+-- ---- AI traffic (experimental, ai=on). Who drives the AI cars (ai_mode): "host" = one shared traffic game (the
+-- background game named bg_name first, else the first host= name online) drives ai_total cars and the server moves
+-- its traffic between the players (esRpSrc); "each" = every player's own game drives a few ([spec] 5.10). With no
+-- shared host online: no AI cars (host_fallback=none) or the "each" shares after 180 s (host_fallback=each).
+-- G.rp.ai: share (pid -> cars asked), hold (pid -> when 0 was sent for a refill), win (pid -> end of the window for
+-- new AI cars), pend ("pid:vid" -> { pid, at }: spawned in the window, not reported yet), mark ("pid:vid" -> pid:
+-- reported AI), still/fast (car clock and 140 km/h looks of each AI car), jt (pid -> { t = joined, n = order }),
+-- el (pid -> eligible since), lost (name -> lost the role to busy/AFK), off (pid -> /rp ai off), active (the shared
+-- host), mode ("host" | "each" | "none"), changeT/noneAt/free (the hand-over rules), src (pid -> last esRpSrc).
+function G.rp.aiNew()
+  return { share = {}, hold = {}, win = {}, pend = {}, mark = {}, still = {}, fast = {}, prev = {}, cars = {},
+           jt = {}, seq = 0, el = {}, lost = {}, off = {}, told = {}, spawnT = {}, zeroAt = {}, low = {}, refT = {},
+           bgSeen = {}, src = {}, active = nil, mode = "none", changeT = -1000, noneAt = nil, free = false,
+           eachW = nil, shT = -1000, calmT = 0, movedT = 0, hosts = 0,
+           -- AI patrol: isPol ("pid:vid" -> pid: the host's police car, pending or marked), polGone ("pid:vid" -> since
+           -- when its host may have no police car), pol (pid -> the pol last worked out), polRef (pid -> the last
+           -- refill for a missing police car)
+           isPol = {}, polGone = {}, pol = {}, polRef = {} }
+end
+G.rp.ai = G.rp.aiNew()
+
+function G.rp.aiKey(pid, vid) return tostring(pid) .. ":" .. tostring(vid) end
+
+-- shared mode is on (roleplay on, ai=on, ai_mode=host)
+function G.rp.shared()
+  local c = G.rp.c
+  return (c.on and c.ai and c.ai_mode ~= "each") and true or false
+end
+
+-- the background traffic game: a connected non-guest whose name is bg_name, in shared mode (A4.1)
+function G.rp.isBg(pid)
+  local c = G.rp.c
+  if pid == nil or not G.rp.shared() or (c.bg_name or "") == "" then return false end
+  local name = G.pname(pid)
+  return name ~= "" and name:lower() == c.bg_name and not G.isGuest(pid)
+end
+
+-- the same for a name at login (not connected yet), or for a wallet name (never paid)
+function G.rp.bgName(name, isGuest)
+  local ok, r = pcall(function()
+    local c = G.rp.c
+    if isGuest or type(name) ~= "string" or not G.rp.on() or not G.rp.shared() or (c.bg_name or "") == "" then return false end
+    return name:lower() == c.bg_name
+  end)
+  return (ok and r) and true or false
+end
+function G.rp.isBgName(name)
+  local c = G.rp.c
+  return type(name) == "string" and G.rp.shared() and (c.bg_name or "") ~= "" and name:lower() == c.bg_name
+end
+
+function G.rp.bgPid()
+  local c = G.rp.c
+  if not G.rp.shared() or (c.bg_name or "") == "" then return nil end
+  for pid in pairs(players()) do if G.rp.isBg(pid) then return pid end end
+  return nil
+end
+
+-- 1 while the player limit was raised for the background game (maxplayers_was) and the running server really uses
+-- the raised limit (on Windows the raise counts only after a restart): that place is kept for it
+function G.rp.bgSlot()
+  local ok, r = pcall(function()
+    local c = G.rp.c
+    local was = c.maxplayers_was or 0
+    return G.rp.on() and G.rp.shared() and (c.bg_name or "") ~= "" and was > 0 and G.reserveMax() > was
+  end)
+  return (ok and r) and 1 or 0
+end
+
+-- online, cars marked AI now, last time one of their clocks moved (online.json "bg")
+function G.rp.bgInfo()
+  local R = G.rp
+  if not R.on() then return 0, 0, 0 end
+  local pid = R.bgPid()
+  if pid == nil then return 0, 0, 0 end
+  local cars = 0
+  for _, p in pairs(R.ai.mark) do if p == pid then cars = cars + 1 end end
+  return 1, cars, R.ai.movedT
+end
+
+-- AI traffic cars (marked or pending) of one player; the AI patrol's police car is counted apart (polCount)
+function G.rp.aiCount(pid)
+  local A, n = G.rp.ai, 0
+  for k, p in pairs(A.mark) do if p == pid and not A.isPol[k] then n = n + 1 end end
+  for k, p in pairs(A.pend) do if p.pid == pid and not A.isPol[k] then n = n + 1 end end
+  return n
+end
+function G.rp.aiMarks(pid)
+  local A, n = G.rp.ai, 0
+  for k, p in pairs(A.mark) do if p == pid and not A.isPol[k] then n = n + 1 end end
+  return n
+end
+-- the police cars of one host: pending and marked, or marked only
+function G.rp.polCount(pid, marked)
+  local A, n = G.rp.ai, 0
+  for k, p in pairs(A.isPol) do
+    if p == pid and (A.mark[k] or (not marked and A.pend[k])) then n = n + 1 end
+  end
+  return n
+end
+
+-- ---- AI patrol (experimental, ai_police=nocops; [spec] 5.11, addendum A12). Only in "each" mode (the shared traffic
+-- game has no car of its own to be chased, and the game's police chase only cars in their own game's traffic), only
+-- while nobody is on police duty: then each host's own game adds ONE police car (fullsize "police", R.POLCFG) to
+-- its AI cars, and that car chases only its own player. The helper mod reports only pursuits of its own player car
+-- (esRpUp "pur"): start -> wanted at least 1 (no fine); arrest -> as a police arrest without a reward, only when the
+-- server saw the car at most 20 km/h, at most once in 2 minutes; evade -> a line, nothing else (the level drops by
+-- itself); offences are only logged. A false report only harms the one who sends it (it is about their own car).
+-- When the first player goes on duty, pol goes to 0 at once: the helper deletes and sets up its traffic again without
+-- police, and a police car still there 15 s later is removed by the server.
+function G.rp.polOf(pid)
+  local R, c = G.rp, G.rp.c
+  if not (c.on and c.ai and c.ai_police == "nocops" and c.ai_mode == "each") then return 0 end
+  if R.aiEff(pid) < 1 or R.copsOn() > 0 or R.isBg(pid) or G.isGuest(pid) then return 0 end
+  return 1
+end
+
+-- what a spawn or edit is as an AI car: "civ" (a simplified traffic car), "pol" (a game police car) or nil
+function G.rp.aiKind(data)
+  local R = G.rp
+  local ms, sure = U.car(data)
+  if not sure or #ms == 0 then return nil end
+  local civ, pol = true, #ms == 1
+  for _, m in ipairs(ms) do
+    local l = tostring(m):lower()
+    if not R.AIMOD[l] then civ = false end
+    if not R.POLMOD[l] then pol = false end
+  end
+  if civ then return "civ" end
+  if not pol then return nil end
+  -- the config file the spawn names (every time the same one) must be one of that model's police configs: a spawn
+  -- that names none is never the police car (else any car of a police model would pass)
+  local cfg
+  for p in tostring(data):gmatch('"partConfigFilename"%s*:%s*"([^"]*)"') do
+    local f = (p:lower():gsub("\\/", "/")):match("([^/]+)%.pc$") or "?"
+    if cfg and cfg ~= f then return nil end
+    cfg = f
+  end
+  if not cfg or not R.POLCFG[tostring(ms[1]):lower() .. "/" .. cfg] then return nil end
+  return "pol"
+end
+
+-- the game's police arrested this host's own car (esRpUp "pur" "arrest"): fine_arrest x the level (at least 1), no
+-- reward, wanted 0, the car held jail seconds; only when the server saw the car at most 20 km/h, once in 2 minutes
+function G.rp.aiArrest(pid, now)
+  local R, c = G.rp, G.rp.c
+  local name = G.pname(pid)
+  local l = name:lower()
+  local t = R.aiArr[l]
+  if t and now >= t and now - t < 120 then return end
+  local car = R.car(pid)
+  if not car or R.kmh(car) > G.CNR_SLOW then return end
+  R.aiArr[l] = now
+  local lvl = math.max(1, R.lvl(l))
+  R.hold[pid], R.stop[pid], R.want[l] = nil, nil, nil
+  local fine = c.fine_arrest * lvl
+  local taken = fine > 0 and R.charge(pid, fine, "arrest") or nil
+  if c.jail > 0 then
+    -- (the game's own police let the car go after about 5 s - autoRelease - so the server's arrest window and the
+    -- helper's freeze both last at most 5 s: a reset counts as fleeing only while the car is really held)
+    local secs = math.min(c.jail, 5)
+    R.jail[pid] = { at = now, till = now + secs }
+    if MP.TriggerClientEvent then MP.TriggerClientEvent(pid, "esRpFz", string.format("%d", secs)) end
+  end
+  if taken and taken > 0 then
+    say(pid, string.format("The AI police stopped you: %d credits fine.", taken))
+  else
+    say(pid, "The AI police stopped you. This is a warning.")
+  end
+  event("rparrest", string.format(',"cop":"","ai":1,"name":"%s","lvl":%d,"n":%d,"r":0', jsonEscape(name), lvl, taken or 0))
+end
+
+-- esRpUp kind "pur": {"k":"pur","a":"start"|"arrest"|"evade"} or {"k":"pur","a":"off","o":"<offence>"}; only from a
+-- host whose game was told pol 1 (AI patrol on, "each" mode, nobody on duty)
+function G.rp.purUp(pid, data)
+  local R, now = G.rp, os.time()
+  if R.polOf(pid) ~= 1 then return end
+  local a = data:match('^{"k":"pur","a":"(%a+)"}$')
+  local l = G.pname(pid):lower()
+  if a == "start" then
+    if R.lvl(l) == 0 then R.wantUp(pid, "aipol") end
+  elseif a == "arrest" then
+    R.aiArrest(pid, now)
+  elseif a == "evade" then
+    local t = R.evAt[l]
+    if not (t and now >= t and now - t < 60) then
+      R.evAt[l] = now
+      say(pid, "You got away from the AI police.")
+    end
+  elseif a == nil then
+    local o = data:match('^{"k":"pur","a":"off","o":"(%a+)"}$')
+    local t = R.evAt[l .. "\toff"]                -- (one log line in 10 s per player, whatever a game sends)
+    if o and R.OFFENCE[o] and not (t and now >= t and now - t < 10) then
+      R.evAt[l .. "\toff"] = now
+      print("EasyServerStats: roleplay AI police saw an offence by player " .. pid .. ": " .. o)
+    end
+  end
+end
+
+-- once a second: a pol that changed opens a new window (the helper sets its traffic up again); a police car whose host
+-- has had no pol for 15 s is removed
+function G.rp.polTick(now)
+  local R, A = G.rp, G.rp.ai
+  for pid in pairs(A.pol) do if not A.share[pid] then A.pol[pid] = nil end end
+  for pid in pairs(A.share) do
+    local p = R.polOf(pid)
+    if (A.pol[pid] or 0) ~= p then
+      A.pol[pid] = p
+      if not A.hold[pid] then A.win[pid] = now + 60 end
+    end
+  end
+  for k, pid in pairs(A.isPol) do
+    if not (A.mark[k] or A.pend[k]) then
+      A.isPol[k], A.polGone[k] = nil, nil
+    elseif R.polOf(pid) == 1 then
+      A.polGone[k] = nil
+    else
+      local t = A.polGone[k] or now
+      A.polGone[k] = t
+      if now < t or now - t >= 15 then R.aiRemove(k, "off") end
+    end
+  end
+end
+
+-- the number this player's helper mod is told (esRp "ai"): 0 while a refill waits
+function G.rp.aiEff(pid)
+  local A = G.rp.ai
+  if not G.rp.c.on or not G.rp.c.ai or A.hold[pid] then return 0 end
+  return A.share[pid] or 0
+end
+
+-- away by the AFK kick (warned): no AI for them
+function G.rp.afkNow(pid)
+  local a = G.afk
+  local p = a and a.c and a.c.on and a.p and a.p[pid]
+  return (p and (p.warnAt or p.gone)) and true or false
+end
+
+-- [spec] 5.10 "who drives AI", for a host= player and in "each" mode: not a guest, not busy, helper mod said hello,
+-- has a car, no /rp ai off, 30 s in the server, not AFK, not in a police stop
+function G.rp.canHost(pid, now)
+  local R, A = G.rp, G.rp.ai
+  if G.isGuest(pid) or not R.hello[pid] or A.off[pid] or not R.ok(pid) then return false end
+  if R.afkNow(pid) or R.inStop(pid) or not R.car(pid) then return false end
+  local j = A.jt[pid]
+  return j ~= nil and now >= j.t and now - j.t >= 30
+end
+
+-- the background game: hello and 30 s in the server (never busy or AFK, has no car of its own)
+function G.rp.bgReady(pid, now)
+  local R, j = G.rp, G.rp.ai.jt[pid]
+  return R.hello[pid] ~= nil and j ~= nil and now >= j.t and now - j.t >= 30
+end
+
+function G.rp.aiLostLine(pid)
+  local R = G.rp
+  if pid ~= nil and not R.isBg(pid) and not R.ai.off[pid] and G.pname(pid) ~= "" then
+    say(pid, "Your game no longer drives the shared AI traffic.")
+  end
+end
+
+-- "each" shares: min(ai_each, floor(ai_total / hosts)), else the ai_total hosts who joined first get 1; worked out
+-- every 15 s, but a player who stops being a host gets 0 at once
+function G.rp.aiEach(now)
+  local R, c, A = G.rp, G.rp.c, G.rp.ai
+  local hosts, yes = {}, {}
+  for pid in pairs(players()) do
+    if not R.isBg(pid) and R.canHost(pid, now) then hosts[#hosts + 1], yes[pid] = pid, true end
+  end
+  if not A.eachW or now < A.shT or now - A.shT >= 15 then
+    A.shT = now
+    table.sort(hosts, function(a, b) return A.jt[a].n < A.jt[b].n end)
+    local each = math.min(c.ai_each, math.floor(c.ai_total / math.max(1, #hosts)))
+    local w = {}
+    for i, pid in ipairs(hosts) do
+      if each > 0 then w[pid] = each elseif i <= c.ai_total then w[pid] = 1 end
+    end
+    A.eachW = w
+  end
+  local out = {}
+  for pid, n in pairs(A.eachW) do if yes[pid] then out[pid] = n end end
+  return out
+end
+
+-- the shared host (A3): the background game first, then host= in file order. 60 s eligible before taking over
+-- (120 s after losing the role to busy/AFK); the next one 60 s after none; at most one change per 5 minutes unless
+-- the host left; the "each" fallback after 180 s with none
+function G.rp.aiHost(now)
+  local R, c, A = G.rp, G.rp.c, G.rp.ai
+  local order, ok = {}, {}
+  local bg = R.bgPid()
+  if bg ~= nil then order[1], ok[bg] = bg, R.bgReady(bg, now) end
+  for _, l in ipairs(c.hosts or {}) do
+    local pid = G.pidOf(l)
+    if pid ~= nil and ok[pid] == nil then order[#order + 1], ok[pid] = pid, R.canHost(pid, now) end
+  end
+  for pid, yes in pairs(ok) do if yes then A.el[pid] = A.el[pid] or now else A.el[pid] = nil end end
+  for pid in pairs(A.el) do if ok[pid] == nil then A.el[pid] = nil end end
+  local cur = A.active
+  if cur ~= nil and G.pname(cur) == "" then          -- left the server
+    A.active, A.noneAt, A.free, cur = nil, now, true, nil
+  elseif cur ~= nil and not ok[cur] then             -- busy, AFK, /rp ai off, no car, off the list
+    A.lost[G.pname(cur):lower()] = now
+    R.aiLostLine(cur)
+    A.active, A.noneAt, cur = nil, now, nil
+  end
+  local gap = A.free or now < A.changeT or now - A.changeT >= 300
+  local pick
+  for _, pid in ipairs(order) do
+    if pid == cur then break end                     -- nobody before the active host is ready: it stays
+    local e, lt = A.el[pid], A.lost[G.pname(pid):lower()]
+    local need = (lt and now >= lt and now - lt < 3600) and 120 or 60
+    if e and now >= e and now - e >= need then pick = pid break end
+  end
+  if pick ~= nil and gap and (cur ~= nil or A.noneAt == nil or now < A.noneAt or now - A.noneAt >= 60) then
+    if cur ~= nil then R.aiLostLine(cur) end
+    A.active, A.changeT, A.free, A.noneAt, A.mode, A.eachW = pick, now, false, nil, "host", nil
+    A.lost[G.pname(pick):lower()] = nil
+    return
+  end
+  if A.active ~= nil then A.mode = "host" return end
+  A.noneAt = A.noneAt or now
+  if c.host_fallback == "each" then
+    if A.mode == "each" then return end
+    if (now < A.noneAt or now - A.noneAt >= 180) and gap then
+      A.mode, A.changeT, A.free, A.eachW = "each", now, false, nil
+      return
+    end
+  end
+  A.mode = "none"
+end
+
+-- a raise waits (calm): 60 s after a player joined (not the background game's own join; in shared mode only the
+-- first set-up after a hand-over) and 30 s after the host spawned a car of their own
+function G.rp.aiCalm(pid, cur, now)
+  local R, A = G.rp, G.rp.ai
+  if now < A.calmT and (cur == 0 or not R.shared()) then return true end
+  local s = A.spawnT[pid]
+  return not R.isBg(pid) and s ~= nil and now >= s and now - s < 30
+end
+
+function G.rp.aiApply(want, now)
+  local R, A = G.rp, G.rp.ai
+  local all = {}
+  for pid in pairs(A.share) do all[pid] = true end
+  for pid in pairs(want) do all[pid] = true end
+  for pid in pairs(all) do
+    local cur, w = A.share[pid] or 0, math.max(0, math.min(12, math.floor(want[pid] or 0)))
+    if w < cur then
+      A.share[pid] = w > 0 and w or nil
+      if w == 0 then A.told[pid], A.hold[pid], A.low[pid] = nil, nil, nil end
+    elseif w > cur and not R.aiCalm(pid, cur, now) then
+      A.share[pid], A.win[pid] = w, now + 60
+      if cur == 0 and not A.told[pid] then
+        A.told[pid] = true
+        if not R.isBg(pid) then
+          if R.shared() and A.mode == "host" then
+            say(pid, string.format("Your game drives the shared AI traffic now: %d cars. Type /rp ai off to stop.", w))
+          else
+            say(pid, string.format("Your game drives %d AI cars near you. Type /rp ai off to stop.", w))
+          end
+        end
+      end
+    end
+  end
+end
+
+-- an AI car goes (MP.RemoveVehicle; one server log line). why: "late" (never reported), "still" (its clock stood
+-- 20 s), "rule" (140 km/h: the host hears it), "stop" (kept slow next to a car in a police stop), "off" (no AI
+-- asked of its host for 30 s)
+function G.rp.aiRemove(k, why)
+  local R, A = G.rp, G.rp.ai
+  local p, v = k:match("^(%d+):(%d+)$")
+  local pid, vid = tonumber(p), tonumber(v)
+  A.mark[k], A.pend[k], A.still[k], A.fast[k], A.prev[k], A.isPol[k], A.polGone[k] = nil, nil, nil, nil, nil, nil, nil
+  if pid == nil or vid == nil then return end
+  pcall(MP.RemoveVehicle, pid, vid)
+  print("EasyServerStats: roleplay removed AI car " .. pid .. "-" .. vid .. " (" .. why .. ")")
+  if why == "rule" and not R.isBg(pid) and G.pname(pid) ~= "" then
+    say(pid, "The AI car was driven like a player's car and was removed.")
+  end
+end
+
+-- on each fresh look: 140 km/h on two looks, or within 10 m of a car in a police stop and under 20 km/h on 3 looks in
+-- a row (someone hiding in an AI car next to a stop; traffic that just drives past stays) -> removed; the car clocks
+function G.rp.aiLook(now)
+  local R, A = G.rp, G.rp.ai
+  local was, near3 = A.near or {}, {}
+  A.near = near3
+  if not A.cars[1] then return end
+  local stops = {}
+  for sp in pairs(R.stop) do
+    local sc = R.car(sp)
+    if sc then stops[#stops + 1] = sc end
+  end
+  local bg = R.bgPid()
+  for _, c in ipairs(A.cars) do
+    local k = c.key
+    if A.mark[k] or A.pend[k] then
+      local s = A.still[k]
+      if s and s.tim ~= c.tim then
+        if s.tim ~= nil and c.pid == bg then A.movedT = now end
+        s.tim, s.at = c.tim, now
+      end
+      local kmh = G.trapSpeed(c)
+      if kmh and kmh > 140 then A.fast[k] = (A.fast[k] or 0) + 1
+      elseif kmh then A.fast[k] = nil end
+      local near = false
+      if R.kmh(c) < 20 then
+        for _, sc in ipairs(stops) do if G.dist(c, sc) <= 10 then near = true break end end
+      end
+      if near then near3[k] = (was[k] or 0) + 1 end
+      if (A.fast[k] or 0) >= 2 then R.aiRemove(k, "rule")
+      elseif (near3[k] or 0) >= 3 then R.aiRemove(k, "stop") end
+    end
+  end
+end
+
+-- once a second: late pending cars, still clocks, leftovers of a host told 0, the background game's own cars, refills
+function G.rp.aiChecks(now)
+  local R, A = G.rp, G.rp.ai
+  -- 45 s: more than the helper's 30 s between reports, so a car that got its server id just after one report is
+  -- still pending when the next one comes
+  for k, p in pairs(A.pend) do if now < p.at or now - p.at >= 45 then R.aiRemove(k, "late") end end
+  for k, s in pairs(A.still) do
+    if not A.mark[k] then A.still[k] = nil
+    elseif now < s.at then s.at = now
+    elseif now - s.at >= 20 then R.aiRemove(k, "still") end
+  end
+  local owners = {}
+  for _, p in pairs(A.mark) do owners[p] = true end
+  for _, p in pairs(A.pend) do owners[p.pid] = true end
+  for pid in pairs(A.zeroAt) do if not owners[pid] then A.zeroAt[pid] = nil end end
+  for pid in pairs(owners) do
+    if R.aiEff(pid) > 0 or A.hold[pid] then A.zeroAt[pid] = nil
+    else
+      local z = A.zeroAt[pid] or now
+      A.zeroAt[pid] = z
+      if now < z or now - z >= 30 then
+        A.zeroAt[pid] = nil
+        local ks = {}
+        for k, p in pairs(A.mark) do if p == pid then ks[#ks + 1] = k end end
+        for k, p in pairs(A.pend) do if p.pid == pid then ks[#ks + 1] = k end end
+        for _, k in ipairs(ks) do R.aiRemove(k, "off") end
+      end
+    end
+  end
+  -- the background game keeps no car of its own: one that is neither AI nor pending goes after 10 s (A4.5)
+  local bg, seen = R.bgPid(), {}
+  if bg ~= nil then
+    local okv, vs = pcall(MP.GetPlayerVehicles, bg)
+    if okv and type(vs) == "table" then
+      for vid in pairs(vs) do
+        local k = R.aiKey(bg, vid)
+        if not R.isAI(bg, vid) then
+          local t = A.bgSeen[k] or now
+          seen[k] = t
+          if now < t or now - t >= 10 then
+            seen[k] = nil
+            pcall(MP.RemoveVehicle, bg, vid)
+            print("EasyServerStats: roleplay removed a car of the traffic game that was not AI (" .. tostring(vid) .. ")")
+          end
+        end
+      end
+    end
+  end
+  A.bgSeen = seen
+  -- refill (A3): marks below the share for 30 s after the window with nothing pending -> 0, then the share again
+  -- 10 s later (a new window); at most once per 2 minutes per host
+  -- (AI patrol: a missing police car asks for a refill too, at most once in 10 minutes, as the game may not give one)
+  for pid, n in pairs(A.share) do
+    local h = A.hold[pid]
+    local pr = A.polRef[pid]
+    local polShort = R.polOf(pid) == 1 and R.polCount(pid) == 0 and (pr == nil or now < pr or now - pr >= 600)
+    if h then
+      if now < h or now - h >= 10 then A.hold[pid], A.win[pid], A.low[pid] = nil, now + 60, nil end
+    elseif now >= (A.win[pid] or 0) and R.aiCount(pid) == R.aiMarks(pid) and (R.aiMarks(pid) < n or polShort) then
+      local l = A.low[pid] or now
+      A.low[pid] = l
+      local rt = A.refT[pid]
+      if (now < l or now - l >= 30) and (rt == nil or now < rt or now - rt >= 120) then
+        A.hold[pid], A.refT[pid], A.low[pid] = now, now, nil
+        if polShort then A.polRef[pid] = now end
+      end
+    else
+      A.low[pid] = nil
+    end
+  end
+end
+
+-- esRpSrc to the active shared host: the first non-AI car of each covered player (16 who joined first), when the
+-- list changed and 5 s passed, and again after the host's hello. Never in "each" mode, while off, or to anyone else.
+function G.rp.aiSrc(now)
+  local R, A = G.rp, G.rp.ai
+  local h = (R.shared() and A.mode == "host") and A.active or nil
+  for pid in pairs(A.src) do if pid ~= h then A.src[pid] = nil end end
+  -- while the host is told 0 (a refill) its helper forgets the list: it is sent again once the cars come back
+  if h ~= nil and R.aiEff(h) == 0 then A.src[h] = nil end
+  if h == nil or R.aiEff(h) == 0 or not R.hello[h] or not MP.TriggerClientEvent then return end
+  local list = {}
+  for pid in pairs(players()) do
+    local j = A.jt[pid]
+    if pid ~= h and j and not R.isBg(pid) and R.ok(pid) and not R.afkNow(pid) then
+      local car = R.car(pid)
+      if car and math.type(car.pid) == "integer" and math.type(car.vid) == "integer" then
+        list[#list + 1] = { n = j.n, s = string.format("%d-%d", car.pid, car.vid) }
+      end
+    end
+  end
+  table.sort(list, function(a, b) return a.n < b.n end)
+  local items = {}
+  for i = 1, math.min(16, #list) do items[i] = '"' .. list[i].s .. '"' end
+  local s = '{"s":[' .. table.concat(items, ",") .. ']}'
+  local last = A.src[h]
+  if last and last.s == s and last.hi == R.hello[h] then return end
+  if last and last.hi == R.hello[h] and now >= last.at and now - last.at < 5 then return end   -- (a hello: at once)
+  A.src[h] = { s = s, at = now, hi = R.hello[h] }
+  MP.TriggerClientEvent(h, "esRpSrc", s)
+end
+
+function G.rp.aiTick(now)
+  local R, c, A = G.rp, G.rp.c, G.rp.ai
+  for pid in pairs(players()) do                 -- join order (players online when the plugin started: from now)
+    if not A.jt[pid] and G.pname(pid) ~= "" then A.seq = A.seq + 1 A.jt[pid] = { t = now, n = A.seq } end
+  end
+  local want = {}
+  if not c.ai then
+    A.active, A.mode, A.eachW, A.noneAt = nil, "none", nil, nil
+  elseif c.ai_mode == "each" then
+    A.active, A.mode = nil, "each"
+    want = R.aiEach(now)
+  else
+    local was = A.mode
+    R.aiHost(now)
+    if A.mode ~= was then A.eachW = nil end
+    if A.mode == "host" then want[A.active] = c.ai_total
+    elseif A.mode == "each" then want = R.aiEach(now) end
+  end
+  R.aiApply(want, now)
+  for _, f in ipairs({ R.polTick, R.aiChecks, R.aiSrc }) do
+    local ok, err = pcall(f, now)
+    if not ok then R.oops(err) end
+  end
+end
+
+-- a spawn, before the inner layers: 0 = pending AI (the inner layers never see it), 1 = refused by the own-cars cap
+-- (while the dashboard has raised MaxCars for AI: maxcars_was > 0, also while ai=off), nil = go on
+function G.rp.spawnFirst(pid, vid, data)
+  local R, c, A, now = G.rp, G.rp.c, G.rp.ai, os.time()
+  pid = tonumber(pid)
+  if pid == nil or not R.on() then return nil end
+  local kind = c.ai and R.aiTake(pid, vid, data, now)
+  if kind then
+    local k = R.aiKey(pid, vid)
+    A.pend[k] = { pid = pid, at = now }
+    if kind == "pol" then A.isPol[k] = pid end
+    return 0
+  end
+  if (c.maxcars_was or 0) > 0 and R.others(pid, vid) >= c.own_cars then
+    say(pid, string.format("Too many cars - you can have %d of your own while AI traffic is on.", c.own_cars))
+    return 1
+  end
+  if c.ai then A.spawnT[pid] = now end
+  return nil
+end
+
+-- inside the host's window, a simplified traffic model (all of the car's models on the list, read for certain),
+-- up to the share ("civ"); with AI patrol on for this host, also one game police car ("pol"); a host= player or
+-- "each" host keeps at least one car of their own. false = not an AI car.
+function G.rp.aiTake(pid, vid, data, now)
+  local R, A = G.rp, G.rp.ai
+  local n, w = R.aiEff(pid), A.win[pid]
+  if n == 0 or not w or now >= w then return false end
+  if not R.isBg(pid) and R.others(pid, vid) == 0 then return false end
+  local kind = R.aiKind(data)
+  if kind == "civ" and R.aiCount(pid) < n then return "civ" end
+  if kind == "pol" and R.polOf(pid) == 1 and R.polCount(pid) < 1 then return "pol" end
+  return false
+end
+
+-- an edit of an AI car: still a listed model of its kind -> nil for the inner layers (0); another model -> the
+-- host's own car
+function G.rp.editFirst(pid, vid, data)
+  local R, A = G.rp, G.rp.ai
+  if not R.isAI(pid, vid) then return nil end
+  local k = R.aiKey(pid, vid)
+  local kind = R.aiKind(data)
+  if kind ~= nil and (kind == "pol") == (A.isPol[k] ~= nil) then return 0 end
+  A.mark[k], A.pend[k], A.still[k], A.fast[k], A.isPol[k], A.polGone[k] = nil, nil, nil, nil, nil, nil
+  -- it counts as an own car now: over the own-cars cap (while MaxCars is raised for AI) it goes (1 = refused)
+  local c = R.c
+  if R.on() and (c.maxcars_was or 0) > 0 and R.others(pid, vid) >= c.own_cars then
+    pcall(MP.RemoveVehicle, pid, vid)
+    print("EasyServerStats: roleplay removed AI car " .. tostring(pid) .. "-" .. tostring(vid) .. " (edited past the own-cars cap)")
+    if not R.isBg(pid) then
+      say(pid, string.format("Too many cars - you can have %d of your own while AI traffic is on.", c.own_cars))
+    end
+    return 1
+  end
+  return nil
+end
+
+-- esRpUp kind "ai": {"k":"ai","v":["3-5","3-6"]}, at most 12 items (a 13th drops the report); only the sender's
+-- own pending cars that are still there, up to the share
+function G.rp.aiUp(pid, data)
+  local R, A = G.rp, G.rp.ai
+  if not R.c.ai then return end
+  local inner = data:match('^{"k":"ai","v":%[(.-)%]}$')
+  if not inner then return end
+  local items = {}
+  if inner ~= "" then
+    for part in (inner .. ","):gmatch("([^,]*),") do
+      local p, v = part:match('^"(%d+)%-(%d+)"$')
+      if not p or #items >= 12 then return end
+      items[#items + 1] = { tonumber(p), tonumber(v) }
+    end
+  end
+  local okv, vs = pcall(MP.GetPlayerVehicles, pid)
+  if not okv or type(vs) ~= "table" then return end
+  local has = {}
+  for v in pairs(vs) do has[tostring(v)] = true end
+  local n, now = R.aiEff(pid), os.time()
+  for _, it in ipairs(items) do
+    local k = R.aiKey(pid, it[2])
+    if it[1] == pid and has[tostring(it[2])] and A.pend[k] then
+      if (A.isPol[k] and R.polCount(pid, true) < 1) or (not A.isPol[k] and R.aiMarks(pid) < n) then
+        A.pend[k], A.mark[k], A.still[k] = nil, pid, { at = now }
+      end
+    end
+  end
+end
+
+-- /rp ai off | /rp ai on
+function G.rp.aiCmd(id, arg)
+  local w = trim(arg or ""):lower():match("^ai%s+(%a+)$")
+  if w == "off" then
+    G.rp.ai.off[id] = true
+    say(id, "Your game won't drive AI traffic.")
+    return 1
+  elseif w == "on" then
+    G.rp.ai.off[id] = nil
+    say(id, "Your game can drive AI traffic again.")
+    return 1
+  end
+  return nil
+end
+
+-- the player's own leave: everything AI about them goes
+function G.rp.aiLeft(id)
+  local A, now = G.rp.ai, os.time()
+  if A.active == id then A.active, A.noneAt, A.free = nil, now, true end
+  local l = G.pname(id):lower()
+  if l ~= "" then A.lost[l] = nil end
+  for _, tbl in ipairs({ A.share, A.hold, A.win, A.jt, A.el, A.off, A.told, A.spawnT, A.zeroAt, A.low, A.refT, A.src,
+                         A.pol, A.polRef }) do
+    tbl[id] = nil
+  end
+  local pre = tostring(id) .. ":"
+  for _, tbl in ipairs({ A.mark, A.pend, A.still, A.fast, A.prev, A.bgSeen, A.isPol, A.polGone }) do
+    for k in pairs(tbl) do if k:sub(1, #pre) == pre then tbl[k] = nil end end
+  end
+end
+
+-- a join: its order, and the calm for new AI (not for the background game's own join)
+function G.rp.aiBack(id)
+  local A, now = G.rp.ai, os.time()
+  A.seq = A.seq + 1
+  A.jt[id] = { t = now, n = A.seq }
+  if not G.rp.isBg(id) then A.calmT = now + 60 end
+end
+
+-- a player limit raised for the background game keeps its place for it: a normal player is refused at the old limit
+function G.rp.authFull(name, isGuest)
+  local R = G.rp
+  if R.bgSlot() ~= 1 or R.bgName(name, isGuest) then return nil end
+  local max = G.reserveMax()
+  if max < 2 then return nil end
+  local n = MP.GetPlayerCount()
+  n = (type(n) == "number" and n >= 0 and n < 1e6) and math.floor(n) or 0
+  if n - esRpBgN() >= max - 1 then
+    return string.format("The server is full (%d players). Try again in a few minutes.", max - 1)
+  end
+  return nil
+end
+
+-- globals for the code above G (writeOnline, joins, votes, the bot check): pure reads, never throw
+function esRpBg(pid)
+  local ok, r = pcall(function() return G.rp.on() and G.rp.isBg(tonumber(pid)) end)
+  return (ok and r) and true or false
+end
+function esRpBgN()
+  local ok, n, cars, moved = pcall(G.rp.bgInfo)
+  if not ok or n ~= 1 then return 0, 0, 0 end
+  return 1, math.floor(tonumber(cars) or 0), math.floor(tonumber(moved) or 0)
+end
+-- an AI traffic car (marked or pending), for the old driving records and idle-car removal above G
+function esRpAI(pid, vid)
+  local ok, r = pcall(function() return G.rp.c.on and G.rp.isAI(tonumber(pid), tonumber(vid)) end)
+  return (ok and r) and true or false
+end
+
+-- ---- police stops and arrests
+-- /pullover (alias /po) starts a stop of a driver within stop_radius: the driver has stop_secs to stop (5 km/h or
+-- less with the officer within 30 m: "held"); then /ticket credits or /release ends it, and a wanted driver can be
+-- arrested. Not stopping in time, getting 150 m away or driving off over 20 km/h is fleeing (wanted +1) - only when
+-- the driver's helper mod said hello this visit (so the countdown was on screen) and the car's own clock moved
+-- during the stop; a car whose clock stands still (paused game, alt-tab, loading) gets the deadline moved on.
+-- Arrest (any wanted driver, stop or not; the cops-and-robbers rule): an officer on duty within catch m, the driver
+-- at most 20 km/h, held hold seconds by the driver's car clock. Speeds here are what the car really moved
+-- (G.moved), the game's own word only when the same packet is looked at twice.
+-- R.stop[driver pid] = { cop, st = "stop"|"held", at, dl (deadline), act (held since), tim0/tim/secTim (the car
+-- clock at the start, the highest seen, at the last second), moved, ext (seconds the deadline moved on), p0/c0 (where
+-- the driver's and the officer's cars were when the stop began) }
+
+-- the car the rules look at for a player: the one they drive (the last of their cars seen moving over 5 km/h), else
+-- the first one in the last look (AI cars are never in G.cars). A parked second car is never the one watched.
+function G.rp.car(pid)
+  local d = G.rp.drive[pid]
+  return (d ~= nil and G.carOf(pid, d)) or G.carOf(pid)
+end
+
+-- each fresh look, first: the car each player drives (their fastest car over 5 km/h; a stopped car stays theirs)
+function G.rp.driveTick()
+  local R, best = G.rp, {}
+  for _, c in ipairs(G.cars) do
+    local v = R.kmh(c)
+    if v > 5 and (not best[c.pid] or v > best[c.pid].v) then best[c.pid] = { vid = c.vid, v = v } end
+  end
+  for pid, b in pairs(best) do R.drive[pid] = b.vid end
+end
+
+-- how fast a car goes: what it really moved by its own clock; the game's word only for a packet seen twice
+function G.rp.kmh(c) return G.moved(c) or c.kmh or 0 end
+
+function G.rp.pairKey(cop, sp) return G.pname(cop):lower() .. "\t" .. G.pname(sp):lower() end
+
+-- the stop this officer runs (a held one first, then the nearest), as driver pid and the stop; nil when none
+function G.rp.copStop(cop, heldOnly)
+  local R = G.rp
+  local cc = R.car(cop)
+  local bp, bs, br
+  for sp, s in pairs(R.stop) do
+    if s.cop == cop and (not heldOnly or s.st == "held") then
+      local sc = R.car(sp)
+      local rank = (s.st == "held" and 0 or 1e9) + ((cc and sc) and G.dist(cc, sc) or 1e8)
+      if not br or rank < br then bp, bs, br = sp, s, rank end
+    end
+  end
+  return bp, bs
+end
+
+-- a released or ticketed stop: the officer waits 120 s before stopping this driver again
+function G.rp.endFree(sp)
+  local R = G.rp
+  local s = R.stop[sp]
+  if not s then return end
+  R.stop[sp] = nil
+  R.pairT[R.pairKey(s.cop, sp)] = os.time()
+end
+
+-- not stopping: wanted +1 with proof the driver could know (hello and a moving car clock), else the stop just ends
+function G.rp.flee(sp, s)
+  local R = G.rp
+  R.stop[sp] = nil
+  if R.hello[sp] and s.moved then
+    R.fledAt[sp] = os.time()
+    R.wantUp(sp, "flee")
+    say(s.cop, string.format("%s didn't stop - they're wanted now.", G.pname(sp)))
+  else
+    say(sp, "The stop ended.")
+    say(s.cop, "The stop ended.")
+  end
+end
+
+-- /pullover [name]: the named driver, else the nearest roleplay driver within stop_radius
+function G.rp.pullCmd(id, arg)
+  local R, c, now = G.rp, G.rp.c, os.time()
+  if not R.duty[id] then say(id, "Only police on duty can pull drivers over.") return 1 end
+  local cc = R.car(id)
+  if not cc then say(id, "Spawn a car first.") return 1 end
+  local t = R.poAt[id]
+  if t and now >= t and now - t < 30 then say(id, string.format("Wait %d seconds before the next stop.", 30 - (now - t))) return 1 end
+  local mine = 0
+  for _, s in pairs(R.stop) do if s.cop == id then mine = mine + 1 end end
+  if mine >= 2 then say(id, "You're already running two stops.") return 1 end
+  local tp, tc, d
+  local q = trim(arg or "")
+  if q ~= "" then
+    local shown = U.plain(G.job.cut(q, 32))
+    local pid, err = findPlayer(q)
+    if err then say(id, string.format("More than one player matches %s - type more of the name.", shown)) return 1 end
+    if pid == nil then say(id, string.format("No player called %s is online.", shown)) return 1 end
+    if pid == id or R.duty[pid] then say(id, "You can't pull over police on duty.") return 1 end
+    if R.isBg(pid) then say(id, string.format("%s can't be stopped right now.", G.pname(pid))) return 1 end
+    if R.stop[pid] then say(id, string.format("%s is already being stopped.", G.pname(pid))) return 1 end
+    tc = R.car(pid)
+    if not tc or not R.ok(pid) or R.jailed(pid) then say(id, string.format("%s can't be stopped right now.", G.pname(pid))) return 1 end
+    d = G.dist(cc, tc)
+    if d > c.stop_radius then
+      say(id, string.format("%s is too far away (%d m) - get within %d m.", G.pname(pid), math.floor(d), c.stop_radius))
+      return 1
+    end
+    tp = pid
+  else
+    for pid in pairs(players()) do
+      if pid ~= id and not R.duty[pid] and not R.stop[pid] and not R.jailed(pid) and R.ok(pid) and not R.isBg(pid) then
+        local x = R.car(pid)
+        local dx = x and G.dist(cc, x)
+        if dx and dx <= c.stop_radius and (not d or dx < d) then tp, tc, d = pid, x, dx end
+      end
+    end
+    if not tp then say(id, string.format("Nobody to pull over within %d m.", c.stop_radius)) return 1 end
+  end
+  local tname = G.pname(tp)
+  local key = R.pairKey(id, tp)
+  local pt = R.pairT[key]
+  if pt and now >= pt and now - pt < 120 then say(id, string.format("Wait %d seconds before the next stop.", 120 - (now - pt))) return 1 end
+  local list = {}
+  for _, x in ipairs(R.pairs[key] or {}) do if now >= x and now - x < 3600 then list[#list + 1] = x end end
+  R.pairs[key] = list
+  if #list >= 3 and R.lvl(tname:lower()) == 0 then say(id, string.format("You've stopped %s enough this hour.", tname)) return 1 end
+  list[#list + 1] = now
+  R.poAt[id] = now
+  R.stop[tp] = { cop = id, st = "stop", at = now, dl = now + c.stop_secs, act = now, tim0 = tc.tim, tim = tc.tim, moved = false, ext = 0,
+                 p0 = { x = tc.x, y = tc.y, z = tc.z }, c0 = { x = cc.x, y = cc.y, z = cc.z } }
+  say(tp, string.format("Police! %s is pulling you over - stop within %d seconds.", G.pname(id), c.stop_secs))
+  say(id, string.format("You're pulling %s over. Stay close.", tname))
+  event("rpstop", string.format(',"cop":"%s","name":"%s"', jsonEscape(G.pname(id)), jsonEscape(tname)))
+  return 1
+end
+
+-- /ticket credits: only for a held stop. With credits only after an offence the server saw in the last 15 minutes
+-- (or a wanted driver, or ticket_free=on), at most 4 an hour per officer; else a warning. Nobody receives it.
+function G.rp.ticketCmd(id, arg)
+  local R, c, now = G.rp, G.rp.c, os.time()
+  local sp = R.copStop(id, true)
+  if not sp then say(id, "You have no stopped driver.") return 1 end
+  local top = math.max(1, c.ticket_max)
+  local n = tonumber(tostring(arg or ""):match("^%s*(%d+)%s*$") or "")
+  if not n or n < 1 or n > top then say(id, string.format("Use /ticket and a number of credits, up to %d.", top)) return 1 end
+  local cname, sname = G.pname(id), G.pname(sp)
+  local l, cl = sname:lower(), cname:lower()
+  local o = R.offAt[l]
+  local onRecord = c.ticket_free or R.lvl(l) > 0 or (o ~= nil and now >= o and now - o <= 900)
+  local money = c.ticket_max > 0 and onRecord and G.eco.on() and not G.isGuest(sp)
+  local list = {}
+  for _, x in ipairs(R.tix[cl] or {}) do if now >= x and now - x < 3600 then list[#list + 1] = x end end
+  R.tix[cl] = list
+  if money and #list >= 4 then say(id, "You've given the most tickets for this hour.") return 1 end
+  R.endFree(sp)
+  if not onRecord then
+    say(id, "No offence on record - this is a warning.")
+    say(sp, string.format("%s gave you a warning.", cname))
+    return 1
+  end
+  local taken = money and R.charge(sp, n, "ticket", cname) or nil
+  if taken and taken > 0 then                    -- only credits really taken count as a ticket (a broke driver: a warning)
+    list[#list + 1] = now
+    say(sp, string.format("%s gave you a ticket of %d credits.", cname, taken))
+  else
+    say(sp, string.format("%s gave you a warning.", cname))
+  end
+  say(id, "Ticket given.")
+  return 1
+end
+
+function G.rp.releaseCmd(id)
+  local R = G.rp
+  local sp = R.copStop(id)
+  if not sp then say(id, "You have no stopped driver.") return 1 end
+  R.endFree(sp)
+  say(id, string.format("Released %s.", G.pname(sp)))
+  say(sp, "You're free to go.")
+  return 1
+end
+
+-- each fresh look: stopped, fled, drove off, or nothing done for 120 s (released)
+function G.rp.stopTick(now)
+  local R = G.rp
+  for sp, s in pairs(R.stop) do
+    local sc, cc = R.car(sp), R.car(s.cop)
+    if sc then
+      if sc.tim > s.tim then s.tim = sc.tim end
+      if sc.tim > s.tim0 then s.moved = true end
+    end
+    local d = (sc and cc) and G.dist(sc, cc) or nil
+    local v = sc and R.kmh(sc)
+    if s.st == "stop" then
+      if v and v <= 5 and d and d <= 30 then
+        s.st, s.act = "held", now
+        say(s.cop, string.format("%s stopped. Use /ticket credits, /arrest waits for a wanted driver, or /release.", G.pname(sp)))
+        say(sp, "You stopped. Wait for the officer.")
+      elseif now >= s.dl or (d and d > 150) then
+        -- only a driver who is still moving fled; one who stopped where the officer never came close (or an
+        -- officer with no car) is not made wanted: the stop just ends. Over 150 m apart counts only when the
+        -- driver's own car opened the gap (it moved further from where the stop began than the officer's did): an
+        -- officer who drives off never makes a braking driver wanted.
+        local own = not (d and d > 150) or not (s.p0 and s.c0) or G.dist(sc, s.p0) > G.dist(cc, s.c0)
+        if v and v > 5 and cc and own then
+          R.flee(sp, s)
+        else
+          R.stop[sp] = nil
+          say(sp, "The stop ended.")
+          say(s.cop, "The stop ended.")
+        end
+      end
+    elseif v and v > G.CNR_SLOW then
+      R.flee(sp, s)
+    elseif now < s.act or now - s.act >= 120 then
+      R.endFree(sp)
+      say(s.cop, string.format("Released %s.", G.pname(sp)))
+      say(sp, "You're free to go.")
+    end
+  end
+end
+
+-- once a second: a busy or lost player or an officer off duty ends the stop; a new map ends every stop; while the
+-- driver's car clock stands still (or there is no car) the deadline moves on, for at most 2 minutes
+function G.rp.stopSecond(now, dt)
+  local R = G.rp
+  local map = currentMap()
+  if R.map ~= nil and R.map ~= map then R.stop, R.hold = {}, {} end
+  R.map = map
+  for sp, s in pairs(R.stop) do
+    if G.pname(sp) == "" or G.pname(s.cop) == "" or not R.duty[s.cop] or R.busy(sp) or R.busy(s.cop) then
+      R.stop[sp] = nil
+      say(sp, "The stop ended.")
+      say(s.cop, "The stop ended.")
+    elseif s.st == "stop" then
+      local sc = R.car(sp)
+      local t = sc and sc.tim
+      if s.secTim and (not t or t <= s.secTim) then s.dl, s.ext = s.dl + dt, s.ext + dt end
+      s.secTim = t or s.secTim or -1
+      if s.ext > 120 then
+        R.stop[sp] = nil
+        say(sp, "The stop ended.")
+        say(s.cop, "The stop ended.")
+      end
+    end
+  end
+end
+
+-- each fresh look: a wanted driver (not busy) held slow next to an officer on duty for hold seconds is arrested
+function G.rp.arrestTick(now)
+  local R, c = G.rp, G.rp.c
+  local cops = {}
+  for cp in pairs(R.duty) do
+    local cc = R.ok(cp) and R.car(cp)
+    if cc then cops[#cops + 1] = { pid = cp, c = cc } end
+  end
+  for pid in pairs(players()) do
+    local sc = R.lvl(G.pname(pid):lower()) > 0 and not R.duty[pid] and R.ok(pid) and R.car(pid)
+    local h, holder = R.hold[pid], nil
+    if sc and R.kmh(sc) <= G.CNR_SLOW then
+      for _, cp in ipairs(cops) do
+        if cp.pid ~= pid and G.dist(sc, cp.c) <= c.catch and (not holder or (h and cp.pid == h.cop)) then holder = cp end
+      end
+    end
+    if not holder then
+      R.hold[pid] = nil
+    elseif not h or h.cop ~= holder.pid or sc.tim < h.since then
+      R.hold[pid] = { cop = holder.pid, since = sc.tim }
+    elseif sc.tim - h.since >= c.hold then
+      R.arrest(holder.pid, pid, now)
+    end
+  end
+end
+
+-- the arrest: fine_arrest x level (G.eco.charge, the hourly cap), wanted 0, the driver's own game holds the car
+-- jail seconds (esRpFz), the officer gets cop_reward out of what was really taken (0 taken: nothing), at most once
+-- per officer and driver in 30 minutes, never for a guest; the daily games limit applies (G.eco.pay "games").
+-- The arrest is an rparrest event (one row in the dashboard's "Last 24 hours" list). Nothing counts arrests per
+-- officer: there is no G.bump "arrests" (stats.tsv keeps its 7 columns; the spec's count is left for a later version).
+function G.rp.arrest(cop, sp, now)
+  local R, c = G.rp, G.rp.c
+  local cname, sname = G.pname(cop), G.pname(sp)
+  local l = sname:lower()
+  local lvl = R.lvl(l)
+  R.hold[sp], R.stop[sp], R.want[l] = nil, nil, nil
+  local fine = c.fine_arrest * lvl
+  local taken = fine > 0 and R.charge(sp, fine, "arrest", cname) or nil
+  if c.jail > 0 then
+    R.jail[sp] = { at = now, till = now + c.jail }
+    if MP.TriggerClientEvent then MP.TriggerClientEvent(sp, "esRpFz", string.format("%d", c.jail)) end
+  end
+  say(-1, string.format("%s arrested %s!", cname, sname))
+  if taken and taken > 0 then
+    say(sp, string.format("You're under arrest: %d credits fine. Your car is held for %d seconds.", taken, c.jail))
+  else
+    say(sp, string.format("You're under arrest. Your car is held for %d seconds.", c.jail))
+  end
+  local paid = 0
+  if taken and taken > 0 and c.cop_reward > 0 and not G.isGuest(sp) then
+    local key = cname:lower() .. "\t" .. l
+    local t = R.paid[key]
+    if not (t and now >= t and now - t < 1800) then
+      R.paid[key] = now
+      paid = G.eco.pay(cname, math.min(c.cop_reward, taken), "games", "arrest")
+    end
+  end
+  event("rparrest", string.format(',"cop":"%s","name":"%s","lvl":%d,"n":%d,"r":%d', jsonEscape(cname), jsonEscape(sname),
+    lvl, taken or 0, paid or 0))
+end
+
+-- ---- ramming (experimental, ram=on). Each player's helper mod reports a crash of its OWN car with another player's
+-- car (esRpUp kind "hit"). One report is never enough: only when both games name each other within 3 s, both cars
+-- are on the server's look, neither is an AI car, neither player is busy, and the server's own positions put the
+-- two cars within 12 m of each other in the last 8 s, is it a ram. At fault: the car that was clearly faster in
+-- those seconds (the server's speed, G.trapSpeed: at least 25 km/h and 1.5 times the other); else it was only
+-- contact (logged, no fine). An officer on duty hitting the driver of their own stop or a wanted driver is a PIT
+-- (no fine). The first ram in 10 minutes is a warning; the next ones cost fine_ram and raise the wanted level.
+-- R.hist: the last 8 s of looks, each { t, cars = { "pid:vid" = { x, y, z, v } } } (only while ram=on)
+function G.rp.ramLook(now)
+  local R = G.rp
+  local look = { t = now, cars = {} }
+  for _, car in ipairs(G.cars) do
+    if not R.isAI(car.pid, car.vid) then
+      look.cars[car.key] = { x = car.x, y = car.y, z = car.z, v = G.trapSpeed(car) or 0 }
+    end
+  end
+  local keep = {}
+  for _, h in ipairs(R.hist) do if now >= h.t and now - h.t <= 8 then keep[#keep + 1] = h end end
+  keep[#keep + 1] = look
+  while #keep > 64 do table.remove(keep, 1) end
+  R.hist = keep
+end
+
+-- a car the player has right now (MP.GetPlayerVehicles), not an AI car
+function G.rp.hasCar(pid, vid)
+  local ok, vs = pcall(MP.GetPlayerVehicles, pid)
+  if not ok or type(vs) ~= "table" or G.rp.isAI(pid, vid) then return false end
+  for v in pairs(vs) do if tostring(v) == tostring(vid) then return true end end
+  return false
+end
+
+-- one game's report: its own car (pid, ov) hit another player's car (tp, tv) at s km/h (its own word, only kept)
+function G.rp.hit(pid, data)
+  local R, now = G.rp, os.time()
+  if not R.c.ram then return end
+  local op, ov, tp, tv, s = data:match('^{"k":"hit","o":"(%d+)%-(%d+)","v":"(%d+)%-(%d+)","s":(%d+)}$')
+  op, ov, tp, tv, s = tonumber(op), tonumber(ov), tonumber(tp), tonumber(tv), tonumber(s)
+  if not s or s > 400 or op ~= pid or tp == pid then return end
+  if G.pname(tp) == "" or not R.ok(tp) or not R.hasCar(pid, ov) or not R.hasCar(tp, tv) then return end
+  local mine, theirs = pid .. ":" .. ov, tp .. ":" .. tv
+  local pk = mine < theirs and (mine .. "|" .. theirs) or (theirs .. "|" .. mine)
+  local done = R.hitDone[pk]
+  if done and now >= done and now - done <= 10 then return end      -- this crash was judged already
+  local other = R.hits[theirs .. "|" .. mine]
+  if other and now >= other.t and now - other.t <= 3 then
+    R.hits[theirs .. "|" .. mine], R.hitDone[pk] = nil, now
+    R.ram2(pid, ov, tp, tv, now)
+    return
+  end
+  local n = 0
+  for _ in pairs(R.hits) do n = n + 1 end
+  if n < 200 then R.hits[mine .. "|" .. theirs] = { t = now, a = pid, b = tp, ka = mine, kb = theirs } end
+end
+
+-- the cars of two players within 12 m of each other on the same look (the last 8 s), and each one's speed when they
+-- first came that close (the top of that look and the looks just before and after it: the speeds of the impact, not
+-- of driving seconds earlier and not of the standstill after it; a car's first look has no speed yet)
+function G.rp.ramSeen(ka, kb)
+  local both = {}
+  for _, h in ipairs(G.rp.hist) do
+    local a, b = h.cars[ka], h.cars[kb]
+    if a and b then both[#both + 1] = { a, b } end
+  end
+  for i, x in ipairs(both) do
+    if G.dist(x[1], x[2]) <= 12 then
+      local va, vb = 0, 0
+      for j = math.max(1, i - 1), math.min(#both, i + 1) do
+        va, vb = math.max(va, both[j][1].v), math.max(vb, both[j][2].v)
+      end
+      return true, va, vb
+    end
+  end
+  return false, 0, 0
+end
+
+-- both games reported the same crash
+function G.rp.ram2(a, av, b, bv, now)
+  local R = G.rp
+  local ka, kb = a .. ":" .. av, b .. ":" .. bv
+  if not (R.ok(a) and R.ok(b) and G.carOf(a, av) and G.carOf(b, bv)) then return end
+  local close, va, vb = R.ramSeen(ka, kb)
+  if not close then return end                     -- the server never saw the two cars together: not confirmed
+  local rammer, victim
+  if va >= 25 and va >= 1.5 * vb then rammer, victim = a, b
+  elseif vb >= 25 and vb >= 1.5 * va then rammer, victim = b, a end
+  if rammer and R.duty[rammer] then                -- a PIT by an officer: the own stop's driver or a wanted driver
+    local s = R.stop[victim]
+    if (s and s.cop == rammer) or R.lvl(G.pname(victim):lower()) > 0 then rammer = nil end
+  end
+  if not rammer then
+    event("rpcontact", string.format(',"a":"%s","b":"%s","sides":2', jsonEscape(G.pname(a)), jsonEscape(G.pname(b))))
+    return
+  end
+  R.ramFault(rammer, victim, now)
+end
+
+function G.rp.ramFault(pid, victim, now)
+  local R, c = G.rp, G.rp.c
+  local name, vname = G.pname(pid), G.pname(victim)
+  local l = name:lower()
+  R.offence(l, now)
+  local w = R.ram[l]
+  R.ram[l] = now
+  if not (w and now >= w and now - w < 600) then   -- the first one in 10 minutes: a warning
+    say(pid, string.format("Contact with %s - drive carefully. Next time it's a fine.", vname))
+    event("rpram", string.format(',"name":"%s","other":"%s","n":0,"warn":1', jsonEscape(name), jsonEscape(vname)))
+    return
+  end
+  local taken = c.fine_ram > 0 and R.charge(pid, c.fine_ram, "ramming") or nil
+  if taken and taken > 0 then say(pid, string.format("Ramming %s: %d credits fine.", vname, taken))
+  else say(pid, string.format("Ramming %s: this is a warning.", vname)) end
+  R.wantUp(pid, "ram")
+  event("rpram", string.format(',"name":"%s","other":"%s","n":%d,"warn":0', jsonEscape(name), jsonEscape(vname), taken or 0))
+end
+
+-- once a second: a report the other game never matched in 3 s is logged as one-sided contact (never a fine)
+function G.rp.hitsTick(now)
+  local R = G.rp
+  for k, h in pairs(R.hits) do
+    if now < h.t or now - h.t > 3 then
+      R.hits[k] = nil
+      -- (only when the server saw the two cars close: a made-up report about a car far away fills no log)
+      if G.pname(h.a) ~= "" and G.pname(h.b) ~= "" and h.ka and R.ramSeen(h.ka, h.kb) then
+        event("rpcontact", string.format(',"a":"%s","b":"%s","sides":1', jsonEscape(G.pname(h.a)), jsonEscape(G.pname(h.b))))
+      end
+    end
+  end
+  for k, t in pairs(R.hitDone) do if now < t or now - t > 10 then R.hitDone[k] = nil end end
+end
+
+-- esRpUp: what a player's helper mod reports. Kinds: "hit" (ramming), "ai" (its AI cars, G.rp.aiUp), "pur" (the AI
+-- patrol's pursuit of its own car, G.rp.purUp). Anything odd is dropped without a word: too long (300 bytes), roleplay off,
+-- a player still in the bot check, busy or held by the server rules, more than 5 in 10 s (one log line a minute).
+function G.rp.up(pid, data)
+  local R, now = G.rp, os.time()
+  pid = tonumber(pid)
+  if not pid or type(data) ~= "string" or #data > 300 then return end
+  if pendingV[pid] or G.pname(pid) == "" or not R.on() then return end
+  local list = {}
+  for _, t in ipairs(R.upAt[pid] or {}) do if now >= t and now - t < 10 then list[#list + 1] = t end end
+  R.upAt[pid] = list
+  if #list >= 5 then
+    local t = R.upLog[pid]
+    if not (t and now >= t and now - t < 60) then
+      R.upLog[pid] = now
+      print("EasyServerStats: too many roleplay reports from player " .. pid .. " - dropped")
+    end
+    return
+  end
+  list[#list + 1] = now
+  if not R.ok(pid) then return end
+  if data:sub(1, 13) == '{"k":"hit","o' then R.hit(pid, data)
+  elseif data:sub(1, 13) == '{"k":"ai","v"' then R.aiUp(pid, data)
+  elseif data:sub(1, 13) == '{"k":"pur","a' then R.purUp(pid, data) end
+end
+
+-- ---- on screen: the roleplay panel (esHud kind "rp", the lowest priority) and the tags over the cars
+-- role "cop" or "civ"; st: duty (an officer with no stop), stop/held (both sides of a stop; who = the other one,
+-- left = seconds to stop), fled (10 s after fleeing), jail (left = seconds held), free; lvl = the own wanted level
+-- (an officer: the level of the driver in who); lim = the speed limit where the car is (0 none); rl = resets left
+-- this hour (99: no limit to show); cops = police on duty. An officer's who is the driver of the stop, else the
+-- nearest wanted driver, with n = the distance (m, in steps of 10) and lead = the direction (north, north-east..).
+-- held/need: an arrest being held (seconds of the driver's car clock / needed).
+function G.rp.hud(pid)
+  local R, c, now = G.rp, G.rp.c, os.time()
+  if not c.on or not R.ok(pid) then return nil end
+  local l = G.pname(pid):lower()
+  local car = R.car(pid)
+  local z = car and R.zoneAt(car)
+  local p = { k = "rp", role = R.duty[pid] and "cop" or "civ", cops = R.copsOn(),
+              lim = math.min(300, z and z.lim or c.limit_all) }
+  local used = 0                                 -- this hour's resets (counted, the list is left as it is)
+  for _, t in ipairs(R.resets[l] or {}) do if now >= t and now - t < 3600 then used = used + 1 end end
+  p.rl = (c.reset_cost == 0 and c.resets_block == 0) and 99 or math.max(0, math.min(99, c.resets_free - used))
+  if R.duty[pid] then
+    local target, s = R.copStop(pid)
+    p.st = s and s.st or "duty"
+    if s and s.st == "stop" then p.left = math.max(0, s.dl - now) end
+    if not s then
+      local bd
+      for o in pairs(players()) do
+        local oc = o ~= pid and car and R.lvl(G.pname(o):lower()) > 0 and R.ok(o) and R.car(o)
+        local d = oc and G.dist(car, oc)
+        if d and (not bd or d < bd) then target, bd = o, d end
+      end
+    end
+    p.lvl = 0
+    if target then
+      local tc = R.car(target)
+      p.who, p.lvl = G.pname(target), R.lvl(G.pname(target):lower())
+      if car and tc then p.n, p.lead = math.min(999, math.floor(G.dist(car, tc) / 10 + 0.5) * 10), G.compass(car, tc) end
+    end
+    for sp, h in pairs(R.hold) do
+      local sc = h.cop == pid and R.car(sp)
+      if sc then p.who, p.lvl, p.held, p.need = G.pname(sp), R.lvl(G.pname(sp):lower()), math.max(0, sc.tim - h.since), c.hold break end
+    end
+    return p
+  end
+  p.lvl = R.lvl(l)
+  local s, f = R.stop[pid], R.fledAt[pid]
+  if R.jailed(pid) then
+    p.st, p.left = "jail", math.max(0, R.jail[pid].till - now)
+  elseif s then
+    p.st, p.who = s.st, G.pname(s.cop)
+    if s.st == "stop" then p.left = math.max(0, s.dl - now) end
+  elseif f and now >= f and now - f < 10 then
+    p.st = "fled"
+  else
+    p.st = "free"
+  end
+  local h = R.hold[pid]
+  if h and car then p.held, p.need, p.who = math.max(0, car.tim - h.since), c.hold, G.pname(h.cop) end
+  return p
+end
+
+-- "cop" over the cars of officers on duty, "wanted" over wanted drivers; players in a round keep the round's tags
+function G.rp.tagList()
+  local R = G.rp
+  local list = {}
+  for _, car in ipairs(G.cars) do
+    if R.ok(car.pid) then
+      local r = R.duty[car.pid] and "cop" or (R.lvl(G.pname(car.pid):lower()) > 0 and "wanted") or nil
+      if r then list[#list + 1] = { v = car.pid .. "-" .. car.vid, r = r } end
+    end
+  end
+  for _, car in ipairs(R.ai.cars) do                -- "AI" over the reported AI cars (they are not in G.cars)
+    if R.ai.mark[car.key] then list[#list + 1] = { v = car.pid .. "-" .. car.vid, r = "ai" } end
+  end
+  table.sort(list, function(a, b) return a.v < b.v end)
+  local out = {}
+  for i, x in ipairs(list) do out[i] = G.json(x) end
+  return table.concat(out, ",")
+end
+
+-- ---- the helper mod: esRp, the full object every time, sent on hello and when it changed (never the same twice).
+-- b = this player's reset keys blocked (resets_block); hw = watch the own car for crashes (ram=on); ai = AI cars this
+-- player's game drives (0..12); pol = one of them is a police car that chases this player (AI patrol, G.rp.polOf;
+-- 0 unless ai >= 1); gh (ghosting) is not built and stays 0.
+function G.rp.state(pid)
+  local R = G.rp
+  local b = (R.c.on and R.c.resets_block > 0 and R.blk[G.pname(pid):lower()]) and 1 or 0
+  local hw = (R.c.on and R.c.ram) and 1 or 0
+  local ai = math.max(0, math.min(12, math.floor(R.aiEff(pid))))
+  local pol = (ai >= 1 and R.polOf(pid) == 1) and 1 or 0
+  return string.format('{"b":%d,"ai":%d,"pol":%d,"hw":%d,"gh":%d}', b, ai, pol, hw, 0)
+end
+
+function G.rp.send(pid)
+  local R = G.rp
+  if not MP.TriggerClientEvent or not R.hello[pid] then return end
+  local s = R.state(pid)
+  if R.sent[pid] == s then return end
+  R.sent[pid] = s
+  MP.TriggerClientEvent(pid, "esRp", s)
+end
+
+function G.rp.hi(id)
+  if type(id) ~= "number" or not MP.GetPlayerName(id) then return end
+  local R, t = G.rp, os.time()
+  if R.hello[id] and math.abs(t - R.hello[id]) < 5 then return end   -- at most every 5 s per player
+  R.hello[id], R.sent[id] = t, nil
+  R.send(id)
+end
+
+-- ---- the timer
+function G.rp.second(now, dt)
+  local R, c = G.rp, G.rp.c
+  R.wantTick(dt)
+  for pid in pairs(R.duty) do                    -- a game, a job or a lost name ends duty
+    if G.pname(pid) == "" then R.duty[pid] = nil elseif R.busy(pid) then R.offDuty(pid) end
+  end
+  R.stopSecond(now, dt)
+  R.hitsTick(now)
+  local okAi, errAi = pcall(R.aiTick, now)
+  if not okAi then R.oops(errAi) end
+  for pid, p in pairs(R.rep) do                  -- a /repair or /tp whose reset never came: counted by the command
+    if now < p.t or now - p.t > 3 then
+      R.rep[pid] = nil
+      if G.pname(pid) ~= "" then
+        for _ = 1, (p.n or 1) do R.countReset(pid, p.vid, p.why) end
+      end
+    end
+  end
+  for l in pairs(R.blk) do                       -- the keys come back once the hour's count is under the limit
+    if c.resets_block == 0 or #R.recent(l, now) < c.resets_block then
+      R.blk[l] = nil
+      local pid = G.pidOf(l)
+      if pid ~= nil then say(pid, "Resetting is back on for you.") R.send(pid) end
+    end
+  end
+  if math.abs(now - R.pruneT) >= 60 then R.pruneT = now R.prune(now) end
+end
+
+-- a name nobody has used for 30 minutes is forgotten; never more than 1000 names kept
+function G.rp.forget(l)
+  local R = G.rp
+  R.gone[l], R.want[l], R.resets[l], R.fines[l], R.offAt[l], R.blk[l], R.capAt[l], R.wsAt[l] = nil, nil, nil, nil, nil, nil, nil, nil
+  R.owe[l], R.ram[l] = nil, nil                  -- (an officer's tickets of the hour stay: prune keeps only this hour's)
+end
+
+function G.rp.prune(now)
+  local R = G.rp
+  local online, list = {}, {}
+  for pid in pairs(players()) do online[G.pname(pid):lower()] = true end
+  for l, t in pairs(R.gone) do
+    if online[l] then R.gone[l] = nil
+    elseif now < t or now - t > 1800 then R.forget(l)
+    else list[#list + 1] = { l, t } end
+  end
+  if #list > R.MAX.keep then
+    table.sort(list, function(a, b) return a[2] < b[2] end)
+    for i = 1, #list - R.MAX.keep do R.forget(list[i][1]) end
+  end
+  for _, tbl in ipairs({ R.want, R.resets, R.fines }) do       -- rows of names that were never online here (safety)
+    for l in pairs(tbl) do if not online[l] and not R.gone[l] then R.forget(l) end end
+  end
+  for k, t in pairs(R.tkt) do if now < t or now - t >= 60 then R.tkt[k] = nil end end
+  for k, t in pairs(R.wsAt) do if now < t or now - t >= 60 then R.wsAt[k] = nil end end
+  for k, t in pairs(R.capAt) do if now < t or now - t >= 3600 then R.capAt[k] = nil end end
+  for k, t in pairs(R.offAt) do if now < t or now - t > 900 then R.offAt[k] = nil end end
+  for k, t in pairs(R.resetAt) do if now < t or now - t > 10 then R.resetAt[k] = nil end end
+  for k, t in pairs(R.jumpAt) do if now < t or now - t > 10 then R.jumpAt[k] = nil end end
+  for k, t in pairs(R.fledAt) do if now < t or now - t > 60 then R.fledAt[k] = nil end end
+  for k, t in pairs(R.poAt) do if now < t or now - t >= 30 then R.poAt[k] = nil end end
+  for k, t in pairs(R.pairT) do if now < t or now - t >= 120 then R.pairT[k] = nil end end
+  for k, t in pairs(R.paid) do if now < t or now - t >= 1800 then R.paid[k] = nil end end
+  for k, t in pairs(R.ram) do if now < t or now - t >= 600 then R.ram[k] = nil end end
+  for k, t in pairs(R.aiArr) do if now < t or now - t >= 120 then R.aiArr[k] = nil end end
+  for k, t in pairs(R.evAt) do if now < t or now - t >= 60 then R.evAt[k] = nil end end
+  for k, t in pairs(R.dutySaid) do if now < t or now - t >= 300 then R.dutySaid[k] = nil end end
+  for k, list in pairs(R.upAt) do if G.pname(k) == "" or #list == 0 then R.upAt[k], R.upLog[k] = nil, nil end end
+  for k, j in pairs(R.jail) do if now < j.at or now >= j.till then R.jail[k] = nil end end
+  for _, tbl in ipairs({ R.pairs, R.tix }) do                  -- lists of times: only this hour's
+    for k, list in pairs(tbl) do
+      local keep = {}
+      for _, t in ipairs(list) do if now >= t and now - t < 3600 then keep[#keep + 1] = t end end
+      tbl[k] = #keep > 0 and keep or nil
+    end
+  end
+end
+
+-- ---- leaving and joining
+function G.rp.left(id)
+  local R, now = G.rp, os.time()
+  local l = G.pname(id):lower()
+  if R.c.on and l ~= "" then R.gone[l] = now end
+  -- a driver who leaves during a stop pays nothing (a game crash must not cost credits that can't come back): the
+  -- wanted level goes up by one instead, kept by name like every wanted level and said when they come back. Only
+  -- when the driver's helper mod said hello (it showed the stop on screen), as for not stopping. A driver the AFK
+  -- kick dropped (they stood still, as told) is not made wanted either.
+  local s = R.stop[id]
+  if s and R.c.on and l ~= "" then
+    say(s.cop, string.format("%s left during the stop.", G.pname(id)))
+    local afk = G.afk and G.afk.p and G.afk.p[id]
+    if R.hello[id] and not (afk and afk.gone) then
+      R.stop[id] = nil
+      R.wantUp(id, "left")
+      R.owe[l] = true
+    end
+  end
+  R.duty[id], R.dutyAt[id], R.hello[id], R.sent[id], R.seen[id], R.noneAt[id], R.rep[id], R.stamp[id] = nil, nil, nil, nil, nil, nil, nil, nil
+  R.hold[id], R.jail[id], R.fledAt[id], R.poAt[id], R.upAt[id], R.upLog[id], R.drive[id] = nil, nil, nil, nil, nil, nil, nil
+  for sp, h in pairs(R.hold) do if h.cop == id then R.hold[sp] = nil end end
+  for sp, x in pairs(R.stop) do                  -- an officer's stops end; a driver's stop goes
+    if x.cop == id then R.stop[sp] = nil say(sp, "The stop ended.") end
+  end
+  R.stop[id] = nil
+  local pre = tostring(id) .. ":"
+  for _, tbl in ipairs({ R.look, R.resetAt, R.jumpAt }) do
+    for k in pairs(tbl) do if k:sub(1, #pre) == pre then tbl[k] = nil end end
+  end
+  R.aiLeft(id)
+end
+
+function G.rp.back(id)
+  local R = G.rp
+  R.seen[id], R.noneAt[id] = nil, nil        -- the first car after joining is free
+  R.aiBack(id)
+  local l = G.pname(id):lower()
+  if l ~= "" then R.gone[l] = nil end          -- wanted levels and counts were kept by name
+  if l ~= "" and R.owe[l] then                 -- left during a police stop last time
+    R.owe[l] = nil
+    if R.c.on and R.lvl(l) > 0 then say(id, string.format("You left during a police stop - you're wanted (level %d).", R.lvl(l))) end
+  end
+end
+
+-- ---- chat: /duty, /zone, /zones, /rp. nil (not ours) while roleplay is off, so another plugin's command still works.
+function G.rp.zonesCmd(id)
+  local R = G.rp
+  if R.zbad then say(id, "Speed zones are paused: the zone file is damaged.") return 1 end
+  local names = {}
+  for _, z in ipairs(R.zones) do if z.on then names[#names + 1] = z end end
+  if #names == 0 then say(id, "No speed zones on this map.") return 1 end
+  table.sort(names, function(a, b) return a.name:lower() < b.name:lower() end)
+  local out = {}
+  for i = 1, math.min(R.MAX.list, #names) do out[i] = names[i].name .. " " .. names[i].lim .. " km/h" end
+  say(id, string.format("Speed zones here: %s", table.concat(out, ", ")))
+  return 1
+end
+
+-- /zone new <name> <km/h> [radius] where the admin's car is; /zone delete <name> (zones made in the game)
+function G.rp.zoneCmd(id, arg)
+  local R = G.rp
+  local name = G.pname(id)
+  if not isAdmin(name:lower()) then say(id, "Only admins can make speed zones.") return 1 end
+  local sub, rest = tostring(arg or ""):match("^(%S*)%s*(.-)$")
+  sub = (sub or ""):lower()
+  if sub == "delete" or sub == "remove" then
+    if R.zbad then say(id, "Speed zones are paused: the zone file is damaged.") return 1 end
+    local q, hit = G.job.cut(rest, 32), nil
+    for _, z in ipairs(R.zones) do if z.src == "game" and q ~= "" and z.name:lower() == q:lower() then hit = z break end end
+    if not hit then say(id, string.format("No zone called %s on this map.", q)) return 1 end
+    local keep = {}
+    for _, z in ipairs(R.zgame) do if z.id ~= hit.id then keep[#keep + 1] = z end end
+    if not R.saveZones(keep) then say(id, "The zone file can't be saved right now.") return 1 end
+    R.build()
+    say(id, string.format("Deleted the zone %s.", hit.name))
+    return 1
+  end
+  if sub ~= "new" then say(id, "Use /zone new name kmh, or /zone new name kmh radius (20-300 m).") return 1 end
+  local zn, kmh, r = rest:match("^(.-)%s+(%d+)%s+(%d+)$")
+  if not zn then zn, kmh = rest:match("^(.-)%s+(%d+)$") end
+  kmh, r = U.num(kmh, 20, 250), r and U.num(r, 20, 300) or (r == nil and 60 or nil)
+  zn = zn and G.job.cleanName(G.job.cut((U.plain(zn):gsub("[;,]", "")), 32))
+  if not zn or not kmh or not r then say(id, "Use /zone new name kmh, or /zone new name kmh radius (20-300 m).") return 1 end
+  if R.zbad then say(id, "Speed zones are paused: the zone file is damaged.") return 1 end
+  local map = currentMap()
+  if not G.job.okMap(map) then say(id, "The server's map isn't known, so speed zones can't be made.") return 1 end
+  local p = carPos(id)
+  if not p then say(id, "Spawn a car first.") return 1 end
+  if esModText(id, name, zn) then return 1 end
+  R.loadZones()
+  if R.zbad then R.build() say(id, "Speed zones are paused: the zone file is damaged.") return 1 end
+  R.build()
+  local here = { x = p[1], y = p[2] }
+  for _, z in ipairs(R.zones) do
+    local need = math.max(r, z.r)
+    if G.job.flat(z, here) < need then say(id, string.format("A zone is already within %d m of here.", need)) return 1 end
+  end
+  local onMap = 0
+  for _, z in ipairs(R.zgame) do if z.map == map then onMap = onMap + 1 end end
+  if onMap >= R.MAX.perMap or #R.zgame >= R.MAX.game then
+    say(id, string.format("This map has the most zones it can take (%d).", R.MAX.perMap))
+    return 1
+  end
+  local used = {}
+  for _, z in ipairs(R.zgame) do used[z.id] = true end
+  for _, z in ipairs(R.c.zone) do used[z.id] = true end
+  local zid
+  repeat zid = string.format("%x%04x", os.time(), math.random(0, 65535)) until not used[zid]
+  local function r2(v) return tonumber(string.format("%.2f", v)) end
+  local rows = {}
+  for i, z in ipairs(R.zgame) do rows[i] = z end
+  rows[#rows + 1] = { id = zid, name = zn, map = map, x = r2(p[1]), y = r2(p[2]), z = r2(p[3]), r = r, lim = kmh,
+                      t = os.time(), by = G.job.cut(name, 60), src = "game" }
+  if not R.saveZones(rows) then say(id, "The zone file can't be saved right now.") return 1 end
+  R.build()
+  say(id, string.format("Zone %s made here: %d km/h, %d m.", zn, kmh, r))
+  return 1
+end
+
+function G.rp.status(id)
+  local R = G.rp
+  if R.duty[id] then
+    local wanted = 0
+    for pid in pairs(players()) do if R.lvl(G.pname(pid):lower()) > 0 then wanted = wanted + 1 end end
+    say(id, string.format("Roleplay: you're on police duty. Police on duty: %d. Wanted drivers: %d.", R.copsOn(), wanted))
+    return 1
+  end
+  local l = G.pname(id):lower()
+  local left = math.max(0, R.c.resets_free - #R.recent(l, os.time()))
+  say(id, string.format("Roleplay: wanted level %d. Resets left this hour: %d. Police on duty: %d.", R.lvl(l), left, R.copsOn()))
+  return 1
+end
+
+function G.rp.cmd(id, c, arg)
+  if c == "po" then c = "pullover" end
+  if c ~= "duty" and c ~= "zone" and c ~= "zones" and c ~= "rp" and c ~= "pullover" and c ~= "ticket" and c ~= "release" then
+    return nil
+  end
+  local R = G.rp
+  if not R.on() then return nil end
+  if c == "duty" then return R.dutyCmd(id) end
+  local now = os.time()
+  if R.stamp[id] and math.abs(now - R.stamp[id]) < 2 then return 1 end   -- handled: the line stays out of the chat
+  R.stamp[id] = now
+  if c == "zone" then return R.zoneCmd(id, arg) end
+  if c == "zones" then return R.zonesCmd(id) end
+  if c == "pullover" then return R.pullCmd(id, arg) end
+  if c == "ticket" then return R.ticketCmd(id, arg) end
+  if c == "release" then return R.releaseCmd(id) end
+  if R.aiCmd(id, arg) then return 1 end
+  return R.status(id)
+end
+
+-- /tp and /tpaccept: never while the police want the one who would move; otherwise the move counts as a reset.
+-- /repair: counted once (by its reset when one comes within 3 s, else by the command); refused while the reset keys
+-- are blocked. The car tools answer as always; this only looks at what they did.
+-- (before: 1 = refused here, else the player who would move and what the tools had before; after: the move seen)
+function G.rp.toolsBefore(id, c)
+  local R = G.rp
+  local mover = id
+  if c == "tpaccept" then mover = tpReq[id] and tpReq[id].from end
+  if mover == nil or not R.ok(mover) then return nil end
+  local ml = G.pname(mover):lower()
+  if (c == "tp" or c == "tpaccept") and (R.lvl(ml) > 0 or R.inStop(mover) or R.jailed(mover)) then
+    say(mover, "You can't teleport while the police want you.")
+    if c == "tpaccept" then tpReq[id] = nil end
+    return 1
+  end
+  if (c == "repair" or c == "fix") and R.c.resets_block > 0 and R.blk[ml] then
+    say(id, "Too many resets this hour - resetting is off for you for now.")
+    return 1
+  end
+  return mover, (c == "repair" or c == "fix") and repLast[mover] or tpLast[mover]
+end
+
+function G.rp.toolsAfter(c, mover, was)
+  local R = G.rp
+  local now = (c == "repair" or c == "fix") and repLast[mover] or tpLast[mover]
+  if c ~= "tp" and now ~= nil and now ~= was then
+    local p = R.rep[mover]                       -- another one still waiting for its reset: both wait (n)
+    R.rep[mover] = { t = os.time(), vid = firstVehicle(mover), why = (c == "tpaccept") and "tp" or "repair",
+                     n = math.min(10, (p and p.n or 0) + 1) }
+  end
+end
+
+function G.rp.tools(id, name, message, c, cmd, arg)
+  local ok, mover, was = pcall(G.rp.toolsBefore, id, c)
+  if not ok then G.rp.oops(mover) mover = nil end
+  if mover == 1 then return 1 end
+  local r = G.prev.rpChat(id, name, message, cmd, arg)
+  if mover ~= nil then
+    local fine, err = pcall(G.rp.toolsAfter, c, mover, was)
+    if not fine then G.rp.oops(err) end
+  end
+  return r
+end
+
+-- ---- hooked into the handlers above (the chat after mute, the bot check and the anti-spam). The chat hook goes in
+-- just inside the titles' esExtraChat (which calls G.prev.looksChat by name), so that one stays the outermost chat
+-- layer; the server rules section below goes in the same way, outside this one.
+G.prev.rpChat = G.prev.looksChat
+function G.prev.looksChat(id, name, message, cmd, arg)
+  if cmd then
+    local c = cmd:lower()
+    local ok, r = pcall(G.rp.cmd, id, c, arg)
+    if not ok then G.rp.oops(r) r = nil end
+    if r then return r end
+    if (c == "tp" or c == "tpaccept" or c == "repair" or c == "fix") and G.rp.c.on then
+      return G.rp.tools(id, name, message, c, cmd, arg)
+    end
+  end
+  return G.prev.rpChat(id, name, message, cmd, arg)
+end
+
+function G.rp.sug(id, out)
+  if not G.rp.on() then return end
+  local function add(c, a, d) out[#out + 1] = { c = c, a = a, d = d } end
+  if G.rp.allowed(id) then
+    add("duty", "", "Go on or off police duty")
+    add("pullover", "", "Pull over the nearest driver")
+    add("ticket", "credits", "Fine a stopped driver")
+    add("release", "", "Let a stopped driver go")
+  end
+  add("rp", "", "Your wanted level and resets left")
+  add("zones", "", "Speed zones on this map")
+  if isAdmin(G.pname(id):lower()) then add("zone", "new name kmh", "Admin: make a speed zone where you are") end
+end
+G.prev.rpSug = sug.list
+function sug.list(id)
+  local out = G.prev.rpSug(id)
+  local ok, err = pcall(G.rp.sug, id, out)
+  if not ok then G.rp.oops(err) end
+  return out
+end
+
+G.prev.rpLeft = esMsgLeft
+function esMsgLeft(id)
+  local ok, err = pcall(G.rp.left, id)        -- before the older layers: the player's name is still known
+  if not ok then G.rp.oops(err) end
+  G.prev.rpLeft(id)
+end
+
+-- the join hook goes in just inside the reserved places' esOnJoined (which calls G.joinedBeforeReserved by name), so
+-- the guard keeps capturing the AFK kick's join layer as the outermost one (like the server rules below)
+G.prev.rpJoined = G.joinedBeforeReserved
+function G.joinedBeforeReserved(id)
+  G.prev.rpJoined(id)
+  local ok, err = pcall(G.rp.back, id)
+  if not ok then G.rp.oops(err) end
+end
+
+G.prev.rpHello = esToolsHello
+function esToolsHello(id)
+  G.prev.rpHello(id)
+  local ok, err = pcall(G.rp.hi, id)
+  if not ok then G.rp.oops(err) end
+end
+
+-- spawns and edits: a pending AI car returns before the inner layers (the vehicle rules, the credits lock, prop
+-- limits, laps never see it), and the own-cars cap refuses before them; then the inner layers first (a refused car
+-- never counts). The strict server rules gate stays outside this layer.
+G.prev.rpSpawn = esVehSpawn
+function esVehSpawn(pid, vid, data, ...)
+  local okF, f = pcall(G.rp.spawnFirst, pid, vid, data)
+  if not okF then G.rp.oops(f) f = nil end
+  if f == 0 then return nil end
+  if f == 1 then return 1 end
+  local r = G.prev.rpSpawn(pid, vid, data, ...)
+  if r ~= 1 then
+    local ok, err = pcall(G.rp.spawned, pid, vid, data)
+    if not ok then G.rp.oops(err) end
+  end
+  return r
+end
+
+G.prev.rpEdited = esVehEdited
+function esVehEdited(pid, vid, data, ...)
+  local okF, f = pcall(G.rp.editFirst, pid, vid, data)
+  if not okF then G.rp.oops(f) f = nil end
+  if f == 0 then return nil end
+  if f == 1 then return 1 end
+  local r = G.prev.rpEdited(pid, vid, data, ...)
+  if r ~= 1 then
+    local ok, err = pcall(G.rp.edited, pid, vid, data)
+    if not ok then G.rp.oops(err) end
+  end
+  return r
+end
+
+-- the outermost reset layer (the server rules don't wrap resets): an AI car's reset never reaches the streaks, laps
+-- or the derby
+G.prev.rpReset = esOnReset
+function esOnReset(pid, vid, ...)
+  if G.rp.isAI(pid, vid) then return end
+  local r = G.prev.rpReset(pid, vid, ...)
+  local ok, err = pcall(G.rp.reset, pid, vid)
+  if not ok then G.rp.oops(err) end
+  return r
+end
+
+G.prev.rpDeleted = esOnDeleted
+function esOnDeleted(pid, vid, ...)
+  local r = G.prev.rpDeleted(pid, vid, ...)
+  local ok, err = pcall(G.rp.deleted, pid, vid)
+  if not ok then G.rp.oops(err) end
+  return r
+end
+
+-- the look at the cars (esGameTick finds G.sample by name): AI cars out, position jumps seen. The AI cars' last
+-- positions are put back for the sampler first, so it can clock them (they are never in G.last otherwise).
+G.prev.rpSample = G.sample
+function G.sample()
+  if not G.rp.c.on then return G.prev.rpSample() end
+  local old = G.last
+  if next(G.rp.ai.prev) then
+    local all = {}
+    for k, v in pairs(old) do all[k] = v end
+    for k, v in pairs(G.rp.ai.prev) do all[k] = v end
+    G.last = all
+  end
+  G.prev.rpSample()
+  local ok, err = pcall(G.rp.dropAI)
+  if ok then ok, err = pcall(G.rp.jumps, old) end
+  if not ok then G.rp.oops(err) end
+  return G.cars
+end
+
+-- the panel on screen: a race, a game, a delivery job or lap timing still win (G.hudTick asks them first)
+G.prev.rpHudLap = G.hudLap
+function G.hudLap(pid)
+  local p = G.prev.rpHudLap(pid)
+  if p or not G.rp.c.on then return p end
+  local ok, r = pcall(G.rp.hud, pid)
+  if not ok then G.rp.oops(r) return nil end
+  return r
+end
+
+-- the tags over the cars: the round's tags (cops and robbers, a party game) plus cop and wanted while roleplay is on
+G.prev.rpTags = G.tagsJson
+function G.tagsJson()
+  local prev = G.prev.rpTags()
+  if not G.rp.c.on then return prev end
+  local ok, mine = pcall(G.rp.tagList)
+  if not ok then G.rp.oops(mine) return prev end
+  if mine == "" then return prev end
+  if prev == "[]" then return "[" .. mine .. "]" end
+  return prev:sub(1, -2) .. "," .. mine .. "]"
+end
+
+-- the timer: while roleplay is on (and anyone is online) the cars are looked at every tick; speeding, police stops
+-- and arrests on each fresh look, the rest once a second. Off: roleplay.txt every 10 seconds and nothing else (an esRp change still goes out).
+G.prev.rpTick = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end
+  local R, now = G.rp, os.time()
+  local ok, on = pcall(R.on)
+  if not ok then R.oops(on) on = false end
+  if on and next(players()) then G.needCars = true end
+  local cars = G.cars
+  G.tickInside("rp", G.prev.rpTick, fromPlayer)
+  if on and G.cars ~= cars then
+    for _, f in ipairs({ R.driveTick, R.speedTick, R.arrestTick, R.stopTick, R.aiLook }) do
+      local fine, err = pcall(f, now)
+      if not fine then R.oops(err) end
+    end
+    if R.c.ram then
+      local fine, err = pcall(R.ramLook, now)
+      if not fine then R.oops(err) end
+    elseif R.hist[1] then R.hist = {} end
+  end
+  if math.abs(now - R.secT) >= 1 then
+    local dt = math.max(0, math.min(5, now - R.secT))
+    R.secT = now
+    if on then
+      local fine, err = pcall(R.second, now, dt)
+      if not fine then R.oops(err) end
+    end
+    for pid in pairs(R.hello) do
+      local fine, err = pcall(R.send, pid)
+      if not fine then R.oops(err) end
+    end
+  end
+end
+
+-- the background traffic game is never dropped by the AFK kick (G.afk calls G.afk.exempt at call time)
+G.prev.rpAfkEx = G.afk.exempt
+function G.afk.exempt(pid, lname)
+  local ok, bg = pcall(G.rp.isBg, pid)
+  if ok and bg then return true end
+  return G.prev.rpAfkEx(pid, lname)
+end
+
+-- a report from a player's helper mod (registered at the bottom, next to esDrift); BeamMP passes the sender's id
+function esRpUp(pid, data)
+  local ok, err = pcall(G.rp.up, pid, data)
+  if not ok then G.rp.oops(err) end
 end
 
 -- ------------------------------------------------------------------ server rules (1.24.0 rules and ban appeals)
@@ -11064,6 +13571,7 @@ function G.rules.cmd(id, c)
 end
 
 function G.rules.joined(id)
+  if G.rp.isBg(id) then return end          -- the roleplay background traffic game gets no rules lines
   local R, t = G.rules, os.time()
   R.read(t)
   if R.on and not R.agreed(id) then R.due[id] = { at = t + 6, full = true, left = 3 } end
@@ -11095,6 +13603,7 @@ end
 
 -- strict: may this player's new car be refused? (admins never; a guest using an admin's name is no admin)
 function G.rules.blocked(pid)
+  if G.rp.isBg(pid) then return false end   -- the roleplay background traffic game (it can't keep a car of its own)
   local R = G.rules
   R.read(os.time())
   return R.on and R.strict and not R.agreed(pid) and not isAdmin(G.pname(pid):lower())
@@ -11241,6 +13750,7 @@ function esOnChat(id, name, message)
   if type(name) ~= "string" or type(message) ~= "string" then return 1 end
   local real = MP.GetPlayerName(id)
   if type(real) == "string" and real ~= name then return 1 end
+  if esRpBg(id) then return 1 end      -- the roleplay background traffic game: everything it sends is dropped
   if #message > G.CHAT_MAX then        -- before any pattern looks at it
     say(id, "That message is too long.")
     return 1
@@ -11322,6 +13832,7 @@ MP.RegisterEvent("esLapTick", "esLapTick")
 MP.CreateEventTimer("esLapTick", 250)
 MP.RegisterEvent("esGameTick", "esGameTick")
 MP.RegisterEvent("esDrift", "esDrift")
+MP.RegisterEvent("esRpUp", "esRpUp")
 MP.CreateEventTimer("esGameTick", 250)
 
 event("start")

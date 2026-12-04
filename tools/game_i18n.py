@@ -53,7 +53,10 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          # command list when the map vote is on too
          "day", "night", "number, map, day or night",
          # bounties (1.24): the credits line's "what" and the command list
-         "bounty", "Put credits on a player's head", "Open bounties", "name credits"]
+         "bounty", "Put credits on a player's head", "Open bounties", "name credits",
+         # roleplay (1.25): the credits line's "what" of an arrest reward, and the command list
+         "arrest", "Go on or off police duty", "Your wanted level and resets left", "Speed zones on this map",
+         "Admin: make a speed zone where you are", "new name kmh"]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

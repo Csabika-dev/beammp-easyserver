@@ -32,10 +32,11 @@ No config files and no command line needed. The installer downloads the newest o
 - **🎯 Challenges, titles and car classes** (off by default) - daily and weekly challenges that pay credits, chat titles and name colours to buy with credits, and a lap board for each car class.
 - **📦 Delivery jobs** (off by default) - players carry cargo between places you mark and earn credits by distance.
 - **🏁 Track of the week** (off by default) - every Monday the server picks one of your race tracks; the best lap by Sunday night wins credits and a badge.
-- **🎨 Server styles** - one click sets up a server for drifting, racing, cruising and roleplay, or derby: games, lap boards, credits, vehicle rules, chat messages and a weekly event. You see every change first and can undo it for 24 hours.
+- **🎨 Server styles** - one click sets up a server for drifting, racing, cruising and roleplay, or derby: games, lap boards, credits, vehicle rules, chat messages and a weekly event (the cruise and roleplay style also turns on Roleplay mode). You see every change first and can undo it for 24 hours.
 - **🎟️ Reserved places** (off by default) - when the server is full, your admins and chosen friends can still join. Nobody who is playing is kicked.
 - **🌐 Public player pages** (off by default) - each player can turn on their own page with stats, badges and best times, and share the link.
 - **🎯 Bounties** (off by default) - players put credits on another player's head; the cop who busts that player in cops and robbers gets them.
+- **🚓 Roleplay mode** (off by default) - player police with `/duty`, pull-overs, tickets and arrests; speed zones with fines, a wanted level, and a limit on free resets. Experimental and off: AI traffic, a background traffic game on Windows, and AI police.
 - **🌙 Day and night votes** (off by default) - players vote for day or night, admins set it with `/sky`, or you fix one for the whole server.
 - **💤 AFK kick** (off by default) - players who stand still and don't chat get a warning, then leave the server, so a full server has room for people who want to play.
 - **📜 Server rules and ban appeals** (off by default) - new players see your rules and agree with `/accept`; banned players get a code to ask you to lift the ban.
@@ -68,7 +69,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
 - [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac) · [Docker and Pterodactyl](#docker-and-pterodactyl)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, day and night, moderation, anti-bot, AFK kick, server rules, ban appeals, reserved places, vehicle rules, events, tournaments, credits, challenges, delivery jobs, track of the week, bounties, privacy
+- [Feature reference](#feature-reference) - cars & chat, day and night, moderation, anti-bot, AFK kick, server rules, ban appeals, reserved places, vehicle rules, events, tournaments, credits, challenges, delivery jobs, track of the week, bounties, roleplay, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -83,7 +84,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, **day and night votes**, **server rules**, **AFK kick**, **prop and trailer limits**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, **mod updates** (by hand, while nobody plays, or always), **"may be broken" warnings**, share codes and .zip modpacks |
 | **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **ban appeals**, **maintenance mode** |
-| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **bounties**, **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **bounties**, **roleplay mode** (police, speed zones, reset limits; experimental AI traffic), **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker, **automatic port forwarding (UPnP)** and **Join without port forwarding** (a tunnel through playit.gg, off by default) |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
@@ -441,7 +442,7 @@ Your old folder is never changed. Imported plugins arrive turned off: turn them 
 <details>
 <summary id="server-styles"><b>Set up a whole server in one click (server styles)</b></summary>
 
-**Config → Server styles** (the first card) has four styles: **Drift night**, **Race league**, **Cruise and roleplay** and **Derby**. A style turns on the games that fit, lap times and car classes, credits and challenges, vehicle rules, chat tags, countdowns and anti-spam. It also writes a welcome message and announcements, and adds a weekly event (for example a Saturday race night) with a reminder in the game chat.
+**Config → Server styles** (the first card) has four styles: **Drift night**, **Race league**, **Cruise and roleplay** and **Derby**. A style turns on the games that fit, lap times and car classes, credits and challenges, vehicle rules, chat tags, countdowns and anti-spam. It also writes a welcome message and announcements, and adds a weekly event (for example a Saturday race night) with a reminder in the game chat. **Cruise and roleplay** also turns on [Roleplay mode](#roleplay) with its experimental parts off, turns `/tp` off and offers to make `/repair` free (unticked at first; Roleplay mode counts resets instead).
 
 1. Press **Preview** on a style. Every change is listed with a tick box. Things you already changed yourself (your welcome message, vehicle rules, a car price, a championship, an event with the same name) start unticked or are greyed out with the reason.
 2. Untick what you don't want and press **Apply … changes**. It works within 10 seconds, without a restart.
@@ -502,7 +503,7 @@ Built-in maps: `gridmap_v2`, `west_coast_usa`, `east_coast_usa`, `utah`, `italy`
 
 - **Config → Welcome message & announcements**: a greeting only the new player sees, and messages posted to everyone every 5-120 minutes, in turn (your Discord link, rules, tips). `{name}` = the player's name, `{players}` = how many are online.
 - **Config → Announcements at set times**: **+ Add**, pick a time and days (e.g. 20:30 on Fri and Sat), write up to 3 lines, tick **Discord** to post it there too, **Save**. Only sent to the game when someone is online.
-- **Config → Quick setup: server templates** fills all of this in for a Drift, Racing, Roleplay or Chill server in one click. **Server styles** (above) do more: games, credits and a weekly event too, with a preview and undo.
+- **Config → Quick setup: server templates** fills all of this in for a Drift, Racing, Roleplay or Chill server in one click. **Server styles** (above) do more: games, credits and a weekly event too, with a preview and undo. The Roleplay template sets the map, chat role tags (`/tag COP` and others), messages and games, but doesn't turn on [Roleplay mode](#roleplay) (police duty, speed zones and fines, under Games → Roleplay).
 </details>
 
 <details>
@@ -701,7 +702,110 @@ Good to know: lap times come from the players' own games. Laps where the car's c
 3. In the game, `/bounty Bob 100` shows the cost; typing the same again within 30 seconds places it. The fee leaves the game, the rest sits on Bob. The cop who busts Bob in cops and robbers gets it, and everyone sees a line in the chat. Nobody collects it in time? The credits (not the fee) go back to the player who placed it.
 4. `/bounties` lists the open bounties, `/bounty cancel Bob` takes your own back (the fee stays gone), `/bounty off` means nobody can put a bounty on you (and gives back the ones already on you), `/bounty on` undoes that.
 
-Good to know: bounties never make credits, they only move them from one player to another. A player can put a bounty on the same player once a day, and a cop can collect a bounty placed by the same player once a day. The player who placed a bounty never collects it, and a bounty placed after a game began counts from the next game. Guests never take part. Players never see who placed a bounty; moderators do, and can **Remove** one or all on a player (the credits go back). Turning bounties off gives every open bounty back. If you give new players starting credits, keep them low: extra accounts become worth more. Not tried in a real game yet.
+Good to know: bounties never make credits, they only move them from one player to another. A player can put a bounty on the same player once a day, and a cop can collect a bounty placed by the same player once a day. The player who placed a bounty never collects it, and a bounty placed after a game began counts from the next game. Guests never take part. Players never see who placed a bounty; moderators do, and can **Remove** one or all on a player (the credits go back). Turning bounties off gives every open bounty back. If you give new players starting credits, keep them low: extra accounts become worth more. An arrest in [Roleplay mode](#roleplay) doesn't collect a bounty; only a bust in cops and robbers does. Not tried in a real game yet.
+</details>
+
+<details>
+<summary id="roleplay"><b>Roleplay mode (police, speed zones, wanted levels, reset limits)</b></summary>
+
+**Games → Roleplay** (off by default; nothing is saved while it is off). The makers have not tried Roleplay mode in a real game yet: try it with a friend first, and turn it off if something goes wrong.
+
+**Turn it on**
+1. Turn on **Roleplay mode**.
+2. Under **Police**, pick **Who can go on police duty**: **Players on the list and admins** (the names in the **Police list** plus your in-game admins) or **Anyone (not guests)**. Optional: a **Discord role for police**. People with that role can go on duty too; this needs the Discord bot, and their BeamMP name must be linked. **Most police on duty at once** is 0 (no limit) by default.
+3. Press **Save**. If the helper mod isn't on the server yet, it is added; restart the server once, and players download it when they join. The game picks up later changes within 10 seconds.
+4. Make **speed zones** (see below). Without zones (and without a limit everywhere outside zones), nobody is fined for speeding.
+
+**Police.** Police go on and off duty with `/duty` (they need a car; at most one switch every 10 seconds). Everyone sees "*name* is now on police duty." and a blue **COP** tag over the car. Guests never go on duty, and a wanted player can't.
+- `/pullover` (or `/po`) stops the nearest driver within 80 m; `/pullover name` stops one driver. The driver has 20 seconds to stop: 5 km/h or less, with the officer within 30 m. The clock waits while the driver's game is paused or loading (at most 2 minutes).
+- Then `/ticket 50` (1 credit up to the **Highest ticket**, 50) or `/release`. A stop with nothing done for 2 minutes ends by itself.
+- A driver who drives on when the time is up, gets 150 m away, or drives off at more than 20 km/h after stopping, becomes **wanted**.
+- **Arrest:** a wanted driver who stays at 20 km/h or less within 10 m of an officer on duty for 3 seconds is arrested, with or without a stop. The fine is 50 credits per wanted level, the wanted level goes back to 0, and the helper mod holds the car still for 10 seconds (a reset in that time counts as fleeing again). Everyone sees "*officer* arrested *driver*!". The officer gets 20 credits, never more than the driver really paid, at most once per officer and driver in 30 minutes, and never for arresting a guest. The reward counts toward the daily limit for games.
+- Limits for police: 2 stops at once, 30 seconds between stops, 2 minutes before stopping the same driver again, and the same driver at most 3 times an hour unless they are wanted. Police can't pull over other police on duty.
+- A ticket takes credits only after an offence the server saw in the last 15 minutes (speeding, a reset over the free ones, ramming) or from a wanted driver; otherwise it is a warning. Turn off **Tickets only after an offence the server saw** if police may fine for anything. An officer gives at most 4 tickets with credits an hour. A driver with no credits left gets a warning.
+
+**Speed zones and fines.** A zone is a circle on the map with a speed limit. An admin drives there and types `/zone new Main 50` (60 m around the car, 50 km/h); `/zone new Main 50 120` makes it 120 m. Limits are 20 to 250 km/h, the radius 20 to 300 m. `/zone delete Main` deletes a zone made in the game. On the card, **Speed zones** lists the zones of every map, with **Rename**, **Limit (km/h)**, **Turn off** and **Delete**, and **Add a zone at a player's car** makes one where an online player's car is. A new zone can't be too close to another one, and a map takes up to 100 zones made in the game. Optional: **Limit everywhere outside zones** (0 = none, or 30 to 250 km/h).
+- The server clocks a car when it is more than 10 km/h over the limit (**Speed allowed over the limit**) on two looks in a row.
+- The fine is 20 credits, plus 10 for every full 10 km/h above that, at most 100. In a 50 zone: 61 to 69 km/h costs 20, 70 to 79 km/h costs 30. At most one speeding fine per zone a minute.
+- 40 km/h or more over the limit (90 in a 50 zone) also raises the wanted level.
+- Police on duty are fined too, except while they run a stop or are within 300 m of a wanted driver.
+
+**Wanted level** (1 to 3, a red **WANTED** tag). It goes up for: 40 km/h or more over a limit, not stopping for the police, a reset during a stop or while wanted (this also costs 50 credits), a reset while the car is held after an arrest, and leaving the server during a stop (no credits are taken for that). It drops by one after 5 minutes without a new offence; the clock only runs while the player is online, in roleplay and has a car. Leaving doesn't clear it: it is kept for 30 minutes. A wanted player can't go on duty, can't use `/tp`, and can't join a game or take a delivery job. Police who become wanted go off duty.
+
+**Reset limits and costs.** 3 resets an hour are free; each one over that costs 25 credits. These count as resets: a reset, a spawn of another car (the first car after joining, or after 5 minutes without a car, is free; props and trailers don't count), an edit of a car, `/repair` and `/tp`. A car that jumps far (a recovery) counts only while its driver is wanted or in a stop. The **Cruise and roleplay** style turns `/tp` off and offers to make `/repair` free, because this rule counts resets instead.
+
+**Fines, refunds and the card.** Fines leave the game: nobody receives them. A player pays at most 300 credits in fines an hour; after that they get warnings ("No more fines for you this hour"), but the police can still stop them. With credits off, every fine is only a warning, and the card says so. Guests never pay but are warned, and can still be stopped and arrested. Moderators see the **Last 24 hours** list on the card: fines, arrests, wanted levels, stops and who went on duty. With credits on, an admin can press **Give back** on a fine in that list (once per fine, within 7 days). Viewers see the card only while roleplay is on, without names. Every number above can be changed on the card under **Rules**.
+
+**What players see.** With the helper mod (players download it from your server when they join), a small panel shows the player's state: **CIVILIAN**, **WANTED** with the level, **PULL OVER** with the seconds left, **STOPPED**, **UNDER ARREST** with the seconds left, or **FLEEING**; and the speed limit where they are and the resets left this hour. Police see **POLICE**, **ON DUTY** or their stop, the nearest wanted driver with the distance and direction, and a bar while an arrest is being held. Tags show over the cars: **COP** (blue), **WANTED** (red), **AI** (grey). A race, game, delivery job or lap timing panel comes first. Without the helper mod (for example when a player's game didn't load it), the rules still apply and every message comes in the chat, but there is no panel, no tags and no car hold, and not stopping or leaving during a stop doesn't make that driver wanted (they couldn't see the countdown); the stop just ends.
+
+**Chat commands** (while roleplay is off, these are left alone, so another plugin can use them):
+- `/duty` - go on or off police duty
+- `/pullover` or `/po`, or `/pullover name` - pull over the nearest driver, or one driver
+- `/ticket 50` - fine the stopped driver
+- `/release` - let the stopped driver go
+- `/rp` - your wanted level, resets left this hour and police on duty (police: also how many drivers are wanted)
+- `/rp ai off` and `/rp ai on` - your game stops driving AI traffic, or may drive it again
+- `/zones` - the speed zones on this map
+- `/zone new name kmh`, `/zone new name kmh radius`, `/zone delete name` - admins only
+
+Good to know: players in a race, a party game, cops and robbers or a delivery job are left out of roleplay until it ends; so are players who still have to pass the bot check or agree to the server rules. Wanted levels, stops and reset counts are kept in memory only: a server restart clears them. Speed and positions come from the players' own games, so a modified game can avoid a fine (but never cause one for someone else). If the speed zone file gets damaged, every zone pauses; the card says so and has **Start again** (zones made in the game are then lost). Arrests are not counted per officer.
+</details>
+
+<details>
+<summary id="roleplay-experimental"><b>Roleplay mode: the experimental parts (AI traffic, background traffic game, AI police)</b></summary>
+
+**Experimental.** These parts are under **Games → Roleplay → Experimental**. Each one is off by default, and none of them was tried in a real game by the makers. They depend on how the game behaves in multiplayer, so they may not work on every set-up. Switch on one at a time, with a friend, and watch.
+
+**Ramming fines** (off): both players' games must report the same crash within 3 seconds, and the server must have seen the two cars close together. The clearly faster car is at fault. The first ram in 10 minutes is a warning; after that it costs 50 credits (**Fine for ramming**) and raises the wanted level. Police who hit the driver of their own stop or a wanted driver are not fined.
+
+**Block reset keys after this many resets an hour** (0 = never; or 4 to 20): blocks the reset keys and `/repair` for that player until the hour's count is lower again. It blocks the keys only: menus may still reset a car, and the cost still applies.
+
+**AI traffic** (off). AI cars (the game's own simple traffic cars) drive on the roads. An AI car is never fined, never earns credits and isn't in games, lap times or the live map. Before you start, know this: **the BeamMP server can't drive cars**. Every AI car comes from a real BeamNG.drive game, and **every player's PC still has to run each AI car near it like a real car**. AI traffic costs every player frames. Keep the number small: **AI cars on the whole server** is 6 by default and 12 at most, and the card warns above 8.
+
+**Who drives the AI cars** (only the owner can change this):
+- **One shared traffic game on the hoster's PC** (the default). One game drives every AI car and moves the traffic to where the players are, up to 16 players in turn. Players' PCs then don't drive or send AI cars, and a player who leaves doesn't take traffic with them. But with more players than AI cars, each player sees few or none at a time. That game is the background traffic game (below) or a player's own game: type up to 4 names under **Players whose own game may drive the shared traffic** (BeamMP accounts only, never guests; only people you trust). The background traffic game comes first, then the first name on the list who is ready: online for 30 seconds, with the helper mod and a car, not away, not in a game or a police stop, and not after `/rp ai off`. A new driver takes over after a minute, at most once in 5 minutes unless the driver left. **When no traffic game is online**: **No AI cars**, or **Each player's own game drives a few** (after 3 minutes).
+- **Each player's own game.** Every player's game drives a few AI cars near that player (**AI cars per player**, 1 by default, at most 3; together never more than **AI cars on the whole server**). Other players see them as that player's cars. With more players than AI cars, the players who joined first get one each.
+- A player whose game drives AI cars is told so in the chat. `/rp ai off` stops it for them.
+- The server removes an AI car that drives like a player's car: over 140 km/h, or kept slow next to a car in a police stop. It also removes AI cars that stand still for 20 seconds or that the game never reported.
+
+**The car limit (MaxCars).** AI cars count as the driving player's cars, so the card asks you to raise the car limit: **Raise it to N** (N = **Own cars per player while AI traffic is on**, 2, plus the AI cars one game drives: 2 + 6 = 8 with the defaults in shared mode, 2 + 1 = 3 when each player's game drives them, one more with AI police). With the background traffic game's account name set, the same button also raises **MaxPlayers** by one (not when it is already 100). Except on Windows, the server restarts once by itself; on Windows, restart it yourself. While the limit stays raised, each player may have only 2 cars of their own ("Too many cars"), even with AI traffic off. To undo it, press **Put the car limit back** (or **Put the limits back**) on the card. Switching AI traffic off doesn't do this for you.
+
+**Background traffic game** (off; **Windows only**; the owner only). EasyServer starts a second BeamNG.drive on your PC when the server starts. It joins your server as a player and drives the shared AI traffic, and it is closed when the server stops. What you need:
+- **your own copy of BeamNG.drive from Steam on this PC** (EasyServer checks this first) and the BeamMP launcher, installed the normal way;
+- a **second BeamMP account** for the traffic game (not your own: BeamMP throws out the older of two logins with the same name). Type its name under **Name of the traffic game's BeamMP account**, for example "MyServer Traffic";
+- a graphics card, at least 16 GB of memory (16 GB is tight), a Windows user folder path without spaces (Windows' short form of the path counts; the card checks it), and launcher ports 4450 and 4451 free;
+- the dashboard running as you (not as administrator or a service), the PC logged in and awake, and the game window visible (you can minimise it, or tick **Keep its window minimised**);
+- the raised car and player limits (**Raise them**). The traffic game takes one player place: the limit goes up by one and that place is kept for it, so other players still see the old limit. If MaxPlayers is already 100, it takes a normal player place;
+- if the server is invite-only or **Discord members only**, the account must be allowed in.
+
+The card shows every requirement with a tick or a cross; the switch **Start a background game for AI traffic with the server** works only when all pass. Set it up once (the card's steps, under **Set up the traffic game once**):
+1. Make a second BeamMP account for it at forum.beammp.com. EasyServer can't do this for you. Don't use your own account. Type its name above.
+2. Close your own BeamMP and BeamNG.drive.
+3. Press **Open the traffic game for set-up**. BeamNG.drive opens with its own settings folder.
+4. In that game: answer the first questions. Then Options -> Multiplayer -> Show advanced options -> Launcher port: 4450. Then log in with the second account. Pick low graphics. If the login doesn't show, quit and press the button again.
+5. Quit the game, then press **Check the set-up**.
+6. Start your own BeamMP once and check that it still shows your own name.
+
+After that, the traffic game starts about 20 seconds after the server runs. The card shows what it does ("driving 6 AI cars", or why it stopped). If it doesn't join within 4 minutes, leaves, or stops moving, EasyServer tries again after 30 seconds and then 2 minutes; after 3 failed starts in a row it gives up and sends you a notification, and **Try again** starts it again. **Stop the traffic game** stops it until the server starts again; turning the switch off stops it for good. It costs your PC at least as much as playing: a second game's memory and graphics card time, the physics of every AI car and every player's car, a second copy of your server's mods on disk, and upload. If you play on the same PC, your own game gets slower. The traffic account is left out of the player lists and counts, votes, AFK kick, credits, police and the rules, and its chat is dropped. If it stops joining after a BeamMP update, start your own BeamMP once so it updates.
+
+EasyServer never downloads, installs, updates or pays for the game, never starts anything through Steam or talks to Steam's servers, never reads Steam's login files, never creates an account and never types or reads a password. Only one server on a PC can use the background traffic game. It isn't offered in Docker, on Linux (there a player's own game can drive the shared traffic) or on a Mac.
+
+**AI police when nobody is on duty** (off). Only when AI traffic runs in **Each player's own game**; in shared mode it stays off. While nobody is on police duty, each player's own game adds one AI police car (the game's plain police car) that chases only that player. When it starts a chase the player becomes wanted (no fine). When it stops the player, the fine is the arrest fine (at least one wanted level), the car is held for up to 5 seconds and nobody gets a reward; at most once in 2 minutes. When the first player goes on duty (and when the last one goes off), every AI car vanishes and comes back once, without (or with) the police car.
+
+**No collisions with AI cars** is on the card but not built: it does nothing in this version.
+
+**Good to know / limits:**
+- The BeamMP server can't drive cars, so AI cars always come from a real game. Every player's PC still has to simulate each AI car it sees, so AI traffic costs every player frames. Keep it few: 6 by default, 12 at most.
+- **No collisions with AI cars** (ai_ghost) does nothing yet. Ramming fines are experimental and off by default. Arrests are not counted per officer.
+- Nothing of Roleplay mode was tried in a real game by the makers. The background traffic game was not tried on a real PC: whether it starts with Steam closed, whether a minimised window keeps driving, and whether the shared traffic reaches players who are far apart are not known yet.
+- AI police doesn't run while **Each player's own game drives a few** stands in for a missing traffic game.
+- With AI police on, a player who spawns the game's plain police car by hand in the first seconds of their AI window can have it taken as their AI police car. With the normal helper mod that car is never reported as AI, so the server removes it after about 45 seconds. Nobody has checked yet that the game spawns this police car with the config the server expects.
+- On Windows, any change to the server's settings while it runs (not only the car and player limits) keeps the background traffic game from starting until the server is restarted. The card then asks for a restart.
+- If the dashboard itself restarts, it forgets that a Windows server is waiting for a restart. The card can then show the limits as raised while the running server still uses the old ones; the plugin then keeps no extra player place until the server restarts.
+- At MaxPlayers 100 the traffic game takes a normal player place, so real players get one place fewer.
+- "*name* is now on police duty." and the duty row in the **Last 24 hours** list appear at most once in 5 minutes per officer.
+- If the roleplay settings file can't be opened for a moment (for example a virus scanner's lock), the plugin keeps the last roleplay settings for about 30 seconds before it treats roleplay as off.
+- The traffic game's status is shown only on the Roleplay card, not on the Health page.
 </details>
 
 ### Your team
@@ -962,6 +1066,8 @@ Also runs in the EasyServerStats plugin: no restart, nothing for players to down
 - **Delivery jobs** (off by default; Games → Delivery jobs): admins mark delivery places with `/job place <name>` (none are built in; at least 2 per map). Players take a job with `/job take`, drive the cargo there in the same car within the time limit, and get credits for the straight-line distance (25 a km, at least 10, at most 200 by default), counted toward the daily limit for games. Two challenges and the **Courier** badge go with it. Positions come from each player's game, so a modified game can fake a delivery up to the limits. See [Delivery jobs](#delivery-jobs).
 - **Track of the week** (off by default; Games → Track of the week, needs lap times): every Monday one of your race tracks is picked, and the best laps by Sunday night win 250, 100 and 50 credits (you set them) outside the daily limits, plus the **Weekly winner** and **Track master** badges. A board pays only with at least 3 drivers. Players use `/totw`. The public leaderboard shows it, naming only players with a public page. See [Track of the week](#track-of-the-week).
 - **Bounties** (off by default; Games → Bounties, needs credits and cops and robbers): players put credits on another player's head with `/bounty name credits`; the cop who busts that player gets them. A 10% fee leaves the game; an uncollected bounty comes back after 72 hours. Bounties only move credits, with daily limits per pair of players and per collector (500 by default). See [Bounties](#bounties).
+- **Roleplay mode** (off by default; Games → Roleplay): players from your police list (or a Discord role) go on duty with `/duty`, pull drivers over with `/pullover`, give tickets and arrest wanted drivers; the server fines speeding in the speed zones you make (20 credits and up, at most 100), counts resets an hour (3 free, then 25 credits each) and keeps a wanted level from 1 to 3. Fines come out of credits and leave the game (at most 300 a player an hour; warnings when credits are off), and an admin can give a fine back. The **Cruise and roleplay** style turns it on. Not tried in a real game by the makers. See [Roleplay mode](#roleplay).
+- **Roleplay: experimental parts** (each off by default, never tried in a real game): ramming fines, blocking the reset keys, **AI traffic** (from one shared traffic game or from each player's own game; every player's PC still runs each AI car it sees, so keep it to a few: 6 by default, 12 at most), the **background traffic game** (Windows only: a second BeamNG.drive on your PC from your own Steam copy, with a second BeamMP account; it takes one player place) and **AI police** (only when each player's own game drives the AI cars). See [the experimental parts](#roleplay-experimental).
 - **Public player pages** (off by default): one page per player, only after they type `/profile on`. The optional **public leaderboard page** lists only players who have a page. Pages are shown in the visitor's language. Like the status page, they open from outside your home network only when internet access to the dashboard is on.
 
 ### Privacy
