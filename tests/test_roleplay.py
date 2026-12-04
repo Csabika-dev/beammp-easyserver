@@ -557,11 +557,16 @@ class RpRecent(RpBase):
                     {"t": t - 4, "ev": "rpcontact", "a": "Bob", "b": "Ann", "sides": 1},
                     {"t": t - 3, "ev": "rpduty", "name": "Carol"},
                     {"t": t - 2, "ev": "rpstop", "cop": "Carol", "name": "Bob"},
+                    {"t": t - 2, "ev": "rpstop", "cop": "", "name": "Bob"},
+                    {"t": t - 2, "ev": "rpstop", "cop": "Carol", "name": "Bob\tx"},
                     {"t": t - 90000, "ev": "rpduty", "name": "Old"},
                     {"t": t - 1, "ev": "rpfine", "id": "6750f1a2c3d6", "name": "Ann", "n": True, "why": "x"})
         self.write("rprefunds.txt", "6750f1a2c3d4\n")
         r = D.rp_recent()
-        self.assertEqual([x["ev"] for x in r], ["rpduty", "rpcontact", "rpram", "rpwanted", "rparrest", "rpfine"])
+        # (stops too, for moderators: spec 10, final review; a stop without a checked officer or driver is left out)
+        self.assertEqual([x["ev"] for x in r], ["rpstop", "rpduty", "rpcontact", "rpram", "rpwanted", "rparrest", "rpfine"])
+        self.assertEqual(r[0], {"t": t - 2, "ev": "rpstop", "cop": "Carol", "name": "Bob"})
+        r = r[1:]
         self.assertEqual((r[-1]["id"], r[-1]["refunded"], r[-1]["why"]), ("6750f1a2c3d4", True, "speeding"))
         self.assertEqual((r[3]["lvl"], r[3]["why"]), (1, "left"))
         self.assertEqual((r[2]["a"], r[2]["b"], r[2]["warn"]), ("Bob", "Ann", True))
@@ -2084,6 +2089,33 @@ class TgChecks(TgWorld):
             D.write_rp_cfg(dict(cfg, **change))
             only("r12", "Switch on roleplay and AI traffic first.", lambda: D.write_rp_cfg(cfg))
 
+    def test_a_player_limit_at_its_highest_needs_no_extra_place(self):
+        """Final review: with MaxPlayers 100 (the highest the Settings form takes) "Raise them" can't add the place, so
+        r10 could never pass and the switch stayed off for good. Now the raised car limit is enough there; the traffic
+        game takes a normal player place (the plugin holds none without maxplayers_was)."""
+        top = ("Car limit raised. The player limit is already at its highest, so the traffic game takes a normal player "
+               "place.")
+        cfg = D.read_rp_cfg()
+        D.write_rp_cfg(dict(cfg, maxplayers_was=0))
+        for mp, ok, code in ((100, True, "r10.top"), (120, True, "r10.top"), (99, False, "r10.no")):
+            D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxPlayers", mp))
+            self.inst.server.restart_needed = False
+            c = self.checks()["r10"]
+            self.assertEqual((c["ok"], c["code"]), (ok, code), mp)
+            if ok:
+                self.assertEqual((c["text"], self.failing()), (top, []))
+        D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxPlayers", 100))
+        self.inst.server.restart_needed = True                                   # written, not yet in use
+        self.assertEqual(self.checks()["r10"]["code"], "r10.restart")
+        self.inst.server.restart_needed = False
+        D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 7))
+        self.inst.server.restart_needed = False
+        self.assertEqual(self.checks()["r10"]["code"], "r10.no")                # the car limit still needs the raise
+        D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 8))
+        self.inst.server.restart_needed = False
+        with open(os.path.join(harness.ROOT, "dashboard", "ui", "src", "games.jsx"), encoding="utf-8") as f:
+            self.assertIn('"r10.top": () => "%s"' % top, f.read())
+
     def test_raised_limits_wait_for_a_restart(self):
         """(second review) Raised in the config while the server still runs the old limits (Windows: no restart yet):
         r10 asks for a restart, so the game isn't switched on or started against the old MaxPlayers and MaxCars.
@@ -2582,6 +2614,64 @@ class TgRuns(TgWorld):
             with mock.patch.object(D.INSTANCES[iid].server, "action", lambda *a, **k: {"ok": True}):
                 D.Handler.post_servers_delete(h, {})
         self.assertEqual((h.out[0], D.APP.settings.get("traffic_bg")), (200, "main"))
+
+    def test_a_server_stop_leaves_the_set_up_game_open(self):
+        """Final review: a scheduled restart, a map change or an admin's Restart closed the hoster's set-up game in the
+        middle of the log-in. It doesn't join the server, and it ends by itself."""
+        self.assertEqual(self.tg.start(self.inst, setup=True), "")
+        proc = self.spawned[0][2]
+        D.tg_server_stopping("main")
+        self.assertFalse(proc.terminated)
+        self.assertTrue(self.tg.run and self.tg.run["setup"])
+        self.assertEqual(self.tg.state, "setup")
+        self.st["state"] = "stopped"
+        self.tick(10)
+        self.assertFalse(proc.terminated)
+        proc.die()                                                               # the hoster quits it
+        self.tick(10)
+        self.assertIsNone(self.tg.run)
+        # a game that joins goes with the server as before
+        self.st["state"] = "running"
+        D.APP.settings.update({"traffic_bg": "main"})
+        self.online()
+        self.tick(10)
+        self.tick(21)
+        self.assertEqual((self.tg.state, len(self.spawned)), ("starting", 2))
+        proc = self.spawned[-1][2]
+        D.tg_server_stopping("main")
+        self.assertTrue(proc.terminated)
+        self.assertIsNone(self.tg.run)
+
+    def test_a_switch_naming_a_gone_server_is_off_at_the_start(self):
+        """Final review: a traffic_bg that names a server that no longer exists is off when the dashboard starts, and
+        its state is forgotten, so a new server that gets this id neither shows it on nor starts the game."""
+        D.APP.settings.update({"traffic_bg": "s97"})
+        self.tg.sid, self.tg.state, self.tg.gave_up, self.tg.fails, self.tg.held = "s97", "gave_up", True, [1, 2, 3], True
+        self.assertTrue(D.tg_forget_gone())
+        self.assertEqual(D.APP.settings.get("traffic_bg"), "")
+        self.assertEqual((self.tg.sid, self.tg.state, self.tg.gave_up, self.tg.fails, self.tg.held), ("", "off", False, [], False))
+        new = types.SimpleNamespace(id="s97", name="Drift")
+        self.assertEqual(self.tg.info(new), (False, {"state": "off", "started": 0, "cars": 0, "why": "", "wait_min": 0,
+                                                     "try": 0, "blocked": ""}))
+        self.assertFalse(D.tg_forget_gone())                                     # nothing named: nothing to do
+        D.APP.settings.update({"traffic_bg": "main"})                           # a server that exists: left alone
+        self.tg.gave_up = True
+        self.assertFalse(D.tg_forget_gone())
+        self.assertEqual((D.APP.settings.get("traffic_bg"), self.tg.gave_up), ("main", True))
+
+    def test_deleting_a_server_ends_its_set_up_game_and_forgets_its_state(self):
+        """Final review (second round): the delete also ends a set-up game of that server (a server stop no longer
+        does) and forgets the traffic game's state for it."""
+        self.assertEqual(self.tg.start(self.inst, setup=True), "")
+        proc = self.spawned[0][2]
+        self.tg.run["sid"] = self.tg.sid = "s96"                                 # (as if started on that server)
+        D.APP.settings.update({"traffic_bg": "s96"})
+        self.tg.gave_up, self.tg.wait_until = True, self.clock[0] + 600
+        self.tg.forget_server("s96")
+        self.assertTrue(proc.terminated)
+        self.assertIsNone(self.tg.run)
+        self.assertEqual((D.APP.settings.get("traffic_bg"), self.tg.sid, self.tg.state, self.tg.gave_up, self.tg.wait_until),
+                         ("", "", "off", False, 0))
 
     real_spawn = staticmethod(D._tg_spawn)
 

@@ -1450,6 +1450,7 @@ const BG_CHECK = {
   "r9.folder": () => "The game didn't use its own folder. This game version may not support a second folder, so the background game can't be used.",
   "r10.ok": () => "Car and player limits raised", "r10.no": () => "Raise the car limit and add one player place for the traffic game.",
   "r10.restart": () => "Restart the server so it uses the raised car and player limits.",
+  "r10.top": () => "Car limit raised. The player limit is already at its highest, so the traffic game takes a normal player place.",
   "r11.invite": n => `The server is invite-only: add ${n} to the list.`,
   "r11.discord": n => `Discord members only is on: ${n} must be linked to a member.`,
   "r12.no": () => "Switch on roleplay and AI traffic first.",
@@ -1767,6 +1768,7 @@ function RpRecent({ det, canEdit, credits, again }) {
       case "rpram": return `${x.a} rammed ${x.b}`;
       case "rpcontact": return x.sides === 1 ? `${x.a} and ${x.b} touched (one report)` : `${x.a} and ${x.b} touched`;
       case "rpduty": return `${x.name} went on duty`;
+      case "rpstop": return `${x.cop} pulled ${x.name} over`;
     }
     return "";
   };

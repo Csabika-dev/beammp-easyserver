@@ -17006,6 +17006,7 @@ RP_KEYS = {"cops_max": (0, 0, 50), "grace": (10, 0, 40), "fine_speed": (20, 0, 1
            "maxcars_was": (0, 0, 50), "maxplayers_was": (0, 0, 1000)}   # key: (default, lowest, highest) - as G.rp.KEYS
 # written only by the limits routes, never taken from POST /api/roleplay
 RP_WAS = ("maxcars_was", "maxplayers_was")
+RP_MAXPLAYERS_TOP = 100                             # the highest MaxPlayers the Settings form takes (CONFIG_SCHEMA)
 # who drives the AI cars (1.25.0 addendum A2): the owner's alone (POST /api/roleplay/traffic); POST /api/roleplay
 # refuses them
 RP_OWNER_KEYS = ("ai_mode", "host", "hosts", "bg_name", "host_fallback")
@@ -17031,7 +17032,8 @@ RP_ROLE_RE = re.compile(r"[0-9]{5,25}")
 RP_FINE_ID_RE = re.compile(r"[0-9a-f]{5,24}")
 RP_REFUNDS_MAX = 5000
 RP_REFUND_DAYS = 7
-RP_EVENTS = ("rpfine", "rparrest", "rpwanted", "rpram", "rpcontact", "rpduty")
+# (rpstop: spec 10, so moderators see a cop who pulls the same player over again and again; final review)
+RP_EVENTS = ("rpfine", "rparrest", "rpwanted", "rpram", "rpcontact", "rpduty", "rpstop")
 RP_WHY = ("speeding", "arrest", "ticket", "reset", "ramming", "speed", "flee", "ram", "left")
 _RP_LOCK = threading.RLock()                        # roleplay.txt, rpzones.tsv set aside, rprefunds.txt: one change at a time
 
@@ -17365,6 +17367,11 @@ def rp_event(e):
         out.update(cop=cop, lvl=num("lvl", 3) or 0, n=num("n", MONEY_AMOUNT_MAX) or 0)
         if ai:
             out["ai"] = True
+    elif ev == "rpstop":
+        cop = _rp_text(e.get("cop"))
+        if not cop:
+            return None
+        out["cop"] = cop
     elif ev == "rpwanted":
         lvl = num("lvl", 3)
         if not lvl:
@@ -17377,7 +17384,7 @@ RP_RECENT_FINES = 1000
 
 
 def rp_recent(hours=24, inst=None):
-    """Fines, arrests, wanted levels, ram reports and duty of the last hours from events.log, newest first, each
+    """Fines, arrests, wanted levels, ram reports, stops and duty of the last hours from events.log, newest first, each
     checked: the newest RP_RECENT_FINES fines and, apart from them, the newest 300 others (so duty switches or contact
     reports never push a fine off the list where "Give back" is; final review). A fine says whether it was given
     back."""
@@ -18135,12 +18142,20 @@ def tg_checks(inst, cfg=None, running=False, sysf=None):
     else:
         add("r9", False, "Open the traffic game for set-up first.")
     cur = rp_maxcars()
-    raised = cur is not None and cur >= rp_maxcars_need(cfg) and cfg.get("maxplayers_was", 0) > 0
+    # MaxPlayers at the highest the settings allow (RP_MAXPLAYERS_TOP) can't get the extra place: the raise route
+    # leaves it, and the traffic game then takes a normal player place (the plugin holds none without maxplayers_was;
+    # final review: else the switch could never be turned on)
+    mp = rp_maxplayers() if not cfg.get("maxplayers_was", 0) else None
+    top = mp is not None and mp >= RP_MAXPLAYERS_TOP
+    raised = cur is not None and cur >= rp_maxcars_need(cfg) and (cfg.get("maxplayers_was", 0) > 0 or top)
     # raised in the config, but the running server still uses the old limits (Windows: a config change counts only
     # after a restart). Not while our game runs: an unrelated settings change then must not end it.
     restart = raised and not running and getattr(getattr(inst, "server", None), "restart_needed", False) is True
     if restart:
         add("r10", False, "Restart the server so it uses the raised car and player limits.", code="r10.restart")
+    elif raised and top:
+        add("r10", True, "Car limit raised. The player limit is already at its highest, so the traffic game takes a "
+                         "normal player place.", code="r10.top")
     else:
         add("r10", raised, "Car and player limits raised" if raised else
             "Raise the car limit and add one player place for the traffic game.")
@@ -18532,12 +18547,28 @@ class TrafficGame:
                 self.gave_up, self.fails, self.wait_until, self.held = False, [], 0, False
 
     def server_stopping(self, sid):
-        """ServerManager.action stop/restart: our game goes with the server (a map change or an update too)."""
+        """ServerManager.action stop/restart: our game goes with the server (a map change or an update too). Never the
+        hoster's set-up game: it doesn't join the server, and it ends by itself (tick: the launcher ended, or
+        TG_SETUP_MAX) - a scheduled restart must not close it during the log-in (final review)."""
         with self.lock:
-            if self.run is not None and self.run["sid"] == sid:
+            if self.run is not None and self.run["sid"] == sid and not self.run.get("setup"):
                 self.stop("server")
             if self.sid == sid or (self.s("traffic_bg") or "") == sid:
                 self.up_since = None                    # a quick restart: wait the 20 s again after it
+
+    def forget_server(self, sid):
+        """A server was deleted (or is gone at the dashboard's start): its run ends (a set-up game too), the switch
+        that named it goes off and its state is forgotten, so a new server that gets this id later neither shows nor
+        starts the game without the owner switching it on (final review)."""
+        with self.lock:
+            if self.run is not None and self.run["sid"] == sid:
+                self.stop("off")
+            if (self.s("traffic_bg") or "") == sid:
+                self.app.settings.update({"traffic_bg": ""})
+                self.gave_up, self.fails, self.wait_until, self.gap_until, self.held = False, [], 0, 0, False
+                self.with_server, self.up_since, self.why, self.blocked = False, None, "", ""
+            if self.sid == sid:
+                self.state, self.sid = "off", ""
 
     def info(self, inst):
         """For GET /api/roleplay/bg: no paths, no pids."""
@@ -18579,6 +18610,17 @@ def tg_line(h, name=""):
     if st == "held":
         return "Traffic game: stopped. It starts again with the next server start."
     return ""
+
+
+def tg_forget_gone():
+    """Dashboard start: a traffic_bg that names a server that no longer exists (deleted while this dashboard didn't
+    run its own delete to the end, or servers.json changed by hand) is off (final review)."""
+    sid = APP.settings.get("traffic_bg") or ""
+    with LOCK:
+        gone = bool(sid) and sid not in INSTANCES
+    if gone:
+        APP.tgame.forget_server(sid)
+    return gone
 
 
 def tg_server_stopping(sid):
@@ -29687,11 +29729,7 @@ class Handler(BaseHTTPRequestHandler):
         forget_server_addresses(iid)
         # the background traffic game's switch named this server: off, so a new server that gets this id later doesn't
         # start the game without the owner switching it on (1.25.0 final review)
-        if (APP.settings.get("traffic_bg") or "") == iid:
-            with APP.tgame.lock:
-                if APP.tgame.run is not None and APP.tgame.run["sid"] == iid:
-                    APP.tgame.stop("off")
-                APP.settings.update({"traffic_bg": ""})
+        APP.tgame.forget_server(iid)
         # its ban appeals and player reports (players' texts, Discord names): a new server that gets this id later
         # must not show them (1.24.0 final pass)
         with _APPEAL_LOCK:
@@ -32303,7 +32341,7 @@ class Handler(BaseHTTPRequestHandler):
             if cfg.get("ai_mode") != "each" and cfg.get("bg_name") and not cfg.get("maxplayers_was"):
                 mp = rp_maxplayers()
                 mp = mp if mp is not None and 1 <= mp <= 1000 else 8                      # BeamMP's own default is 8
-                if mp >= 100:
+                if mp >= RP_MAXPLAYERS_TOP:
                     if not cars:
                         return self.fail(400, "The player limit is already at its highest.")
                 else:
@@ -38405,6 +38443,10 @@ def main():
         sys.stderr.write("tunnel: %s\n" % short_err(e))
     try:
         APP.tgame.boot()                        # 1.25 roleplay: a traffic game left by the last dashboard is ended
+    except Exception as e:                      # noqa: BLE001
+        sys.stderr.write("traffic game: %s\n" % short_err(e))
+    try:
+        tg_forget_gone()                        # its switch is off when it names a server that is gone
     except Exception as e:                      # noqa: BLE001
         sys.stderr.write("traffic game: %s\n" % short_err(e))
     port = int(os.environ.get("DASHBOARD_PORT") or APP.settings.get("port") or 30815)
