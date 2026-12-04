@@ -10961,7 +10961,7 @@ end
 -- Guests never go on duty and never pay, but the rules still apply to them as warnings.
 --   roleplay.txt  written by the dashboard: on=, duty=list|anyone, cop=, copd= (names), the numbers below, the
 --                 words ram=, ai=, ai_ghost=, ticket_free=, ai_police=, zone=<id TAB name TAB map TAB x TAB y TAB z
---                 TAB radius TAB limit> (made on the dashboard), over=<id TAB name TAB limit TAB on|off> and
+--                 TAB radius TAB limit TAB on|off> (made on the dashboard), over=<id TAB name TAB limit TAB on|off> and
 --                 del=<id> (the owner's changes to zones made in the game)
 --   rpzones.tsv   written here only (/zone new, /zone delete, an applied del=): #v, then z TAB id, name, map, x, y,
 --                 z, radius, limit, made (unix), made by, then #end. Not there until the first /zone new. Damaged
@@ -11071,7 +11071,7 @@ function G.rp.readCfg(now)
         local z = R.parseZone(p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8])
         if z and not seen[z.id] and n.zone < R.MAX.dash then
           seen[z.id], n.zone = true, n.zone + 1
-          z.on, z.src = true, "dash"
+          z.on, z.src = (p[9] or ""):lower() ~= "off", "dash"     -- the 9th column: the card's Turn off
           c.zone[#c.zone + 1] = z
         end
       elseif k == "over" then
@@ -11178,7 +11178,7 @@ function G.rp.build()
     for _, z in ipairs(R.c.zone) do
       if z.map == map and not ids[z.id] then
         ids[z.id] = true
-        list[#list + 1] = { id = z.id, name = z.name, x = z.x, y = z.y, z = z.z, r = z.r, lim = z.lim, on = true, src = "dash" }
+        list[#list + 1] = { id = z.id, name = z.name, x = z.x, y = z.y, z = z.z, r = z.r, lim = z.lim, on = z.on, src = "dash" }
       end
     end
     for _, z in ipairs(R.zgame) do

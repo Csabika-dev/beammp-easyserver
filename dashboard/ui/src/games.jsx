@@ -1364,6 +1364,255 @@ function Bounties({ canEdit }) {
   </div>);
 }
 
+/* ================================================================== roleplay (1.25.0) */
+// Police on duty, speed zones, wanted levels, stops and arrests, reset limits and fines (G.rp in the plugin).
+// GET /api/roleplay (no names, every account), /api/roleplay/detail (moderators: the police list, the zones with who
+// made them, the last 24 hours), POST /api/roleplay, /zone, /reset, /maxcars, /maxcars/back, /refund (admins).
+const RP_POLICE = [["cops_max", "Most police on duty at once", "0 means no limit."]];
+const RP_RULES = [["grace", "Speed allowed over the limit (km/h)"], ["fine_speed", "Speeding fine (credits)"],
+  ["fine_per10", "Extra per 10 km/h over"], ["wanted_over", "Wanted after this much over the limit (km/h)"],
+  ["wanted_mins", "Minutes before the wanted level drops by one"], ["limit_all", "Limit everywhere outside zones (km/h, 0 = none)"],
+  ["stop_radius", "Distance for a stop (m)"], ["stop_secs", "Seconds to stop"], ["catch", "Arrest distance (m)"],
+  ["hold", "Seconds to hold an arrest"], ["jail", "Seconds the car is held after an arrest"],
+  ["fine_arrest", "Arrest fine per wanted level"], ["ticket_max", "Highest ticket"], ["cop_reward", "Reward for an arrest"],
+  ["fine_hour", "Most fines per player in an hour"], ["resets_free", "Free resets an hour"], ["reset_cost", "Cost of each reset over that"]];
+const RP_EXP = [["fine_ram", "Fine for ramming"],
+  ["resets_block", "Block reset keys after this many resets an hour (0 = never)", "Blocks the keys only. Menus may still reset a car; the cost still applies."]];
+const RP_AI = [["ai_each", "AI cars per player"], ["ai_total", "AI cars on the whole server"], ["own_cars", "Own cars per player while AI traffic is on"]];
+const RP_GAPPED = { limit_all: true, resets_block: true };        // 0 (off) or a number in the range
+// AI traffic isn't built yet (1.25 spec WP5): until it is, the card never offers to raise the car limit (the own-cars
+// cap that must come with a raise is part of AI traffic)
+const RP_AI_BUILT = false;
+// A fine in the list, with its reason as part of the sentence (a single word alone can't be translated)
+const RP_FINE = {
+  speeding: x => `${x.name} paid ${x.n} credits (speeding)`, arrest: x => `${x.name} paid ${x.n} credits (arrest)`,
+  ticket: x => `${x.name} paid ${x.n} credits (ticket)`, reset: x => `${x.name} paid ${x.n} credits (reset)`,
+  ramming: x => `${x.name} paid ${x.n} credits (ramming)`,
+};
+
+// A number box of the card (by id "rp_" + key)
+function RpNum({ d, k, label, hint, disabled }) {
+  return <label className="f" style={{ margin: 0 }}><span>{label}</span>
+    <input type="number" id={"rp_" + k} min={RP_GAPPED[k] ? 0 : d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric"
+      defaultValue={d.cfg[k]} disabled={disabled} />{hint && <small>{hint}</small>}</label>;
+}
+
+// The police list: names added and removed here, saved with the settings.
+function RpCops({ names, setNames }) {
+  const [add, setAdd] = useState("");
+  const put = () => {
+    const n = add.trim();
+    if (!n) return;
+    if (!names.some(x => x.toLowerCase() === n.toLowerCase())) setNames([...names, n]);
+    setAdd("");
+  };
+  return (<div style={{ marginTop: 6 }}><b className="small">{"Police list"}</b>
+    <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+      {names.map(n => <span key={n} className="badge">{n}{" "}<a href="#" aria-label={`Remove ${n}`} onClick={e => { e.preventDefault(); setNames(names.filter(x => x !== n)); }}>×</a></span>)}</div>
+    <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "nowrap" }}>
+      <input type="text" id="rp_add" maxLength={32} value={add} placeholder={"Add a name"} aria-label="Add a name" style={{ flex: 1, minWidth: 0 }}
+        onChange={e => setAdd(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); put(); } }} />
+      <button type="button" className="btn sm" onClick={put}>{"Add"}</button></div></div>);
+}
+
+// The settings: on/off, the police, the rules and the experimental parts.
+function RoleplaySettings({ d, det, again }) {
+  const [busy, setBusy] = useState(false);
+  const [names, setNames] = useState(det ? det.cops : []);
+  const save = async () => {
+    const body = { on: chk("rp_on"), duty: document.getElementById("rp_duty").value, ticket_free: !chk("rp_ticket"), ram: chk("rp_ram") };
+    for (const [k] of [...RP_POLICE, ...RP_RULES, ...RP_EXP]) {
+      const el = document.getElementById("rp_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
+      const n = Number(t), ok = /^\d{1,7}$/.test(t) && n <= hi && (n >= lo || (RP_GAPPED[k] && n === 0));
+      if (!ok) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      body[k] = n;
+    }
+    if (det) {
+      body.cop = names;
+      body.role_id = document.getElementById("rp_role").value.trim();
+      if (body.role_id && !/^\d{5,25}$/.test(body.role_id)) { L.toast("That isn't a Discord role id.", 6000); document.getElementById("rp_role").focus(); return; }
+    }
+    setBusy(true);
+    try { const r = await L.api("/api/roleplay", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const nums = list => list.map(([k, label, hint]) => <RpNum key={k} d={d} k={k} label={label} hint={hint} />);
+  const off = (id, on, title, hint) => <label className="toggle" style={{ opacity: 0.6 }}><input type="checkbox" id={id} checked={!!on} disabled readOnly />
+    <span><b>{title}</b>{hint && <small>{hint}</small>}</span></label>;
+  return (<div>
+    <Toggle id="rp_on" on={d.cfg.on} title="Roleplay mode">{"Players on the police list go on duty with /duty, admins make speed zones with /zone new."}</Toggle>
+    {!d.mod && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Roleplay needs the helper mod: it is added when you save (the server restarts once)."}</p>}
+
+    <h3 className="ph">{"Police"}</h3>
+    <label className="f" style={{ margin: 0 }}><span>{"Who can go on police duty"}</span>
+      <select id="rp_duty" defaultValue={d.cfg.duty}><option value="list">{"Players on the list and admins"}</option>
+        <option value="anyone">{"Anyone (not guests)"}</option></select></label>
+    {det && <RpCops names={names} setNames={setNames} />}
+    {det && <label className="f" style={{ margin: "8px 0 0" }}><span>{"Discord role for police (optional)"}</span>
+      <input type="text" id="rp_role" inputMode="numeric" maxLength={25} defaultValue={det.role_id} />
+      <small>{"People with this role can go on duty. Their BeamMP name must be linked."}</small></label>}
+    {det && det.copd.length > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{`From the Discord role: ${det.copd.join(", ")}`}</p>}
+    <div className="grid g3" style={{ gap: 10, marginTop: 8 }}>{nums(RP_POLICE)}</div>
+
+    <h3 className="ph">{"Rules"}</h3>
+    <div className="grid g3" style={{ gap: 10 }}>{nums(RP_RULES)}</div>
+    <Toggle id="rp_ticket" on={!d.cfg.ticket_free} title="Tickets only after an offence the server saw">{"Without one, a ticket is a warning. At most 4 tickets with credits per officer an hour."}</Toggle>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"Fines leave the game. With credits off, every fine is a warning."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Guests never get credits or duty, but the rules still apply to them as warnings."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Wanted levels, stops and reset counts are kept in memory: a server restart clears them."}</p>
+
+    <h3 className="ph">{"Experimental"}{" "}<span className="badge warn">{"Experimental"}</span></h3>
+    <p className="small muted" style={{ margin: "0 0 6px" }}>{"These parts depend on how the game behaves in multiplayer. Nobody has tested them on every PC: switch on one at a time and watch."}</p>
+    <Toggle id="rp_ram" on={d.cfg.ram} title="Ramming fines">{"Both players' games must report the same crash. A warning first, then a fine."}</Toggle>
+    <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{nums(RP_EXP)}</div>
+    <div style={{ marginTop: 10 }}>
+      <p className="small" style={{ margin: "0 0 4px", color: "var(--warn-ink)" }}>{"AI traffic and AI patrol are not built yet: these settings do nothing in this version."}</p>
+      {off("rp_ai", d.cfg.ai, "AI traffic", "Each player's own game drives a few AI cars around them. Other players see them as that player's cars.")}
+      <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{RP_AI.map(([k, label]) => <RpNum key={k} d={d} k={k} label={label} disabled />)}</div>
+      {off("rp_ghost", d.cfg.ai_ghost, "No collisions with AI cars")}
+      {off("rp_aipol", d.cfg.ai_police === "nocops", "AI police when nobody is on duty", "Each player's own game drives one AI police car that only chases that player.")}
+      <p className="small muted" style={{ margin: "4px 0 0" }}>{"AI cars use the players' PCs and upload. Start with 1 per player."}</p>
+    </div>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
+  </div>);
+}
+
+// "Add a zone at a player's car": while open it asks the live map for positions every 2 seconds (as delivery places).
+function RpAddZone({ online, act, busy }) {
+  const [name, setName] = useState(""), [player, setPlayer] = useState(""), [kmh, setKmh] = useState("50"), [r, setR] = useState("60");
+  useEffect(() => {
+    let stop = false, timer;
+    const poll = async () => {
+      if (!document.hidden) { try { await L.api("/api/livemap"); } catch (e) { /* the add answers with its own sentence */ } }
+      if (!stop) timer = setTimeout(poll, 2000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, []);
+  const add = async () => {
+    if (!name.trim()) { L.toast("Give the zone a name", 6000); document.getElementById("rp_zname").focus(); return; }
+    if (!player) { L.toast("Pick an online player", 6000); document.getElementById("rp_zplayer").focus(); return; }
+    if (await act({ action: "add", name: name.trim(), player, kmh: Number(kmh), r: Number(r) })) setName("");
+  };
+  return (<div className="row" style={{ gap: 8, marginTop: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <label className="f" style={{ margin: 0, flex: 2, minWidth: 140 }}><span>{"Name"}</span>
+      <input type="text" id="rp_zname" maxLength={32} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 90 }}><span>{"Limit (km/h)"}</span>
+      <input type="number" id="rp_zkmh" min={20} max={250} inputMode="numeric" value={kmh} onChange={e => setKmh(e.target.value)} /></label>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 90 }}><span>{"Radius (m)"}</span>
+      <input type="number" id="rp_zr" min={20} max={300} inputMode="numeric" value={r} onChange={e => setR(e.target.value)} /></label>
+    <label className="f" style={{ margin: 0, flex: 2, minWidth: 140 }}><span>{"Pick an online player"}</span>
+      <select id="rp_zplayer" value={player} onChange={e => setPlayer(e.target.value)}>
+        <option value="">{"Pick an online player"}</option>{online.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+    <button className="btn primary sm" disabled={busy || !online.length} onClick={add}>{"Add a zone at a player's car"}</button></div>);
+}
+
+// The zones: this map's first, then the other maps' (not used while another map is on).
+function RpZones({ det, canEdit, again }) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const act = async body => {
+    setBusy(true);
+    try { const r = await L.api("/api/roleplay/zone", { json: body }); L.toast(r.note, 6000); again(); return true; }
+    catch (e) { L.toast(e.message, 8000); return false; } finally { setBusy(false); }
+  };
+  const rename = z => { const n = prompt("New name for the zone", z.name); if (n !== null && n.trim() && n.trim() !== z.name) act({ action: "edit", id: z.id, name: n.trim() }); };
+  const limit = z => {
+    const n = prompt("Limit (km/h)", String(z.kmh));
+    if (n === null) return;
+    if (!/^\d{1,3}$/.test(n.trim()) || Number(n) < 20 || Number(n) > 250) { L.toast("Pick a value in the allowed range", 6000); return; }
+    if (Number(n) !== z.kmh) act({ action: "edit", id: z.id, kmh: Number(n) });
+  };
+  const del = z => { if (confirm(`Delete the zone ${z.name}?`)) act({ action: "delete", id: z.id }); };
+  const list = [...det.zones.filter(z => z.here), ...det.zones.filter(z => !z.here)];
+  const row = z => <tr key={z.id}>
+    <td><span className="mono">{z.name}</span>{!z.on && <>{" "}<span className="pill"><span className="dot" />{"Off"}</span></>}
+      {!z.here && <div className="small muted">{z.map_name}{" · "}{"Not used on this map"}</div>}</td>
+    <td className="num small" style={{ whiteSpace: "nowrap" }}>{`${z.kmh} km/h`}</td>
+    <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`${z.r} m`}</td>
+    <td className="small muted">{z.src === "game" ? <>{"Made in the game"}{z.by ? <>{" · "}<Who name={z.by} bold={false} /></> : null}</> : "Made here"}</td>
+    {canEdit && <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
+      <button className="btn sm ghost" disabled={busy} onClick={() => rename(z)}>{"Rename"}</button>
+      <button className="btn sm ghost" disabled={busy} onClick={() => limit(z)}>{"Limit (km/h)"}</button>
+      <button className="btn sm ghost" disabled={busy} onClick={() => act({ action: "edit", id: z.id, on: !z.on })}>{z.on ? "Turn off" : "Turn on"}</button>
+      <button className="btn sm danger" disabled={busy} onClick={() => del(z)}>{"Delete"}</button></div></td>}</tr>;
+  return (<details className="small" style={{ marginTop: 10 }} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>{"Speed zones"}<span className="muted">{" · "}{det.zones.length === 1 ? "1 zone" : `${det.zones.length} zones`}</span></summary>
+    <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make a zone in the game with /zone new name kmh, where their car is. You can also add one here, where a player's car is now."}</p>
+    {list.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table>
+      <thead><tr><th>{"Name"}</th><th className="num">{"Limit (km/h)"}</th><th className="num">{"Radius (m)"}</th><th>{"Made by"}</th>{canEdit && <th />}</tr></thead>
+      <tbody>{list.map(row)}</tbody></table></div>
+      : <p className="small muted" style={{ margin: "8px 0 0" }}>{"No speed zones on this map."}</p>}
+    {canEdit && open && <RpAddZone online={det.online} act={act} busy={busy} />}
+  </details>);
+}
+
+// Moderators and up: the last 24 hours. Admins give a fine back (an owner's give the plugin applies).
+function RpRecent({ det, canEdit, credits, again }) {
+  const [busy, setBusy] = useState(false);
+  const back = async x => {
+    if (!confirm(`Give ${x.n} credits back to ${x.name}?`)) return;
+    setBusy(true);
+    try { const r = await L.api("/api/roleplay/refund", { json: { event: x.id } }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 8000); } finally { setBusy(false); }
+  };
+  const text = x => {
+    switch (x.ev) {
+      case "rpfine": return RP_FINE[x.why] ? RP_FINE[x.why](x) : `${x.name} paid ${x.n} credits`;
+      case "rparrest": return `${x.cop} arrested ${x.name}`;
+      case "rpwanted": return `${x.name} is wanted (level ${x.lvl})`;
+      case "rpram": return `${x.a} rammed ${x.b}`;
+      case "rpcontact": return x.sides === 1 ? `${x.a} and ${x.b} touched (one report)` : `${x.a} and ${x.b} touched`;
+      case "rpduty": return `${x.name} went on duty`;
+    }
+    return "";
+  };
+  return (<div className="card tight" style={{ marginTop: 12, overflowX: "auto" }}><table><thead><tr><th colSpan={3}>{"Last 24 hours"}</th></tr></thead><tbody>
+    {det.recent.length ? det.recent.map((x, i) => <tr key={i}>
+      <td className="small"><span>{text(x)}</span>{x.ev === "rpwanted" && x.why === "left" && <span className="muted">{" · "}{"left during a stop"}</span>}
+        {x.ev === "rpfine" && x.by && <div className="muted">{x.by}</div>}</td>
+      <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(x.t)}</td>
+      <td className="num">{x.ev === "rpfine" && (x.refunded ? <span className="small muted">{"Given back"}</span>
+        : canEdit && credits && <button className="btn sm" disabled={busy} onClick={() => back(x)}>{"Give back"}</button>)}</td></tr>)
+      : <tr><td colSpan={3} className="small muted">{"Nothing happened in the last 24 hours."}</td></tr>}</tbody></table></div>);
+}
+
+function Roleplay({ canEdit }) {
+  const mod = canModerate();
+  const [d, again, , err] = useLoad("/api/roleplay");
+  const [det, setDet] = useState(null);
+  const loadDet = async () => {
+    if (!mod) return;
+    try { setDet(await L.api("/api/roleplay/detail")); } catch (e) { /* a custom role without "Players": no names */ }
+  };
+  useEffect(() => { loadDet(); }, []);
+  if (!d) return <CardWait err={err} retry={again} />;
+  if (!canEdit && !mod && !d.on) return null;           // a viewer: nothing to see while roleplay is off
+  const reload = () => { again(); loadDet(); };
+  const post = async (url, body, ask) => {
+    if (ask && !confirm(ask)) return;
+    try { const r = await L.api(url, { json: body }); L.toast(r.note, 8000); reload(); } catch (e) { L.toast(e.message, 6000); }
+  };
+  const unsaved = d.unsaved || [];
+  const low = RP_AI_BUILT && d.cfg.ai && typeof d.maxcars === "number" && d.maxcars < d.maxcars_need;
+  // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
+  const cfgKey = JSON.stringify(d.cfg) + (det ? JSON.stringify([det.cops, det.role_id]) : "");
+  return (<div className="card">
+    <Head title="Roleplay" pill={d.on ? "On" : "Off"} on={d.on} />
+    <p className="small muted">{"Police, speed zones and rules that apply by themselves. Off: nothing is saved."}</p>
+    {mod && d.damaged && <Warn>{"The speed zone file on this server is damaged, so speed zones are paused."}
+      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/reset", {}, "Start speed zones again from zero? Zones made in the game are lost.")}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("rpzones.tsv") && <Warn>{"The server can't save rpzones.tsv, so admins can't make or delete speed zones in the game. Check that the file isn't read-only and isn't a folder."}</Warn>}
+    {mod && d.on && !d.credits && <Warn>{"Credits are off, so fines are warnings."}</Warn>}
+    {mod && low && <Warn>{`The car limit (MaxCars) is ${d.maxcars}. AI traffic needs at least ${d.maxcars_need}.`}
+      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/maxcars", { action: "raise" }, "The server restarts once to use the new car limit.")}>{`Raise it to ${d.maxcars_need}`}</button></>}</Warn>}
+    {canEdit && d.cfg.maxcars_was > 0 && <div className="row" style={{ marginTop: 6 }}><span className="small muted">{"The server restarts once to use the new car limit."}</span>
+      <span className="spacer" /><button className="btn sm" onClick={() => post("/api/roleplay/maxcars/back", {}, "The server restarts once to use the new car limit.")}>{"Put the car limit back"}</button></div>}
+    {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
+    {d.on && d.zones_here === 0 && <p className="small muted" style={{ margin: "6px 0 0" }}>{"No speed zones on this map."}</p>}
+    {canEdit && <RoleplaySettings key={cfgKey} d={d} det={det} again={reload} />}
+    {det && <RpZones det={det} canEdit={canEdit} again={reload} />}
+    {det && <RpRecent det={det} canEdit={canEdit} credits={d.credits} again={reload} />}
+  </div>);
+}
+
 /* ================================================================== public player pages */
 // Only the owner account switches the pages on (the server refuses everyone else), so check the role on the
 // server that is selected: an extra account has its own role there, whatever SESSION.role says.
@@ -1477,6 +1726,10 @@ const HOWTO = [
   // bounties (1.24.0)
   ["/bounty name credits", "put credits on a player's head"], ["/bounties", "the open bounties"],
   ["/bounty off", "nobody can put a bounty on you"],
+  // roleplay (1.25.0)
+  ["/duty", "go on or off police duty"], ["/pullover", "pull over the nearest driver"],
+  ["/ticket 50", "fine a stopped driver"], ["/release", "let a stopped driver go"],
+  ["/rp", "your wanted level and resets left"], ["/zones", "speed zones on this map"],
 ];
 
 export function Games({ reload }) {
@@ -1507,6 +1760,7 @@ export function Games({ reload }) {
     <TrackOfWeek key={"w" + reload} canEdit={canEdit} />
     <DeliveryJobs key={"j" + reload} canEdit={canEdit} />
     <Bounties key={"b" + reload} canEdit={canEdit} />
+    <Roleplay key={"r" + reload} canEdit={canEdit} />
     <Seasons d={d} />
     {canEdit && <Spread d={d} again={retry} />}
     {canModerate() && <PublicPages key={"p" + reload} />}

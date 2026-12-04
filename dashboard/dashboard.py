@@ -2067,6 +2067,7 @@ def write_dgate_all(links=None):
             except OSError as e:
                 sys.stderr.write("discord.txt %s: %s\n" % (inst.id, short_err(e)))
     write_reserved_all(links)            # the team and Discord-role names of reserved places come from the links too
+    rp_sync_copd_all(links)              # roleplay (1.25): the police names from a Discord role too
 
 
 # ----------------------------------------------------------------------------- link codes (1.23)
@@ -7292,6 +7293,18 @@ def _style_one(s):
             or any(not isinstance(p, str) or not _PACK_ID_RE.fullmatch(p) for p in packs):
         return None
     out["packs"] = list(packs)      # whether they exist is looked up when the style is shown (lists can change)
+    # roleplay (1.25.0): {"on": true} only (a style switches roleplay on with every experimental part off, never off);
+    # the in-game tools a roleplay server wants: /tp off, /repair free (the reset rule does the work)
+    rp = s.get("roleplay")
+    if rp is not None and rp != {"on": True}:
+        return None
+    out["roleplay"] = rp is not None
+    tools = s.get("tools")
+    if tools is not None:
+        if not isinstance(tools, dict) or not tools or any(k not in ("tp", "repair") for k in tools)                 or ("tp" in tools and tools["tp"] is not False) or ("repair" in tools and tools["repair"] != "free"):
+            return None
+        tools = dict(tools)
+    out["tools"] = tools or {}
     return out
 
 
@@ -7453,6 +7466,19 @@ def style_plan(style, inst, may_events):
             add(_style_line("veh.preset", "vehicles", "preset", pid, {k: veh[k] for k in STYLE_VEH_KEYS},
                             dict(VEH_PRESETS[pid][2]), tick=ok, why="" if ok else "custom",
                             info={"preset": pid, "label": VEH_PRESETS[pid][0], "now": match or ("custom" if veh["on"] else "off")}))
+    # roleplay (1.25.0): on, with every experimental part off; the in-game tools it wants
+    if style.get("roleplay"):
+        rp = read_rp_cfg()
+        if not rp["on"]:
+            off = sorted(k for k, v in RP_EXPERIMENTS.items() if rp[k] != v)
+            add(_style_line("rp.on", "roleplay", "on", "on", False, True, info={"experiments_off": off}))
+    st_tools = style.get("tools") or {}
+    if st_tools:
+        tl = read_tools()
+        if "tp" in st_tools and tl["tp"]:
+            add(_style_line("tools.tp", "tools", "off", "tp", True, False))
+        if "repair" in st_tools and tl["repair"] != "free":
+            add(_style_line("tools.repair", "tools", "set", "repair", tl["repair"], "free", tick=False, why="custom"))
     # Cars & chat
     ex, sx = read_extras(), style["extras"]
     for k in STYLE_BOOL_EXTRAS:
@@ -7691,6 +7717,26 @@ def style_apply(style, sel, inst, who):
             undo["added"]["messages"] = added
             got.append((sets, k))
 
+    def roleplay(todo, got):
+        with _RP_LOCK:
+            d = read_rp_cfg()
+            if d["on"]:
+                return
+            sets = [{"f": "rp", "k": "on", "was": False, "now": True}]
+            sets += [{"f": "rp", "k": k, "was": d[k], "now": v} for k, v in RP_EXPERIMENTS.items() if d[k] != v]
+            d.update(RP_EXPERIMENTS, on=True)
+            write_rp_cfg(d)
+            got.append((sets, 1))
+
+    def tools(todo, got):
+        d = read_tools()
+        sets = [{"f": "tools", "k": l["key"], "was": d[l["key"]], "now": l["to"]} for l in todo if d[l["key"]] != l["to"]]
+        if sets:
+            for x in sets:
+                d[x["k"]] = x["now"]
+            write_tools(d)
+            got.append((sets, len(sets)))
+
     err = None
     try:
         area([l["id"] for l in sel if l["group"] == "games"], games)
@@ -7702,7 +7748,9 @@ def style_apply(style, sel, inst, who):
         area(["extras." + k for k in STYLE_BOOL_EXTRAS + STYLE_SET_EXTRAS] + ["extras.tags"], extras)
         area(["mod.spam"], moderation)
         area(["msg.welcome", "msg.add", "msg.announce"], messages)
-    except OSError as e:
+        area(["rp.on"], roleplay)
+        area(["tools.tp", "tools.repair"], tools)
+    except (OSError, ValueError) as e:
         err = e
     meta = {}
     if err is None and "event.add" in by:
@@ -7757,14 +7805,16 @@ def style_undo_open(inst):
     return None
 
 
-STYLE_UNDO_FILES = ("games", "laps", "classes", "money", "chal", "veh", "extras", "mod", "msg")
+STYLE_UNDO_FILES = ("games", "laps", "classes", "money", "chal", "veh", "extras", "mod", "msg", "rp", "tools")
 
 
 def _style_set_line(s):
     """The preview line an undo "set" entry came from (for the "kept" list)."""
     f, k = s["f"], s["k"]
-    if f in ("games", "extras"):
+    if f in ("games", "extras", "tools"):
         return f + "." + k
+    if f == "rp":
+        return "rp.on"
     if f == "msg":
         return "msg.announce" if k == "announce" else "msg.welcome"
     return {"laps": "laps.on", "classes": "classes.on", "money": "money.on", "chal": "chal.on", "veh": "veh.preset",
@@ -7865,6 +7915,17 @@ def style_undo(inst, rec, may_events=True):
         if put(d, "mod"):
             write_mod(d)
 
+    def roleplay():
+        with _RP_LOCK:
+            d = read_rp_cfg()
+            if d["file"] and put(d, "rp"):
+                write_rp_cfg(d)
+
+    def tools():
+        d = read_tools()
+        if put(d, "tools"):
+            write_tools(d)
+
     def messages():
         d = read_messages()
         changed = put(d, "msg")         # announcements go off again only if the style turned them on
@@ -7887,7 +7948,9 @@ def style_undo(inst, rec, may_events=True):
         extras()
         moderation()
         messages()
-    except OSError as e:
+        roleplay()
+        tools()
+    except (OSError, ValueError) as e:
         return back[0], gone[0], kept, e
     meta = {}
     # the weekly event: only while it is unchanged, not running and nobody signed up for it
@@ -16627,6 +16690,402 @@ def bounties_remove(action, value, inst=None):
     return 200, "Removed - the credits go back once credits are on again."
 
 
+# ----------------------------------------------------------------------------- roleplay (1.25.0)
+# Games -> Roleplay: police duty, speed zones, wanted levels, stops, arrests, reset limits and fines (G.rp in
+# main.lua). Files, each with one writer:
+#   roleplay.txt   written here only: the settings, the police list (cop=), the names from the Discord role (copd=,
+#                  refreshed by the monitor), the Discord role (role_id=, read by nobody but the dashboard), zones made
+#                  here (zone=), the owner's changes to zones made in the game (over=, del=) and maxcars_was (only
+#                  the MaxCars buttons write it)
+#   rpzones.tsv    written by the plugin only (/zone new, /zone delete, an applied del=): the zones made in the game
+#   rprefunds.txt  written here only: the ids of the fines an admin gave back (one per line), so none is given twice
+# Fines are rpfine lines in events.log (with an id); giving one back is an owner's "give" in walletops.tsv, which the
+# plugin applies like the credits card's Give. Nothing is read or written for roleplay while it was never switched on,
+# except by an admin's own action on this card.
+RP_KEYS = {"cops_max": (0, 0, 50), "grace": (10, 0, 40), "fine_speed": (20, 0, 1000), "fine_per10": (10, 0, 500),
+           "wanted_over": (40, 10, 150), "wanted_mins": (5, 1, 60), "stop_radius": (80, 20, 300),
+           "stop_secs": (20, 5, 60), "catch": (10, 4, 30), "hold": (3, 1, 10), "jail": (10, 0, 30),
+           "fine_arrest": (50, 0, 1000), "ticket_max": (50, 0, 1000), "cop_reward": (20, 0, 200),
+           "fine_hour": (300, 0, 10000), "resets_free": (3, 0, 30), "reset_cost": (25, 0, 1000),
+           "fine_ram": (50, 0, 1000), "ai_each": (1, 1, 3), "ai_total": (6, 1, 12), "own_cars": (2, 1, 5),
+           "maxcars_was": (0, 0, 50)}                # key: (default, lowest, highest) - the same as G.rp.KEYS
+# limit_all and resets_block are 0 (off) or a number in a range: (default, lowest when on, highest)
+RP_GAPPED = {"limit_all": (0, 30, 250), "resets_block": (0, 4, 20)}
+# the switches: the plugin's word for "on" (anything else is the other)
+RP_WORDS = {"duty": ("list", "anyone"), "ram": ("off", "on"), "ai": ("off", "on"), "ai_ghost": ("off", "on"),
+            "ticket_free": ("off", "on"), "ai_police": ("off", "nocops")}
+RP_BOOLS = ("ram", "ai", "ai_ghost", "ticket_free")
+# the order of the lines in roleplay.txt (as section 6.1 of the 1.25 spec)
+RP_ORDER = ("cops_max", "grace", "fine_speed", "fine_per10", "wanted_over", "wanted_mins", "limit_all", "stop_radius",
+            "stop_secs", "catch", "hold", "jail", "fine_arrest", "ticket_max", "ticket_free", "cop_reward", "fine_hour",
+            "resets_free", "reset_cost", "resets_block", "ram", "fine_ram", "ai", "ai_each", "ai_total", "own_cars",
+            "maxcars_was", "ai_ghost", "ai_police")
+RP_EXPERIMENTS = {"ram": False, "ai": False, "ai_ghost": False, "ai_police": "off", "resets_block": 0}
+RP_CFG_MAX = 65536                                  # the plugin reads no more of roleplay.txt than this
+RP_ZONES_MAX = 256 * 1024                           # a bigger rpzones.tsv is damaged (as in the plugin)
+RP_PER_MAP, RP_GAME_MAX, RP_DASH_MAX, RP_OVER_MAX, RP_DEL_MAX, RP_NAMES_MAX = 100, 500, 300, 500, 500, 200
+RP_ZONE_ID_RE = re.compile(r"[0-9a-z]{6,16}")
+RP_ROLE_RE = re.compile(r"[0-9]{5,25}")
+RP_FINE_ID_RE = re.compile(r"[0-9a-f]{5,24}")
+RP_REFUNDS_MAX = 5000
+RP_REFUND_DAYS = 7
+RP_EVENTS = ("rpfine", "rparrest", "rpwanted", "rpram", "rpcontact", "rpduty")
+RP_WHY = ("speeding", "arrest", "ticket", "reset", "ramming", "speed", "flee", "ram", "left")
+_RP_LOCK = threading.RLock()                        # roleplay.txt, rpzones.tsv set aside, rprefunds.txt: one change at a time
+
+
+def rp_defaults():
+    d = {"on": False, "file": False, "duty": "list", "cop": [], "copd": [], "role_id": "", "zone": [], "over": {},
+         "del": []}
+    d.update({k: v[0] for k, v in RP_KEYS.items()})
+    d.update({k: v[0] for k, v in RP_GAPPED.items()})
+    d.update({k: False for k in RP_BOOLS})
+    d["ai_police"] = "off"
+    return d
+
+
+def rp_name(v):
+    """A police list name as the plugin keeps it (G.eco.name, at most 32 bytes), or None."""
+    n = money_name(v)
+    return n if n and len(n.encode("utf-8")) <= 32 else None
+
+
+def _rp_zone(cols):
+    """One zone from the columns id, name, map, x, y, z, radius, limit (G.rp.parseZone), or None."""
+    cols = list(cols) + [None] * 8
+    pl = _job_parse((cols[0], cols[1], cols[2], "%s,%s,%s" % tuple("" if c is None else c for c in cols[3:6])))
+    r, lim = _chal_int(cols[6], 20, 300), _chal_int(cols[7], 20, 250)
+    if not pl or r is None or lim is None:
+        return None
+    pl.update(r=r, lim=lim)
+    return pl
+
+
+def read_rp_cfg(inst=None):
+    """roleplay.txt as the plugin reads it (G.rp.readCfg), plus the dashboard's own role_id= line. No file: off, with
+    the defaults. "zone": [{"id", "name", "map", "x", "y", "z", "r", "lim", "on"}] (made here), "over": {id: {"name"
+    or None, "lim" or None, "on"}}, "del": [ids]."""
+    d = rp_defaults()
+    raw = _money_bytes(_money_path("roleplay.txt", inst), RP_CFG_MAX)
+    if raw is None or raw is False:
+        return d
+    d["file"] = True
+    if len(raw) >= RP_CFG_MAX:
+        raw = raw[:RP_CFG_MAX]
+        raw = raw[:raw.rfind(b"\n") + 1]            # cut off: the last line may be half a line
+    seen, names = set(), {"cop": set(), "copd": set()}
+    for line in re.split(r"[\r\n]+", raw.decode("utf-8", "replace")):
+        m = re.fullmatch(r"[ \t\n\r\f\v]*(\w+)[ \t\n\r\f\v]*=[ \t\n\r\f\v]*(.*?)[ \t\n\r\f\v]*", line, re.ASCII | re.S)
+        if not m:
+            continue
+        k, v = m.groups()
+        low = v.translate(_LUA_LOWER)
+        if k == "on":
+            d["on"] = low == "on"
+        elif k == "duty":
+            d["duty"] = "anyone" if low == "anyone" else "list"
+        elif k in RP_BOOLS:
+            d[k] = low == "on"
+        elif k == "ai_police":
+            d["ai_police"] = "nocops" if low == "nocops" else "off"
+        elif k in RP_GAPPED:
+            dflt, lo, hi = RP_GAPPED[k]
+            x = _chal_int(v, 0, hi) or 0
+            d[k] = max(lo, x) if x > 0 else 0
+        elif k in RP_KEYS:
+            dflt, lo, hi = RP_KEYS[k]
+            x = _chal_int(v, lo, hi)
+            d[k] = dflt if x is None else x
+        elif k in ("cop", "copd"):
+            n = rp_name(v)
+            if n and n.translate(_LUA_LOWER) not in names[k] and len(d[k]) < RP_NAMES_MAX:
+                names[k].add(n.translate(_LUA_LOWER))
+                d[k].append(n)
+        elif k == "role_id":
+            d["role_id"] = v if RP_ROLE_RE.fullmatch(v) else ""
+        elif k == "zone":
+            p = v.split("\t")
+            z = _rp_zone(p)
+            if z and z["id"] not in seen and len(d["zone"]) < RP_DASH_MAX:
+                seen.add(z["id"])
+                z["on"] = (p[8] if len(p) > 8 else "").translate(_LUA_LOWER) != "off"
+                d["zone"].append(z)
+        elif k == "over":
+            p = v.split("\t") + ["", "", ""]
+            if RP_ZONE_ID_RE.fullmatch(p[0]) and p[0] not in d["over"] and len(d["over"]) < RP_OVER_MAX:
+                d["over"][p[0]] = {"name": job_place_name(p[1]), "lim": _chal_int(p[2], 20, 250),
+                                   "on": p[3].translate(_LUA_LOWER) != "off"}
+        elif k == "del":
+            if RP_ZONE_ID_RE.fullmatch(v) and v not in d["del"] and len(d["del"]) < RP_DEL_MAX:
+                d["del"].append(v)
+    return d
+
+
+def rp_cfg_text(d, game_ids=None):
+    """roleplay.txt from settings shaped like read_rp_cfg's. over= and del= lines of ids that are no longer in
+    rpzones.tsv are dropped only when that file was read complete just now (game_ids a list); otherwise (None) every
+    line stays, so a deleted zone never comes back."""
+    def num(k):
+        if k in RP_GAPPED:
+            _, lo, hi = RP_GAPPED[k]
+            v = _money_int(d.get(k), 0, hi)
+            return v if v == 0 or (v is not None and v >= lo) else 0
+        dflt, lo, hi = RP_KEYS[k]
+        v = _money_int(d.get(k), lo, hi)
+        return dflt if v is None else v
+    lines = ["# Managed by the dashboard (Games -> Roleplay)", "on=%s" % ("on" if d.get("on") is True else "off"),
+             "duty=%s" % ("anyone" if d.get("duty") == "anyone" else "list")]
+    for k in ("cop", "copd"):
+        seen = set()
+        for n in d.get(k) or []:
+            n = rp_name(n) if isinstance(n, str) else None
+            if n and n.translate(_LUA_LOWER) not in seen and len(seen) < RP_NAMES_MAX:
+                seen.add(n.translate(_LUA_LOWER))
+                lines.append("%s=%s" % (k, n))
+    if isinstance(d.get("role_id"), str) and RP_ROLE_RE.fullmatch(d["role_id"]):
+        lines.append("role_id=" + d["role_id"])
+    for k in RP_ORDER:
+        if k in RP_BOOLS:
+            lines.append("%s=%s" % (k, "on" if d.get(k) is True else "off"))
+        elif k == "ai_police":
+            lines.append("ai_police=%s" % ("nocops" if d.get(k) == "nocops" else "off"))
+        else:
+            lines.append("%s=%d" % (k, num(k)))
+    seen = set()
+    for z in d.get("zone") or []:
+        ok = _rp_zone((z.get("id"), z.get("name"), z.get("map"), "%.2f" % z["x"], "%.2f" % z["y"], "%.2f" % z["z"],
+                       z.get("r"), z.get("lim")))
+        if ok and ok["id"] not in seen and len(seen) < RP_DASH_MAX and ok["r"] == z.get("r") and ok["lim"] == z.get("lim"):
+            seen.add(ok["id"])
+            lines.append("zone=%s\t%s\t%s\t%.2f\t%.2f\t%.2f\t%d\t%d\t%s" % (ok["id"], ok["name"], ok["map"], z["x"], z["y"],
+                                                                          z["z"], ok["r"], ok["lim"],
+                                                                          "off" if z.get("on") is False else "on"))
+    keep = None if game_ids is None else set(game_ids)
+    over = sorted((k, o) for k, o in (d.get("over") or {}).items()
+                  if isinstance(k, str) and RP_ZONE_ID_RE.fullmatch(k) and isinstance(o, dict) and (keep is None or k in keep))
+    for k, o in over[-RP_OVER_MAX:]:
+        lim = _money_int(o.get("lim"), 20, 250)
+        lines.append("over=%s\t%s\t%s\t%s" % (k, job_place_name(o.get("name")) or "", "" if lim is None else lim,
+                                              "off" if o.get("on") is False else "on"))
+    dels = sorted({x for x in d.get("del") or [] if isinstance(x, str) and RP_ZONE_ID_RE.fullmatch(x)
+                   and (keep is None or x in keep)})
+    lines += ["del=" + x for x in dels[-RP_DEL_MAX:]]
+    return "\n".join(lines) + "\n"
+
+
+def _rp_game_zones(inst=None):
+    """rpzones.tsv as the plugin loads it (G.rp.loadZones): (rows, state), rows [{"id", "name", "map", "x", "y", "z",
+    "r", "lim", "t", "by"}], state "ok" (read complete), "missing" (never made, or caught while the plugin swaps
+    it) or "damaged" (no #end, too big, too many rows: the plugin then pauses every speed zone)."""
+    text = _job_open(_money_path("rpzones.tsv", inst), RP_ZONES_MAX)
+    if text is None:
+        return [], "missing"
+    if text is False:
+        return [], "damaged"
+    rows, ids, per, n = [], set(), {}, 0
+    for line in re.split(r"[\r\n]+", text):
+        p = line.split("\t")
+        if p[0] != "z":
+            continue
+        n += 1
+        z = _rp_zone(p[1:9])
+        if z and z["id"] not in ids:
+            ids.add(z["id"])
+            per[z["map"]] = per.get(z["map"], 0) + 1
+            z["t"] = _chal_int(p[9] if len(p) > 9 else "", 0, 10 ** 11) or 0
+            z["by"] = _job_cut(p[10] if len(p) > 10 else "", 60)
+            rows.append(z)
+    if n > RP_GAME_MAX or any(k > RP_PER_MAP for k in per.values()):
+        return [], "damaged"
+    return rows, "ok"
+
+
+def read_rp_zones(inst=None):
+    """(the zones made in the game, damaged)."""
+    rows, state = _rp_game_zones(inst)
+    return rows, state == "damaged"
+
+
+def rp_zone_list(cfg, game, cfg_map=None):
+    """Every zone as the plugin builds them on each map (G.rp.build): the ones made here, then the ones made in the
+    game with the owner's over= changes, without the deleted ones. [{"id", "name", "map", "x", "y", "z", "r", "kmh",
+    "on", "by", "src", "here"}]."""
+    out, ids = [], set()
+    for z in cfg["zone"]:
+        if z["id"] not in ids:
+            ids.add(z["id"])
+            out.append({"id": z["id"], "name": z["name"], "map": z["map"], "x": z["x"], "y": z["y"], "z": z["z"],
+                        "r": z["r"], "kmh": z["lim"], "on": z["on"], "by": "", "src": "dash"})
+    gone = set(cfg["del"])
+    for z in game:
+        if z["id"] in ids or z["id"] in gone:
+            continue
+        ids.add(z["id"])
+        o = cfg["over"].get(z["id"]) or {}
+        out.append({"id": z["id"], "name": o.get("name") or z["name"], "map": z["map"], "x": z["x"], "y": z["y"],
+                    "z": z["z"], "r": z["r"], "kmh": o.get("lim") or z["lim"], "on": o.get("on", True),
+                    "by": z["by"], "src": "game"})
+    if cfg_map is not None:
+        for z in out:
+            z["here"] = job_here(z["map"], cfg_map)
+    return out
+
+
+def write_rp_cfg(d, inst=None):
+    """roleplay.txt (the whole file), after reading rpzones.tsv to drop the over= and del= lines that are done.
+    Callers that read the file first hold _RP_LOCK around the read and this write. Raises ValueError when the text
+    would pass what the plugin reads. Returns the text written."""
+    with _RP_LOCK:
+        rows, state = _rp_game_zones(inst)
+        text = rp_cfg_text(d, [z["id"] for z in rows] if state == "ok" else None)
+        if len(text.encode("utf-8")) >= RP_CFG_MAX:
+            raise ValueError("roleplay.txt would be too big")
+        shared_write(_money_path("roleplay.txt", inst), text)
+        return text
+
+
+def rp_cop_names(role_id, links=None):
+    """The BeamMP names linked to Discord members with this role (the reserved places pattern), at most 200."""
+    if not isinstance(role_id, str) or not RP_ROLE_RE.fullmatch(role_id):
+        return []
+    links = dlinks() if links is None else links
+    rc = {"role": role_id}
+    out, seen = [], set()
+    for v in links.values():
+        if not isinstance(v, dict) or not isinstance(v.get("roles") or [], list) or not dgate_allowed(v, rc):
+            continue
+        n = v.get("name")
+        if signup_name_ok(n) and rp_name(n) == n and n.translate(_LUA_LOWER) not in seen:
+            seen.add(n.translate(_LUA_LOWER))
+            out.append(n)
+    return sorted(out, key=str.lower)[:RP_NAMES_MAX]
+
+
+def rp_sync_copd(inst, links=None):
+    """Keep the copd= names of roleplay.txt in step with the Discord role (monitor, and after a link changes). Only
+    while roleplay is on with a role picked; never creates the file. True when it was written."""
+    with _RP_LOCK:
+        cfg = read_rp_cfg(inst)
+        if not cfg["file"] or not cfg["on"] or not cfg["role_id"]:
+            return False
+        names = rp_cop_names(cfg["role_id"], links)
+        if names == cfg["copd"]:
+            return False
+        cfg["copd"] = names
+        try:
+            write_rp_cfg(cfg, inst)
+        except ValueError:
+            return False
+        return True
+
+
+def rp_sync_copd_all(links=None):
+    links = dlinks() if links is None else links
+    with LOCK:
+        insts = list(INSTANCES.values())
+    for inst in insts:
+        try:
+            rp_sync_copd(inst, links)
+        except Exception as e:      # noqa: BLE001 - never stops a Discord link or recheck that called it
+            sys.stderr.write("roleplay.txt %s: %s\n" % (inst.id, short_err(e)))
+
+
+def rp_refunded(inst=None):
+    """The ids of the fines already given back (rprefunds.txt)."""
+    raw = _money_bytes(_money_path("rprefunds.txt", inst), 1024 * 1024) or b""
+    return {x for x in raw.decode("utf-8", "replace").split() if RP_FINE_ID_RE.fullmatch(x)}
+
+
+def _rp_text(v, n=60):
+    return v if isinstance(v, str) and v and money_name(v) == v and len(v.encode("utf-8")) <= n else None
+
+
+def rp_event(e):
+    """One roleplay line of events.log, checked, or None."""
+    ev = e.get("ev")
+    if ev not in RP_EVENTS:
+        return None
+    num = lambda k, hi: e.get(k) if type(e.get(k)) is int and 0 <= e.get(k) <= hi else None
+    out = {"t": e["t"], "ev": ev}
+    if ev in ("rpram", "rpcontact"):
+        a, b = (e.get("name"), e.get("other")) if ev == "rpram" else (e.get("a"), e.get("b"))
+        if not _rp_text(a) or not _rp_text(b):
+            return None
+        out.update(a=a, b=b)
+        if ev == "rpram":
+            out.update(n=num("n", MONEY_AMOUNT_MAX) or 0, warn=e.get("warn") == 1)
+        else:
+            out["sides"] = 2 if e.get("sides") == 2 else 1
+        return out
+    name = _rp_text(e.get("name"))
+    if not name:
+        return None
+    out["name"] = name
+    if ev == "rpfine":
+        n, fid = num("n", MONEY_AMOUNT_MAX), e.get("id")
+        if not n or not isinstance(fid, str) or not RP_FINE_ID_RE.fullmatch(fid):
+            return None
+        out.update(n=n, id=fid, why=e.get("why") if e.get("why") in RP_WHY else "", by=_rp_text(e.get("by")) or "")
+    elif ev == "rparrest":
+        cop = _rp_text(e.get("cop"))
+        if not cop:
+            return None
+        out.update(cop=cop, lvl=num("lvl", 3) or 0, n=num("n", MONEY_AMOUNT_MAX) or 0)
+    elif ev == "rpwanted":
+        lvl = num("lvl", 3)
+        if not lvl:
+            return None
+        out.update(lvl=lvl, why=e.get("why") if e.get("why") in RP_WHY else "")
+    return out
+
+
+def rp_recent(hours=24, inst=None):
+    """Fines, arrests, wanted levels, ram reports and duty of the last hours from events.log, newest first, at most
+    300, each checked. A fine says whether it was given back."""
+    out = []
+    for e in read_events(now() - hours * 3600):
+        x = rp_event(e)
+        if x:
+            out.append(x)
+    out.sort(key=lambda x: -x["t"])
+    out = out[:300]
+    done = rp_refunded(inst) if any(x["ev"] == "rpfine" for x in out) else set()
+    for x in out:
+        if x["ev"] == "rpfine":
+            x["refunded"] = x["id"] in done
+    return out
+
+
+def rp_set_aside(inst=None):
+    """"Start again": a damaged rpzones.tsv is moved aside (as rpzones.damaged.tsv, replacing an older one) and its
+    .tmp removed, so the plugin starts the zones made in the game from zero. False when the file is not damaged, and
+    then nothing is touched."""
+    with _RP_LOCK:
+        if not read_rp_zones(inst)[1]:
+            return False
+        path = _money_path("rpzones.tsv", inst)
+        try:
+            os.unlink(path + ".tmp")
+        except OSError:
+            pass
+        try:
+            os.replace(path, _money_path("rpzones.damaged.tsv", inst))
+        except FileNotFoundError:
+            pass
+        return True
+
+
+def rp_maxcars():
+    """MaxCars of this server's config as written (None when it isn't a whole number)."""
+    v = toml_parse(APP.read_config_text())[0].get("General", {}).get("MaxCars")
+    return v if type(v) is int else None
+
+
+def rp_maxcars_need(cfg):
+    """The MaxCars AI traffic needs: the own cars each player keeps plus the AI cars of a player."""
+    return cfg["own_cars"] + cfg["ai_each"]
+
+
 def mod_advice(inst, days=30):
     """Mods players download but don't use: vehicle mods nobody spawned lately, map mods for maps that aren't
     played, and the same vehicle in two mods. With the size and joining time each one costs."""
@@ -23423,6 +23882,13 @@ _PG_EXACT.update({"/api/bounties": "config", "/api/bounties/reset": "config", "/
 _PG_EXACT.update({"/api/rules": "config"})
 # ban appeals (1.24.0 rules and ban appeals): GET and answer for moderators, the settings for admins; custom roles: "Players"
 _PG_EXACT.update({"/api/appeals": "players", "/api/appeals/answer": "players"})
+# roleplay (1.25.0): the settings are anyone's to read (no names); the police lists, who made a zone and the last 24
+# hours are for moderators (or a custom role with "Players"); every change for admins ("Server config"; giving a fine
+# back is an owner's give, which the credits card's Give also needs "Server config" for)
+MOD_GET.add("/api/roleplay/detail")
+_PG_EXACT.update({"/api/roleplay": "config", "/api/roleplay/detail": "players", "/api/roleplay/zone": "config",
+                  "/api/roleplay/reset": "config", "/api/roleplay/maxcars": "config", "/api/roleplay/maxcars/back": "config",
+                  "/api/roleplay/refund": "config"})
 CUSTOM_ROLE_RE = re.compile(r"c_[a-z0-9]{6,12}")
 # not about one server: an account limited to some servers may use them whichever server is picked
 TEAM_ANY_SERVER = {"/api/servers", "/api/me", "/api/me/password", "/api/me/2fa/begin", "/api/me/2fa/confirm",
@@ -24026,6 +24492,13 @@ ACTION_LABELS["/api/rules"] = "Changed the server rules"
 # ban appeals (1.24.0 rules and ban appeals)
 ACTION_LABELS["/api/appeals"] = "Changed ban appeals"
 ACTION_LABELS["/api/appeals/answer"] = "Answered a ban appeal ({action})"
+# roleplay (1.25.0): the zone and refund routes put the zone's or the player's name in self._json themselves
+ACTION_LABELS["/api/roleplay"] = "Changed roleplay"
+ACTION_LABELS["/api/roleplay/zone"] = "Roleplay zone: {action} {name}"
+ACTION_LABELS["/api/roleplay/reset"] = "Started speed zones again from zero"
+ACTION_LABELS["/api/roleplay/maxcars"] = "Raised the car limit for AI traffic"
+ACTION_LABELS["/api/roleplay/maxcars/back"] = "Put the car limit back"
+ACTION_LABELS["/api/roleplay/refund"] = "Gave back a roleplay fine to {player}"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -26061,7 +26534,7 @@ class App:
             # 1.22.1: each piece on its own, so one that fails (an unwritable file, a damaged value) doesn't
             # stop the others; the same line is logged at most once an hour
             moved = how = None
-            for step in ("timeline", "chat", "reserved", "rules", "appeals", "light", "tools"):
+            for step in ("timeline", "chat", "reserved", "rules", "appeals", "roleplay", "light", "tools"):
                 try:
                     if step == "timeline":
                         if not map_timeline(inst):
@@ -26074,6 +26547,8 @@ class App:
                         write_rules(inst)                # 1.24 server rules: puts back a rules.txt that was changed or lost
                     elif step == "appeals":
                         appeals_sync(inst)               # 1.24 ban appeals: codes follow bans that end or drop below a day
+                    elif step == "roleplay":
+                        rp_sync_copd(inst)               # 1.25 roleplay: the police names from the Discord role
                     elif online_names():                 # never pull mods away under players' feet
                         break
                     elif step == "light":
@@ -29910,6 +30385,313 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(409, "The bounty file is fine - nothing to do.")
         return self.send(200, {"ok": True, "note": "Moved the damaged file aside - bounties start again from zero."})
 
+    # ---------- roleplay (Games -> Roleplay, 1.25.0)
+    def get_roleplay(self, q):
+        """Every dashboard account: the settings, the warnings and two numbers. No player's name (the police list,
+        who made a zone and the last 24 hours are in /api/roleplay/detail, for moderators). Writes nothing."""
+        inst = I()
+        cfg = read_rp_cfg(inst)
+        game, damaged = read_rp_zones(inst)
+        zones = rp_zone_list(cfg, game, config_map_raw())
+        hide = ("cop", "copd", "role_id", "zone", "over", "del")
+        limits = {k: [v[1], v[2]] for k, v in RP_KEYS.items() if k != "maxcars_was"}
+        limits.update({k: [v[1], v[2]] for k, v in RP_GAPPED.items()})
+        self.send(200, {"on": cfg["on"], "cfg": {k: v for k, v in cfg.items() if k not in hide}, "limits": limits,
+                        "credits": read_money_cfg(inst)["on"], "maxcars": rp_maxcars(), "maxcars_need": rp_maxcars_need(cfg),
+                        "zones_n": sum(1 for z in zones if z["on"]), "zones_here": sum(1 for z in zones if z["on"] and z["here"]),
+                        "damaged": damaged, "unsaved": save_errors(("rpzones.tsv",), inst),
+                        "plugin": os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")),
+                        "mod": os.path.exists(os.path.join(inst.CLIENT_DIR, TOOLS_MOD))})
+
+    def get_roleplay_detail(self, q):
+        """Moderators: the police lists, the Discord role, every zone with who made it, the players online (for "Add a
+        zone at a player's car") and the last 24 hours (fines, arrests, wanted levels, ram reports, duty). Writes
+        nothing."""
+        inst = I()
+        cfg = read_rp_cfg(inst)
+        game, _ = read_rp_zones(inst)
+        zones = rp_zone_list(cfg, game, config_map_raw())
+        self.send(200, {"cops": cfg["cop"], "copd": cfg["copd"], "role_id": cfg["role_id"],
+                        "zones": [dict({k: z[k] for k in ("id", "name", "map", "r", "kmh", "on", "by", "src", "here")},
+                                       map_name=map_name(z["map"]) or z["map"]) for z in zones],
+                        "online": online_names(), "recent": rp_recent(inst=inst)})
+
+    def post_roleplay(self, q):
+        """Admins: on/off, who may go on duty, the police list, the Discord role, the rules and the experimental
+        parts. A key that isn't sent keeps its value (maxcars_was is never taken from here)."""
+        b = self.body_json()
+        inst = I()
+        with _RP_LOCK:
+            cfg = read_rp_cfg(inst)
+            for k in ("on",) + RP_BOOLS:
+                if k in b:
+                    if not isinstance(b[k], bool):
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k in ("duty", "ai_police"):
+                if k in b:
+                    if not isinstance(b[k], str) or b[k] not in RP_WORDS[k]:
+                        return self.fail(400, "Pick a value from the list")
+                    cfg[k] = b[k]
+            for k, (_, lo, hi) in RP_KEYS.items():
+                if k in b and k != "maxcars_was":
+                    v = _money_int(b[k], lo, hi)
+                    if v is None:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            for k, (_, lo, hi) in RP_GAPPED.items():
+                if k in b:
+                    v = _money_int(b[k], 0, hi)
+                    if v is None or 0 < v < lo:
+                        return self.fail(400, "Pick a value in the allowed range")
+                    cfg[k] = v
+            if "cop" in b:
+                if not isinstance(b["cop"], list):
+                    return self.fail(400, "Type the player's name as the game shows it")
+                if len(b["cop"]) > RP_NAMES_MAX:
+                    return self.fail(400, "Too many names on the list.")
+                names, seen = [], set()
+                for n in b["cop"]:
+                    if not isinstance(n, str) or rp_name(n) != n:
+                        return self.fail(400, "Type the player's name as the game shows it")
+                    if n.translate(_LUA_LOWER) not in seen:
+                        seen.add(n.translate(_LUA_LOWER))
+                        names.append(n)
+                cfg["cop"] = names
+            if "role_id" in b:
+                v = b["role_id"]
+                if not isinstance(v, str) or (v and not RP_ROLE_RE.fullmatch(v)):
+                    return self.fail(400, "That isn't a Discord role id.")
+                cfg["role_id"] = v
+            cfg["copd"] = rp_cop_names(cfg["role_id"]) if cfg["role_id"] else []
+            try:
+                write_rp_cfg(cfg, inst)
+            except ValueError:
+                return self.fail(400, "The roleplay settings file is full - delete a zone first.")
+        note = "Saved - the game picks it up within 10 seconds." if cfg["on"] else "Saved - roleplay is off."
+        return self.send(200, {"ok": True, "note": note + self._games_mod_note()})
+
+    def post_roleplay_zone(self, q):
+        """Admins: add a speed zone where an online player's car is now ({action: "add", player, name, kmh, r}), or
+        change one ({action: "edit", id, name, kmh, on}) or delete one ({action: "delete", id}). A zone made here is
+        changed in its own zone= line of roleplay.txt; one made in the game gets an over= or del= line there
+        (rpzones.tsv is the plugin's alone)."""
+        b = self.body_json()
+        act = b.get("action")
+        if act not in ("add", "edit", "delete"):
+            return self.fail(400, "Unknown action")
+        inst = I()
+        name_of = lambda v: job_place_name(_job_cut(v, 32)) if isinstance(v, str) else None
+        if act == "add":
+            name = name_of(b.get("name"))
+            if not name:
+                return self.fail(400, "Give the zone a name")
+            self._json = {"action": "add", "name": name}
+            kmh, rad = _money_int(b.get("kmh"), 20, 250), _money_int(b.get("r", 60), 20, 300)
+            if kmh is None or rad is None:
+                return self.fail(400, "Pick a value in the allowed range")
+            player = b.get("player")
+            if not isinstance(player, str) or not player or player not in online_names():
+                return self.fail(400, "That player isn't online or has no car.")
+            live_map()                              # ask the plugin for positions (the card has been asking too)
+            d = read_json(laps_file("livemap.json"), None)
+            fresh = isinstance(d, dict) and isinstance(d.get("t"), int) and not isinstance(d.get("t"), bool) and abs(now() - d["t"]) <= 5
+            car = next((c for c in (d.get("cars") if fresh and isinstance(d.get("cars"), list) else [])[:200]
+                        if isinstance(c, dict) and c.get("n") == player), None)
+            xyz = job_xyz(car) if car else None
+            if not xyz:
+                return self.fail(409, "Couldn't see that player's car just now. Keep the Games page open for a few seconds and try again.")
+            mp = d.get("map")
+            if not job_ok_map(mp):
+                return self.fail(409, "The server's map isn't known, so speed zones can't be made.")
+            xyz = [round(v, 2) for v in xyz]
+        with _RP_LOCK:
+            cfg = read_rp_cfg(inst)
+            game, state = _rp_game_zones(inst)
+            if state == "damaged":
+                return self.fail(409, "The speed zone file is damaged - start zones again first.")
+            zones = rp_zone_list(cfg, game)
+            low = lambda s: s.translate(_LUA_LOWER)
+            if act == "add":
+                same = [z for z in zones if z["map"] == mp]
+                if any(low(z["name"]) == low(name) for z in same):
+                    return self.fail(400, "There's already a zone with that name on this map.")
+                for z in same:
+                    if ((z["x"] - xyz[0]) ** 2 + (z["y"] - xyz[1]) ** 2) ** 0.5 < max(rad, z["r"]):   # on the ground, as the plugin
+                        return self.fail(400, "A zone is already that close.")
+                if len(same) >= RP_PER_MAP or len(cfg["zone"]) >= RP_DASH_MAX:
+                    return self.fail(400, "This map has the most zones it can take.")
+                used = {z["id"] for z in zones} | {z["id"] for z in game} | set(cfg["over"]) | set(cfg["del"])
+                zid = "r" + secrets.token_hex(5)
+                while zid in used:
+                    zid = "r" + secrets.token_hex(5)
+                cfg["zone"].append({"id": zid, "name": name, "map": mp, "x": xyz[0], "y": xyz[1], "z": xyz[2], "r": rad,
+                                    "lim": kmh, "on": True})
+                note = "Zone added - the game picks it up within 10 seconds."
+            else:
+                zid = b.get("id")
+                hit = next((z for z in zones if isinstance(zid, str) and z["id"] == zid), None)
+                if not hit:
+                    return self.fail(400, "That zone doesn't exist any more.")
+                self._json = {"action": act, "name": hit["name"]}
+                dash = next((z for z in cfg["zone"] if z["id"] == hit["id"]), None) if hit["src"] == "dash" else None
+                if act == "edit":
+                    new = {"name": hit["name"], "lim": hit["kmh"], "on": hit["on"]}
+                    if "name" in b:
+                        new["name"] = name_of(b["name"])
+                        if not new["name"]:
+                            return self.fail(400, "Give the zone a name")
+                        if any(z["map"] == hit["map"] and z["id"] != hit["id"] and low(z["name"]) == low(new["name"]) for z in zones):
+                            return self.fail(400, "There's already a zone with that name on this map.")
+                    if "kmh" in b:
+                        new["lim"] = _money_int(b["kmh"], 20, 250)
+                        if new["lim"] is None:
+                            return self.fail(400, "Pick a value in the allowed range")
+                    if "on" in b:
+                        if not isinstance(b["on"], bool):
+                            return self.fail(400, "Pick a value from the list")
+                        new["on"] = b["on"]
+                    self._json["name"] = new["name"]
+                    if dash:
+                        dash.update(new)
+                    else:
+                        row = next(z for z in game if z["id"] == hit["id"])
+                        over = {"name": None if new["name"] == row["name"] else new["name"],
+                                "lim": None if new["lim"] == row["lim"] else new["lim"], "on": new["on"]}
+                        if over == {"name": None, "lim": None, "on": True}:
+                            cfg["over"].pop(hit["id"], None)        # nothing left to change: the plugin's own row as it is
+                        else:
+                            cfg["over"][hit["id"]] = over
+                    note = "Saved - the game picks it up within 10 seconds."
+                else:
+                    if dash:
+                        cfg["zone"] = [z for z in cfg["zone"] if z["id"] != hit["id"]]
+                    else:
+                        cfg["over"].pop(hit["id"], None)
+                        cfg["del"] = cfg["del"] + [hit["id"]]
+                    note = "Zone deleted."
+            try:
+                write_rp_cfg(cfg, inst)
+            except ValueError:
+                return self.fail(400, "The roleplay settings file is full - delete a zone first.")
+        return self.send(200, {"ok": True, "note": note})
+
+    def post_roleplay_reset(self, q):
+        """Admins: "Start again" - a damaged rpzones.tsv is moved aside, so the zones made in the game start from zero."""
+        self.body_json()
+        if not rp_set_aside(I()):
+            return self.fail(409, "The speed zone file is fine - nothing to do.")
+        return self.send(200, {"ok": True, "note": "Moved the damaged file aside - speed zones start again from zero."})
+
+    def _rp_config_write(self, value):
+        text = toml_set(APP.read_config_text(), "General", "MaxCars", value)
+        if len(text) > 200000:
+            raise ValueError("Config is too large")
+        APP.write_config_text(text, why="roleplay: car limit")
+
+    def post_roleplay_maxcars(self, q):
+        """Admins: raise MaxCars to what AI traffic needs (the own cars plus the AI cars of a player) and keep the
+        old value as maxcars_was, so "Put the car limit back" can restore it. The server restarts once."""
+        b = self.body_json()
+        if b.get("action", "raise") != "raise":
+            return self.fail(400, "Unknown action")
+        inst = I()
+        with _RP_LOCK:
+            cfg = read_rp_cfg(inst)
+            if not cfg["ai"]:
+                return self.fail(409, "Switch AI traffic on first.")
+            cur, need = rp_maxcars(), rp_maxcars_need(cfg)
+            if cur is not None and cur >= need:
+                return self.fail(400, "The car limit is already high enough.")
+            if not cfg["maxcars_was"]:
+                cfg["maxcars_was"] = cur if cur is not None and 1 <= cur <= 50 else 1     # BeamMP's own default is 1
+            try:
+                write_rp_cfg(cfg, inst)     # first: a config that can't be written then leaves "back" harmless
+                self._rp_config_write(need)
+            except ValueError as e:
+                return self.fail(400, str(e) if str(e) == "Config is too large" else
+                                 "The roleplay settings file is full - delete a zone first.")
+        return self.send(200, {"ok": True, "note": self._rp_restart_note(
+            "Raised the car limit - the server restarts once.", "Raised the car limit - restart the server to use it.",
+            "Raised the car limit - it applies when the server starts.")})
+
+    def _rp_restart_note(self, linux, win_running, win_stopped):
+        """A config change restarts the server by itself on Linux; on Windows only when the owner restarts it."""
+        if not IS_WIN:
+            return linux
+        return win_running if APP.server.status()["state"] == "running" else win_stopped
+
+    def post_roleplay_maxcars_back(self, q):
+        """Admins: put MaxCars back to the value before the raise (maxcars_was) and forget that value. Switching AI
+        traffic off doesn't do this by itself (1.25 spec D20; the own-cars cap that goes with it comes with AI traffic,
+        which isn't built yet - the card offers no raise until then)."""
+        self.body_json()
+        inst = I()
+        with _RP_LOCK:
+            cfg = read_rp_cfg(inst)
+            was = cfg["maxcars_was"]
+            if not was:
+                return self.fail(409, "The car limit was never raised here.")
+            try:
+                self._rp_config_write(was)
+            except ValueError as e:
+                return self.fail(400, str(e))
+            cfg["maxcars_was"] = 0
+            try:
+                write_rp_cfg(cfg, inst)
+            except ValueError:
+                return self.fail(400, "The roleplay settings file is full - delete a zone first.")
+        return self.send(200, {"ok": True, "note": self._rp_restart_note(
+            "Put the car limit back - the server restarts once.", "Put the car limit back - restart the server to use it.",
+            "Put the car limit back - it applies when the server starts.")})
+
+    def post_roleplay_refund(self, q):
+        """Admins: give one roleplay fine back ({event: the fine's id from the last 24 hours list}) through an owner's
+        give in walletops.tsv, which the plugin applies like the credits card's Give. Each fine once (rprefunds.txt),
+        only while credits are on and only for 7 days."""
+        b = self.body_json()
+        fid = b.get("event")
+        if not isinstance(fid, str) or not RP_FINE_ID_RE.fullmatch(fid):
+            return self.fail(400, "That fine doesn't exist.")
+        inst = I()
+        if not read_money_cfg(inst)["on"]:
+            return self.fail(409, "Credits are off, so a fine can't be given back.")
+        fine = None
+        for e in read_events(0):
+            x = rp_event(e)
+            if x and x["ev"] == "rpfine" and x["id"] == fid:
+                fine = x
+        if not fine:
+            return self.fail(400, "That fine doesn't exist.")
+        self._json = {"player": fine["name"]}
+        if fine["t"] < now() - RP_REFUND_DAYS * 86400:
+            return self.fail(409, "That fine is older than 7 days, so it can't be given back.")
+        if CLASS_GUEST_RE.fullmatch(fine["name"]):
+            return self.fail(400, "Guests can't have credits, cars or titles.")
+        running = inst.server.status()["state"] == "running"
+        path = _money_path("rprefunds.txt", inst)
+        with _MONEY_LOCK, _RP_LOCK:
+            if read_wallets(inst)[1]["missing"] and not running:
+                return self.fail(409, "Start the server first - the first change to credits must be made while it is running.")
+            raw = _money_bytes(path, 1024 * 1024) or b""
+            ids = [x for x in raw.decode("utf-8", "replace").split() if RP_FINE_ID_RE.fullmatch(x)]
+            if fid in ids:
+                return self.fail(409, "That fine was given back already.")
+            old = "".join(x + "\n" for x in ids)
+            shared_write(path, "".join(x + "\n" for x in (ids + [fid])[-RP_REFUNDS_MAX:]))   # first: never twice
+            try:
+                queue_money_op("give", fine["name"], fine["n"], "", getattr(_TL, "user", "owner") or "owner", inst)
+            except (MoneyRefused, OSError) as e:
+                shared_write(path, old)                                                   # not given: not marked
+                if isinstance(e, MoneyRefused):
+                    return self.fail(409, str(e))
+                raise
+        if running:
+            note = "Gave %d credits back to %s - it shows in the game within a few seconds." % (fine["n"], fine["name"])
+        else:
+            note = "Gave %d credits back to %s - it applies when the server next starts." % (fine["n"], fine["name"])
+        return self.send(200, {"ok": True, "note": note})
+
     # ---------- public player pages (Games -> Public player pages)
     def get_profiles(self, q):
         """Moderators: the owner's switches, where the links start, and every player who turned a page on."""
@@ -30886,6 +31668,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(500, "Couldn't save everything: %s. Undo puts back what did change." % short_err(err), packs=packs)
         note = ("Applied %s: 1 change. It works within 10 seconds, no restart." % st["name"]) if n == 1 else \
             ("Applied %s: %d changes. It works within 10 seconds, no restart." % (st["name"], n))
+        if any(l["id"] in ("rp.on", "tools.tp", "tools.repair") for l in sel):
+            note += self._games_mod_note()      # roleplay (1.25.0) and the tools: the helper mod follows them
         self.send(200, {"ok": True, "note": note, "packs": packs})
 
     def post_styles_undo(self, q):
@@ -30918,6 +31702,8 @@ class Handler(BaseHTTPRequestHandler):
         note = "Undid %s: put back %d settings and removed %d added things." % (rec["name"][:40], back, gone)
         if kept:
             note += " Kept %d things that were changed after the style." % len(kept)
+        if any(isinstance(x, dict) and x.get("f") in ("rp", "tools") for x in rec["undo"].get("set") or []):
+            note += self._games_mod_note()      # roleplay (1.25.0) and the tools: the helper mod follows them
         self.send(200, {"ok": True, "note": note, "kept": kept})
 
     # ---------- presets

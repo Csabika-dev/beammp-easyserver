@@ -23,7 +23,7 @@ export const STYLE_GAMES = {
 const VEH_NAMES = { anything: "Anything goes", chill: "No chaos", racing: "Racing", roleplay: "Roleplay" };
 const GROUPS = [["games", "Games"], ["laps", "Lap times and car classes"], ["economy", "Credits and challenges"],
   ["vehicles", "Vehicle rules"], ["extras", "Cars & chat"], ["moderation", "Moderation"], ["chat", "Chat messages"],
-  ["event", "Weekly event"]];
+  ["roleplay", "Roleplay"], ["tools", "In-game tools"], ["event", "Weekly event"]];
 const STEP_NAMES = { say: "Message in the chat", race: "Race", derby: "Demolition derby", tag: "Infection", hide: "Hide and seek" };
 
 const tr = t => (L.tr ? L.tr(t) : t);
@@ -67,6 +67,11 @@ function lineLabel(l) {
     case "msg.announce": return "Turn on announcements";
     case "event.add": return <Notr>{fill("Add the event \"{}\": {} at {}, {} minutes on {}", i.name, days(i.days), i.at, i.minutes, i.map)}</Notr>;
     case "timed.add": return <Notr>{fill("Add a timed message: \"{}\"", i.text)}</Notr>;
+    // roleplay (1.25.0)
+    case "rp.on": return (i.experiments_off || []).length ? "Turn on roleplay (police, speed zones and reset rules) and turn its experimental parts off"
+      : "Turn on roleplay (police, speed zones and reset rules)";
+    case "tools.tp": return "Turn off /tp";
+    case "tools.repair": return "Make /repair free (the roleplay reset rule counts resets instead)";
   }
   if (l.id.startsWith("games.")) return l.kind === "off" ? `Turn off ${game(l.key)} (doesn't fit this style)` : `Turn on ${game(l.key)}`;
   return <Notr>{l.id}</Notr>;
