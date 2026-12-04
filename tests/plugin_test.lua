@@ -8929,6 +8929,422 @@ test("roleplay 20 (review): two /repair, props and trailers, a reset spam at lev
   eq(R.lvl("bob"), 0)
 end)
 
+-- ------------------------------------------------------------------ roleplay (1.25.0): police stops and arrests (WP2)
+-- Carol (4) is on the police list; Bob (2) drives. Away from the zone Main (x 2000 and on).
+local P = {}
+-- Carol on duty at x, Bob at bx going v km/h, his helper mod said hello (unless noHello)
+function P.setup(bx, v, noHello, cfg)
+  fresh(cfg or CFG)
+  put(4, 2000, 0, 0)
+  cmd(4, "/duty")
+  put(2, bx or 2050, 0, v or 0)
+  if not noHello then esToolsHello(2) end
+  tick(1)                                            -- the first look at the cars
+  chats, client = {}, {}
+end
+-- Bob stops 20 m from Carol and the stop is held
+function P.hold()
+  car[2].v, car[2].x = 0, car[4].x + 20
+  tick(2)                                            -- the first look still sees the move there
+end
+-- the next stop of the same pair may start: past the pair's 120 s and the officer's 30 s
+function P.later() rclock = rclock + 121 end
+-- a car whose game says one speed (vel) while it really moves another (positions): G.moved decides
+P.raw = MP.GetPositionRaw
+function P.lying()
+  MP.GetPositionRaw = function(pid, vid)
+    local c = car[pid]
+    if not c or vid ~= (c.vids or { 0 })[1] then return nil end
+    local said = c.lie ~= nil and c.lie or c.v
+    return { pos = { c.x, c.y, c.z }, vel = { said / 3.6, 0, 0 }, tim = c.tim }
+  end
+end
+
+test("roleplay 21: off - /pullover, /po, /ticket and /release are not handled", function()
+  fresh(nil)
+  for _, c in ipairs({ "pullover", "po", "ticket", "release" }) do eq(R.cmd(4, c, ""), nil, "/" .. c .. " handled while off") end
+  fresh(CFG)
+  eq(cmd(2, "/pullover"), "Only police on duty can pull drivers over.")
+  eq(cmd(2, "/ticket 10"), "You have no stopped driver.")
+  eq(cmd(2, "/release"), "You have no stopped driver.")
+end)
+
+test("roleplay 22: stop -> held -> ticket: a warning without an offence the server saw, credits with one", function()
+  P.setup(2050, 40)
+  local out, r = cmd(4, "/pullover")
+  eq(r, 1) eq(out, "You're pulling Bob over. Stay close.")
+  eq(said(2), "Police! Carol is pulling you over - stop within 20 seconds.")
+  assert(log():find('"ev":"rpstop","cop":"Carol","name":"Bob"', 1, true), "no rpstop event")
+  eq(cmd(4, "/ticket 30"), "You have no stopped driver.", "a ticket before the driver stopped")
+  chats = {}
+  P.hold()
+  eq(said(4), "Bob stopped. Use /ticket credits, /arrest waits for a wanted driver, or /release.")
+  eq(said(2), "You stopped. Wait for the officer.")
+  eq(cmd(4, "/ticket 51"), "Use /ticket and a number of credits, up to 50.")
+  eq(cmd(4, "/ticket x"), "Use /ticket and a number of credits, up to 50.")
+  eq(cmd(4, "/ticket 30"), "No offence on record - this is a warning.")
+  eq(said(2), "Carol gave you a warning.")
+  eq(bal("Bob"), 1000) eq(R.stop[2], nil, "the stop didn't end")
+  -- an offence the server saw (a reset over the free ones): credits
+  R.offence("bob", rclock)
+  P.later()
+  cmd(4, "/po bob")
+  P.hold()
+  eq(cmd(4, "/ticket 30"), "Ticket given.")
+  eq(said(2), "Carol gave you a ticket of 30 credits.")
+  eq(bal("Bob"), 970)
+  assert(log():find('"ev":"rpfine","id":"%x+","name":"Bob","n":30,"why":"ticket","by":"Carol"'), "no rpfine event")
+  -- ticket_free=on: no offence needed
+  P.setup(2050, 0, false, CFG .. "ticket_free=on\n")
+  cmd(4, "/pullover Bob") P.hold()
+  eq(cmd(4, "/ticket 5"), "Ticket given.") eq(bal("Bob"), 995)
+  -- credits off: a warning
+  credits("on=off\n")
+  P.setup(2050, 0)
+  R.offence("bob", rclock)
+  cmd(4, "/pullover") P.hold()
+  eq(cmd(4, "/ticket 30"), "Ticket given.") eq(said(2), "Carol gave you a warning.")
+  credits(MONEY)
+end)
+
+test("roleplay 23: at most 4 tickets with credits an hour per officer; /release; 120 s held without action releases", function()
+  P.setup(2050, 0)
+  for i = 1, 5 do
+    R.want.bob = { lvl = 1, idle = 0 }                 -- wanted: an offence on record, and no limit of 3 stops a pair
+    cmd(4, "/pullover Bob") P.hold()
+    local out = cmd(4, "/ticket 10")
+    if i <= 4 then eq(out, "Ticket given.", "ticket " .. i) else eq(out, "You've given the most tickets for this hour.") end
+    P.later()
+  end
+  eq(bal("Bob"), 960)
+  assert(R.stop[2] and R.stop[2].st == "held", "the refused ticket ended the stop")
+  eq(cmd(4, "/release"), "Released Bob.") eq(said(2), "You're free to go.")
+  eq(R.stop[2], nil)
+  -- a held stop nobody acts on for 120 s
+  P.setup(2050, 0)
+  cmd(4, "/pullover") P.hold()
+  chats = {}
+  tick(119)
+  assert(R.stop[2], "released early")
+  tick(1)
+  eq(said(4), "Released Bob.") eq(said(2), "You're free to go.") eq(R.stop[2], nil)
+end)
+
+test("roleplay 24: stop -> fled -> wanted 1 -> arrested after 3 s by the car's clock (speed from G.moved)", function()
+  P.lying()
+  P.setup(2050, 40)
+  cmd(4, "/pullover")
+  chats = {}
+  tick(19)
+  eq(said(2), "", "fled early")
+  tick(1)
+  eq(said(2), "You didn't stop - you're now wanted (level 1).")
+  eq(said(4), "Bob didn't stop - they're wanted now.")
+  eq(R.lvl("bob"), 1) eq(R.stop[2], nil)
+  eq(R.hud(2).st, "fled")
+  -- next to Carol, really moving 60 km/h while the game says 0: no arrest
+  car[2].x, car[2].v, car[2].lie = 2005, 60, 0
+  chats = {}
+  tick(6)
+  eq(n(said(-1), "arrested"), 0, "arrested on the game's word")
+  -- really slow (10 km/h): held 3 s by the car clock, then the arrest
+  car[2].x, car[2].v, car[2].lie = 2040, 0, nil tick(1)
+  car[2].x, car[2].v = 2005, 10
+  tick(1)                                            -- the look that sees it get there is not slow
+  tick(3)
+  eq(n(said(-1), "arrested"), 0, "arrested before 3 s")
+  eq(R.hud(2).held, 2) eq(R.hud(2).need, 3) eq(R.hud(4).who, "Bob")
+  client = {}
+  tick(1)
+  eq(said(-1), "Carol arrested Bob!")
+  eq(said(2), "You're under arrest: 50 credits fine. Your car is held for 10 seconds.")
+  eq(sent(2, "esRpFz"), "10")
+  assert(said(4):find("+20 credits (arrest)", 1, true), said(4))
+  eq(bal("Bob"), 950) eq(bal("Carol"), 1020) eq(R.lvl("bob"), 0)
+  assert(log():find('"ev":"rparrest","cop":"Carol","name":"Bob","lvl":1,"n":50,"r":20', 1, true), "no rparrest event")
+  eq(R.hud(2).st, "jail")
+  MP.GetPositionRaw = P.raw
+end)
+
+test("roleplay 25: not 'fled' without the helper mod's hello, nor while the car's clock stands still", function()
+  P.setup(2050, 40, true)
+  cmd(4, "/pullover")
+  chats = {}
+  tick(21)
+  eq(said(2), "The stop ended.") eq(said(4), "The stop ended.") eq(R.lvl("bob"), 0)
+  -- the clock stands still (paused game): the deadline moves on
+  P.setup(2050, 40)
+  P.later()
+  cmd(4, "/pullover")
+  chats = {}
+  for _ = 1, 40 do car[2].tim = car[2].tim - 1 tick(1) end
+  assert(R.stop[2], "the stop ended while the clock stood still")
+  eq(R.lvl("bob"), 0)
+  tick(21)
+  eq(R.lvl("bob"), 1, "not fled once the clock ran again")
+  -- a still clock for over 2 minutes: the stop just ends
+  P.setup(2050, 40)
+  cmd(4, "/pullover")
+  chats = {}
+  for _ = 1, 130 do car[2].tim = car[2].tim - 1 tick(1) end
+  eq(R.stop[2], nil) eq(R.lvl("bob"), 0) eq(said(2), "The stop ended.")
+  -- driving 150 m away, or off at over 20 km/h after stopping: fled
+  P.setup(2050, 0)
+  cmd(4, "/pullover")
+  tick(1)
+  car[2].x = 2120 tick(1)                            -- 70 m a second twice: a drive, not a jump
+  eq(R.lvl("bob"), 0)
+  car[2].x = 2190 tick(1)
+  eq(R.lvl("bob"), 1, "150 m away")
+  P.setup(2050, 0)
+  cmd(4, "/pullover") P.hold()
+  car[2].v = 40 tick(1)
+  eq(R.lvl("bob"), 1, "drove off")
+end)
+
+test("roleplay 26: leaving during a stop - wanted +1 said on the way back, no credits taken", function()
+  P.setup(2050, 0)
+  cmd(4, "/pullover") P.hold()
+  local keep = players[2]
+  chats = {}
+  esOnLeave(2)
+  players[2] = nil
+  eq(said(4), "Bob left during the stop.")
+  eq(R.lvl("bob"), 1) eq(bal("Bob"), 1000)
+  assert(log():find('"ev":"rpwanted","name":"Bob","lvl":1,"why":"left"', 1, true), "no rpwanted event")
+  rclock = rclock + 600 tick(2)
+  players[2] = keep
+  chats = {}
+  esOnJoined(2)
+  eq(n(said(2), "You left during a police stop - you're wanted (level 1)."), 1)
+  eq(R.lvl("bob"), 1) eq(bal("Bob"), 1000)
+  chats = {}
+  esOnLeave(2) players[2] = nil
+  players[2] = keep esOnJoined(2)
+  eq(n(said(2), "You left during a police stop"), 0, "said twice")
+  -- without the helper mod's hello: no wanted level
+  P.setup(2050, 0, true)
+  cmd(4, "/pullover") P.hold()
+  esOnLeave(2) players[2] = nil
+  players[2] = keep esOnJoined(2)
+  eq(R.lvl("bob"), 0, "wanted without the helper mod")
+  -- the officer leaves: the stop ends
+  P.setup(2050, 0)
+  cmd(4, "/pullover")
+  keep = players[4]
+  esOnLeave(4) players[4] = nil
+  eq(n(said(2), "The stop ended."), 1) eq(R.stop[2], nil)
+  players[4] = keep
+  esOnJoined(4)
+end)
+
+test("roleplay 27: the reward comes out of the fine, once per pair in 30 minutes; a broke driver gives nothing", function()
+  P.setup(2005, 10)
+  local function arrestBob()
+    R.want.bob = { lvl = 1, idle = 0 }
+    car[2].x = 2005
+    tick(5)
+  end
+  arrestBob()
+  eq(n(said(-1), "Carol arrested Bob!"), 1) eq(bal("Carol"), 1020) eq(bal("Bob"), 950)
+  tick(11)                                           -- the freeze is over
+  arrestBob()
+  eq(n(said(-1), "Carol arrested Bob!"), 2) eq(bal("Carol"), 1020, "paid twice in 30 minutes") eq(bal("Bob"), 900)
+  rclock = rclock + 1800
+  arrestBob()
+  eq(bal("Carol"), 1040, "not paid after 30 minutes")
+  -- broke: no credits taken, no reward
+  rclock = rclock + 1800
+  E.w.bob.bal = 0
+  chats = {}
+  arrestBob()
+  eq(said(2), "You're under arrest. Your car is held for 10 seconds.")
+  eq(bal("Carol"), 1040, "a reward for a broke driver")
+  -- a reward smaller than cop_reward when less was taken
+  rclock = rclock + 1800
+  E.w.bob.bal = 7
+  arrestBob()
+  eq(bal("Carol"), 1047)
+  -- a guest: never a reward, nothing taken
+  P.setup(2050, 0)
+  put(5, 2005, 0, 10)
+  R.want.eve = { lvl = 2, idle = 0 }
+  chats = {}
+  tick(5)
+  eq(said(5), "You're under arrest. Your car is held for 10 seconds.")
+  eq(bal("Carol"), 1000) eq(R.lvl("eve"), 0)
+end)
+
+test("roleplay 28: a reset or a jump during the arrest freeze is fleeing again (wanted 1, no extra fine); no /tp", function()
+  P.setup(2005, 10)
+  R.want.bob = { lvl = 1, idle = 0 }
+  tick(5)
+  eq(bal("Bob"), 950)
+  chats = {}
+  eq(cmd(2, "/tp alice"), "You can't teleport while the police want you.")
+  rclock = rclock + 1
+  esOnReset(2, 0)
+  eq(R.lvl("bob"), 1) eq(bal("Bob"), 950)
+  eq(said(2), "You can't teleport while the police want you. | You didn't stop - you're now wanted (level 1).")
+  -- a jump while held
+  P.setup(2005, 10)
+  R.want.bob = { lvl = 1, idle = 0 }
+  tick(5)
+  car[2].v = 0 tick(2)
+  car[2].x = 2600 tick(1)
+  eq(R.lvl("bob"), 1, "a jump in the freeze")
+  eq(bal("Bob"), 950)
+  -- after the freeze a reset is a normal reset again
+  P.setup(2005, 10)
+  R.want.bob = { lvl = 1, idle = 0 }
+  tick(5)
+  car[2].v = 0
+  tick(11)
+  esOnReset(2, 0)
+  eq(R.lvl("bob"), 0)
+end)
+
+test("roleplay 29: 3 stops per pair an hour unless wanted; 30 s per officer; 120 s per pair; two stops at once", function()
+  P.setup(2050, 0)
+  for _ = 1, 3 do
+    eq(cmd(4, "/pullover Bob"), "You're pulling Bob over. Stay close.")
+    cmd(4, "/release")
+    P.later()
+  end
+  eq(cmd(4, "/pullover Bob"), "You've stopped Bob enough this hour.")
+  R.want.bob = { lvl = 1, idle = 0 }
+  eq(cmd(4, "/pullover Bob"), "You're pulling Bob over. Stay close.", "a wanted driver")
+  R.want.bob = nil
+  cmd(4, "/release")
+  rclock = rclock + 3600
+  eq(cmd(4, "/pullover Bob"), "You're pulling Bob over. Stay close.", "the hour didn't roll")
+  cmd(4, "/release")
+  eq(cmd(4, "/pullover Bob"), "Wait 24 seconds before the next stop.")
+  rclock = rclock + 30
+  eq(cmd(4, "/pullover Bob"), "Wait 84 seconds before the next stop.")
+  -- the other rules for the target
+  P.setup(2050, 0)
+  eq(cmd(4, "/pullover Nobody"), "No player called Nobody is online.")
+  eq(cmd(4, "/pullover Carol"), "You can't pull over police on duty.")
+  car[2].x = 2200 tick(1)
+  eq(cmd(4, "/pullover Bob"), "Bob is too far away (200 m) - get within 80 m.")
+  eq(cmd(4, "/pullover"), "Nobody to pull over within 80 m.")
+  busy[2], car[2].x = true, 2050
+  tick(1)
+  eq(cmd(4, "/pullover Bob"), "Bob can't be stopped right now.")
+  busy[2] = nil
+  put(1, 2060, 0, 0) put(3, 2070, 0, 0)
+  tick(1)
+  eq(cmd(4, "/pullover"), "You're pulling Bob over. Stay close.", "not the nearest")
+  rclock = rclock + 30
+  eq(cmd(4, "/pullover Bob"), "Bob is already being stopped.")
+  eq(cmd(4, "/pullover"), "You're pulling Alice over. Stay close.")
+  rclock = rclock + 30
+  eq(cmd(4, "/pullover Boss"), "You're already running two stops.")
+  -- a driver in a stop can't go on duty; a game ends the stop
+  eq(cmd(2, "/duty"), "Only the server's police can go on duty.")
+  write("roleplay.txt", CFG .. "duty=anyone\n") R.cfgAt = -1e12
+  eq(cmd(2, "/duty"), "You can't go on duty during a police stop.")
+  R.stop[1].dl, R.stop[2].dl = rclock + 100, rclock + 100     -- no deadline in the way
+  chats = {}
+  busy[1] = true tick(1) busy[1] = nil
+  eq(said(1), "The stop ended.") eq(R.stop[1], nil)
+  assert(R.stop[2], "Bob's stop ended too")
+  -- the officer goes off duty: every stop ends
+  rclock = rclock + 10
+  eq(cmd(4, "/duty"), "You're off police duty.")
+  eq(said(2), "The stop ended.")
+  eq(next(R.stop), nil)
+end)
+
+test("roleplay 30: the panel (esHud kind rp) has only the 7.1 fields, in range; COP and WANTED tags", function()
+  P.setup(2050, 0)
+  tick(1)
+  local ok = { k = true, st = true, role = true, who = true, lvl = true, lim = true, rl = true, left = true, held = true,
+               need = true, n = true, cops = true, lead = true }
+  local function check(p)
+    for k in pairs(p) do assert(ok[k], "a field outside 7.1: " .. k) end
+    assert(p.lvl >= 0 and p.lvl <= 3 and p.lim >= 0 and p.lim <= 300 and p.rl >= 0 and p.rl <= 99, G.json(p))
+    return G.json(p)
+  end
+  eq(check(R.hud(2)), '{"cops":1,"k":"rp","lim":0,"lvl":0,"rl":3,"role":"civ","st":"free"}')
+  eq(check(R.hud(4)), '{"cops":1,"k":"rp","lim":0,"lvl":0,"rl":3,"role":"cop","st":"duty"}')
+  R.want.bob = { lvl = 2, idle = 0 }
+  eq(check(R.hud(4)), '{"cops":1,"k":"rp","lead":"east","lim":0,"lvl":2,"n":50,"rl":3,"role":"cop","st":"duty","who":"Bob"}')
+  R.want.bob = nil
+  cmd(4, "/pullover")
+  local p = R.hud(2)
+  check(p)
+  eq(p.st, "stop") eq(p.who, "Carol") eq(p.left, 20)
+  eq(R.hud(4).st, "stop") eq(R.hud(4).who, "Bob") eq(R.hud(4).left, 20)
+  P.hold()
+  eq(check(R.hud(2)), '{"cops":1,"k":"rp","lim":0,"lvl":0,"rl":3,"role":"civ","st":"held","who":"Carol"}')
+  -- in the zone Main: its limit; resets left; no limit to show when resets cost nothing
+  P.setup(0, 0)
+  tick(1)
+  eq(R.hud(2).lim, 50)
+  esOnReset(2, 0)
+  eq(R.hud(2).rl, 2)
+  P.setup(2050, 0, false, CFG .. "reset_cost=0\n")
+  eq(R.hud(2).rl, 99)
+  -- sent to the player's game
+  client = {}
+  tick(3)
+  assert((sent(2, "esHud") or ""):find('"k":"rp"', 1, true), "no rp panel sent")
+  -- tags: COP over Carol's car, WANTED over Bob's; a player in a round keeps the round's tags only
+  R.want.bob = { lvl = 1, idle = 0 }
+  tick(1)
+  eq(G.tagsJson(), '[{"r":"wanted","v":"2-0"},{"r":"cop","v":"4-0"}]')
+  busy[2] = true
+  eq(G.tagsJson(), '[{"r":"cop","v":"4-0"}]', "a busy player's tag")
+  eq(R.hud(2), nil, "a panel while busy")
+  busy[2] = nil
+  -- off: no panel, no tags
+  fresh(nil)
+  put(2, 2050, 0, 0) tick(1)
+  eq(G.hudLap(2), nil) eq(G.tagsJson(), "[]")
+end)
+
+test("roleplay 31 (review): a driver who stopped is never 'fled'; an AFK kick is not leaving; a broke driver's ticket", function()
+  -- Bob stops 50 m from Carol, who never comes within 30 m: at the deadline the stop just ends
+  P.setup(2050, 40)
+  cmd(4, "/pullover")
+  car[2].v = 0
+  chats = {}
+  tick(21)
+  eq(R.stop[2], nil) eq(R.lvl("bob"), 0, "wanted although he stopped")
+  eq(said(2), "The stop ended.") eq(said(4), "The stop ended.")
+  -- the officer drives 150 m away from a driver who stopped: no 'fled' either
+  P.setup(2050, 0)
+  P.later()
+  cmd(4, "/pullover")
+  car[4].x = 2120 tick(1)
+  car[4].x = 2190 tick(1)
+  car[4].x = 2260 tick(1)
+  eq(R.stop[2], nil) eq(R.lvl("bob"), 0, "wanted when the officer drove away")
+  -- the AFK kick drops a driver in a stop: not made wanted
+  P.setup(2050, 0)
+  cmd(4, "/pullover") P.hold()
+  local keep = players[2]
+  G.afk.p[2] = { at = rclock - 600, gone = true }
+  esOnLeave(2) players[2] = nil
+  eq(R.lvl("bob"), 0, "wanted after an AFK kick")
+  players[2] = keep esOnJoined(2)
+  G.afk.p[2] = nil
+  -- a ticket that takes nothing (a broke driver) is a warning and doesn't count towards the officer's 4 an hour
+  P.setup(2050, 0)
+  R.offence("bob", rclock)
+  E.w.bob.bal = 0
+  cmd(4, "/pullover") P.hold()
+  eq(cmd(4, "/ticket 30"), "Ticket given.")
+  eq(said(2), "Carol gave you a warning.")
+  eq(#(R.tix.carol or {}), 0, "a ticket of 0 credits counted")
+  -- an officer's tickets of the hour are not forgotten with the name (leaving 30 minutes doesn't reset them)
+  R.tix.carol = { rclock, rclock, rclock, rclock }
+  R.forget("carol")
+  eq(#R.tix.carol, 4)
+end)
+
 -- put everything back
 for _, f in ipairs(FILES) do
   if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
