@@ -1417,6 +1417,143 @@ function RpCops({ names, setNames }) {
       <button type="button" className="btn sm" onClick={put}>{"Add"}</button></div></div>);
 }
 
+// The background traffic game (1.25.0, Windows, experimental): EasyServer starts a second BeamNG.drive on this PC with
+// the server; it joins as the account below and drives the shared AI traffic. GET /api/roleplay/bg (admins: checks and
+// state, no paths), POST /api/roleplay/bg and the account name (/api/roleplay/traffic): the owner only.
+const BG_NOT = {
+  container: () => "The background traffic game can't run in Docker or Pterodactyl: there is no screen or graphics card there.",
+  linux: () => "The background traffic game needs Windows. On Linux, a player's own game can drive the shared traffic instead (add their name above).",
+  mac: () => "BeamNG.drive doesn't run on a Mac, so there is no background traffic game here. A player's own game can drive the shared traffic instead.",
+  other: n => `Server ${n} already uses the background traffic game. Only one server on a PC can.`,
+};
+// each requirement line by its code (the server's English text is the fallback)
+const BG_CHECK = {
+  "steam.ok": () => "BeamNG.drive from Steam: found",
+  "steam.no": () => "BeamNG.drive from Steam was not found on this PC. The AI traffic game needs your own Steam copy of the game.",
+  "r1.ok": () => "Windows, with the dashboard running as you",
+  "r1.no": () => "The dashboard runs with administrator rights or as a service, so it won't start a game.",
+  "r2.ok": () => "BeamNG.drive found", "r2.no": () => "BeamNG.drive not found on this PC.",
+  "r2.other": () => "The BeamMP launcher starts BeamNG.drive from another folder than your Steam copy.",
+  "r3.ok": () => "BeamMP launcher found",
+  "r3.no": () => "BeamMP launcher not found in its usual folder (%APPDATA%\\BeamMP-Launcher). Install BeamMP the normal way first.",
+  "r4.ok": () => "A graphics card", "r4.no": () => "No graphics card found.",
+  "r5.ok": n => `Memory: ${n} GB`, "r5.no": () => "Less than 16 GB of memory: a second game won't run well.",
+  "r6.ok": () => "A folder path without spaces",
+  "r6.no": () => "Your Windows user folder's path has a space, and the BeamMP launcher can't pass such a path to the game.",
+  "r7.ok": () => "Launcher ports 4450 and 4451 free", "r7.no": () => "Another program uses port 4450 or 4451 on this PC.",
+  "r8.ok": n => `Account: ${n}`, "r8.no": () => "Type the name of the traffic game's BeamMP account.",
+  "r8.banned": n => `${n} is banned on this server.`, "r8.maint": n => `Maintenance is on and ${n} isn't on its allow list.`,
+  "r8.list": () => "That name is already on another list.",
+  "r9.ok": () => "Set up once", "r9.no": () => "Open the traffic game for set-up first.", "r9.check": () => "Press 'Check the set-up'.",
+  "r9.folder": () => "The game didn't use its own folder. This game version may not support a second folder, so the background game can't be used.",
+  "r10.ok": () => "Car and player limits raised", "r10.no": () => "Raise the car limit and add one player place for the traffic game.",
+  "r11.invite": n => `The server is invite-only: add ${n} to the list.`,
+  "r11.discord": n => `Discord members only is on: ${n} must be linked to a member.`,
+  "r12.no": () => "Switch on roleplay and AI traffic first.",
+};
+const bgCheckText = c => BG_CHECK[c.code] ? BG_CHECK[c.code](c.arg) : c.text;
+const BG_FAIL = { closed: () => "It closed by itself.", left: () => "It left the server.", still: () => "It joined but stopped moving.",
+  server: () => "The server stopped before it joined.",
+  nojoin: n => `It didn't join within 4 minutes. Open the set-up and check it is logged in with ${n}.` };
+function bgLine(h, name) {
+  const why = BG_FAIL[h.why] ? BG_FAIL[h.why](name || "?") : "";
+  switch (h.state) {
+    case "waiting": return "Traffic game: waiting for the server to start.";
+    case "starting": return `Traffic game: starting (started ${new Date(h.started * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}).`;
+    case "joined": return h.cars ? `Traffic game: driving ${h.cars} AI cars.` : "Traffic game: online, no AI cars yet.";
+    case "stopped": return "Traffic game: stopped with the server.";
+    case "backoff": return `Traffic game: ${why} Trying again in ${h.wait_min} min (try ${h.try + 1} of 3).`;
+    case "gave_up": return `Traffic game: gave up after 3 failed starts. ${why}`;
+    case "setup": return "Traffic game: open for set-up.";
+    case "blocked": return `Traffic game: not started. ${h.blocked}`;
+    case "held": return "Traffic game: stopped. It starts again with the next server start.";
+  }
+  return "";
+}
+
+// GET /api/roleplay/bg is for admins (a custom role needs the "settings" tick-box): others don't see the section
+function canSeeBg() {
+  const r = L.myRole();
+  if (r && r.perms) return r.perms.includes("settings");
+  return ["owner", "admin"].includes((r ? r.role : S().SESSION.role) || "owner");
+}
+
+const bgHead = () => <h3 className="ph">{"Background traffic game"}{" "}<span className="badge warn">{"Experimental"}</span></h3>;
+
+// Not offered (Docker, Linux, a Mac, another server uses it): one line, and no call to /api/roleplay/bg at all
+function RpBackground({ d, det, again }) {
+  const off = d.bg || {};
+  if (!off.offered) return (<div style={{ marginTop: 10 }}>{bgHead()}
+    <p className="small muted" style={{ margin: 0 }}>{BG_NOT[off.why] ? BG_NOT[off.why](off.other) : ""}</p></div>);
+  return <RpBgOffered d={d} det={det} again={again} />;
+}
+
+function RpBgOffered({ d, det, again }) {
+  const owner = isOwnerHere();
+  const [bg, reload, , err] = useLoad("/api/roleplay/bg");
+  const [name, setName] = useState(det ? det.bg_name : "");
+  const [busy, setBusy] = useState(false);
+  const head = bgHead();
+  if (!bg) return <div style={{ marginTop: 10 }}>{head}<CardWait err={err} retry={reload} /></div>;
+  const send = async (body, ask) => {
+    if (ask && !confirm(ask)) return;
+    setBusy(true);
+    try { const r = await L.api("/api/roleplay/bg", { json: body }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 8000); reload(); } finally { setBusy(false); }
+  };
+  const saveName = async () => {
+    setBusy(true);
+    try { const r = await L.api("/api/roleplay/traffic", { json: { bg_name: name.trim() } }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  const all = bg.checks.every(c => c.ok);
+  const line = bgLine(bg.h, det ? det.bg_name : "");
+  const running = ["starting", "joined", "setup"].includes(bg.state);
+  return (<div style={{ marginTop: 10 }}>{head}
+    <p className="small muted" style={{ margin: 0 }}>{"EasyServer starts a second BeamNG.drive on this PC when the server starts and closes it when the server stops. It joins as a player and drives the shared AI traffic."}</p>
+    <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"AI traffic hasn't been tried in a real game yet: switch it on with a friend first and watch."}</p>
+    <label className="toggle"><input type="checkbox" checked={!!bg.on} disabled={!owner || busy || (!bg.on && !all)}
+      onChange={e => send({ action: e.target.checked ? "on" : "off" })} />
+      <span><b>{"Start a background game for AI traffic with the server"}</b>
+        <small>{"The game window stays visible on this PC; you can minimise it."}{" "}{"If you play on this PC too, your own game gets slower."}{" "}{"Keep this PC logged in and awake while the server runs."}</small></span></label>
+    {line && <p className="small" style={{ margin: "4px 0 0" }}>{line}</p>}
+    {bg.on && <p className="small muted" style={{ margin: "2px 0 0" }}>{bg.ok_at ? `It joined on ${new Date(bg.ok_at * 1000).toLocaleDateString()}.` : "Not seen joining yet."}</p>}
+    {owner && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+      {bg.state === "gave_up" && <button className="btn sm" disabled={busy} onClick={() => send({ action: "retry" })}>{"Try again"}</button>}
+      {bg.on && running && bg.state !== "setup" && <button className="btn sm" disabled={busy} onClick={() => send({ action: "stop" })}>{"Stop the traffic game"}</button>}</div>}
+    <label className="f" style={{ margin: "8px 0 0" }}><span>{"Name of the traffic game's BeamMP account"}</span>
+      <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+        <input type="text" id="rp_bgname" maxLength={32} value={name} disabled={!owner || !det} onChange={e => setName(e.target.value)} style={{ flex: 1, minWidth: 0 }} />
+        {owner && det && <button type="button" className="btn sm" disabled={busy} onClick={saveName}>{"Save"}</button>}</div>
+      <small>{"Pick a name that tells players what it is, like 'MyServer Traffic'."}</small></label>
+    <details className="small" style={{ marginTop: 8 }}><summary>{"Set up the traffic game once:"}</summary>
+      <ol className="small" style={{ margin: "6px 0 0", paddingLeft: 20 }}>
+        <li>{"Make a second BeamMP account for it at forum.beammp.com. EasyServer can't do this for you. Don't use your own account: BeamMP throws out the older of two logins with the same name. Type its name above."}</li>
+        <li>{"Close your own BeamMP and BeamNG.drive."}</li>
+        <li>{"Press 'Open the traffic game for set-up'. BeamNG.drive opens with its own settings folder."}</li>
+        <li>{"In that game: answer the first questions. Then Options -> Multiplayer -> Show advanced options -> Launcher port: 4450. Then log in with the second account. Pick low graphics. If the login doesn't show, quit and press the button again."}</li>
+        <li>{"Quit the game, then press 'Check the set-up'."}</li>
+        <li>{"Start your own BeamMP once and check that it still shows your own name."}</li></ol>
+      <p className="small" style={{ margin: "6px 0 0", color: "var(--warn-ink)" }}>{"After the set-up, start your own BeamMP once and check that it still shows your own name."}</p>
+      {owner && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+        <button className="btn sm" disabled={busy || running} onClick={() => send({ action: "setup" })}>{"Open the traffic game for set-up"}</button>
+        <button className="btn sm" disabled={busy || running} onClick={() => send({ action: "check" })}>{"Check the set-up"}</button></div>}
+    </details>
+    <ul className="small" style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
+      {bg.checks.filter(c => !c.hide).map(c => <li key={c.id} style={{ margin: "2px 0" }}>
+        <span aria-hidden="true" style={{ color: c.ok ? "var(--ok-ink, inherit)" : "var(--warn-ink)" }}>{c.ok ? "✓ " : "✗ "}</span>{bgCheckText(c)}
+        {c.warn && <span className="muted">{" · "}{"16 GB is tight for two games."}</span>}
+        {c.id === "r10" && !c.ok && d.cfg.ai && <>{" "}<button className="btn sm" disabled={busy} onClick={async () => {
+          if (!confirm("The server restarts once to use the new car limit.")) return;
+          try { const r = await L.api("/api/roleplay/maxcars", { json: { action: "raise" } }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 6000); }
+        }}>{"Raise them"}</button></>}</li>)}</ul>
+    <p className="small muted" style={{ margin: "6px 0 0" }}>{"The traffic game takes one player place, so the limit goes up by one. That place is kept for the traffic game: other players still see the old limit."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"The launcher downloads BeamMP's own mod and this server's mods for the traffic game, as for any player."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"If the traffic game stops joining after a BeamMP update, start your own BeamMP once so it updates."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"It costs this PC at least as much as playing: a second game's memory and graphics card time, the physics of every AI car and every player's car, a second copy of this server's mods on disk, and upload for the AI cars."}</p>
+    {owner && <label className="toggle"><input type="checkbox" checked={!!bg.minimise} disabled={busy} onChange={e => send({ action: "minimise", minimise: e.target.checked })} />
+      <span><b>{"Keep its window minimised"}</b></span></label>}
+  </div>);
+}
+
 // Who drives the AI cars (the owner's alone: a name here may drive up to 12 cars that skip the car rules). Others see
 // the choices, and the names if they may see names (moderators).
 function RpTraffic({ d, det, again }) {
@@ -1462,6 +1599,7 @@ function RpTraffic({ d, det, again }) {
       <p className="small muted" style={{ margin: "4px 0 0" }}>{"What moves to the hoster's PC: driving the AI cars, spawning them and sending them. What every player's PC still pays: it has to run every AI car near it like a real car. So the number of AI cars is what matters most: start with 6. The background game is a whole second BeamNG.drive on this PC: it needs a graphics card, a lot of memory and upload."}</p>
     </>}
     {owner && <div className="row" style={{ marginTop: 6 }}><span className="spacer" /><button className="btn sm" disabled={busy} onClick={save}>{"Save"}</button></div>}
+    {d.cfg.ai_mode !== "each" && d.bg && d.bg.shown && canSeeBg() && <RpBackground d={d} det={det} again={again} />}
   </div>);
 }
 
