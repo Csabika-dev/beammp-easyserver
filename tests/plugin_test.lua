@@ -10020,6 +10020,206 @@ test("roleplay AI 15: an AI car edited into an own car past the own-cars cap goe
   players[6] = nil
 end)
 
+-- ------------------------------------------------------------------ roleplay: AI patrol (WP6, experimental)
+-- pol of the last esRp sent to a player; a spawn with the config file named; a "pur" report
+function AI.pol(pid)
+  local s = rpSent(pid)
+  return s[#s] and tonumber(s[#s]:match('"pol":(%d+)')) or 0
+end
+function AI.spawnCfg(pid, vid, jbm, cfg)
+  AI.put(pid, vid, jbm)
+  local data = string.format('%d-%d:{"jbm":"%s","vcf":{"model":"%s","partConfigFilename":"vehicles/%s/%s.pc","parts":{}},"pos":[0,0,0]}',
+    pid, vid, jbm, jbm, jbm, cfg)
+  local r = esVehSpawn(pid, vid, data)
+  if r == 1 then AI.cars[pid][vid] = nil end
+  return r
+end
+function AI.pur(pid, a, o)
+  R.upAt[pid] = nil
+  esRpUp(pid, o and string.format('{"k":"pur","a":"%s","o":"%s"}', a, o) or string.format('{"k":"pur","a":"%s"}', a))
+end
+AI.EACH = "ai_mode=each\nai_each=1\nai_total=6\nai_police=nocops\n"
+
+test("roleplay AI patrol 1: pol only in each mode with ai_police=nocops, with AI cars, nobody on duty; never a guest or in shared mode", function()
+  AI.setup(AI.EACH)
+  local t = AI.till(function() return AI.ai(1) > 0 end, 60)
+  assert(t, "no AI cars in each mode")
+  eq(rpSent(1)[#rpSent(1)], '{"b":0,"ai":1,"pol":1,"hw":0,"gh":0}')
+  eq(AI.pol(2), 1) eq(AI.pol(4), 1) eq(AI.pol(5), 0, "a guest got the AI police") eq(AI.ai(5), 0)
+  -- Carol goes on duty: pol 0 for everyone within a second; off duty again: back
+  local s = cmd(4, "/duty")
+  eq(s, "You're on police duty. Type /duty again to go off duty.")
+  AI.tick(1)
+  eq(AI.pol(1), 0) eq(AI.pol(4), 0) eq(AI.ai(1), 1, "the AI cars went with the AI police")
+  rclock = rclock + 11
+  cmd(4, "/duty")
+  AI.tick(1) eq(AI.pol(1), 1)
+  -- ai_police=off: never
+  AI.setup("ai_mode=each\nai_each=1\n")
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  eq(AI.pol(1), 0)
+  -- shared mode: never, also with ai_police=nocops (test AI 2 checks the host's esRp too)
+  AI.setup("ai_total=6\nai_police=nocops\nhost=Bob\nhost_fallback=each\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  eq(AI.pol(2), 0)
+  -- ai=off: all zeros
+  fresh(CFG .. "ai_mode=each\nai_police=nocops\n") AI.fake()
+  for pid in pairs(players) do AI.put(pid, 0) R.hello[pid] = rclock end
+  AI.tick(60)
+  for pid in pairs(players) do eq(AI.pol(pid), 0) end
+end)
+
+test("roleplay AI patrol 2: one police car of a police config is AI with pol 1; not another config, not a second, not without pol", function()
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  -- the same model in a config that isn't police: Alice's own car
+  eq(AI.spawnCfg(1, 1, "fullsize", "sport"), 0)
+  eq(R.isAI(1, 1), false, "a fullsize sport car became AI")
+  eq(AI.spawnCfg(1, 2, "fullsize", "police"), nil, "the police car went to the inner layers")
+  eq(R.ai.isPol["1:2"], 1)
+  eq(AI.spawnCfg(1, 3, "midsize", "police"), 0)
+  eq(R.isAI(1, 3), false, "a second police car became AI")
+  eq(AI.spawn(1, 4, "simple_traffic"), nil) eq(R.isAI(1, 4), true)
+  eq(R.aiCount(1), 1, "the police car took a traffic car's place") eq(R.polCount(1), 1)
+  -- the report marks both; another player's police car is never Alice's
+  AI.report(1, { "1-2", "1-4", "1-3" })
+  eq(R.ai.mark["1:2"], 1) eq(R.ai.mark["1:4"], 1) eq(R.ai.mark["1:3"], nil)
+  eq(R.aiMarks(1), 1) eq(R.polCount(1, true), 1)
+  -- an edit keeps the police car AI only as a police model
+  eq(esVehEdited(1, 2, spawnData(1, 2, "fullsize")), nil) eq(R.isAI(1, 2), true)
+  esVehEdited(1, 2, spawnData(1, 2, "simple_traffic"))
+  eq(R.isAI(1, 2), false, "a police car edited into a traffic car stayed AI")
+  -- no config named in the spawn: the model decides; a model that has no police config never
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  eq(AI.spawn(1, 1, "etk800"), nil) eq(R.ai.isPol["1:1"], 1)
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  eq(AI.spawn(1, 1, "covet"), nil) eq(AI.spawn(1, 2, "etki"), 0)
+  eq(R.ai.isPol["1:1"], 1) eq(R.isAI(1, 2), false, "an etki became the police car")
+  -- shared mode: a police car of the host is never AI
+  AI.setup("ai_total=6\nai_police=nocops\nhost=Bob\n")
+  AI.till(function() return AI.ai(2) > 0 end, 120)
+  eq(AI.spawnCfg(2, 1, "fullsize", "police"), 0) eq(R.isAI(2, 1), false)
+  -- ai_police=off: never
+  AI.setup("ai_mode=each\nai_each=1\n")
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  eq(AI.spawnCfg(1, 1, "fullsize", "police"), 0) eq(R.isAI(1, 1), false)
+end)
+
+test("roleplay AI patrol 3: a player going on duty removes the AI police within 15 s; a pol change opens a new window", function()
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  AI.spawnCfg(1, 1, "fullsize", "police") AI.spawn(1, 2, "simple_traffic")
+  AI.report(1, { "1-1", "1-2" })
+  eq(R.polCount(1, true), 1)
+  AI.tick(70)                                         -- the window is over
+  cmd(4, "/duty")
+  local t = AI.till(function() return AI.removed[1] ~= nil end, 30)
+  assert(t and t >= 14 and t <= 17, "the AI police went after " .. tostring(t) .. " s")
+  eq(AI.removed[1], "1-1") eq(R.isAI(1, 2), true, "the traffic car went too")
+  -- the helper sets its traffic up again: a new window for the traffic car without police
+  eq(AI.spawn(1, 3, "simple_traffic"), 0, "no window after the change")  -- (the share is full: one traffic car)
+  esOnDeleted(1, 2) AI.cars[1][2] = nil
+  eq(AI.spawn(1, 4, "simple_traffic"), nil, "no window after the change")
+  eq(AI.spawnCfg(1, 5, "fullsize", "police"), 0, "a police car with pol 0")
+end)
+
+test("roleplay AI patrol 4: pur - start, arrest (slow, once in 2 minutes, no reward), evade, offences, odd reports, who may send", function()
+  credits(MONEY)
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  AI.spawnCfg(1, 1, "fullsize", "police") AI.spawn(1, 2, "simple_traffic")
+  AI.report(1, { "1-1", "1-2" })
+  chats = {}
+  local before = log()
+  AI.pur(1, "start")
+  eq(R.lvl("alice"), 1) eq(said(1), "You're now wanted (level 1) - the AI police saw you.") eq(bal("Alice"), 1000)
+  AI.pur(1, "start") eq(R.lvl("alice"), 1, "a second start raised the level")
+  -- moving fast: the server doesn't agree, no arrest
+  AI.cars[1][0].v = 80 AI.tick(2)
+  AI.pur(1, "arrest") eq(R.lvl("alice"), 1) eq(bal("Alice"), 1000)
+  AI.cars[1][0].v = 0 AI.tick(2)
+  chats, client = {}, {}
+  local carol = bal("Carol")
+  AI.pur(1, "arrest")
+  eq(R.lvl("alice"), 0) eq(bal("Alice"), 950) eq(bal("Carol"), carol, "somebody got a reward")
+  eq(said(1), "The AI police stopped you: 50 credits fine.")
+  local fz
+  for _, c in ipairs(client) do if c.id == 1 and c.ev == "esRpFz" then fz = c.data end end
+  eq(fz, "10", "the car isn't held")
+  eq(R.jail[1].till - R.jail[1].at, 5, "a reset counts as fleeing after the game let the car go")
+  local new = log():sub(#before + 1)
+  assert(new:find('"ev":"rparrest","cop":"","ai":1,"name":"Alice","lvl":1,"n":50,"r":0', 1, true), new)
+  assert(new:find('"ev":"rpfine"', 1, true) and new:find('"why":"arrest"', 1, true), new)
+  -- once in 2 minutes
+  AI.pur(1, "start") AI.pur(1, "arrest") eq(bal("Alice"), 950) eq(R.lvl("alice"), 1)
+  AI.tick(121)
+  AI.pur(1, "arrest") eq(bal("Alice"), 900) eq(R.lvl("alice"), 0)
+  -- evade: one line a minute, nothing else
+  chats = {}
+  AI.pur(1, "evade") AI.pur(1, "evade")
+  eq(said(1), "You got away from the AI police.") eq(bal("Alice"), 900) eq(R.lvl("alice"), 0)
+  -- offences are only logged; odd reports are dropped
+  chats = {}
+  before = log()
+  AI.pur(1, "off", "speeding") AI.pur(1, "off", "flying")
+  for _, d in ipairs({ '{"k":"pur","a":"start","x":1}', '{"k":"pur","a":"START"}', '{"k":"pur","a":"release"}',
+                       '{"k":"pur","a":"off"}', '{"k":"pur","a":"off","o":"speeding","x":1}', '{"k":"pur", "a":"start"}',
+                       '{"k":"pur","a":"start"} ' }) do
+    R.upAt[1] = nil esRpUp(1, d)
+  end
+  eq(R.lvl("alice"), 0) eq(bal("Alice"), 900) eq(said(1), "") eq(log(), before, "an event for an offence or an odd report")
+  -- a guest (no AI cars, pol 0), a player who isn't a host (/rp ai off), busy, someone on duty: dropped
+  AI.pur(5, "start") eq(R.lvl("eve"), 0)
+  cmd(2, "/rp ai off") AI.tick(1)
+  AI.pur(2, "start") eq(R.lvl("bob"), 0)
+  busy[3] = true AI.pur(3, "start") eq(R.lvl("boss"), 0) busy[3] = nil
+  cmd(4, "/duty") AI.tick(1)
+  AI.pur(1, "start") eq(R.lvl("alice"), 0, "a start with a player on duty")
+  -- credits off: a warning, the level goes, the car is held
+  credits(nil)
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  AI.spawn(1, 2, "simple_traffic") AI.report(1, { "1-2" })
+  chats = {}
+  AI.pur(1, "start") AI.pur(1, "arrest")
+  eq(R.lvl("alice"), 0) eq(to(1)[2], "The AI police stopped you. This is a warning.")
+  credits(MONEY)
+end)
+
+test("roleplay AI patrol 5: a missing police car asks for a refill at most once in 10 minutes", function()
+  AI.setup(AI.EACH, { noEve = true })
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  AI.spawn(1, 1, "simple_traffic") AI.report(1, { "1-1" })
+  local t = AI.till(function() return AI.ai(1) == 0 end, 120)
+  assert(t and t >= 88 and t <= 92, "refill after " .. tostring(t) .. " s")
+  AI.till(function() return AI.ai(1) == 1 end, 20)
+  AI.tick(500)
+  eq(AI.ups(1), 2, "refills for the police car")
+  eq(R.isAI(1, 1), true)
+end)
+
+test("roleplay AI patrol 6: an offence is one server log line in 10 s per player, only the known words", function()
+  AI.setup(AI.EACH)
+  AI.till(function() return AI.ai(1) > 0 end, 60)
+  local out = {}
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(function()
+    AI.pur(1, "off", "speeding") AI.pur(1, "off", "racing") AI.pur(1, "off", "flying")
+    AI.tick(5) AI.pur(1, "off", "racing")
+    AI.tick(6) AI.pur(1, "off", "flying") AI.pur(1, "off", "racing")
+  end)
+  print = _print
+  assert(ok, err)
+  local lines = {}
+  for _, s in ipairs(out) do if s:find("AI police saw an offence", 1, true) then lines[#lines + 1] = s end end
+  eq(#lines, 2, table.concat(lines, " | "))
+  eq(lines[1], "EasyServerStats: roleplay AI police saw an offence by player 1: speeding")
+  eq(lines[2], "EasyServerStats: roleplay AI police saw an offence by player 1: racing")
+  eq(R.lvl("alice"), 0, "an offence raised the level")
+end)
+
 -- (AI traffic's own fakes back)
 MP.GetPositionRaw, MP.GetPlayerVehicles, MP.RemoveVehicle = AI.keepRaw, AI.keepVeh, AI.keepRm
 MP.Settings, MP.Get, G.rules.blocked = AI.keepSet, AI.keepGet, AI.keepBlocked

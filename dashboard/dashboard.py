@@ -13952,8 +13952,8 @@ local RESET_ACTIONS = { "reset_physics", "reset_all_physics", "recover_vehicle",
   "dropPlayerAtCamera", "dropPlayerAtCameraNoReset", "goto_checkpoint" }
 local blocking = false
 -- roleplay (1.25.0, esRp): b = the server blocks this player's reset keys (too many resets this hour); hw = watch
--- the own car for crashes (ramming); ai = AI traffic cars this game drives (0-12); pol and gh belong to later parts
--- and are only kept
+-- the own car for crashes (ramming); ai = AI traffic cars this game drives (0-12); pol = one more of them is a police
+-- car that chases only this player (AI patrol); gh belongs to a later part and is only kept
 local rp = { b = 0, ai = 0, pol = 0, hw = 0, gh = 0 }
 
 local function setBlock(on)
@@ -14038,6 +14038,9 @@ end
 -- which car it was (esRpUp "hit", at most one a second, older ones dropped). The server only acts when both games
 -- report the same crash and its own positions agree. Nothing about any other car is read but its server id.
 local crash = { on = false, id = nil, q = {}, wait = 0, chk = 1, last = -10, clock = 0, loaded = false, failed = false }
+-- AI patrol reports (esRpUp "pur", below): their queue, sent through the same one-a-second gap as the crash reports
+-- (wait = seconds since the last esRpUp of either kind; it runs on every frame)
+local pur = { q = {}, last = {}, offAt = -100, clock = 0, wait = 1 }
 local CRASH = "gameplay_util_crashDetection"
 local function untrack()
   local id = crash.id
@@ -14071,8 +14074,8 @@ local function watchStep(dt)
     end
   end
   crash.wait = crash.wait + dt
-  if #crash.q > 0 and crash.wait >= 1 and TriggerServerEvent then
-    crash.wait = 0
+  if #crash.q > 0 and crash.wait >= 1 and pur.wait >= 1 and TriggerServerEvent then
+    crash.wait, pur.wait = 0, 0
     TriggerServerEvent("esRpUp", table.remove(crash.q, 1))
   end
 end
@@ -14218,20 +14221,98 @@ local function onRpSrc(data)
 end
 
 local function trDelete()
-  local T = gameplay_traffic
+  local T, P = gameplay_traffic, gameplay_police
   if type(T) == "table" then try(T.deleteVehicles) end
-  tr.n, tr.rep = 0, -1
+  if tr.pol == 1 and type(P) == "table" then try(P.setPursuitVars) end   -- (nothing = the game's own police settings)
+  tr.n, tr.rep, tr.pol = 0, -1, 0
+end
+
+-- AI patrol: the one police car. Only the game's own police configs (not mods), and only these models; anything
+-- else becomes the game's own default police car. (The server takes no other police car as AI.)
+local POLICE_MODELS = { autobello = true, bastion = true, bluebuck = true, bolide = true, burnside = true, bx = true,
+  covet = true, etk800 = true, etkc = true, fullsize = true, hopper = true, lansdale = true, legran = true, midsize = true,
+  midtruck = true, moonhawk = true, nine = true, pickup = true, roamer = true, scintilla = true, sunburst2 = true,
+  van = true, vivace = true, wendover = true }
+local function policeCar()
+  local U, S = gameplay_traffic_trafficUtils, core_multiSpawn
+  if type(U) == "table" and type(S) == "table" then
+    local ok, params = try(U.getBaseGroupParams)
+    if ok and type(params) == "table" then
+      params.allMods, params.allConfigs, params.minPop, params.modelPopPower, params.configPopPower = false, true, 0, 1, 1
+      if type(params.filters) ~= "table" then params.filters = {} end
+      params.filters["Config Type"] = { police = 1 }
+      local ok2, grp = try(S.createGroup, 1, params)
+      local v = ok2 and type(grp) == "table" and grp[1]
+      if type(v) == "table" and type(v.model) == "string" and POLICE_MODELS[v.model] then return v end
+    end
+  end
+  return { model = "fullsize", config = "police" }
+end
+
+-- the cars to set up: n simplified traffic cars, with AI patrol one police car first (n + 1 in all)
+local function trGroup(n, pol)
+  local civ = simpleGroup(n)
+  if not pol or not civ then return civ, n end
+  local grp = { policeCar() }
+  for i = 1, n do grp[i + 1] = civ[(i - 1) % #civ + 1] end
+  return grp, n + 1
 end
 
 local function trSetup(n)
   if type(extensions) == "table" then try(extensions.load, "gameplay_traffic") end
   local T = gameplay_traffic
   if type(T) ~= "table" then return end
+  local pol = rp.pol == 1
+  local grp, total = trGroup(n, pol)
   try(T.setTrafficVars, { enableRandomEvents = false })
-  try(T.setupTraffic, n, { simpleVehs = true, police = rp.pol == 1, activeAmount = n, vehGroup = simpleGroup(n) })
-  try(T.setActiveAmount, n)
+  try(T.setupTraffic, total, { simpleVehs = true, police = pol, activeAmount = total, vehGroup = grp })
+  try(T.setActiveAmount, total)
+  -- AI patrol: fixed pursuit settings (no roadblocks; an arrested car is let go by the game itself). Never the
+  -- game's pursuit manager: its recovery moves every car.
+  if pol and type(gameplay_police) == "table" then try(gameplay_police.setPursuitVars, { autoRelease = true, roadblockFrequency = 0 }) end
   tr.n, tr.pol, tr.rep = n, rp.pol, 3
   if src.last and not src.new then src.new = src.last end   -- spread the new traffic over the same players
+end
+
+-- AI patrol: the game's police report a pursuit (start, arrest, evade) or an offence of OUR OWN player car only; the
+-- server gets fixed texts from these two lists, nothing the game gave us. A pursuit of any other car is ignored.
+local PUR_ACT = { start = '{"k":"pur","a":"start"}', arrest = '{"k":"pur","a":"arrest"}', evade = '{"k":"pur","a":"evade"}' }
+local PUR_OFF = { speeding = '{"k":"pur","a":"off","o":"speeding"}', racing = '{"k":"pur","a":"off","o":"racing"}',
+  hitPolice = '{"k":"pur","a":"off","o":"hitPolice"}', hitTraffic = '{"k":"pur","a":"off","o":"hitTraffic"}',
+  reckless = '{"k":"pur","a":"off","o":"reckless"}', wrongWay = '{"k":"pur","a":"off","o":"wrongWay"}',
+  intersection = '{"k":"pur","a":"off","o":"intersection"}' }
+local function purMine(vehId)
+  if rp.pol ~= 1 or tr.pol ~= 1 or tr.n == 0 or type(vehId) ~= "number" or type(MPVehicleGE) ~= "table" then return false end
+  local okP, me = pcall(function() return be:getPlayerVehicleID(0) end)
+  if not okP or me ~= vehId then return false end
+  local okO, own = try(MPVehicleGE.isOwn, vehId)
+  return okO and own == true
+end
+local function onPurAction(vehId, action)
+  local msg = type(action) == "string" and PUR_ACT[action]
+  if not msg or not purMine(vehId) then return end
+  local t = pur.last[action]
+  if t and pur.clock - t < 3 then return end      -- the same result twice in 3 s is one
+  pur.last[action] = pur.clock
+  for i = #pur.q, 1, -1 do                         -- a result goes before waiting offences (they are dropped)
+    if PUR_ACT[pur.q[i]:match('"a":"(%a+)"')] == nil then table.remove(pur.q, i) end
+  end
+  pur.q[#pur.q + 1] = msg
+  while #pur.q > 3 do table.remove(pur.q, 1) end
+end
+local function onPurOffense(vehId, key)
+  local msg = type(key) == "string" and PUR_OFF[key]
+  if not msg or not purMine(vehId) then return end
+  if pur.clock - pur.offAt < 10 or #pur.q > 0 then return end   -- one offence in 10 s, never ahead of a result
+  pur.offAt = pur.clock
+  pur.q[#pur.q + 1] = msg
+end
+local function purStep(dt)
+  pur.clock = pur.clock + dt
+  if #pur.q > 0 and pur.wait >= 1 and TriggerServerEvent then
+    pur.wait, crash.wait = 0, 0
+    TriggerServerEvent("esRpUp", table.remove(pur.q, 1))
+  end
 end
 
 -- esRpUp "ai": the server ids of our own traffic cars, at most 12
@@ -14305,11 +14386,13 @@ local function onRp(data)
   rp.b, rp.hw, rp.gh = d.b == 1 and 1 or 0, d.hw == 1 and 1 or 0, d.gh == 1 and 1 or 0
   rp.ai = (ai and ai == ai and ai ~= math.huge and ai ~= -math.huge) and math.max(0, math.min(12, math.floor(ai))) or 0
   rp.pol = (rp.ai >= 1 and d.pol == 1) and 1 or 0
+  if rp.pol == 0 then pur.q = {} end
   setBlock(cfg.repair ~= "free" or rp.b == 1)
   watchSet(rp.hw == 1)
 end
 local function rpOff()
   rp.b, rp.ai, rp.pol, rp.hw, rp.gh = 0, 0, 0, 0, 0
+  pur.q = {}
   watchSet(false)
   unfreeze()
   pcall(trOff)
@@ -14378,6 +14461,11 @@ M.onPreRender = function(dt, dtSim)
     local ok, err = pcall(trStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
     if not ok then rp.ai = 0 pcall(trOff) log("E", "easyserverTools", "AI traffic failed: " .. tostring(err)) end
   end
+  pur.wait = pur.wait + (type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
+  if rp.pol == 1 or #pur.q > 0 then
+    local ok, err = pcall(purStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
+    if not ok then pur.q = {} log("E", "easyserverTools", "AI patrol failed: " .. tostring(err)) end
+  end
   if crash.on then
     local ok, err = pcall(watchStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
     if not ok then crash.failed = true watchSet(false) log("E", "easyserverTools", "crash watch failed: " .. tostring(err)) end
@@ -14399,6 +14487,17 @@ M.onVehicleCrashEnded = function(data)
   if not crash.on then return end
   local ok, err = pcall(onCrashEnded, data)
   if not ok then crash.failed = true watchSet(false) log("E", "easyserverTools", "crash watch failed: " .. tostring(err)) end
+end
+-- AI patrol: the game's police hooks (game 0.40.5: gameplay/police.lua and traffic/vehicle.lua); only while pol is on
+M.onPursuitAction = function(vehId, action)
+  if rp.pol ~= 1 then return end
+  local ok, err = pcall(onPurAction, vehId, action)
+  if not ok then log("E", "easyserverTools", "AI patrol failed: " .. tostring(err)) end
+end
+M.onPursuitOffense = function(vehId, key)
+  if rp.pol ~= 1 then return end
+  local ok, err = pcall(onPurOffense, vehId, key)
+  if not ok then log("E", "easyserverTools", "AI patrol failed: " .. tostring(err)) end
 end
 M.onExtensionUnloaded = function() rpOff() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
 M.onClientEndMission = function() rpOff() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
@@ -17274,10 +17373,14 @@ def rp_event(e):
             return None
         out.update(n=n, id=fid, why=e.get("why") if e.get("why") in RP_WHY else "", by=_rp_text(e.get("by")) or "")
     elif ev == "rparrest":
-        cop = _rp_text(e.get("cop"))
-        if not cop:
+        # (an arrest by the AI patrol - the game's own police - has no officer: "ai":1 and an empty cop)
+        ai = type(e.get("ai")) is int and e.get("ai") == 1 and e.get("cop") == ""
+        cop = "" if ai else _rp_text(e.get("cop"))
+        if not cop and not ai:
             return None
         out.update(cop=cop, lvl=num("lvl", 3) or 0, n=num("n", MONEY_AMOUNT_MAX) or 0)
+        if ai:
+            out["ai"] = True
     elif ev == "rpwanted":
         lvl = num("lvl", 3)
         if not lvl:
@@ -17346,10 +17449,10 @@ def rp_maxcars():
 def rp_maxcars_need(cfg):
     """The MaxCars AI traffic needs: the own cars each player keeps plus the AI cars one player's game may drive -
     ai_total for the shared traffic game (ai_mode=host), ai_each when each player's own game drives them (also as the
-    host_fallback=each)."""
+    host_fallback=each). With the AI patrol on (each player's own game only) one police car more."""
     each = cfg["own_cars"] + cfg["ai_each"]
     if cfg.get("ai_mode") == "each":
-        return each
+        return each + (1 if cfg.get("ai_police") == "nocops" else 0)
     shared = cfg["own_cars"] + cfg["ai_total"]
     return max(shared, each) if cfg.get("host_fallback") == "each" else shared
 

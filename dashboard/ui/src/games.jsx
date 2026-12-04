@@ -1382,7 +1382,8 @@ const RP_EXP = [["fine_ram", "Fine for ramming"],
 const RP_AI = [["ai_each", "AI cars per player"], ["ai_total", "AI cars on the whole server"], ["own_cars", "Own cars per player while AI traffic is on"]];
 const RP_GAPPED = { limit_all: true, resets_block: true };        // 0 (off) or a number in the range
 // AI traffic is built (experimental): the card offers to raise the car limit (the plugin then caps each player's own
-// cars at own_cars). AI patrol and "no collisions with AI cars" are not built: their switches stay off.
+// cars at own_cars). AI patrol (experimental) works only when each player's own game drives the AI cars: in shared
+// mode its switch is shown off and can't be changed. "No collisions with AI cars" is not built: its switch stays off.
 const RP_AI_BUILT = true;
 const RP_HOSTS_MAX = 4;
 // A fine in the list, with its reason as part of the sentence (a single word alone can't be translated)
@@ -1610,6 +1611,7 @@ function RoleplaySettings({ d, det, again }) {
   const save = async () => {
     const body = { on: chk("rp_on"), duty: document.getElementById("rp_duty").value, ticket_free: !chk("rp_ticket"), ram: chk("rp_ram"),
       ai: chk("rp_ai") };
+    if (d.cfg.ai_mode === "each") body.ai_police = chk("rp_aipol") ? "nocops" : "off";   // (shared mode: kept as it is)
     for (const [k] of [...RP_POLICE, ...RP_RULES, ...RP_EXP, ...RP_AI]) {
       const el = document.getElementById("rp_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
       const n = Number(t), ok = /^\d{1,7}$/.test(t) && n <= hi && (n >= lo || (RP_GAPPED[k] && n === 0));
@@ -1663,9 +1665,15 @@ function RoleplaySettings({ d, det, again }) {
         hint={k === "ai_total" && shared ? "The traffic game drives this many. Every player's PC still has to show each one: start with 6." : undefined} />)}</div>
       {d.cfg.ai_total > 8 && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"More than 8 AI cars makes every player's game slower."}</p>}
       {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"AI cars use the players' PCs and upload. Start with 1 per player."}</p>}
-      <p className="small" style={{ margin: "8px 0 4px", color: "var(--warn-ink)" }}>{"AI patrol and no collisions with AI cars are not built yet: these two settings do nothing in this version."}</p>
+      <div style={{ marginTop: 8 }}>
+        {shared ? off("rp_aipol", d.cfg.ai_police === "nocops", "AI police when nobody is on duty", "AI police only works when each player's own game drives the AI cars.")
+          : <Toggle id="rp_aipol" on={d.cfg.ai_police === "nocops"} title="AI police when nobody is on duty">{"Each player's own game drives one AI police car that only chases that player."}</Toggle>}
+        {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"The AI police car comes on top of the AI cars per player. When it stops a player, the fine is the arrest fine; nobody gets a reward."}</p>}
+        {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"When the first player goes on duty (and when the last one goes off), every AI car vanishes and comes back once, without (or with) the police car."}</p>}
+        {!shared && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"AI police hasn't been tried in a real game yet: switch it on with a friend first and watch."}</p>}
+      </div>
+      <p className="small" style={{ margin: "8px 0 4px", color: "var(--warn-ink)" }}>{"No collisions with AI cars is not built yet: this setting does nothing in this version."}</p>
       {off("rp_ghost", d.cfg.ai_ghost, "No collisions with AI cars")}
-      {off("rp_aipol", d.cfg.ai_police === "nocops", "AI police when nobody is on duty", shared ? "AI police only works when each player's own game drives the AI cars." : "Each player's own game drives one AI police car that only chases that player.")}
     </div>
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
   </div>);
@@ -1751,7 +1759,7 @@ function RpRecent({ det, canEdit, credits, again }) {
   const text = x => {
     switch (x.ev) {
       case "rpfine": return RP_FINE[x.why] ? RP_FINE[x.why](x) : `${x.name} paid ${x.n} credits`;
-      case "rparrest": return `${x.cop} arrested ${x.name}`;
+      case "rparrest": return x.ai ? `The AI police stopped ${x.name}` : `${x.cop} arrested ${x.name}`;
       case "rpwanted": return `${x.name} is wanted (level ${x.lvl})`;
       case "rpram": return `${x.a} rammed ${x.b}`;
       case "rpcontact": return x.sides === 1 ? `${x.a} and ${x.b} touched (one report)` : `${x.a} and ${x.b} touched`;

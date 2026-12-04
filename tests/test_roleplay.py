@@ -112,7 +112,8 @@ class HelperModStatic(unittest.TestCase):
             self.assertIn('AddEventHandler("%s", ' % ev, self.lua)
         self.assertIn('TriggerServerEvent("esRpUp", table.remove(crash.q, 1))', self.lua)
         self.assertIn('TriggerServerEvent("esRpUp", msg)', body_of(self.lua, "trReport"))   # AI traffic (WP5)
-        self.assertEqual(self.lua.count('TriggerServerEvent("esRpUp"'), 2)
+        self.assertIn('TriggerServerEvent("esRpUp", table.remove(pur.q, 1))', body_of(self.lua, "purStep"))   # AI patrol (WP6)
+        self.assertEqual(self.lua.count('TriggerServerEvent("esRpUp"'), 3)
         self.assertIn('wanted = { "WANTED", 215, 35, 35 }', self.lua)
         self.assertIn("civ = true", self.lua)
 
@@ -1030,8 +1031,11 @@ class AiTrafficClientStatic(unittest.TestCase):
 
     def test_the_traffic_call_has_two_arguments_and_simple_cars(self):
         calls = re.findall(r"setupTraffic\b.*", self.lua)
-        self.assertEqual(calls, ["setupTraffic, n, { simpleVehs = true, police = rp.pol == 1, activeAmount = n, vehGroup = simpleGroup(n) })"])
-        self.assertIn("try(T.setActiveAmount, n)", body_of(self.lua, "trSetup"))
+        # (WP6: n cars, or n + 1 with the AI patrol's police car - trGroup gives the list and the number)
+        self.assertEqual(calls, ["setupTraffic, total, { simpleVehs = true, police = pol, activeAmount = total, vehGroup = grp })"])
+        self.assertIn("local grp, total = trGroup(n, pol)", body_of(self.lua, "trSetup"))
+        self.assertIn("try(T.setActiveAmount, total)", body_of(self.lua, "trSetup"))
+        self.assertIn("local civ = simpleGroup(n)", body_of(self.lua, "trGroup"))
         self.assertNotIn("autoLoadFromFile", self.lua)
         grp = body_of(self.lua, "simpleGroup")
         self.assertIn("params.filters.Type = { proptraffic = 1 }", grp)
@@ -1205,6 +1209,174 @@ gameplay_traffic_source, gameplay_traffic = nil, nil
 h.esRp("ai6") frames(1) h.esRpSrc("src") frames(6) h.esRp("ai0") frames(1)
 assert(#logs == 0, table.concat(logs, ","))
 """)
+
+
+# ---------------------------------------------------------------------------------------------- AI patrol (WP6)
+class AiPatrolClientStatic(unittest.TestCase):
+    """The helper mod's AI patrol part (1.25.0 WP6, [spec] 5.11 and 7.2, addendum A5.3 and A12): one police car of the
+    game's own police configs, fixed pursuit settings through try(), never the pursuit manager, and reports of the
+    own player car only, as fixed texts."""
+
+    def setUp(self):
+        self.lua = D.TOOLS_CLIENT_LUA
+
+    def test_police_calls_go_through_try_and_never_the_pursuit_manager(self):
+        self.assertNotIn("gameplay_pursuit", self.lua)
+        self.assertEqual(re.findall(r"\bgameplay_police[.:]\w+\s*\(", self.lua), [])
+        self.assertEqual(re.findall(r"try\(\w+\.setPursuitVars[^)]*\)", self.lua),
+                         ["try(P.setPursuitVars)", "try(gameplay_police.setPursuitVars, { autoRelease = true, roadblockFrequency = 0 })"])
+        for fn in ("policeCar", "trGroup", "purMine"):
+            body = body_of(self.lua, fn)
+            self.assertEqual(re.findall(r"\b[TSUP]\.\w+\s*\(", body), [], fn)
+            self.assertEqual(re.findall(r"core_multiSpawn[.:]\w+\s*\(", body), [], fn)
+            self.assertEqual(re.findall(r"MPVehicleGE[.:]\w+\s*\(", body), [], fn)
+        car = body_of(self.lua, "policeCar")
+        self.assertIn('params.filters["Config Type"] = { police = 1 }', car)
+        self.assertIn("params.allMods, params.allConfigs, params.minPop, params.modelPopPower, params.configPopPower = false, true, 0, 1, 1", car)
+        self.assertIn('return { model = "fullsize", config = "police" }', car)
+
+    def test_reports_are_fixed_texts_about_the_own_player_car(self):
+        act = re.search(r"local PUR_ACT = \{(.*?)\}\n", self.lua, re.S).group(1)
+        self.assertEqual(sorted(re.findall(r"(\w+) = '(\{[^']*\})'", act)),
+                         [(a, '{"k":"pur","a":"%s"}' % a) for a in ("arrest", "evade", "start")])
+        off = re.search(r"local PUR_OFF = \{(.*?)\}\n", self.lua, re.S).group(1)
+        words = ("speeding", "racing", "hitPolice", "hitTraffic", "reckless", "wrongWay", "intersection")
+        self.assertEqual(sorted(re.findall(r"(\w+) = '(\{[^']*\})'", off)),
+                         sorted((w, '{"k":"pur","a":"off","o":"%s"}' % w) for w in words))
+        mine = body_of(self.lua, "purMine")
+        for want in ("rp.pol ~= 1", "tr.pol ~= 1", 'type(vehId) ~= "number"', "be:getPlayerVehicleID(0)", "me ~= vehId",
+                     "try(MPVehicleGE.isOwn, vehId)", "own == true"):
+            self.assertIn(want, mine)
+        for fn in ("onPurAction", "onPurOffense"):
+            self.assertIn("purMine(vehId)", body_of(self.lua, fn))
+        # only what is in the queue (fixed texts) is sent, one a second, through the same gap as the crash reports
+        step = body_of(self.lua, "purStep")
+        self.assertIn('TriggerServerEvent("esRpUp", table.remove(pur.q, 1))', step)
+        self.assertIn("pur.wait >= 1", step)
+        self.assertIn("pur.wait >= 1", body_of(self.lua, "watchStep"))
+        self.assertIn("M.onPursuitAction = function(vehId, action)\n  if rp.pol ~= 1 then return end", self.lua)
+        self.assertIn("M.onPursuitOffense = function(vehId, key)\n  if rp.pol ~= 1 then return end", self.lua)
+        self.assertIn("rp.pol = (rp.ai >= 1 and d.pol == 1) and 1 or 0", body_of(self.lua, "onRp"))
+
+    def test_the_police_models_match_the_plugin(self):
+        """The helper mod picks only models the plugin takes as the AI patrol's police car."""
+        client = set(re.findall(r"(\w+) = true", re.search(r"local POLICE_MODELS = \{(.*?)\}\n", self.lua, re.S).group(1)))
+        with open(os.path.join(harness.ROOT, "dashboard", "EasyServerStats", "main.lua"), encoding="utf-8") as f:
+            main = f.read()
+        block = re.search(r"for m, cs in pairs\(\{(.*?)\}\) do", main, re.S).group(1)
+        plugin = set(re.findall(r"(\w+) = \"", block))
+        self.assertEqual(client, plugin)
+        self.assertIn("fullsize", plugin)
+
+
+AI_PATROL_SIM = AI_SIM + r"""
+local polParams, pv = nil, {}
+core_multiSpawn.createGroup = function(n, p)
+  if p.filters["Config Type"] then polParams = p return { { model = "midsize", config = "police" } } end
+  groupParams = p return { { model = "simple_traffic" } }
+end
+gameplay_police = { setPursuitVars = function(v) pv[#pv + 1] = v == nil and "reset" or (tostring(v.autoRelease) .. "," .. tostring(v.roadblockFrequency)) end }
+be.getPlayerVehicleID = function() return 11 end
+DEC['pol'] = { ai = 2, pol = 1 }
+DEC['pol0'] = { ai = 2, pol = 0 }
+DEC['polnoai'] = { ai = 0, pol = 1 }
+DEC['ai0'] = { ai = 0 }
+local h = handlers
+local function purs() local out = {} for _, s in ipairs(sent) do if s:find('^esRpUp {"k":"pur"') then out[#out + 1] = s:sub(8) end end return out end
+"""
+
+
+@unittest.skipUnless(LUA, "no Lua interpreter installed")
+class AiPatrolClientRuns(unittest.TestCase):
+    def test_police_car_settings_and_reports(self):
+        run_sim(self, AI_PATROL_SIM + r"""
+-- pol without AI cars is nothing; a pursuit before pol is ignored
+h.esRp("polnoai") frames(1)
+assert(setupArgs == nil, "traffic without ai")
+M.onPursuitAction(11, "start") frames(2) assert(#purs() == 0)
+-- pol 1: n + 1 cars, the police car first, fixed pursuit settings
+h.esRp("pol") frames(0.1)
+assert(setupArgs and setupArgs.n == 2 and setupArgs[1] == 3, "not n + 1 cars")
+local o = setupArgs[2]
+assert(o.police == true and o.simpleVehs == true and o.activeAmount == 3 and #o.vehGroup == 3)
+assert(o.vehGroup[1].model == "midsize" and o.vehGroup[2].model == "simple_traffic" and o.vehGroup[3].model == "simple_traffic")
+assert(polParams.allMods == false and polParams.filters["Config Type"].police == 1)
+assert(has("active(3)"), table.concat(calls, ","))
+assert(pv[1] == "true,0", tostring(pv[1]))
+-- our own player car: a start; the same start again within 3 s is one
+M.onPursuitAction(11, "start") M.onPursuitAction(11, "start") frames(1.2)
+assert(#purs() == 1 and purs()[1] == '{"k":"pur","a":"start"}', table.concat(purs(), ";"))
+-- our AI car, another player's car, a word not reported, odd values: nothing
+M.onPursuitAction(12, "arrest") M.onPursuitAction(7, "arrest") M.onPursuitAction(11, "release")
+M.onPursuitAction(11, "roadblock") M.onPursuitAction("11", "arrest") M.onPursuitAction(11, {}) M.onPursuitAction(nil, nil)
+frames(3) assert(#purs() == 1, table.concat(purs(), ";"))
+-- offences: the fixed words only, one in 10 s
+M.onPursuitOffense(11, "speeding") M.onPursuitOffense(11, "racing") M.onPursuitOffense(11, 'x"y') frames(1.2)
+assert(#purs() == 2 and last(purs()) == '{"k":"pur","a":"off","o":"speeding"}', table.concat(purs(), ";"))
+frames(10) M.onPursuitOffense(11, "made up") M.onPursuitOffense(12, "racing") frames(2)
+assert(#purs() == 2, table.concat(purs(), ";"))
+M.onPursuitOffense(11, "racing") frames(1.2) assert(#purs() == 3)
+-- results go first (a waiting offence is dropped), one a second
+frames(10)
+M.onPursuitOffense(11, "reckless") M.onPursuitAction(11, "arrest") M.onPursuitAction(11, "evade")
+frames(0.1) assert(#purs() == 4 and purs()[4] == '{"k":"pur","a":"arrest"}', table.concat(purs(), ";"))
+frames(0.5) assert(#purs() == 4, "two reports within a second")
+frames(0.6) assert(#purs() == 5 and purs()[5] == '{"k":"pur","a":"evade"}', table.concat(purs(), ";"))
+frames(3) assert(#purs() == 5)
+-- pol 0 (someone went on duty): deleted, the game's own pursuit settings back, set up again without police
+calls, pv, setupArgs = {}, {}, nil
+h.esRp("pol0") frames(0.1)
+assert(calls[1] == "delete()" and pv[1] == "reset", table.concat(calls, ",") .. " / " .. table.concat(pv, ","))
+frames(5.5)
+assert(setupArgs and setupArgs[1] == 2 and setupArgs[2].police == false and #setupArgs[2].vehGroup == 1)
+M.onPursuitAction(11, "arrest") frames(2) assert(#purs() == 5, "a report with pol 0")
+-- a police model the plugin doesn't know: the game's own default police car
+core_multiSpawn.createGroup = function(n, p) if p.filters["Config Type"] then return { { model = "mymodcop", config = "x" } } end return { { model = "simple_traffic" } } end
+h.esRp("pol") frames(5.6)
+assert(setupArgs[2].vehGroup[1].model == "fullsize" and setupArgs[2].vehGroup[1].config == "police")
+-- ai 0: deleted, settings back; the police module missing: nothing breaks
+pv = {}
+h.esRp("ai0") frames(0.2) assert(pv[1] == "reset")
+gameplay_police = nil
+h.esRp("pol") frames(6) M.onPursuitAction(11, "start") frames(2) h.esRp("ai0") frames(1)
+assert(#logs == 0, table.concat(logs, ","))
+""")
+
+    def test_crash_reports_still_go_out_without_ai_patrol(self):
+        run_sim(self, AI_PATROL_SIM + r"""
+DEC['hw'] = { hw = 1 }
+h.esRp("hw") frames(1.5)
+assert(tracked[11] ~= nil, "our car isn't watched")
+M.onVehicleCrashEnded({ vehId = 11, sanitizedData = { touchedVehIds = { 7 }, initialImpactSpeed = 12 } })
+frames(1.5)
+local n = 0 for _, s in ipairs(sent) do if s:find('^esRpUp {"k":"hit"') then n = n + 1 end end
+assert(n == 1, "the crash report was held back: " .. table.concat(sent, ";"))
+""")
+
+
+class AiPatrolDashboard(RpBase):
+    def test_an_ai_patrol_arrest_in_the_last_24_hours(self):
+        t = int(time.time())
+        ok = D.rp_event({"t": t, "ev": "rparrest", "cop": "", "ai": 1, "name": "Bob", "lvl": 1, "n": 50, "r": 0})
+        self.assertEqual(ok, {"t": t, "ev": "rparrest", "name": "Bob", "cop": "", "lvl": 1, "n": 50, "ai": True})
+        self.assertIsNone(D.rp_event({"t": t, "ev": "rparrest", "cop": "", "name": "Bob", "lvl": 1}), "no officer and not the AI")
+        self.assertIsNone(D.rp_event({"t": t, "ev": "rparrest", "cop": "", "ai": True, "name": "Bob"}))
+        x = D.rp_event({"t": t, "ev": "rparrest", "cop": "Carol", "ai": 1, "name": "Bob", "lvl": 2, "n": 100})
+        self.assertEqual((x["cop"], "ai" in x), ("Carol", False), "an officer's arrest became the AI's")
+
+    def test_the_car_limit_counts_the_police_car(self):
+        need = lambda **kw: D.rp_maxcars_need(dict(D.rp_defaults(), **kw))
+        self.assertEqual(need(ai_mode="each", own_cars=2, ai_each=1), 3)
+        self.assertEqual(need(ai_mode="each", own_cars=2, ai_each=1, ai_police="nocops"), 4)
+        self.assertEqual(need(ai_mode="host", own_cars=2, ai_total=6, ai_police="nocops"), 8, "shared mode has no police car")
+
+    def test_the_card_offers_the_switch_only_for_each_players_own_game(self):
+        with open(os.path.join(harness.ROOT, "dashboard", "ui", "src", "games.jsx"), encoding="utf-8") as f:
+            ui = f.read()
+        self.assertIn('if (d.cfg.ai_mode === "each") body.ai_police = chk("rp_aipol") ? "nocops" : "off";', ui)
+        self.assertIn('<Toggle id="rp_aipol"', ui)
+        self.assertIn("AI police hasn't been tried in a real game yet", ui)
+        self.assertNotIn("AI patrol and no collisions with AI cars are not built yet", ui)
 
 
 class AiTrafficConfig(RpBase):
