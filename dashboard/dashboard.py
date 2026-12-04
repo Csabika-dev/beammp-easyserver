@@ -13595,8 +13595,47 @@ local HUD_JS = [==[(function (s) {
             }
           }
         }
+      } else if (s.k === "rp") {
+        H.rp(s, dt);
       }
       H.box.style.display = H.box.childNodes.length ? "block" : "none";
+    };
+    // roleplay (1.25.0): police on duty, a stop, an arrest, the wanted level, the speed limit and the resets left
+    H.rp = function (s, dt) {
+      var left = Math.max(0, (s.left || 0) - dt), lvl = s.lvl || 0, cop = s.role === "cop";
+      var big = cop ? "POLICE" : s.st === "jail" ? "UNDER ARREST" : s.st === "stop" ? "PULL OVER" : s.st === "held" ? "STOPPED" :
+                s.st === "fled" ? "FLEEING" : lvl > 0 ? "WANTED" : "CIVILIAN";
+      H.box.className = cop ? "cop" : (lvl > 0 || s.st === "jail" || s.st === "fled" || s.st === "stop") ? "robber" : "";
+      H.row("t", H.t(big));
+      if (cop) {
+        if (s.st === "stop" && s.who) {
+          H.row("l", H.t("PULL OVER") + ": " + s.who);
+          H.row("s", H.t("Stop in") + " " + H.clock(left));
+        } else if (s.st === "held" && s.who) {
+          H.row("l", H.t("STOPPED") + ": " + s.who);
+        } else {
+          H.row("l", H.t("ON DUTY"));
+          if (s.who) H.row("s", H.t("Nearest wanted") + ": " + s.who + (lvl > 0 ? " · " + H.t("Wanted level") + " " + lvl : "") +
+                                (s.n != null ? " · " + s.n + " m" + (s.lead ? " " + H.t(s.lead) : "") : ""));
+        }
+      } else {
+        if (s.st === "jail") H.row("l", H.t("Held") + " " + H.clock(left));
+        else if (s.st === "stop") H.row("l", H.t("Stop in") + " " + H.clock(left) + (s.who ? " · " + s.who : ""));
+        else if (s.st === "held" && s.who) H.row("l", s.who);
+        if (lvl > 0) H.row("s", H.t("Wanted level") + " " + lvl);
+      }
+      if (s.held != null && s.who) {
+        var need = s.need || 3, held = Math.min(need, s.held + dt);
+        H.row("s", H.t("Held") + " " + held.toFixed(1) + "/" + need + " s");
+        var bar = H.row("bar", ""), fill = document.createElement("i");
+        fill.style.width = Math.round(100 * held / need) + "%";
+        fill.style.background = cop ? "#5aa2ff" : "#ff5a5a";
+        bar.appendChild(fill);
+      }
+      var foot = [];
+      if (s.lim > 0) foot.push(H.t("Limit") + " " + s.lim + " " + H.t("km/h"));
+      if (s.rl != null && s.rl < 99) foot.push(H.t("Resets left") + " " + s.rl);
+      if (foot.length) H.row("s", foot.join(" · "));
     };
     H.set = function (s) {
       H.s = s; H.at = Date.now();
@@ -13624,13 +13663,18 @@ local function pt(x)
   local a, b, c = tonumber(x[1]), tonumber(x[2]), tonumber(x[3])
   if a and b and c then return { a, b, c } end
 end
-local HUD_ROLES = { cop = true, robber = true, out = true, it = true, runner = true, seek = true, hider = true, ["in"] = true, on = true }
+local function int(x, lo, hi)
+  local v = num(x, lo, hi)
+  return v and math.floor(v) or nil
+end
+local HUD_ROLES = { cop = true, robber = true, out = true, it = true, runner = true, seek = true, hider = true, ["in"] = true, on = true,
+                    civ = true }
 local PARTY_MODES = { tag = true, derby = true, koth = true, hide = true }
 local HOLDS = { me = true, many = true, other = true, none = true }
 local HUD_LABELS = { HILL = true, ["DROP-OFF"] = true }       -- the words on a zone's column (king of the hill, delivery jobs)
 local function onHud(data)
   local ok, d = pcall(jsonDecode, data or "")
-  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr" and d.k ~= "party" and d.k ~= "job") then
+  if not ok or type(d) ~= "table" or (d.k ~= "race" and d.k ~= "lap" and d.k ~= "cnr" and d.k ~= "party" and d.k ~= "job" and d.k ~= "rp") then
     hud, hudJson = nil, "null"
   else
     hud = { k = d.k, st = str(d.st, 12), track = str(d.track, 40), who = str(d.who, 40),
@@ -13641,14 +13685,15 @@ local function onHud(data)
       cpn = num(d.cpn, 0, 999), cps = num(d.cps, 0, 999), ms = num(d.ms, 0, 1e8), best = num(d.best, 0, 1e8),
       left = num(d.left, 0, 7200), go = num(d.go, 0, 600), held = num(d.held, 0, 60), need = num(d.need, 1, 999),
       free = num(d.free, 0, 999), cops = num(d.cops, 0, 999), rad = num(d.rad, 1, 100), fin = d.fin == true, last = d.last == true,
-      cp = pt(d.cp), cp2 = pt(d.cp2) }
+      cp = pt(d.cp), cp2 = pt(d.cp2),
+      lvl = int(d.lvl, 0, 3), lim = int(d.lim, 0, 300), rl = int(d.rl, 0, 99) }       -- roleplay (1.25.0)
     hudJson = jsonEncode(hud)
   end
   pushHud()
 end
 -- above a car: the words and the colour for each kind of tag the server sends
 local TAG_LOOK = { cop = { "COP", 30, 90, 230 }, robber = { "ROBBER", 215, 35, 35 }, it = { "IT", 215, 35, 35 },
-                   seek = { "SEEKER", 230, 120, 20 }, king = { "KING", 220, 160, 20 } }
+                   seek = { "SEEKER", 230, 120, 20 }, king = { "KING", 220, 160, 20 }, wanted = { "WANTED", 215, 35, 35 } }
 local function onTags(data)
   local ok, d = pcall(jsonDecode, data or "[]")
   tags = {}
@@ -13827,6 +13872,9 @@ local RESET_ACTIONS = { "reset_physics", "reset_all_physics", "recover_vehicle",
   "recover_to_last_road", "reload_vehicle", "reload_all_vehicles", "loadHome", "saveHome",
   "dropPlayerAtCamera", "dropPlayerAtCameraNoReset", "goto_checkpoint" }
 local blocking = false
+-- roleplay (1.25.0, esRp): b = the server blocks this player's reset keys (too many resets this hour); hw = watch
+-- the own car for crashes (ramming); ai, pol and gh belong to later parts and are only kept
+local rp = { b = 0, ai = 0, pol = 0, hw = 0, gh = 0 }
 
 local function setBlock(on)
   if on == blocking then return end
@@ -13848,7 +13896,7 @@ local function onCfg(data)
   if not ok or type(d) ~= "table" then return end
   cfg.tp = d.tp == true
   cfg.repair = (d.repair == "cooldown" or d.repair == "off") and d.repair or "free"
-  setBlock(cfg.repair ~= "free")
+  setBlock(cfg.repair ~= "free" or rp.b == 1)
 end
 
 local function onTpTo(serverVehId)
@@ -13875,6 +13923,126 @@ local function onRepair()
   if not mine then return end
   pcall(function() mine:resetBrokenFlexMesh() end)
   pcall(function() mine:queueLuaCommand("obj:requestReset(RESET_PHYSICS)") end)
+end
+
+-- Roleplay (1.25.0). esRpFz: the server arrested this player; hold OUR OWN car still for that many seconds (a number
+-- 0-30 as text; anything else is ignored). Only the two fixed commands below are ever sent to the car, and only to a
+-- car that is ours. A new freeze replaces the old one; leaving the server lets the car go.
+local frz = { id = nil, left = 0 }
+local function unfreeze()
+  local id = frz.id
+  frz.id, frz.left = nil, 0
+  if not id then return end
+  if MPVehicleGE and MPVehicleGE.isOwn and not MPVehicleGE.isOwn(id) then return end
+  local obj = be:getObjectByID(id)
+  if obj then pcall(function() obj:queueLuaCommand("controller.setFreeze(0)") end) end
+end
+local function onRpFz(data)
+  if type(data) ~= "string" or not data:match("^%d%d?$") then return end
+  local n = math.max(0, math.min(30, math.floor(tonumber(data))))
+  unfreeze()
+  if n == 0 then return end
+  local v = myVehicle()
+  if not v then return end
+  pcall(function() v:queueLuaCommand("controller.setFreeze(1)") end)
+  frz.id, frz.left = v:getID(), n
+end
+local function freezeStep(dt)
+  if not frz.id or type(dt) ~= "number" or dt ~= dt or dt < 0 then return end
+  frz.left = frz.left - math.min(dt, 1)
+  if frz.left <= 0 then unfreeze() end
+end
+
+-- Ramming (experimental; the server sends hw=1 only when the owner switched it on): the game's own crash detector
+-- watches OUR car; when a crash of our car with another player's car ends (at least 15 km/h), the server is told
+-- which car it was (esRpUp "hit", at most one a second, older ones dropped). The server only acts when both games
+-- report the same crash and its own positions agree. Nothing about any other car is read but its server id.
+local crash = { on = false, id = nil, q = {}, wait = 0, chk = 1, last = -10, clock = 0, loaded = false, failed = false }
+local CRASH = "gameplay_util_crashDetection"
+local function untrack()
+  local id = crash.id
+  crash.id = nil
+  if id then pcall(function() gameplay_util_crashDetection.removeTrackedVehicleById(id) end) end
+end
+local function watchSet(on)
+  crash.on = on and not crash.failed
+  if not crash.on then untrack() crash.q = {} end
+end
+local function watchStep(dt)
+  crash.clock = crash.clock + dt
+  crash.chk = crash.chk + dt
+  if crash.chk >= 1 then                    -- once a second: is our car (still) the one watched?
+    crash.chk = 0
+    local v = myVehicle()
+    local id = v and v:getID()
+    if crash.id and (id ~= crash.id or not gameplay_util_crashDetection or
+                     (gameplay_util_crashDetection.isVehTracked and not gameplay_util_crashDetection.isVehTracked(crash.id))) then
+      untrack()
+    end
+    if id and not crash.id then
+      if not crash.loaded then
+        crash.loaded = true
+        pcall(function() extensions.load(CRASH) end)
+      end
+      if gameplay_util_crashDetection and gameplay_util_crashDetection.addTrackedVehicleById then
+        local ok = pcall(function() gameplay_util_crashDetection.addTrackedVehicleById(id, {}, "easyserverTools") end)
+        if ok then crash.id = id end
+      end
+    end
+  end
+  crash.wait = crash.wait + dt
+  if #crash.q > 0 and crash.wait >= 1 and TriggerServerEvent then
+    crash.wait = 0
+    TriggerServerEvent("esRpUp", table.remove(crash.q, 1))
+  end
+end
+local function onCrashEnded(data)
+  if not crash.on or not crash.id or type(data) ~= "table" or data.vehId ~= crash.id then return end
+  if crash.clock - crash.last < 2 then return end
+  local sd = data.sanitizedData
+  if type(sd) ~= "table" or type(sd.touchedVehIds) ~= "table" then return end
+  local sp = tonumber(sd.initialImpactSpeed)
+  if not sp or sp ~= sp then return end
+  local kmh = math.abs(sp) * 3.6                    -- the detector's speeds are in m/s
+  if kmh < 15 then return end
+  if not (MPVehicleGE and MPVehicleGE.getServerVehicleID and MPVehicleGE.isOwn) then return end
+  local mine = MPVehicleGE.getServerVehicleID(crash.id)
+  if type(mine) ~= "string" or not mine:match("^%d+%-%d+$") then return end
+  -- the other cars: a list of game ids, or a table with the ids as keys
+  local list, ids = {}, true
+  for _, v in pairs(sd.touchedVehIds) do if type(v) ~= "number" then ids = false end end
+  for k, v in pairs(sd.touchedVehIds) do list[#list + 1] = ids and v or k end
+  local seen, n = {}, 0
+  for _, gid in ipairs(list) do
+    gid = tonumber(gid)
+    if gid and gid >= 0 and gid ~= crash.id and not seen[gid] and n < 3 and not MPVehicleGE.isOwn(gid) then
+      seen[gid] = true
+      local sid = MPVehicleGE.getServerVehicleID(gid)
+      if type(sid) == "string" and sid:match("^%d+%-%d+$") then
+        local msg = string.format('{"k":"hit","o":"%s","v":"%s","s":%d}', mine, sid, math.min(400, math.floor(kmh)))
+        if #msg <= 300 then n = n + 1 crash.q[#crash.q + 1] = msg end
+      end
+    end
+  end
+  if n > 0 then crash.last = crash.clock end
+  while #crash.q > 3 do table.remove(crash.q, 1) end
+end
+
+-- esRp: the full roleplay state, sent by the server on hello and on change; anything odd counts as all zeros
+local function onRp(data)
+  local ok, d = pcall(jsonDecode, data or "")
+  if not ok or type(d) ~= "table" then d = {} end
+  local ai = tonumber(d.ai)
+  rp.b, rp.hw, rp.gh = d.b == 1 and 1 or 0, d.hw == 1 and 1 or 0, d.gh == 1 and 1 or 0
+  rp.ai = (ai and ai == ai) and math.max(0, math.min(3, math.floor(ai))) or 0
+  rp.pol = (rp.ai >= 1 and d.pol == 1) and 1 or 0
+  setBlock(cfg.repair ~= "free" or rp.b == 1)
+  watchSet(rp.hw == 1)
+end
+local function rpOff()
+  rp.b, rp.ai, rp.pol, rp.hw, rp.gh = 0, 0, 0, 0, 0
+  watchSet(false)
+  unfreeze()
 end
 
 -- Day and night (esSky, 1.24.0): the server sends "day", "night" or "normal". Day and night stop the clock at noon or
@@ -13919,6 +14087,8 @@ local function register()
   AddEventHandler("esLang", onLang)
   AddEventHandler("esDriftCfg", onDriftCfg)
   AddEventHandler("esSky", onSky)            -- day and night (1.24.0)
+  AddEventHandler("esRp", onRp)              -- roleplay (1.25.0)
+  AddEventHandler("esRpFz", onRpFz)
 end
 
 M.onExtensionLoaded = function() register() end
@@ -13929,6 +14099,14 @@ M.onWorldReadyState = function(state)
   end
 end
 M.onPreRender = function(dt, dtSim)
+  if frz.id then
+    local ok, err = pcall(freezeStep, dt)
+    if not ok then frz.id, frz.left = nil, 0 log("E", "easyserverTools", "roleplay freeze failed: " .. tostring(err)) end
+  end
+  if crash.on then
+    local ok, err = pcall(watchStep, type(dt) == "number" and dt >= 0 and math.min(dt, 1) or 0)
+    if not ok then crash.failed = true watchSet(false) log("E", "easyserverTools", "crash watch failed: " .. tostring(err)) end
+  end
   if drift.on and not drift.failed then
     local ok, err = pcall(driftStep, type(dtSim) == "number" and dtSim or dt)
     if not ok then drift.failed = true log("E", "easyserverTools", "drift scoring failed: " .. tostring(err)) end
@@ -13942,8 +14120,13 @@ M.onUiReady = function()
   if langJson ~= "{}" then pushLang() end
   if hud then pushHud() end
 end
-M.onExtensionUnloaded = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
-M.onClientEndMission = function() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
+M.onVehicleCrashEnded = function(data)
+  if not crash.on then return end
+  local ok, err = pcall(onCrashEnded, data)
+  if not ok then crash.failed = true watchSet(false) log("E", "easyserverTools", "crash watch failed: " .. tostring(err)) end
+end
+M.onExtensionUnloaded = function() rpOff() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
+M.onClientEndMission = function() rpOff() setBlock(false) clearCmds() clearHud() onDriftCfg("0") sky.want, sky.saved = nil, nil end
 
 return M
 """
@@ -14089,6 +14272,10 @@ GAME_HUD_TEXT = (
     "Keep moving! Out in {} s", "You: {} points · Leader: {} ({})", "You hold the hill!", "Contested - nobody scores",
     "Someone else holds the hill", "Nobody holds the hill",
     "Delivery to {}", "DROP-OFF",
+    # roleplay (1.25.0): the panel, the WANTED tag, and the directions to the nearest wanted driver
+    "POLICE", "ON DUTY", "WANTED", "Wanted level", "PULL OVER", "Stop in", "STOPPED", "UNDER ARREST", "FLEEING", "Limit",
+    "Resets left", "Nearest wanted", "CIVILIAN", "Held", "km/h",
+    "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west",
 )
 
 
@@ -14120,9 +14307,20 @@ def ensure_chat_lang(inst=None):
         shared_write(path, want)
 
 
+def rp_file_on(inst):
+    """roleplay.txt says on=on (read the way the plugin reads it: the last on= line wins, any case, spaces around)."""
+    on = False
+    for line in plugin_lines(shared_read(os.path.join(inst.STATS_DIR, "roleplay.txt"), 65536)):
+        m = re.fullmatch(r"\s*([0-9A-Za-z_]+)\s*=\s*(.*?)\s*", line, re.S)
+        if m and m.group(1) == "on":
+            on = m.group(2).translate(_LUA_LOWER) == "on"
+    return on
+
+
 def games_want_mod(inst):
-    """Races, cops and robbers and lap times are drawn on screen by the same mod, delivery jobs use it, and it sets
-    the time of day for day and night votes."""
+    """Races, cops and robbers and lap times are drawn on screen by the same mod, delivery jobs use it, it sets
+    the time of day for day and night votes, and roleplay (1.25.0) needs it for its panel, the arrest freeze and the
+    reset key block."""
     sd = inst.STATS_DIR
     if re.search(r"^mode=on\s*$", shared_read(os.path.join(sd, "laps.txt"), 4096), re.M):
         return True
@@ -14134,6 +14332,8 @@ def games_want_mod(inst):
     if any(on.values()):
         return True
     if read_sky(inst)["on"]:                  # day and night (1.24.0): the mod sets the time of day
+        return True
+    if rp_file_on(inst):                      # roleplay (1.25.0)
         return True
     return read_jobs_cfg(inst)["on"]          # delivery jobs (1.23.0): the panel and the drop-off column
 

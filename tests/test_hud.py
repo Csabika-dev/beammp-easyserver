@@ -217,7 +217,8 @@ print("ok")
         lua = D.TOOLS_CLIENT_LUA
         for bad in ("setGravity", "setSimulationTimeScale", "setFogDensity", "loadstring"):
             self.assertNotIn(bad, lua)
-        self.assertNotRegex(lua, r"\bload\(")
+        # Lua's own load() (1.25.0: extensions.load of a fixed module name is not that; test_roleplay pins it)
+        self.assertNotRegex(lua, r"(?<![\w.:])load\s*\(")
         block = lua[lua.index("local sky = "):lua.index("local registered = false")]
         calls = set(re.findall(r"env\.(\w+)\(", block))
         self.assertEqual(calls, {"getTimeOfDay", "setTimeOfDay"})

@@ -11005,6 +11005,10 @@ function G.rp.init()
   -- /pullover; "officer<TAB>driver" (lower-case names) -> stop times this hour, the end of the last released or
   -- ticketed stop, the last arrest reward; officer's lower-case name -> times of tickets with credits this hour
   R.hold, R.jail, R.fledAt, R.poAt, R.pairs, R.pairT, R.paid, R.tix = {}, {}, {}, {}, {}, {}, {}, {}
+  -- ramming (experimental, ram=on): "pid:vid|pid:vid" -> a crash report waiting 3 s for the other game's report;
+  -- "pid:vid|pid:vid" (sorted) -> when that pair was last judged; the last 8 s of looks at the cars (positions and
+  -- speeds); pid -> the last "too many esRpUp" log line
+  R.hits, R.hitDone, R.hist, R.upLog = {}, {}, {}, {}
 end
 G.rp.init()
 
@@ -11107,6 +11111,7 @@ function G.rp.clear()
   R.dutyAt, R.seen, R.noneAt, R.rep, R.resetAt, R.jumpAt, R.look = {}, {}, {}, {}, {}, {}, {}
   R.tkt, R.wsAt, R.offAt, R.blk, R.capAt, R.stamp, R.said = {}, {}, {}, {}, {}, {}, {}
   R.hold, R.jail, R.fledAt, R.poAt, R.pairs, R.pairT, R.paid, R.tix, R.map = {}, {}, {}, {}, {}, {}, {}, {}, nil
+  R.hits, R.hitDone, R.hist, R.upAt, R.upLog = {}, {}, {}, {}, {}
 end
 
 -- rpzones.tsv into G.rp.zgame. Damaged: no zones at all (also the dashboard's), one rperror event per damaged spell.
@@ -11285,6 +11290,8 @@ function G.rp.wantUp(pid, why)
     else say(pid, string.format("You're now wanted (level %d) for resetting while wanted.", w.lvl)) end
   elseif why == "flee" then
     say(pid, string.format("You didn't stop - you're now wanted (level %d).", w.lvl))
+  elseif why == "ram" then
+    say(pid, string.format("You're now wanted (level %d) for ramming.", w.lvl))
   end
   event("rpwanted", string.format(',"name":"%s","lvl":%d,"why":"%s"', jsonEscape(name), w.lvl, jsonEscape(tostring(why or ""))))
   return w.lvl
@@ -11846,6 +11853,160 @@ function G.rp.arrest(cop, sp, now)
     lvl, taken or 0, paid or 0))
 end
 
+-- ---- ramming (experimental, ram=on). Each player's helper mod reports a crash of its OWN car with another player's
+-- car (esRpUp kind "hit"). One report is never enough: only when both games name each other within 3 s, both cars
+-- are on the server's look, neither is an AI car, neither player is busy, and the server's own positions put the
+-- two cars within 12 m of each other in the last 8 s, is it a ram. At fault: the car that was clearly faster in
+-- those seconds (the server's speed, G.trapSpeed: at least 25 km/h and 1.5 times the other); else it was only
+-- contact (logged, no fine). An officer on duty hitting the driver of their own stop or a wanted driver is a PIT
+-- (no fine). The first ram in 10 minutes is a warning; the next ones cost fine_ram and raise the wanted level.
+-- R.hist: the last 8 s of looks, each { t, cars = { "pid:vid" = { x, y, z, v } } } (only while ram=on)
+function G.rp.ramLook(now)
+  local R = G.rp
+  local look = { t = now, cars = {} }
+  for _, car in ipairs(G.cars) do
+    if not R.isAI(car.pid, car.vid) then
+      look.cars[car.key] = { x = car.x, y = car.y, z = car.z, v = G.trapSpeed(car) or 0 }
+    end
+  end
+  local keep = {}
+  for _, h in ipairs(R.hist) do if now >= h.t and now - h.t <= 8 then keep[#keep + 1] = h end end
+  keep[#keep + 1] = look
+  while #keep > 64 do table.remove(keep, 1) end
+  R.hist = keep
+end
+
+-- a car the player has right now (MP.GetPlayerVehicles), not an AI car
+function G.rp.hasCar(pid, vid)
+  local ok, vs = pcall(MP.GetPlayerVehicles, pid)
+  if not ok or type(vs) ~= "table" or G.rp.isAI(pid, vid) then return false end
+  for v in pairs(vs) do if tostring(v) == tostring(vid) then return true end end
+  return false
+end
+
+-- one game's report: its own car (pid, ov) hit another player's car (tp, tv) at s km/h (its own word, only kept)
+function G.rp.hit(pid, data)
+  local R, now = G.rp, os.time()
+  if not R.c.ram then return end
+  local op, ov, tp, tv, s = data:match('^{"k":"hit","o":"(%d+)%-(%d+)","v":"(%d+)%-(%d+)","s":(%d+)}$')
+  op, ov, tp, tv, s = tonumber(op), tonumber(ov), tonumber(tp), tonumber(tv), tonumber(s)
+  if not s or s > 400 or op ~= pid or tp == pid then return end
+  if G.pname(tp) == "" or not R.ok(tp) or not R.hasCar(pid, ov) or not R.hasCar(tp, tv) then return end
+  local mine, theirs = pid .. ":" .. ov, tp .. ":" .. tv
+  local pk = mine < theirs and (mine .. "|" .. theirs) or (theirs .. "|" .. mine)
+  local done = R.hitDone[pk]
+  if done and now >= done and now - done <= 10 then return end      -- this crash was judged already
+  local other = R.hits[theirs .. "|" .. mine]
+  if other and now >= other.t and now - other.t <= 3 then
+    R.hits[theirs .. "|" .. mine], R.hitDone[pk] = nil, now
+    R.ram2(pid, ov, tp, tv, now)
+    return
+  end
+  local n = 0
+  for _ in pairs(R.hits) do n = n + 1 end
+  if n < 200 then R.hits[mine .. "|" .. theirs] = { t = now, a = pid, b = tp, ka = mine, kb = theirs } end
+end
+
+-- the cars of two players within 12 m of each other on the same look (the last 8 s), and each one's speed when they
+-- first came that close (the top of that look and the looks just before and after it: the speeds of the impact, not
+-- of driving seconds earlier and not of the standstill after it; a car's first look has no speed yet)
+function G.rp.ramSeen(ka, kb)
+  local both = {}
+  for _, h in ipairs(G.rp.hist) do
+    local a, b = h.cars[ka], h.cars[kb]
+    if a and b then both[#both + 1] = { a, b } end
+  end
+  for i, x in ipairs(both) do
+    if G.dist(x[1], x[2]) <= 12 then
+      local va, vb = 0, 0
+      for j = math.max(1, i - 1), math.min(#both, i + 1) do
+        va, vb = math.max(va, both[j][1].v), math.max(vb, both[j][2].v)
+      end
+      return true, va, vb
+    end
+  end
+  return false, 0, 0
+end
+
+-- both games reported the same crash
+function G.rp.ram2(a, av, b, bv, now)
+  local R = G.rp
+  local ka, kb = a .. ":" .. av, b .. ":" .. bv
+  if not (R.ok(a) and R.ok(b) and G.carOf(a, av) and G.carOf(b, bv)) then return end
+  local close, va, vb = R.ramSeen(ka, kb)
+  if not close then return end                     -- the server never saw the two cars together: not confirmed
+  local rammer, victim
+  if va >= 25 and va >= 1.5 * vb then rammer, victim = a, b
+  elseif vb >= 25 and vb >= 1.5 * va then rammer, victim = b, a end
+  if rammer and R.duty[rammer] then                -- a PIT by an officer: the own stop's driver or a wanted driver
+    local s = R.stop[victim]
+    if (s and s.cop == rammer) or R.lvl(G.pname(victim):lower()) > 0 then rammer = nil end
+  end
+  if not rammer then
+    event("rpcontact", string.format(',"a":"%s","b":"%s","sides":2', jsonEscape(G.pname(a)), jsonEscape(G.pname(b))))
+    return
+  end
+  R.ramFault(rammer, victim, now)
+end
+
+function G.rp.ramFault(pid, victim, now)
+  local R, c = G.rp, G.rp.c
+  local name, vname = G.pname(pid), G.pname(victim)
+  local l = name:lower()
+  R.offence(l, now)
+  local w = R.ram[l]
+  R.ram[l] = now
+  if not (w and now >= w and now - w < 600) then   -- the first one in 10 minutes: a warning
+    say(pid, string.format("Contact with %s - drive carefully. Next time it's a fine.", vname))
+    event("rpram", string.format(',"name":"%s","other":"%s","n":0,"warn":1', jsonEscape(name), jsonEscape(vname)))
+    return
+  end
+  local taken = c.fine_ram > 0 and R.charge(pid, c.fine_ram, "ramming") or nil
+  if taken and taken > 0 then say(pid, string.format("Ramming %s: %d credits fine.", vname, taken))
+  else say(pid, string.format("Ramming %s: this is a warning.", vname)) end
+  R.wantUp(pid, "ram")
+  event("rpram", string.format(',"name":"%s","other":"%s","n":%d,"warn":0', jsonEscape(name), jsonEscape(vname), taken or 0))
+end
+
+-- once a second: a report the other game never matched in 3 s is logged as one-sided contact (never a fine)
+function G.rp.hitsTick(now)
+  local R = G.rp
+  for k, h in pairs(R.hits) do
+    if now < h.t or now - h.t > 3 then
+      R.hits[k] = nil
+      -- (only when the server saw the two cars close: a made-up report about a car far away fills no log)
+      if G.pname(h.a) ~= "" and G.pname(h.b) ~= "" and h.ka and R.ramSeen(h.ka, h.kb) then
+        event("rpcontact", string.format(',"a":"%s","b":"%s","sides":1', jsonEscape(G.pname(h.a)), jsonEscape(G.pname(h.b))))
+      end
+    end
+  end
+  for k, t in pairs(R.hitDone) do if now < t or now - t > 10 then R.hitDone[k] = nil end end
+end
+
+-- esRpUp: what a player's helper mod reports. Kinds: "hit" (ramming); "ai" and "pur" belong to later parts (AI
+-- traffic and AI patrol) and are dropped. Anything odd is dropped without a word: too long (300 bytes), roleplay off,
+-- a player still in the bot check, busy or held by the server rules, more than 5 in 10 s (one log line a minute).
+function G.rp.up(pid, data)
+  local R, now = G.rp, os.time()
+  pid = tonumber(pid)
+  if not pid or type(data) ~= "string" or #data > 300 then return end
+  if pendingV[pid] or G.pname(pid) == "" or not R.on() then return end
+  local list = {}
+  for _, t in ipairs(R.upAt[pid] or {}) do if now >= t and now - t < 10 then list[#list + 1] = t end end
+  R.upAt[pid] = list
+  if #list >= 5 then
+    local t = R.upLog[pid]
+    if not (t and now >= t and now - t < 60) then
+      R.upLog[pid] = now
+      print("EasyServerStats: too many roleplay reports from player " .. pid .. " - dropped")
+    end
+    return
+  end
+  list[#list + 1] = now
+  if not R.ok(pid) then return end
+  if data:sub(1, 13) == '{"k":"hit","o' then R.hit(pid, data) end
+end
+
 -- ---- on screen: the roleplay panel (esHud kind "rp", the lowest priority) and the tags over the cars
 -- role "cop" or "civ"; st: duty (an officer with no stop), stop/held (both sides of a stop; who = the other one,
 -- left = seconds to stop), fled (10 s after fleeing), jail (left = seconds held), free; lvl = the own wanted level
@@ -11922,11 +12083,13 @@ function G.rp.tagList()
 end
 
 -- ---- the helper mod: esRp, the full object every time, sent on hello and when it changed (never the same twice).
--- b = this player's reset keys blocked (resets_block); ai, pol, hw and gh belong to later parts and stay 0.
+-- b = this player's reset keys blocked (resets_block); hw = watch the own car for crashes (ram=on); ai, pol and gh
+-- belong to later parts (AI traffic, AI patrol) and stay 0.
 function G.rp.state(pid)
   local R = G.rp
   local b = (R.c.on and R.c.resets_block > 0 and R.blk[G.pname(pid):lower()]) and 1 or 0
-  return string.format('{"b":%d,"ai":%d,"pol":%d,"hw":%d,"gh":%d}', b, 0, 0, 0, 0)
+  local hw = (R.c.on and R.c.ram) and 1 or 0
+  return string.format('{"b":%d,"ai":%d,"pol":%d,"hw":%d,"gh":%d}', b, 0, 0, hw, 0)
 end
 
 function G.rp.send(pid)
@@ -11954,6 +12117,7 @@ function G.rp.second(now, dt)
     if G.pname(pid) == "" then R.duty[pid] = nil elseif R.busy(pid) then R.offDuty(pid) end
   end
   R.stopSecond(now, dt)
+  R.hitsTick(now)
   for pid, p in pairs(R.rep) do                  -- a /repair or /tp whose reset never came: counted by the command
     if now < p.t or now - p.t > 3 then
       R.rep[pid] = nil
@@ -11976,7 +12140,7 @@ end
 function G.rp.forget(l)
   local R = G.rp
   R.gone[l], R.want[l], R.resets[l], R.fines[l], R.offAt[l], R.blk[l], R.capAt[l], R.wsAt[l] = nil, nil, nil, nil, nil, nil, nil, nil
-  R.owe[l] = nil                                 -- (an officer's tickets of the hour stay: prune keeps only this hour's)
+  R.owe[l], R.ram[l] = nil, nil                  -- (an officer's tickets of the hour stay: prune keeps only this hour's)
 end
 
 function G.rp.prune(now)
@@ -12005,6 +12169,8 @@ function G.rp.prune(now)
   for k, t in pairs(R.poAt) do if now < t or now - t >= 30 then R.poAt[k] = nil end end
   for k, t in pairs(R.pairT) do if now < t or now - t >= 120 then R.pairT[k] = nil end end
   for k, t in pairs(R.paid) do if now < t or now - t >= 1800 then R.paid[k] = nil end end
+  for k, t in pairs(R.ram) do if now < t or now - t >= 600 then R.ram[k] = nil end end
+  for k, list in pairs(R.upAt) do if G.pname(k) == "" or #list == 0 then R.upAt[k], R.upLog[k] = nil, nil end end
   for k, j in pairs(R.jail) do if now < j.at or now >= j.till then R.jail[k] = nil end end
   for _, tbl in ipairs({ R.pairs, R.tix }) do                  -- lists of times: only this hour's
     for k, list in pairs(tbl) do
@@ -12035,7 +12201,7 @@ function G.rp.left(id)
     end
   end
   R.duty[id], R.dutyAt[id], R.hello[id], R.sent[id], R.seen[id], R.noneAt[id], R.rep[id], R.stamp[id] = nil, nil, nil, nil, nil, nil, nil, nil
-  R.hold[id], R.jail[id], R.fledAt[id], R.poAt[id] = nil, nil, nil, nil
+  R.hold[id], R.jail[id], R.fledAt[id], R.poAt[id], R.upAt[id], R.upLog[id] = nil, nil, nil, nil, nil, nil
   for sp, h in pairs(R.hold) do if h.cop == id then R.hold[sp] = nil end end
   for sp, x in pairs(R.stop) do                  -- an officer's stops end; a driver's stop goes
     if x.cop == id then R.stop[sp] = nil say(sp, "The stop ended.") end
@@ -12362,6 +12528,10 @@ function esGameTick(fromPlayer)
       local fine, err = pcall(f, now)
       if not fine then R.oops(err) end
     end
+    if R.c.ram then
+      local fine, err = pcall(R.ramLook, now)
+      if not fine then R.oops(err) end
+    elseif R.hist[1] then R.hist = {} end
   end
   if math.abs(now - R.secT) >= 1 then
     local dt = math.max(0, math.min(5, now - R.secT))
@@ -12375,6 +12545,12 @@ function esGameTick(fromPlayer)
       if not fine then R.oops(err) end
     end
   end
+end
+
+-- a report from a player's helper mod (registered at the bottom, next to esDrift); BeamMP passes the sender's id
+function esRpUp(pid, data)
+  local ok, err = pcall(G.rp.up, pid, data)
+  if not ok then G.rp.oops(err) end
 end
 
 -- ------------------------------------------------------------------ server rules (1.24.0 rules and ban appeals)
@@ -12773,6 +12949,7 @@ MP.RegisterEvent("esLapTick", "esLapTick")
 MP.CreateEventTimer("esLapTick", 250)
 MP.RegisterEvent("esGameTick", "esGameTick")
 MP.RegisterEvent("esDrift", "esDrift")
+MP.RegisterEvent("esRpUp", "esRpUp")
 MP.CreateEventTimer("esGameTick", 250)
 
 event("start")

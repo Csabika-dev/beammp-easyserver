@@ -9345,6 +9345,186 @@ test("roleplay 31 (review): a driver who stopped is never 'fled'; an AFK kick is
   eq(#R.tix.carol, 4)
 end)
 
+-- ------------------------------------------------------------------ roleplay (1.25.0): helper mod and ramming (WP3)
+-- Bob (2) and Alice (1) crash into each other away from the zone Main; each game reports its own car (esRpUp "hit").
+local H = {}
+function H.hit(pid, o, v, s) esRpUp(pid, string.format('{"k":"hit","o":"%s","v":"%s","s":%d}', o, v, s or 40)) end
+-- ram=on; Bob at x 2050 going bv km/h, Alice 6 m on going av; a few looks at the cars
+function H.setup(bv, av, cfg)
+  fresh(cfg or (CFG .. "ram=on\n"))
+  put(2, 2050, 0, bv or 60)
+  put(1, 2056, 0, av or 0)
+  tick(3)
+  chats, client = {}, {}
+end
+function H.waiting() local n = 0 for _ in pairs(R.hits) do n = n + 1 end return n end
+function H.since(ev) return log():sub(#ev + 1) end
+
+test("roleplay 32: ramming needs both games' reports within 3 s - a warning first, then a fine and wanted +1", function()
+  H.setup(60, 0)
+  esToolsHello(2)
+  eq(table.concat(rpSent(2), " "), '{"b":0,"ai":0,"pol":0,"hw":1,"gh":0}', "hw with ram=on")
+  local ev = log()
+  H.hit(2, "2-0", "1-0")
+  eq(H.waiting(), 1) eq(said(2), "", "a line from one report")
+  H.hit(1, "1-0", "2-0", 35)
+  eq(H.waiting(), 0)
+  eq(said(2), "Contact with Alice - drive carefully. Next time it's a fine.")
+  eq(said(1), "", "the driver who was hit was told something")
+  eq(bal("Bob"), 1000) eq(R.lvl("bob"), 0)
+  assert(H.since(ev):find('"ev":"rpram","name":"Bob","other":"Alice","n":0,"warn":1', 1, true), "no rpram warning event")
+  -- the same crash reported again within 10 s is not judged twice
+  H.hit(2, "2-0", "1-0") H.hit(1, "1-0", "2-0")
+  eq(n(said(2), "Contact"), 1) eq(n(said(2), "Ramming"), 0)
+  -- the next ram within 10 minutes: fine_ram and wanted +1
+  rclock = rclock + 11 tick(2)
+  chats = {}
+  H.hit(1, "1-0", "2-0") H.hit(2, "2-0", "1-0")
+  eq(said(2), "Ramming Alice: 50 credits fine. | You're now wanted (level 1) for ramming.")
+  eq(bal("Bob"), 950) eq(R.lvl("bob"), 1) eq(bal("Alice"), 1000)
+  assert(H.since(ev):find('"ev":"rpfine","id":"%x+","name":"Bob","n":50,"why":"ramming"'), "no rpfine event")
+  assert(H.since(ev):find('"ev":"rpram","name":"Bob","other":"Alice","n":50,"warn":0', 1, true), "no rpram fine event")
+  -- credits off: a warning line, the wanted level still goes up
+  credits("on=off\n")
+  rclock = rclock + 11 tick(2)
+  chats = {}
+  H.hit(1, "1-0", "2-0") H.hit(2, "2-0", "1-0")
+  eq(said(2), "Ramming Alice: this is a warning. | You're now wanted (level 2) for ramming.")
+  credits(MONEY)
+  -- switching ram off: the helper mod is told to stop watching
+  client = {}
+  write("roleplay.txt", CFG) R.cfgAt = -1e12
+  tick(2)
+  eq(rpSent(2)[1], '{"b":0,"ai":0,"pol":0,"hw":0,"gh":0}')
+end)
+
+test("roleplay 33: one report is only logged; too late, too far apart, no clear fault or a PIT is never a fine", function()
+  H.setup(60, 0)
+  local ev = log()
+  -- one report alone: one-sided contact after 3 s, nothing said, nothing taken
+  H.hit(2, "2-0", "1-0")
+  tick(4)
+  eq(H.waiting(), 0)
+  assert(H.since(ev):find('"ev":"rpcontact","a":"Bob","b":"Alice","sides":1', 1, true), "no one-sided rpcontact")
+  eq(said(2), "") eq(bal("Bob"), 1000)
+  -- the other report 4 s later: not a match
+  H.setup(60, 0)
+  H.hit(2, "2-0", "1-0")
+  rclock = rclock + 4
+  H.hit(1, "1-0", "2-0")
+  eq(said(2), "") eq(R.ram.bob, nil, "matched after 4 s")
+  -- the server never saw the two cars within 12 m: not confirmed
+  H.setup(60, 0)
+  car[1].x = 2200 rclock = rclock + 9 tick(3)       -- (only the looks of the last 8 s count)
+  ev = log()
+  H.hit(2, "2-0", "1-0") H.hit(1, "1-0", "2-0")
+  eq(said(2), "") eq(H.since(ev):find('"ev":"rp', 1, true), nil, "an event for cars the server saw apart")
+  -- both as fast: contact only (logged, no fault)
+  H.setup(60, 60)
+  ev = log()
+  H.hit(2, "2-0", "1-0") H.hit(1, "1-0", "2-0")
+  eq(said(2), "") eq(said(1), "")
+  assert(H.since(ev):find('"ev":"rpcontact","a":"Alice","b":"Bob","sides":2', 1, true), "no contact event")
+  -- slow (under 25 km/h): no fault either
+  H.setup(22, 0)
+  H.hit(2, "2-0", "1-0") H.hit(1, "1-0", "2-0")
+  eq(said(2), "") eq(R.ram.bob, nil)
+  -- a PIT: Carol on duty hits the wanted Bob - no warning, no fine, she stays on duty
+  H.setup(0, 0)
+  put(4, 2044, 0, 0) cmd(4, "/duty")
+  R.want.bob = { lvl = 1, idle = 0 }
+  car[4].v = 60 tick(3)
+  chats = {}
+  H.hit(4, "4-0", "2-0") H.hit(2, "2-0", "4-0")
+  eq(said(4), "") eq(R.duty[4] ~= nil, true) eq(bal("Carol"), 1000) eq(R.ram.carol, nil)
+  -- an officer hitting someone else is fined like anyone (the first one is a warning)
+  R.want.bob = nil
+  rclock = rclock + 11 tick(2)
+  chats = {}
+  H.hit(4, "4-0", "2-0") H.hit(2, "2-0", "4-0")
+  eq(said(4), "Contact with Bob - drive carefully. Next time it's a fine.")
+end)
+
+test("roleplay 34: esRpUp - every bad report is dropped (pattern, size, sender, cars, AI, off, busy, bot check, rate)", function()
+  local function none(why) eq(H.waiting(), 0, why) eq(said(2), "", why) end
+  H.setup(60, 0)
+  for _, d in ipairs({
+    '{"k":"hit","o":"2-0","v":"1-0","s":401}', '{"k":"hit","o":"2-0","v":"1-0","s":-1}', '{"k":"hit","o":"2-0","v":"1-0","s":4.5}',
+    '{"k":"hit","o":"2-0","v":"1-0"}', '{"k":"hit", "o":"2-0","v":"1-0","s":40}', '{"k":"hit","v":"1-0","o":"2-0","s":40}',
+    '{"k":"hit","o":"2-0","v":"1-0","s":40,"x":1}', ' {"k":"hit","o":"2-0","v":"1-0","s":40}', '{"k":"hit","o":"2-0","v":"1-0","s":40}\n',
+    '{"k":"hit","o":"1-0","v":"2-0","s":40}',          -- not the sender's own car
+    '{"k":"hit","o":"2-0","v":"2-0","s":40}',          -- its own car
+    '{"k":"hit","o":"2-9","v":"1-0","s":40}',          -- a car the sender doesn't have
+    '{"k":"hit","o":"2-0","v":"1-7","s":40}',          -- a car the other player doesn't have
+    '{"k":"hit","o":"2-0","v":"9-0","s":40}',          -- nobody online
+    '{"k":"ai","v":["2-0"]}', '{"k":"pur","a":"arrest"}', "", "x" }) do
+    esRpUp(2, d)
+    R.upAt[2] = nil                                  -- (the rate limit is tested below)
+    none(d)
+  end
+  esRpUp(2, nil) esRpUp(2, 42) esRpUp(nil, '{"k":"hit","o":"2-0","v":"1-0","s":40}') esRpUp("x", "{}")
+  none("not text") eq(R.failed, false, "an error")
+  -- 300 bytes at most
+  local pre = '{"k":"hit","o":"2-0","v":"1-0","s":'
+  local long = pre .. string.rep("0", 301 - #pre - 3) .. '40}'
+  eq(#long, 301)
+  esRpUp(2, long) R.upAt[2] = nil none("301 bytes")
+  esRpUp(2, long:sub(1, #pre) .. long:sub(#pre + 2)) R.upAt[2] = nil
+  eq(H.waiting(), 1, "300 bytes") R.hits = {}
+  -- an AI car (a later part marks them) is never part of a ram
+  R.ai.mark["1:0"] = true
+  H.hit(2, "2-0", "1-0") R.upAt[2] = nil none("an AI car")
+  R.ai.mark = {}
+  -- a busy player (in a race), on either side
+  busy[2] = true H.hit(2, "2-0", "1-0") R.upAt[2] = nil busy[2] = nil none("busy sender")
+  busy[1] = true H.hit(2, "2-0", "1-0") R.upAt[2] = nil busy[1] = nil none("busy other")
+  -- a guest's report counts (the rules apply to guests too)
+  put(5, 2060, 0, 0) tick(1)
+  H.hit(5, "5-0", "1-0") eq(H.waiting(), 1, "a guest's report") R.hits = {}
+  -- ram off, roleplay off
+  H.setup(60, 0, CFG)
+  H.hit(2, "2-0", "1-0") none("ram off")
+  H.setup(60, 0, "on=off\nram=on\n" .. MAIN)
+  H.hit(2, "2-0", "1-0") none("roleplay off")
+  eq(R.upAt[2], nil, "counted while off")
+  -- still in the "are you a bot" check
+  H.setup(60, 0)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=on\n")
+  rclock = rclock + 11
+  esModJoin(2)
+  H.hit(2, "2-0", "1-0") none("in the bot check")
+  esModLeft(2)
+  write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+  rclock = rclock + 11
+  -- at most 5 reports in 10 s; more are dropped (one log line a minute)
+  H.setup(60, 0)
+  for _ = 1, 5 do esRpUp(2, "x") end
+  H.hit(2, "2-0", "1-0") none("the 6th report in 10 s")
+  rclock = rclock + 10
+  H.hit(2, "2-0", "1-0") eq(H.waiting(), 1, "after 10 s")
+end)
+
+test("roleplay 35 (review): fault goes by the speeds when the cars came close, not by earlier driving", function()
+  -- Alice drove fast far away, then stood still; Bob drove into her at 30 km/h: Bob is at fault, not Alice
+  fresh(CFG .. "ram=on\n")
+  put(1, 2056, 0, 60)
+  put(2, 2300, 0, 30)
+  tick(3)
+  car[1].v = 0 tick(3)
+  car[2].x = car[1].x - 4 tick(2)               -- (each look moves a car back or forth: one of these is 4 m away)
+  chats = {}
+  H.hit(2, "2-0", "1-0") H.hit(1, "1-0", "2-0")
+  eq(said(2), "Contact with Alice - drive carefully. Next time it's a fine.")
+  eq(said(1), "", "the car that had stopped was blamed")
+  eq(R.ram.alice, nil) eq(R.ram.bob ~= nil, true)
+  -- a one-sided report about a car the server never saw close fills no log
+  H.setup(60, 0)
+  car[1].x = 2400 rclock = rclock + 9 tick(3)
+  local ev = log()
+  H.hit(2, "2-0", "1-0") tick(4)
+  eq(H.waiting(), 0) eq(H.since(ev):find('"ev":"rpcontact"', 1, true), nil, "a far-away one-sided report was logged")
+end)
+
 -- put everything back
 for _, f in ipairs(FILES) do
   if keepFiles[f] then write(f, keepFiles[f]) else os.remove(DIR .. f) end
