@@ -547,7 +547,7 @@ export default {
   privacy: {
     h1: "Adatvédelmi tájékoztató",
     lead: "Mit kezel a BeamMP EasyServer, ez a weboldal és a Discord-bejelentkezési segéd személyes adatként, egyszerű szavakkal. A lényeg: az EasyServer a saját számítógépeden fut, és semmit nem küld rólad vagy a játékosaidról nekünk.",
-    updated: "Utolsó frissítés: 2026. december 3. A korábbi változatok a projekt GitHubon látható előzményeiben vannak.",
+    updated: "Utolsó frissítés: 2026. december 4. A korábbi változatok a projekt GitHubon látható előzményeiben vannak.",
     contents: "Ezen az oldalon",
     sections: [
       ["short", "A lényeg", [

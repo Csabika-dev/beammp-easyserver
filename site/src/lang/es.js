@@ -543,7 +543,7 @@ export default {
   privacy: {
     h1: "Política de privacidad",
     lead: "Qué hacen con los datos personales BeamMP EasyServer, esta web y el asistente de inicio de sesión con Discord, en palabras sencillas. Resumen: EasyServer funciona en tu propio ordenador y no nos envía nada sobre ti ni sobre tus jugadores.",
-    updated: "Última actualización: 3 de diciembre de 2026. Las versiones anteriores están en el historial del proyecto en GitHub.",
+    updated: "Última actualización: 4 de diciembre de 2026. Las versiones anteriores están en el historial del proyecto en GitHub.",
     contents: "En esta página",
     sections: [
       ["short", "Resumen", [

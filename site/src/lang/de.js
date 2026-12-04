@@ -543,7 +543,7 @@ export default {
   privacy: {
     h1: "Datenschutzerklärung",
     lead: "Was BeamMP EasyServer, diese Website und der Discord-Anmeldehelfer mit personenbezogenen Daten machen, in einfachen Worten. Kurz gesagt: EasyServer läuft auf deinem eigenen Computer und schickt nichts über dich oder deine Spieler an uns.",
-    updated: "Zuletzt aktualisiert: 3. Dezember 2026. Frühere Fassungen findest du im Verlauf des Projekts auf GitHub.",
+    updated: "Zuletzt aktualisiert: 4. Dezember 2026. Frühere Fassungen findest du im Verlauf des Projekts auf GitHub.",
     contents: "Auf dieser Seite",
     sections: [
       ["short", "Die Kurzfassung", [
