@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.25.0 - Roleplay mode: player police, speed zones and fines, wanted levels, reset limits, experimental AI traffic
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Roleplay mode: Speed zones, a wanted level, reset limits and tickets for roleplay servers. The server applies the rules by itself. Off until you turn it on.
+Player police: Players from your police list or a Discord role go on duty with /duty, pull drivers over, give tickets and arrest wanted drivers.
+Speed zones and fines: Admins make speed zones in the game with /zone new. Speeding costs credits, and fines leave the game.
+Reset limits: 3 resets an hour are free, then each one costs credits. Spawning another car and /repair count too.
+AI traffic (experimental): The server can't drive cars, so a real game drives them: one shared traffic game or each player's own game. Every player's PC still runs each AI car near it, so keep it to a few.
+Background traffic game (experimental): Windows only. A second BeamNG.drive from your own Steam copy, logged in with a second BeamMP account, drives the shared AI traffic. It needs a one-time set-up and takes one player place.
+-->
+
+One new thing: **Roleplay mode** (Games → Roleplay). It is off by default, and nothing is written for it while it is off. Players from your police list go on duty, the server fines speeding and too many resets by itself, and police pull drivers over, give tickets and arrest wanted drivers. Three parts are **experimental**: AI traffic, the background traffic game and AI police. Each one is off by default too, and so are two smaller experimental rules (ramming fines and blocking the reset keys).
+
+**What you need to do:** press Update (Docker: pull the new image). The game plugin and the helper mod are updated with it, so players download the helper mod once more. The makers have not tried Roleplay mode in a real game, and the experimental parts may not work on every set-up. Try it with a friend first; if something doesn't work, turn it off.
+
+- **Roleplay mode and its rules** (Games → Roleplay, off by default): turn on **Roleplay mode** and press **Save**. If the helper mod isn't on the server yet, it is added; restart the server once so players get it. Every number below can be changed on the card.
+  - **Speed zones:** an admin types `/zone new Main 50` in the game to make a 50 km/h zone 60 m around the car (`/zone new Main 50 120` for 120 m; 20 to 250 km/h, 20 to 300 m); `/zone delete Main` deletes it. A car more than 10 km/h over the limit on two looks in a row is fined 20 credits, plus 10 for every full 10 km/h above that, at most 100; at most one fine per zone a minute. 40 km/h or more over the limit also raises the wanted level. Optional: a limit everywhere outside zones (off by default).
+  - **Wanted level** (1 to 3): goes up for 40 km/h over, not stopping for the police, a reset during a stop or while wanted (this also costs 50 credits), and leaving during a stop (no credits). It drops by one after 5 minutes without a new offence, and is kept for 30 minutes after a player leaves. Wanted players can't go on duty, use `/tp`, join a game or take a delivery job.
+  - **Reset limits:** 3 resets an hour are free, each one over costs 25 credits. A reset, a spawn of another car (not the first one), an edit of a car, `/repair` and `/tp` count; props and trailers don't.
+  - **Fines** leave the game: nobody receives them. At most 300 credits a player an hour. With credits off, or for guests, every fine is a warning.
+  - `/rp` shows your wanted level, resets left and police on duty; `/zones` lists the zones on this map.
+  - The **Cruise and roleplay** server style now turns Roleplay mode on (experimental parts off), turns `/tp` off and offers to make `/repair` free.
+- **Player police:** who can go on duty: the players on your **Police list** and in-game admins, members of a **Discord role** (needs the Discord bot; their BeamMP name must be linked), or anyone with a BeamMP account. Guests never can. You can limit how many police are on duty at once.
+  - `/duty` on and off; everyone sees a line and a blue COP tag.
+  - `/pullover` (or `/po`) stops the nearest driver within 80 m, or `/pullover name`. The driver has 20 seconds to stop. Then `/ticket 50` (up to 50 credits) or `/release`. A driver who doesn't stop becomes wanted.
+  - **Arrest:** a wanted driver who stays at 20 km/h or less within 10 m of an officer on duty for 3 seconds pays 50 credits per wanted level, and the car is held still for 10 seconds. The officer gets 20 credits, never more than the driver really paid, at most once per officer and driver in 30 minutes, never for a guest.
+  - A ticket takes credits only after an offence the server saw in the last 15 minutes or from a wanted driver; otherwise it is a warning. At most 4 tickets with credits per officer an hour, 2 stops at once, and the same driver at most 3 times an hour unless wanted.
+- **The Roleplay card:** the switches and numbers, the police list and Discord role, the **Speed zones** of every map (**Rename**, **Limit (km/h)**, **Turn off**, **Delete**, and **Add a zone at a player's car**), and, for moderators, the **Last 24 hours** list of fines, arrests, wanted levels, stops and duty. With credits on, an admin can press **Give back** on a fine, once per fine and within 7 days. A damaged speed zone file pauses the zones; the card says so and has **Start again**.
+- **On screen (helper mod):** a small panel shows CIVILIAN, WANTED, PULL OVER with the seconds left, STOPPED, UNDER ARREST or FLEEING, the speed limit where you are and the resets left. Police see their stop and the nearest wanted driver with distance and direction. Tags over the cars: COP, WANTED and AI. Without the helper mod, the rules still apply and the messages come in the chat, but a driver who can't see the countdown isn't made wanted for not stopping.
+- **Experimental: AI traffic** (off). AI cars drive on the roads. They are never fined, never earn credits and stay out of games and lap times. The BeamMP server can't drive cars, so every AI car comes from a real game:
+  - **One shared traffic game** (the default): the background traffic game below, or the game of a player you name (up to 4 names, BeamMP accounts only; only the owner can change this). It drives every AI car and moves the traffic to where the players are, up to 16 players. With nobody to drive it: no AI cars, or each player's own game drives a few after 3 minutes (you choose).
+  - **Each player's own game:** every player's game drives a few AI cars near them (1 each by default, at most 3).
+  - Every player's PC still runs each AI car near it like a real car, so AI traffic costs every player frames. **AI cars on the whole server** is 6 by default and 12 at most; the card warns above 8.
+  - The server removes an AI car that drives over 140 km/h or hides next to a police stop. `/rp ai off` stops your own game from driving AI cars.
+  - **MaxCars:** the card's **Raise it to** button raises the car limit to the own cars plus the AI cars one game drives (8 with the defaults in shared mode, 3 when each player's game drives them, one more with AI police), and MaxPlayers by one when the background traffic game's account is set (not when MaxPlayers is already 100). Except on Windows the server restarts once; on Windows restart it yourself. While the limit stays raised, each player may have only 2 cars of their own, even with AI traffic off. **Put the car limit back** undoes it.
+- **Experimental: background traffic game** (off, Windows only, the owner only): EasyServer starts a second BeamNG.drive on your PC when the server starts. It joins the server as a player, drives the shared AI traffic, and is closed when the server stops.
+  - You need **your own copy of BeamNG.drive from Steam on this PC** (checked first), the BeamMP launcher installed the normal way, a **second BeamMP account** for it, a graphics card, at least 16 GB of memory, a Windows user folder path without spaces (Windows' short form of the path counts; the card checks it), launcher ports 4450 and 4451 free, the dashboard running as you (not as administrator or a service), a PC that stays logged in and awake, and a visible game window (you can minimise it). It takes one player place: the raise adds one place and keeps it for the traffic game.
+  - One-time set-up by hand, as the card shows it: make the second account at forum.beammp.com, close your own BeamMP and BeamNG.drive, press **Open the traffic game for set-up**, answer the game's first questions, set Options -> Multiplayer -> Show advanced options -> Launcher port: 4450, log in with the second account, pick low graphics, quit, press **Check the set-up**, then start your own BeamMP once and check that it still shows your own name.
+  - After 3 failed starts in a row it gives up and sends you a notification; **Try again** starts it again. **Stop the traffic game** stops it until the server starts again.
+  - EasyServer never downloads, installs or pays for the game, never starts anything through Steam, never creates an account and never types a password. It costs your PC at least as much as playing, and your own game on the same PC gets slower. Not offered in Docker, on Linux or on a Mac.
+- **Experimental: AI patrol** ("AI police when nobody is on duty", off): only when AI traffic runs in each player's own game. While nobody is on police duty, each player's game adds one AI police car that chases only that player. A chase makes the player wanted (no fine); when it stops them at 20 km/h or less, they pay the arrest fine (no reward for anybody) and the car is held for up to 5 seconds, at most once in 2 minutes.
+
+### Good to know
+
+- Nothing of Roleplay mode was tried in a real game by the makers. The experimental parts may not work on every set-up: switch on one at a time and watch.
+- The BeamMP server can't drive cars, so AI cars always come from a real game. Every player's PC still simulates each AI car it sees, so AI traffic costs every player frames: few cars, 6 by default, 12 at most.
+- **No collisions with AI cars** (ai_ghost) is on the card but does nothing yet. Ramming fines are experimental and off by default. Blocking the reset keys (experimental, off) blocks the keys only; menus may still reset a car. Arrests are not counted per officer.
+- Wanted levels, stops and reset counts are kept in memory only: a server restart clears them. Speed and positions come from the players' own games, so a modified game can avoid a fine, but never cause one for someone else. Players in a race, a game or a delivery job are left out of roleplay until it ends.
+- AI police doesn't run while each player's own game stands in for a missing traffic game.
+- On Windows, any settings change while the server runs keeps the background traffic game from starting until the server is restarted; the card asks for it. If the dashboard itself restarts, the card can show the limits as raised while the running server still uses the old ones, until the server restarts. At MaxPlayers 100 the traffic game takes a normal player place.
+- The traffic game's status is shown only on the Roleplay card. The README lists every known limit.
+
+### After updating
+
+- Nothing to do. Roleplay mode is off until you turn it on, and nothing is written for it while it is off.
+- **New card:** if the Roleplay card says the EasyServer plugin isn't on this server yet, run the installer's Update once.
+
 ## 1.24.0 - AFK kick, weekly report, server rules and ban appeals, prop and trailer limits, day and night votes, bounties
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

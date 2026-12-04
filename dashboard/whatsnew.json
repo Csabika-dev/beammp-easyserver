@@ -1,175 +1,155 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.24",
+ "version": "1.25",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.24",
+   "title": "New in 1.25",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "AFK kick",
-     "Players who stand still and don't chat get a warning, then leave the server, so a full server has room for people who want to play. It's not a ban."
+     "Roleplay mode",
+     "Speed zones, a wanted level, reset limits and tickets for roleplay servers. The server applies the rules by itself. Off until you turn it on."
     ],
     [
-     "Weekly report",
-     "Once a week a short summary of your servers comes to your phone, Discord, Telegram or email: players, busiest time, reports, crashes, backups and updates."
+     "Player police",
+     "Players from your police list or a Discord role go on duty with /duty, pull drivers over, give tickets and arrest wanted drivers."
     ],
     [
-     "Server rules and ban appeals",
-     "New players see your rules and agree with /accept. Banned players get a code to ask you to lift the ban, through Discord or by hand."
+     "Speed zones and fines",
+     "Admins make speed zones in the game with /zone new. Speeding costs credits, and fines leave the game."
     ],
     [
-     "Prop and trailer limits",
-     "Allow a few props and trailers per player instead of none, and block long semi-trailers while small trailers stay allowed."
+     "Reset limits",
+     "3 resets an hour are free, then each one costs credits. Spawning another car and /repair count too."
     ],
     [
-     "Day and night votes",
-     "Players vote for day or night, admins set it with /sky, or you fix one for the whole server. Everyone sees the same light."
+     "AI traffic (experimental)",
+     "The server can't drive cars, so a real game drives them: one shared traffic game or each player's own game. Every player's PC still runs each AI car near it, so keep it to a few."
     ],
     [
-     "Bounties",
-     "Players put credits on another player's head. The cop who busts that player in cops and robbers collects them."
-    ],
-    [
-     "Safer by default",
-     "The owner password is now stored only as a hash, and in Docker server plugins can no longer read the dashboard's files."
+     "Background traffic game (experimental)",
+     "Windows only. A second BeamNG.drive from your own Steam copy, logged in with a second BeamMP account, drives the shared AI traffic. It needs a one-time set-up and takes one player place."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.24",
+   "title": "Neu in 1.25",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "AFK-Kick",
-     "Spieler, die sich eine Weile nicht bewegen und nicht schreiben, bekommen eine Warnung und verlassen dann den Server, damit auf einem vollen Server Platz für Leute ist, die spielen wollen. Das ist kein Bann, und es ist aus, bis du es einschaltest."
+     "Rollenspielmodus",
+     "Tempozonen, eine Fahndungsstufe, Reset-Limits und Strafzettel für Rollenspiel-Server. Der Server wendet die Regeln von selbst an. Aus, bis du ihn einschaltest."
     ],
     [
-     "Wochenbericht",
-     "Einmal pro Woche geht eine kurze Zusammenfassung deiner Server an dieselben Stellen wie deine Benachrichtigungen: wie viele Leute gespielt haben, die vollste Zeit, Meldungen, Abstürze, Backups und Updates."
+     "Spieler-Polizei",
+     "Spieler aus deiner Polizeiliste oder einer Discord-Rolle gehen mit /duty in den Dienst, halten Fahrer an, geben Strafzettel und nehmen gesuchte Fahrer fest."
     ],
     [
-     "Serverregeln und Banneinsprüche",
-     "Neue Spieler sehen deine Regeln und stimmen mit /accept zu. Ein gebannter Spieler bekommt einen Code und kann dich mit /appeal in deinem Discord bitten, den Bann aufzuheben, oder den Code auf anderem Weg an dich weitergeben."
+     "Tempozonen und Bußgelder",
+     "Admins machen Tempozonen im Spiel mit /zone new. Zu schnelles Fahren kostet Credits, und Bußgelder verschwinden aus dem Spiel."
     ],
     [
-     "Limits für Requisiten und Anhänger",
-     "Begrenze Requisiten und Anhänger pro Spieler und sperre lange Sattelauflieger, während kleine Anhänger und Wohnwagen erlaubt bleiben."
+     "Reset-Limits",
+     "3 Resets pro Stunde sind frei, danach kostet jeder Credits. Ein weiteres Auto spawnen und /repair zählen auch."
     ],
     [
-     "Abstimmung über Tag und Nacht",
-     "Spieler stimmen über Tag oder Nacht ab, oder du legst eines für den ganzen Server fest. Nur die Tageszeit ändert sich: Es gibt kein Wetter."
+     "KI-Verkehr (experimentell)",
+     "Der Server kann keine Autos fahren, also fährt sie ein echtes Spiel: ein gemeinsames Verkehrsspiel oder das eigene Spiel jedes Spielers. Der PC jedes Spielers lässt jedes KI-Auto in seiner Nähe laufen, halte es also bei wenigen."
     ],
     [
-     "Kopfgelder",
-     "Spieler setzen Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie."
-    ],
-    [
-     "Standardmäßig sicherer",
-     "Dein Dashboard-Passwort wird jetzt nur noch als Hash gespeichert, also kann es niemand zurücklesen. In Docker Compose laufen der Spielserver und seine Plugins als eigener Benutzer, getrennt vom Dashboard."
+     "Verkehrsspiel im Hintergrund (experimentell)",
+     "Nur Windows. Ein zweites BeamNG.drive aus deiner eigenen Steam-Kopie, angemeldet mit einem zweiten BeamMP-Konto, fährt den gemeinsamen KI-Verkehr. Es braucht eine einmalige Einrichtung und belegt einen Spielerplatz."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.24",
+   "title": "Novedades de 1.25",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Expulsión por AFK",
-     "Los jugadores que no se mueven ni escriben durante un rato reciben un aviso y luego salen del servidor, así que un servidor lleno tiene sitio para quien quiere jugar. No es un baneo, y está desactivado hasta que lo actives."
+     "Modo roleplay",
+     "Zonas de velocidad, un nivel de búsqueda, límites de reinicios y multas de agente para servidores de roleplay. El servidor aplica las reglas por sí solo. Desactivado hasta que lo actives."
     ],
     [
-     "Informe semanal",
-     "Una vez por semana, un resumen corto de tus servidores llega a los mismos sitios que tus avisos: cuánta gente jugó, la hora con más gente, informes, cierres, copias de seguridad y actualizaciones."
+     "Policías jugadores",
+     "Los jugadores de tu lista de policías o de un rol de Discord se ponen de servicio con /duty, paran a los conductores, ponen multas y arrestan a los conductores buscados."
     ],
     [
-     "Reglas del servidor y apelaciones de baneo",
-     "Los jugadores nuevos ven tus reglas y aceptan con /accept. Un jugador baneado recibe un código y puede pedirte que levantes el baneo con /appeal en tu Discord, o pasarte el código de otra forma."
+     "Zonas de velocidad y multas",
+     "Los admins crean zonas de velocidad en el juego con /zone new. Ir demasiado rápido cuesta créditos, y las multas salen del juego."
     ],
     [
-     "Límites de props y remolques",
-     "Limita los props y los remolques por jugador, y bloquea los semirremolques largos mientras los remolques pequeños y las caravanas siguen permitidos."
+     "Límites de reinicios",
+     "3 reinicios por hora son gratis, luego cada uno cuesta créditos. Sacar otro coche y /repair también cuentan."
     ],
     [
-     "Votos de día y noche",
-     "Los jugadores votan día o noche, o fijas una de las dos para todo el servidor. Solo cambia la hora del día: no hay clima."
+     "Tráfico de IA (experimental)",
+     "El servidor no puede conducir coches, así que los conduce un juego real: un juego de tráfico compartido o el juego propio de cada jugador. El PC de cada jugador sigue ejecutando cada coche de IA que tenga cerca, así que usa solo unos pocos."
     ],
     [
-     "Recompensas",
-     "Los jugadores ponen créditos a otro jugador. Un policía que atrapa a ese jugador en policías y ladrones se los lleva."
-    ],
-    [
-     "Más seguro por defecto",
-     "La contraseña de tu panel ahora se guarda solo como hash, así que nadie puede leerla. En Docker Compose, el servidor del juego y sus plugins funcionan con su propio usuario, aparte del panel."
+     "Juego de tráfico en segundo plano (experimental)",
+     "Solo Windows. Un segundo BeamNG.drive de tu propia copia de Steam, con la sesión iniciada con una segunda cuenta de BeamMP, conduce el tráfico de IA compartido. Necesita una configuración única y ocupa una plaza de jugador."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.24 újdonságai",
+   "title": "Az 1.25 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "AFK-kirúgás",
-     "Aki egy ideig nem mozog és nem chatel, figyelmeztetést kap, aztán kilép a szerverről, így a tele szerveren van hely azoknak, akik játszani akarnak. Ez nem kitiltás, és addig ki van kapcsolva, amíg be nem kapcsolod."
+     "Szerepjáték mód",
+     "Sebességzónák, körözési szint, visszaállítási korlátok és bírságok szerepjáték-szervereknek. A szerver magától alkalmazza a szabályokat. Addig ki van kapcsolva, amíg be nem kapcsolod."
     ],
     [
-     "Heti jelentés",
-     "Hetente egyszer egy rövid összefoglaló megy a szervereidről ugyanoda, ahová az értesítéseid: hányan játszottak, mikor volt a legtöbb játékos, jelentések, összeomlások, mentések és frissítések."
+     "Játékosrendőrök",
+     "A rendőrlistádról vagy egy Discord-szerepből való játékosok a /duty paranccsal szolgálatba állnak, megállítják a sofőröket, bírságot adnak, és letartóztatják a körözött sofőröket."
     ],
     [
-     "Szerverszabályok és kitiltási fellebbezések",
-     "Az új játékosok látják a szabályaidat, és a /accept paranccsal elfogadják. A kitiltott játékos kódot kap, és a Discordodon a /appeal paranccsal kérheti, hogy oldd fel a kitiltást, vagy más úton adhatja át neked a kódot."
+     "Sebességzónák és bírságok",
+     "Az adminok a játékban hoznak létre sebességzónákat a /zone new paranccsal. A gyorshajtás kreditekbe kerül, és a bírságok kikerülnek a játékból."
     ],
     [
-     "Kellék- és utánfutókorlátok",
-     "Korlátozhatod a kellékek és az utánfutók számát játékosonként, és letilthatod a hosszú félpótkocsikat, miközben a kis utánfutók és a lakókocsik engedélyezettek maradnak."
+     "Visszaállítási korlátok",
+     "Óránként 3 visszaállítás ingyenes, utána mindegyik kreditekbe kerül. Egy másik autó lerakása és a /repair is számít."
     ],
     [
-     "Nappal-éjszaka szavazás",
-     "A játékosok nappalra vagy éjszakára szavaznak, vagy te beállítasz egyet az egész szervernek. Csak a napszak változik: időjárás nincs."
+     "AI-forgalom (kísérleti)",
+     "A szerver nem tud autót vezetni, ezért egy igazi játék vezeti őket: egy közös forgalmi játék vagy minden játékos saját játéka. Minden játékos gépe még mindig futtatja a közelében lévő összes AI-autót, ezért tartsd kevésnél."
     ],
     [
-     "Fejpénzek",
-     "A játékosok krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket."
-    ],
-    [
-     "Biztonságosabb alapból",
-     "A vezérlőpult jelszavát mostantól csak hash formában őrizzük, így senki nem tudja visszaolvasni. Docker Compose-ban a játékszerver és a pluginjai saját felhasználóként futnak, a vezérlőpulttól külön."
+     "Háttérben futó forgalmi játék (kísérleti)",
+     "Csak Windowson. Egy második BeamNG.drive a saját Steam-másolatodból, egy második BeamMP-fiókkal belépve, vezeti a közös AI-forgalmat. Egyszeri beállítás kell hozzá, és egy játékoshelyet foglal."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.24",
+   "title": "Nowości w 1.25",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Wyrzucanie za AFK",
-     "Gracze, którzy przez jakiś czas nie ruszają się ani nie piszą, dostają ostrzeżenie, a potem wychodzą z serwera, więc na pełnym serwerze jest miejsce dla tych, którzy chcą grać. To nie jest ban i jest wyłączone, dopóki tego nie włączysz."
+     "Tryb Roleplay",
+     "Strefy prędkości, poziom poszukiwania, limity resetów i mandaty dla serwerów roleplay. Serwer stosuje zasady sam. Wyłączone, dopóki tego nie włączysz."
     ],
     [
-     "Raport tygodniowy",
-     "Raz w tygodniu krótkie podsumowanie twoich serwerów trafia w te same miejsca co twoje powiadomienia: ilu ludzi grało, najbardziej oblegana pora, zgłoszenia, awarie, kopie zapasowe i aktualizacje."
+     "Policja graczy",
+     "Gracze z twojej listy policji albo z roli Discord wchodzą na służbę przez /duty, zatrzymują kierowców, dają mandaty i aresztują poszukiwanych kierowców."
     ],
     [
-     "Zasady serwera i odwołania od banów",
-     "Nowi gracze widzą twoje zasady i zgadzają się przez /accept. Zbanowany gracz dostaje kod i może poprosić cię o zdjęcie bana przez /appeal na twoim Discordzie albo przekazać ci kod inaczej."
+     "Strefy prędkości i kary",
+     "Admini tworzą strefy prędkości w grze przez /zone new. Przekroczenie prędkości kosztuje kredyty, a kary znikają z gry."
     ],
     [
-     "Limity rekwizytów i przyczep",
-     "Ogranicz rekwizyty i przyczepy na gracza i zablokuj długie naczepy, a małe przyczepy i kampery zostaną dozwolone."
+     "Limity resetów",
+     "3 resety na godzinę są darmowe, potem każdy kosztuje kredyty. Liczy się też wystawienie kolejnego auta i /repair."
     ],
     [
-     "Głosowanie na dzień i noc",
-     "Gracze głosują na dzień albo noc, albo ustawiasz jedno dla całego serwera. Zmienia się tylko pora dnia: nie ma pogody."
+     "Ruch AI (eksperymentalny)",
+     "Serwer nie umie prowadzić aut, więc prowadzi je prawdziwa gra: jedna wspólna gra ruchu albo własna gra każdego gracza. Komputer każdego gracza nadal uruchamia każde auto AI w pobliżu, więc zostaw ich niewiele."
     ],
     [
-     "Nagrody za głowę",
-     "Gracze stawiają kredyty na głowę innego gracza. Policjant, który złapie go w trybie policjanci i złodzieje, je dostaje."
-    ],
-    [
-     "Bezpieczniej od początku",
-     "Hasło do panelu jest teraz trzymane tylko jako skrót (hash), więc nikt nie może go odczytać. W Docker Compose serwer gry i jego pluginy działają jako osobny użytkownik, oddzielnie od panelu."
+     "Gra ruchu w tle (eksperymentalna)",
+     "Tylko Windows. Drugie BeamNG.drive z twojej własnej kopii Steama, zalogowane na drugie konto BeamMP, prowadzi wspólny ruch AI. Wymaga jednorazowej konfiguracji i zajmuje jedno miejsce gracza."
     ]
    ]
   }

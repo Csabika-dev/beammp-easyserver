@@ -1587,7 +1587,7 @@ function RpTraffic({ d, det, again }) {
   return (<div style={{ marginTop: 8 }}>
     <b className="small">{"Who drives the AI cars"}</b>
     {radio("rp-aimode", "host", mode, setMode, "One shared traffic game on the hoster's PC", "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them.")}
-    {radio("rp-aimode", "each", mode, setMode, "Each player's own game")}
+    {radio("rp-aimode", "each", mode, setMode, "Each player's own game", "Each player's own game drives a few AI cars around them. Other players see them as that player's cars.")}
     {mode === "host" && <>
       <b className="small">{"Players whose own game may drive the shared traffic"}</b>
       <small className="muted" style={{ display: "block" }}>{"Only these BeamMP accounts. The first one online drives the traffic. Guests never can."}</small>
@@ -1657,7 +1657,7 @@ function RoleplaySettings({ d, det, again }) {
     <p className="small muted" style={{ margin: "4px 0 0" }}>{"Guests never get credits or duty, but the rules still apply to them as warnings."}</p>
     <p className="small muted" style={{ margin: "4px 0 0" }}>{"Wanted levels, stops and reset counts are kept in memory: a server restart clears them."}</p>
 
-    <h3 className="ph">{"Experimental"}{" "}<span className="badge warn">{"Experimental"}</span></h3>
+    <h3 className="ph">{"Experimental"}</h3>
     <p className="small muted" style={{ margin: "0 0 6px" }}>{"These parts depend on how the game behaves in multiplayer. Nobody has tested them on every PC: switch on one at a time and watch."}</p>
     <Toggle id="rp_ram" on={d.cfg.ram} title="Ramming fines">{"Both players' games must report the same crash. A warning first, then a fine."}</Toggle>
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{nums(RP_EXP)}</div>

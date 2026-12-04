@@ -155,6 +155,7 @@ export default {
       ["Day and night votes", "Players type /vote day or /vote night, or you fix one for the whole server. Only the time of day changes, not the weather."],
       ["Bounties", "Players put credits on another player. A cop who busts that player in cops and robbers gets them."],
       ["Weekly report", "Once a week, a short summary of your servers goes to your alerts: how many played, the busiest time, reports, crashes and backups."],
+      ["Roleplay mode", "Player police with /duty, speed zones with fines, wanted levels and reset limits. AI traffic is an experimental extra. All of it is off until you turn it on."],
     ],
 
     secTitle: "Security",
@@ -228,6 +229,9 @@ export default {
       ["Delivery jobs", ["Players carry cargo between places you mark and get credits by distance (**Games → Delivery jobs**). Admins mark a place in the game with `/job place`, and players take a job with `/job take`. Off by default.", "Positions come from the players' own games, so a modified game can fake a delivery. The daily credit limit for games keeps that small."]],
       ["Track of the week", ["Every Monday the server picks one of your race tracks (**Games → Track of the week**). The best lap by Sunday night wins credits and a badge, with one winner per car class when car classes are on. Off by default.", "You need lap times on and at least one race track. Lap times come from the players' own games, so a modified game can still fake one."]],
       ["Bounties", ["Players put credits on another player's head with `/bounty name credits`. A cop who busts that player in cops and robbers gets them; if nobody does in time, the credits go back (**Games → Bounties**). A fee leaves the game, and players can say no with `/bounty off`. Off by default.", "Needs credits (Money and garage) and cops and robbers. Bounties don't make new credits: they only move them from one player to another, and guests never take part."]],
+      ["Roleplay mode", ["Turn on **Roleplay mode** under **Games → Roleplay**. Players on your **Police list**, in-game admins or members of a Discord role you pick go on duty with `/duty`. Police stop a driver with `/pullover` (or `/po`), then give a ticket with `/ticket 50` or let them go with `/release`. A driver who doesn't stop becomes wanted, and a wanted driver who stays slow next to an officer for 3 seconds is arrested. Off by default, and nothing is saved while it is off.",
+        "Rules work by themselves: admins make speed zones in the game with `/zone new name kmh`, speeding costs credits, and 3 resets an hour are free before each one costs credits. Fines leave the game; with credits off, every fine is a warning. Speeds come from the players' own games, so a modified game can avoid a fine. Not tried in a real game yet.",
+        "Experimental, each off until you turn it on: **AI traffic**, driven by one shared traffic game or by each player's own game, AI police cars, and on Windows a **background traffic game** that EasyServer starts on your PC. The server can't drive cars, so a real game always drives them, and every player's PC still has to show each AI car near it. So AI traffic costs every player frames: start with few cars (6 by default, 12 at most). The background game needs your own Steam copy of BeamNG.drive, a second BeamMP account and a one-time set-up, and it takes one player place."]],
       ["Day and night", ["Players vote with `/vote day` or `/vote night` and more than half must agree, in-game admins use `/sky`, or you set always day or always night (**Config → Day and night**). Off by default.", "Only the time of day changes, and only for players whose game loaded the small helper mod. There's no weather vote: the game can only make rain and fog on some maps, and the server can't tell if it worked."]],
       ["Discord role rewards", ["The Discord bot gives a role in your Discord to players who earned it: the last champion, last season's winners, everyone with a badge, or the top players of a leaderboard. It takes the role back when the reason ends.", "Only the owner can set it up (**Settings → Discord role rewards**). The bot needs the Manage Roles permission, and only players who linked their Discord get roles. Nothing changes in Discord until you look at the preview and turn it on."]],
       ["Backups and alerts", ["Back up and restore your config. Get a message on Discord, email, Telegram or your phone when the server crashes."]],
@@ -283,7 +287,16 @@ export default {
         "It goes into your main server when that one is still empty, otherwise it becomes a new server; importing into an existing server makes a backup of it first. Imported plugins arrive turned off: turn them on under **Mods → Server plugins**. Stop your old server before you start the new one, or the two fight over the port and the AuthKey."]],
       ["server-style", "start", "How do I set up a drift, race, roleplay or derby server quickly?", [
         "Use **Config → Server styles**. Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** and press **Preview**. You see every change first: games, lap boards, credits, vehicle rules, chat messages and a weekly event. Untick what you don't want, then apply the changes.",
-        "You can undo it for 24 hours with **Undo** on the same card. The chat lines are in English; you can edit them afterwards. Nothing is downloaded: the card suggests mod packs, and you open a pack and tick the mods yourself."]],
+        "You can undo it for 24 hours with **Undo** on the same card. The chat lines are in English; you can edit them afterwards. Nothing is downloaded: the card suggests mod packs, and you open a pack and tick the mods yourself.",
+        "**Cruise and roleplay** also turns on **Roleplay mode** (police and speed zones, see the next question). Its experimental parts stay off."]],
+      ["roleplay", "start", "Can I have police, speed limits or AI traffic on my server?", [
+        "Yes, with **Roleplay mode** under **Games → Roleplay**. It's off until you turn it on, and nothing is saved while it is off.",
+        { ol: ["Turn on **Roleplay mode**, add names to the **Police list** (or pick a Discord role) and press **Save**. If the helper mod is new on this server, restart the server once, so players get the helper mod that shows tags and the small panel on screen.",
+          "An admin drives to a street and types `/zone new Main 50` to make a 50 km/h speed zone there. You can also add a zone on the card where an online player's car is.",
+          "Police type `/duty`, then `/pullover` (or `/po`) to stop a driver, and `/ticket 50` or `/release`. Everyone sees their own state with `/rp`."] },
+        "Speeding and too many resets (more than 3 an hour) cost credits by themselves. Fines leave the game; with credits off they are warnings. Roleplay hasn't been tried in a real game yet, so try it with a friend first.",
+        "**AI traffic** is experimental and off by default. The BeamMP server can't drive cars, so a real game drives them: a player's game you name, each player's own game, or on Windows a **background traffic game** that EasyServer starts on your PC. Every player's PC still has to show each AI car near it, so AI traffic costs every player frames: start with 6 cars (12 at most).",
+        "The background traffic game needs your own Steam copy of BeamNG.drive on that PC, the BeamMP launcher, a second BeamMP account and a one-time set-up by hand. The PC must stay logged in and awake with the game window open (you can minimise it), and the game takes one player place. AI police cars only work when each player's own game drives the AI traffic."]],
       ["server-rules", "start", "How do I show my server rules to new players?", [
         { ol: ["**Config → Server rules**: write your rules, one per line (up to 8, each up to 150 characters).",
           "Turn on **Show the rules to new players** and press **Save rules**."] },
@@ -507,7 +520,7 @@ export default {
       ["software", "The EasyServer software on your computer", [
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
-          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick) and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick), roleplay fines, stops, arrests, wanted levels and who went on police duty, and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
           "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
           "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
@@ -593,6 +606,14 @@ export default {
       ["Day and night votes", "Players vote for day or night, or you set one for the whole server. Only the time of day changes: there is no weather."],
       ["Bounties", "Players put credits on another player's head. A cop who busts that player in cops and robbers gets them."],
       ["Safer by default", "Your dashboard password is now kept only as a hash, so nobody can read it back. In Docker Compose the game server and its plugins run as their own user, apart from the dashboard."],
+    ],
+    "1.25": [
+      ["Roleplay mode", "Speed zones, a wanted level, reset limits and tickets for roleplay servers. The server applies the rules by itself. Off until you turn it on."],
+      ["Player police", "Players from your police list or a Discord role go on duty with /duty, pull drivers over, give tickets and arrest wanted drivers."],
+      ["Speed zones and fines", "Admins make speed zones in the game with /zone new. Speeding costs credits, and fines leave the game."],
+      ["Reset limits", "3 resets an hour are free, then each one costs credits. Spawning another car and /repair count too."],
+      ["AI traffic (experimental)", "The server can't drive cars, so a real game drives them: one shared traffic game or each player's own game. Every player's PC still runs each AI car near it, so keep it to a few."],
+      ["Background traffic game (experimental)", "Windows only. A second BeamNG.drive from your own Steam copy, logged in with a second BeamMP account, drives the shared AI traffic. It needs a one-time set-up and takes one player place."],
     ],
   },
 };
