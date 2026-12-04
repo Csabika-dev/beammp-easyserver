@@ -1230,10 +1230,11 @@ class AiPatrolClientStatic(unittest.TestCase):
             self.assertEqual(re.findall(r"\b[TSUP]\.\w+\s*\(", body), [], fn)
             self.assertEqual(re.findall(r"core_multiSpawn[.:]\w+\s*\(", body), [], fn)
             self.assertEqual(re.findall(r"MPVehicleGE[.:]\w+\s*\(", body), [], fn)
+        # (second review) always the one plain patrol car the server accepts: no pick from the game's police configs
         car = body_of(self.lua, "policeCar")
-        self.assertIn('params.filters["Config Type"] = { police = 1 }', car)
-        self.assertIn("params.allMods, params.allConfigs, params.minPop, params.modelPopPower, params.configPopPower = false, true, 0, 1, 1", car)
-        self.assertIn('return { model = "fullsize", config = "police" }', car)
+        self.assertEqual(car.strip(), 'return { model = "fullsize", config = "police" }')
+        self.assertNotIn("Config Type", self.lua)
+        self.assertNotIn("POLICE_MODELS", self.lua)
 
     def test_reports_are_fixed_texts_about_the_own_player_car(self):
         act = re.search(r"local PUR_ACT = \{(.*?)\}\n", self.lua, re.S).group(1)
@@ -1258,23 +1259,19 @@ class AiPatrolClientStatic(unittest.TestCase):
         self.assertIn("M.onPursuitOffense = function(vehId, key)\n  if rp.pol ~= 1 then return end", self.lua)
         self.assertIn("rp.pol = (rp.ai >= 1 and d.pol == 1) and 1 or 0", body_of(self.lua, "onRp"))
 
-    def test_the_police_models_match_the_plugin(self):
-        """The helper mod picks only models the plugin takes as the AI patrol's police car."""
-        client = set(re.findall(r"(\w+) = true", re.search(r"local POLICE_MODELS = \{(.*?)\}\n", self.lua, re.S).group(1)))
+    def test_the_police_car_matches_the_plugin(self):
+        """The helper mod spawns exactly the one model and config the plugin takes as the AI patrol's police car
+        (second review: the plain patrol car only, no fast or special police config of any model)."""
+        client = re.findall(r'return \{ model = "(\w+)", config = "(\w+)" \}', body_of(self.lua, "policeCar"))
         with open(os.path.join(harness.ROOT, "dashboard", "EasyServerStats", "main.lua"), encoding="utf-8") as f:
             main = f.read()
-        block = re.search(r"for m, cs in pairs\(\{(.*?)\}\) do", main, re.S).group(1)
-        plugin = set(re.findall(r"(\w+) = \"", block))
-        self.assertEqual(client, plugin)
-        self.assertIn("fullsize", plugin)
+        line = re.search(r"^  R\.POLMOD, R\.POLCFG = (.*)$", main, re.M).group(1)
+        self.assertEqual(line, '{ fullsize = true }, { ["fullsize/police"] = true }')
+        self.assertEqual(client, [("fullsize", "police")])
 
 
 AI_PATROL_SIM = AI_SIM + r"""
-local polParams, pv = nil, {}
-core_multiSpawn.createGroup = function(n, p)
-  if p.filters["Config Type"] then polParams = p return { { model = "midsize", config = "police" } } end
-  groupParams = p return { { model = "simple_traffic" } }
-end
+local pv = {}
 gameplay_police = { setPursuitVars = function(v) pv[#pv + 1] = v == nil and "reset" or (tostring(v.autoRelease) .. "," .. tostring(v.roadblockFrequency)) end }
 be.getPlayerVehicleID = function() return 11 end
 DEC['pol'] = { ai = 2, pol = 1 }
@@ -1299,8 +1296,8 @@ h.esRp("pol") frames(0.1)
 assert(setupArgs and setupArgs.n == 2 and setupArgs[1] == 3, "not n + 1 cars")
 local o = setupArgs[2]
 assert(o.police == true and o.simpleVehs == true and o.activeAmount == 3 and #o.vehGroup == 3)
-assert(o.vehGroup[1].model == "midsize" and o.vehGroup[2].model == "simple_traffic" and o.vehGroup[3].model == "simple_traffic")
-assert(polParams.allMods == false and polParams.filters["Config Type"].police == 1)
+assert(o.vehGroup[1].model == "fullsize" and o.vehGroup[1].config == "police")
+assert(o.vehGroup[2].model == "simple_traffic" and o.vehGroup[3].model == "simple_traffic")
 assert(has("active(3)"), table.concat(calls, ","))
 assert(pv[1] == "true,0", tostring(pv[1]))
 -- our own player car: a start; the same start again within 3 s is one
@@ -1330,8 +1327,7 @@ assert(calls[1] == "delete()" and pv[1] == "reset", table.concat(calls, ",") .. 
 frames(5.5)
 assert(setupArgs and setupArgs[1] == 2 and setupArgs[2].police == false and #setupArgs[2].vehGroup == 1)
 M.onPursuitAction(11, "arrest") frames(2) assert(#purs() == 5, "a report with pol 0")
--- a police model the plugin doesn't know: the game's own default police car
-core_multiSpawn.createGroup = function(n, p) if p.filters["Config Type"] then return { { model = "mymodcop", config = "x" } } end return { { model = "simple_traffic" } } end
+-- set up again with police: the same plain patrol car
 h.esRp("pol") frames(5.6)
 assert(setupArgs[2].vehGroup[1].model == "fullsize" and setupArgs[2].vehGroup[1].config == "police")
 -- ai 0: deleted, settings back; the police module missing: nothing breaks
@@ -1914,6 +1910,10 @@ class TgWorld(RpBase):
         touch(os.path.join(self.cur, "beamng.log"))
         D.tg_write_join(self.u, self.cur, 30814)
         self.inst = D.INSTANCES["main"]
+        # the made-up server already runs the limits written above (on Windows that write asks for a restart)
+        keep = self.inst.server.restart_needed
+        self.inst.server.restart_needed = False
+        self.addCleanup(setattr, self.inst.server, "restart_needed", keep)
 
     def fake_spawn(self, argv, cwd):
         p = FakeProc()
@@ -2070,7 +2070,8 @@ class TgChecks(TgWorld):
         only("r10", "Raise the car limit and add one player place for the traffic game.", lambda: D.write_rp_cfg(cfg))
         D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 7))
         only("r10", "Raise the car limit and add one player place for the traffic game.",
-             lambda: D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 8)))
+             lambda: (D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "MaxCars", 8)),
+                      setattr(self.inst.server, "restart_needed", False)))       # (as after a restart on Windows)
         with open(self.inst.ALLOW_FILE, "w", encoding="utf-8") as f:
             f.write("mode=on\nAlice\n")
         only("r11", "The server is invite-only: add MyServer Traffic to the list.",
@@ -2082,6 +2083,29 @@ class TgChecks(TgWorld):
         for change in ({"ai": False}, {"on": False}, {"ai_mode": "each"}):
             D.write_rp_cfg(dict(cfg, **change))
             only("r12", "Switch on roleplay and AI traffic first.", lambda: D.write_rp_cfg(cfg))
+
+    def test_raised_limits_wait_for_a_restart(self):
+        """(second review) Raised in the config while the server still runs the old limits (Windows: no restart yet):
+        r10 asks for a restart, so the game isn't switched on or started against the old MaxPlayers and MaxCars.
+        While our game runs, a pending restart (any settings change) never ends it."""
+        srv = self.inst.server
+        keep = srv.restart_needed
+        try:
+            srv.restart_needed = True
+            c = self.checks()["r10"]
+            self.assertEqual((c["ok"], c["code"], c["text"]),
+                             (False, "r10.restart", "Restart the server so it uses the raised car and player limits."))
+            self.assertEqual(self.failing(), [("r10", "Restart the server so it uses the raised car and player limits.")])
+            self.assertTrue(self.checks(running=True)["r10"]["ok"])
+            # not raised at all: the raise is asked for, not a restart
+            cfg = D.read_rp_cfg()
+            D.write_rp_cfg(dict(cfg, maxplayers_was=0))
+            self.assertEqual(self.checks()["r10"]["code"], "r10.no")
+            D.write_rp_cfg(cfg)
+            srv.restart_needed = False
+            self.assertTrue(self.checks()["r10"]["ok"])
+        finally:
+            srv.restart_needed = keep
 
 
 class TgRuns(TgWorld):
@@ -2138,6 +2162,7 @@ class TgRuns(TgWorld):
         D.APP.settings.update({"traffic_bg": "main"})
         os.remove(D.tg_join_path(self.cur))
         D.APP.write_config_text(D.toml_set(D.APP.read_config_text(), "General", "Port", 30999))
+        self.inst.server.restart_needed = False                                 # (as after a restart on Windows)
         self.online()
         self.tick()
         self.tick(5)
@@ -2675,6 +2700,10 @@ class TgHttp(TgWorld):
         self.assertEqual((st, r.get("note")), (200, RpHttp.restart_note("Raised the car limit and the player limit")), r)
         self.assertEqual((D.rp_maxcars(), D.rp_maxplayers(), D.read_rp_cfg()["maxcars_was"], D.read_rp_cfg()["maxplayers_was"]),
                          (8, 11, 1, 10))
+        if D.IS_WIN and self.st["state"] == "running":
+            # (second review) the running server uses the raised limits only after a restart: until then r10 says so
+            self.assertEqual(self.checks()["r10"]["code"], "r10.restart")
+            self.inst.server.restart_needed = False
         self.assertTrue(self.checks()["r10"]["ok"])
         st, r, _ = self.owner.call("/api/roleplay/maxcars", {"action": "raise"})
         self.assertEqual((st, r.get("error")), (400, "The car limit is already high enough."))

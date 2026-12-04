@@ -1317,7 +1317,9 @@ end
 
 local function fill(text, pid)
   local count = 0
-  for _ in pairs(players()) do count = count + 1 end
+  for p in pairs(players()) do
+    if not (esRpBg and esRpBg(p)) then count = count + 1 end   -- (never the roleplay background traffic game)
+  end
   local name = pid and tostring(MP.GetPlayerName(pid) or "") or ""
   return (text:gsub("{name}", function() return name end):gsub("{players}", tostring(count)))
 end
@@ -5401,7 +5403,8 @@ function sug.list(id)
 end
 
 -- How long joining really takes: from "joining" (downloading the mods, loading the map) to
--- driving. Players who leave before that gave up waiting. The Mods page shows both.
+-- driving. Players who leave before that gave up waiting. The Mods page shows both. The roleplay background traffic
+-- game's own loads (each restart too) are no player waiting: never counted.
 local loadingSince = {}
 local joiningBeforeWait = esOnJoin
 function esOnJoin(id)
@@ -5412,14 +5415,14 @@ local joinedBeforeWait = esOnJoined
 function esOnJoined(id)
   local t = loadingSince[id]
   loadingSince[id] = nil
-  if t then event("loaded", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  if t and not (esRpBg and esRpBg(id)) then event("loaded", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
   joinedBeforeWait(id)
 end
 local leaveBeforeWait = esOnLeave
 function esOnLeave(id)
   local t = loadingSince[id]
   loadingSince[id] = nil
-  if t then event("gaveup", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
+  if t and not (esRpBg and esRpBg(id)) then event("gaveup", string.format(',"id":%d,"secs":%d', id, os.time() - t)) end
   leaveBeforeWait(id)
 end
 
@@ -9324,7 +9327,11 @@ function G.bounty.place(id, q, credits, now, qt)
   local tl = tname:lower()
   if tl == l then say(id, "You can't put a bounty on yourself.") return 1 end
   if G.isGuest(tpid) then say(id, string.format("%s is a guest - guests can't have bounties.", tname)) return 1 end
-  if G.eco.name(tname) ~= tname or b.out[tl] then say(id, string.format("%s doesn't take part in bounties.", tname)) return 1 end
+  -- (nor does the roleplay background traffic game: it never plays, so nobody could collect)
+  if G.eco.name(tname) ~= tname or b.out[tl] or esRpBg(tpid) then
+    say(id, string.format("%s doesn't take part in bounties.", tname))
+    return 1
+  end
   for _, x in ipairs(b.open) do
     if x.by:lower() == l and x.on:lower() == tl then
       say(id, string.format("You already have a bounty on %s. /bounty cancel %s takes it back.", tname, tname))
@@ -11027,25 +11034,11 @@ function G.rp.init()
   -- AI traffic (experimental): the models the game's simplified traffic cars have, as the server reads them (U.car).
   -- Only these can ever be AI cars: a player's own car or trailer spawned while the AI window is open stays their own.
   R.AIMOD = { simple_traffic = true }
-  -- AI patrol (experimental, ai_police=nocops, "each" mode only): the one police car a host's game adds comes from
-  -- the game's police configs (game 0.40.5, every vehicle config whose "Config Type" is Police; the helper mod picks
-  -- only from these). A police car counts as AI only with one of these models and, when the spawn names its config
-  -- file, one of these configs - so a player's own sports car of the same model is never taken as AI.
-  R.POLMOD, R.POLCFG = {}, {}
-  for m, cs in pairs({ autobello = "carabinieri", bastion = "police_unmarked_v8_awd_a police_v8_awd_a",
-                       bluebuck = "interceptor police", bolide = "polizia", burnside = "4door_late_v8_3a_police",
-                       bx = "police_a police_alt_a", covet = "police", etk800 = "844_police_a 854_police_a 854_police_a_alt",
-                       etkc = "kc6x_340_police_highway_a", fullsize = "bcpd interceptor police unmarked",
-                       hopper = "carabinieri parkranger sheriff", lansdale = "33_police_late_a", legran = "detective police",
-                       midsize = "police unmarked", midtruck = "4x4_police_petrol", moonhawk = "detective",
-                       nine = "nine_police", pickup = "d10_4wd_parkranger", roamer = "police sheriff unmarked",
-                       scintilla = "gts_polizia", sunburst2 = "gendarmerie interceptor police polizia",
-                       van = "police police_passenger",
-                       vivace = "ardente_carabinieri ardente_gendarmerie tograc_polizia vivace_polizia vivace_s_gendarmerie",
-                       wendover = "interceptor" }) do
-    R.POLMOD[m] = true
-    for cfg in cs:gmatch("%S+") do R.POLCFG[m .. "/" .. cfg] = true end
-  end
+  -- AI patrol (experimental, ai_police=nocops, "each" mode only): the one police car a host's game adds is always the
+  -- game's own plain patrol car, model fullsize with config "police" (the helper mod spawns only this one). A police
+  -- car counts as AI only as exactly this model and config, named in the spawn - no fast or special police car, so a
+  -- player who spawns this car by hand in the AI window gains nothing worth having (and it goes as "late").
+  R.POLMOD, R.POLCFG = { fullsize = true }, { ["fullsize/police"] = true }
   -- the game police's offence words (esRpUp "pur" kind "off"; only logged)
   R.OFFENCE = { speeding = true, racing = true, hitPolice = true, hitTraffic = true, reckless = true, wrongWay = true,
                 intersection = true }
@@ -11070,6 +11063,8 @@ function G.rp.init()
   -- speeds); pid -> the last "too many esRpUp" log line
   R.hits, R.hitDone, R.hist, R.upLog = {}, {}, {}, {}
   R.drive = {}                                   -- pid -> the vid of the car they drive (G.rp.driveTick)
+  R.dutySaid = {}                                -- lower-case name -> the last "is now on police duty" line
+  R.cfgFail = 0                                  -- roleplay.txt reads in a row that failed with the file there
 end
 G.rp.init()
 
@@ -11101,7 +11096,15 @@ function G.rp.readCfg(now)
               ticket_free = false, ai_police = "off", limit_all = 0, resets_block = 0, zone = {}, over = {}, del = {},
               ai_mode = "host", hosts = {}, bg_name = "", host_fallback = "none" }
   for k, d in pairs(R.KEYS) do c[k] = d[1] end
-  local f = U.open(G.F.rpcfg)
+  local f, _, code = U.open(G.F.rpcfg)
+  -- a file that is there but can't be opened right now (a virus scanner's or a backup's lock): the last settings
+  -- stay for up to 3 reads in a row, so a moment's lock never switches roleplay off and wipes every wanted level
+  -- (only a file that says on=off, or no file - "No such file", 2 - does that at once)
+  if not f and code ~= 2 and R.c.on and R.cfgFail < 3 then
+    R.cfgFail = R.cfgFail + 1
+    return
+  end
+  R.cfgFail = 0
   if f then
     c.file = true
     local text = f:read(R.MAX.cfg) or ""
@@ -11193,7 +11196,7 @@ function G.rp.clear()
   R.tkt, R.wsAt, R.offAt, R.blk, R.capAt, R.stamp, R.said = {}, {}, {}, {}, {}, {}, {}
   R.hold, R.jail, R.fledAt, R.poAt, R.pairs, R.pairT, R.paid, R.tix, R.map = {}, {}, {}, {}, {}, {}, {}, {}, nil
   R.hits, R.hitDone, R.hist, R.upAt, R.upLog = {}, {}, {}, {}, {}
-  R.aiArr, R.evAt, R.drive = {}, {}, {}
+  R.aiArr, R.evAt, R.drive, R.dutySaid = {}, {}, {}, {}
 end
 
 -- rpzones.tsv into G.rp.zgame. Damaged: no zones at all (also the dashboard's), one rperror event per damaged spell.
@@ -11438,8 +11441,15 @@ function G.rp.dutyCmd(id)
   end
   R.dutyAt[id], R.duty[id] = now, now
   say(id, "You're on police duty. Type /duty again to go off duty.")
-  say(-1, string.format("%s is now on police duty.", name))
-  event("rpduty", string.format(',"name":"%s"', jsonEscape(name)))
+  -- the line to everyone and the dashboard's rpduty event: at most once in 5 minutes per officer, so switching duty
+  -- on and off fills neither the chat nor the "Last 24 hours" list
+  local l = name:lower()
+  local t = R.dutySaid[l]
+  if not (t and now >= t and now - t < 300) then
+    R.dutySaid[l] = now
+    say(-1, string.format("%s is now on police duty.", name))
+    event("rpduty", string.format(',"name":"%s"', jsonEscape(name)))
+  end
   return 1
 end
 
@@ -11737,11 +11747,13 @@ function G.rp.bgPid()
   return nil
 end
 
--- 1 while the player limit was raised for the background game (maxplayers_was): that place is kept for it
+-- 1 while the player limit was raised for the background game (maxplayers_was) and the running server really uses
+-- the raised limit (on Windows the raise counts only after a restart): that place is kept for it
 function G.rp.bgSlot()
   local ok, r = pcall(function()
     local c = G.rp.c
-    return G.rp.on() and G.rp.shared() and (c.bg_name or "") ~= "" and (c.maxplayers_was or 0) > 0
+    local was = c.maxplayers_was or 0
+    return G.rp.on() and G.rp.shared() and (c.bg_name or "") ~= "" and was > 0 and G.reserveMax() > was
   end)
   return (ok and r) and 1 or 0
 end
@@ -11780,7 +11792,7 @@ end
 
 -- ---- AI patrol (experimental, ai_police=nocops; [spec] 5.11, addendum A12). Only in "each" mode (the shared traffic
 -- game has no car of its own to be chased, and the game's police chase only cars in their own game's traffic), only
--- while nobody is on police duty: then each host's own game adds ONE police car (a game police config, R.POLMOD) to
+-- while nobody is on police duty: then each host's own game adds ONE police car (fullsize "police", R.POLCFG) to
 -- its AI cars, and that car chases only its own player. The helper mod reports only pursuits of its own player car
 -- (esRpUp "pur"): start -> wanted at least 1 (no fine); arrest -> as a police arrest without a reward, only when the
 -- server saw the car at most 20 km/h, at most once in 2 minutes; evade -> a line, nothing else (the level drops by
@@ -11835,10 +11847,11 @@ function G.rp.aiArrest(pid, now)
   local fine = c.fine_arrest * lvl
   local taken = fine > 0 and R.charge(pid, fine, "arrest") or nil
   if c.jail > 0 then
-    -- (the game's own police let the car go after about 5 s - autoRelease - so a reset counts as fleeing only in
-    -- the first 5 s: a driver whose car the game already let go must not be made wanted for a reset)
-    R.jail[pid] = { at = now, till = now + math.min(c.jail, 5) }
-    if MP.TriggerClientEvent then MP.TriggerClientEvent(pid, "esRpFz", string.format("%d", c.jail)) end
+    -- (the game's own police let the car go after about 5 s - autoRelease - so the server's arrest window and the
+    -- helper's freeze both last at most 5 s: a reset counts as fleeing only while the car is really held)
+    local secs = math.min(c.jail, 5)
+    R.jail[pid] = { at = now, till = now + secs }
+    if MP.TriggerClientEvent then MP.TriggerClientEvent(pid, "esRpFz", string.format("%d", secs)) end
   end
   if taken and taken > 0 then
     say(pid, string.format("The AI police stopped you: %d credits fine.", taken))
@@ -12647,7 +12660,8 @@ end
 -- the arrest: fine_arrest x level (G.eco.charge, the hourly cap), wanted 0, the driver's own game holds the car
 -- jail seconds (esRpFz), the officer gets cop_reward out of what was really taken (0 taken: nothing), at most once
 -- per officer and driver in 30 minutes, never for a guest; the daily games limit applies (G.eco.pay "games").
--- The arrest is an rparrest event (the dashboard's list; it also counts arrests per officer).
+-- The arrest is an rparrest event (one row in the dashboard's "Last 24 hours" list). Nothing counts arrests per
+-- officer: there is no G.bump "arrests" (stats.tsv keeps its 7 columns; the spec's count is left for a later version).
 function G.rp.arrest(cop, sp, now)
   local R, c = G.rp, G.rp.c
   local cname, sname = G.pname(cop), G.pname(sp)
@@ -13008,6 +13022,7 @@ function G.rp.prune(now)
   for k, t in pairs(R.ram) do if now < t or now - t >= 600 then R.ram[k] = nil end end
   for k, t in pairs(R.aiArr) do if now < t or now - t >= 120 then R.aiArr[k] = nil end end
   for k, t in pairs(R.evAt) do if now < t or now - t >= 60 then R.evAt[k] = nil end end
+  for k, t in pairs(R.dutySaid) do if now < t or now - t >= 300 then R.dutySaid[k] = nil end end
   for k, list in pairs(R.upAt) do if G.pname(k) == "" or #list == 0 then R.upAt[k], R.upLog[k] = nil, nil end end
   for k, j in pairs(R.jail) do if now < j.at or now >= j.till then R.jail[k] = nil end end
   for _, tbl in ipairs({ R.pairs, R.tix }) do                  -- lists of times: only this hour's

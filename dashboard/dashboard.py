@@ -14227,25 +14227,9 @@ local function trDelete()
   tr.n, tr.rep, tr.pol = 0, -1, 0
 end
 
--- AI patrol: the one police car. Only the game's own police configs (not mods), and only these models; anything
--- else becomes the game's own default police car. (The server takes no other police car as AI.)
-local POLICE_MODELS = { autobello = true, bastion = true, bluebuck = true, bolide = true, burnside = true, bx = true,
-  covet = true, etk800 = true, etkc = true, fullsize = true, hopper = true, lansdale = true, legran = true, midsize = true,
-  midtruck = true, moonhawk = true, nine = true, pickup = true, roamer = true, scintilla = true, sunburst2 = true,
-  van = true, vivace = true, wendover = true }
+-- AI patrol: the one police car is always the game's own plain patrol car, fullsize "police" - never a fast or
+-- special police config. The server takes exactly this model and config as the AI police car, nothing else.
 local function policeCar()
-  local U, S = gameplay_traffic_trafficUtils, core_multiSpawn
-  if type(U) == "table" and type(S) == "table" then
-    local ok, params = try(U.getBaseGroupParams)
-    if ok and type(params) == "table" then
-      params.allMods, params.allConfigs, params.minPop, params.modelPopPower, params.configPopPower = false, true, 0, 1, 1
-      if type(params.filters) ~= "table" then params.filters = {} end
-      params.filters["Config Type"] = { police = 1 }
-      local ok2, grp = try(S.createGroup, 1, params)
-      local v = ok2 and type(grp) == "table" and grp[1]
-      if type(v) == "table" and type(v.model) == "string" and POLICE_MODELS[v.model] then return v end
-    end
-  end
   return { model = "fullsize", config = "police" }
 end
 
@@ -18152,8 +18136,14 @@ def tg_checks(inst, cfg=None, running=False, sysf=None):
         add("r9", False, "Open the traffic game for set-up first.")
     cur = rp_maxcars()
     raised = cur is not None and cur >= rp_maxcars_need(cfg) and cfg.get("maxplayers_was", 0) > 0
-    add("r10", raised, "Car and player limits raised" if raised else
-        "Raise the car limit and add one player place for the traffic game.")
+    # raised in the config, but the running server still uses the old limits (Windows: a config change counts only
+    # after a restart). Not while our game runs: an unrelated settings change then must not end it.
+    restart = raised and not running and getattr(getattr(inst, "server", None), "restart_needed", False) is True
+    if restart:
+        add("r10", False, "Restart the server so it uses the raised car and player limits.", code="r10.restart")
+    else:
+        add("r10", raised, "Car and player limits raised" if raised else
+            "Raise the car limit and add one player place for the traffic game.")
     inv_on, inv = _tg_allowlist(inst)
     g = dgate_cfg(inst)
     if name and inv_on and low not in {n.translate(_LUA_LOWER) for n in inv}:

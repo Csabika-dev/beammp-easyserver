@@ -8811,6 +8811,59 @@ test("roleplay 16: switching off forgets duty, wanted levels and counts; ai=on d
   eq(next(R.ai.mark), nil)
 end)
 
+test("roleplay 16b (second review): duty on and off says it to everyone and logs rpduty at most once in 5 minutes", function()
+  fresh(CFG)
+  put(4, 2000, 0, 0)
+  local ev, lines = log(), 0
+  for _ = 1, 6 do
+    rclock = rclock + 10
+    eq(cmd(4, "/duty"), "You're on police duty. Type /duty again to go off duty.", "going on duty was refused")
+    lines = lines + n(said(-1), "Carol is now on police duty.")
+    rclock = rclock + 10
+    eq(cmd(4, "/duty"), "You're off police duty.")
+  end
+  eq(lines, 1, "the line to everyone more than once in 5 minutes")
+  eq(n(log():sub(#ev + 1), '"ev":"rpduty"'), 1, "rpduty more than once in 5 minutes")
+  -- 5 minutes after the last line: said and logged again; an admin is an officer of their own
+  rclock = rclock + 300
+  cmd(4, "/duty")
+  eq(said(-1), "Carol is now on police duty.")
+  put(3, 2200, 0, 0)
+  cmd(3, "/duty")
+  eq(said(-1), "Boss is now on police duty.")
+  eq(n(log():sub(#ev + 1), '"ev":"rpduty"'), 3)
+end)
+
+test("roleplay 16c (second review): a roleplay.txt that can't be opened for a moment keeps the settings", function()
+  fresh(CFG)
+  put(4, 2000, 0, 0)
+  cmd(4, "/duty")
+  R.want.bob = { lvl = 2, idle = 0 }
+  local open = io.open
+  local locked = true
+  io.open = function(p, m)
+    if locked and p == G.F.rpcfg then return nil, p .. ": Permission denied", 13 end
+    return open(p, m)
+  end
+  local ok, err = pcall(function()
+    for _ = 1, 3 do R.cfgAt = -1e12 R.readCfg(rclock) end
+    eq(R.c.on, true, "a locked file switched roleplay off") eq(R.duty[4] ~= nil, true) eq(R.lvl("bob"), 2)
+    locked = false R.cfgAt = -1e12 R.readCfg(rclock)             -- read again: the count starts again
+    locked = true
+    for _ = 1, 3 do R.cfgAt = -1e12 R.readCfg(rclock) end
+    eq(R.c.on, true) eq(R.lvl("bob"), 2)
+    R.cfgAt = -1e12 R.readCfg(rclock)                           -- a 4th read in a row: as no file
+    eq(R.c.on, false) eq(R.lvl("bob"), 0) eq(next(R.duty), nil)
+  end)
+  io.open = open
+  assert(ok, err)
+  -- no file at all: off at once
+  fresh(CFG)
+  R.want.bob = { lvl = 1, idle = 0 }
+  os.remove(DIR .. "roleplay.txt") R.cfgAt = -1e12 R.readCfg(rclock)
+  eq(R.c.on, false) eq(R.lvl("bob"), 0)
+end)
+
 test("roleplay 17: leaving keeps the wanted level and counts by name for 30 minutes", function()
   fresh(CFG)
   R.want.bob = { lvl = 2, idle = 0 }
@@ -10067,6 +10120,24 @@ test("roleplay AI 12: online.json, join and leave lines, the stats folder, votes
   assert(to(-1)[1] and to(-1)[1]:find("2 votes needed", 1, true), tostring(to(-1)[1]))
   write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n") rclock = rclock + 400
   esModTick()
+  -- (second review) the traffic game's own loads are no player waiting to join: no "loaded" or "gaveup" line, also
+  -- for a load that ends early (a restart); a player's load still counts
+  players[3] = "Boss"
+  mark = #log()
+  esOnJoin(6) rclock = rclock + 90 esOnJoined(6) esOnLeave(6)
+  esOnJoin(6) rclock = rclock + 30 esOnLeave(6)
+  rclock = rclock + 20 esOnJoined(1)
+  ev = log():sub(mark + 1)
+  eq(ev:find('"ev":"loaded","id":6', 1, true), nil, ev) eq(ev:find('"ev":"gaveup","id":6', 1, true), nil, ev)
+  assert(ev:find('"ev":"loaded","id":1,"secs":', 1, true), ev)
+  -- the welcome text's {players}: the five players, not the traffic game
+  write("messages.txt", "welcome=on\nwelcome_text=Hi {name}, {players} online\n")
+  rclock = rclock + 20
+  chats = {}
+  esOnJoined(2)
+  rclock = rclock + 5 esMsgTick(rclock)
+  eq(to(2)[1], "Hi Bob, 5 online")
+  os.remove(DIR .. "messages.txt") rclock = rclock + 20 esMsgTick(rclock)
   players[3], players[6] = "Boss", nil
 end)
 
@@ -10092,6 +10163,18 @@ test("roleplay AI 13: the extra player place is kept for the traffic game (auth,
   -- without the raise (maxplayers_was=0) nothing changes
   fresh(CFG .. "ai=on\nbg_name=Traffic\n")
   eq(esOnAuth("Newbie", "", false, {}), nil)
+  -- (second review) raised in the config, but the running server still uses the old limit (Windows, no restart
+  -- yet): no place is held, so nobody is refused one player early
+  MP.Get = function(k) if k == 3 then return 10 end end
+  fresh(CFG .. "ai=on\nbg_name=Traffic\nmaxplayers_was=10\n")
+  players[10] = nil
+  eq(R.bgSlot(), 0)
+  eq(esOnAuth("Newbie", "", false, {}), nil, "9 of 10: refused before the raised limit was in use")
+  MP.Get = function(k) if k == 3 then return 11 end end
+  eq(R.bgSlot(), 1)
+  eq(esOnAuth("Newbie", "", false, {}), nil)
+  players[10] = "N10"
+  eq(esOnAuth("Newbie", "", false, {}), "The server is full (10 players). Try again in a few minutes.")
   os.remove(DIR .. "afk.txt") G.afk.at = -1e12 G.afk.read(rclock)
   players = AI.keepPlayers
   players[1], players[2], players[3], players[4], players[5] = "Alice", "Bob", "Boss", "Carol", "Eve"
@@ -10178,6 +10261,28 @@ test("roleplay AI 16 (review): AI cars time no lap and are never 'here' for /zon
   AI.setup("bg_name=Traffic\n")
   eq(esRpBg(6), true)
   eq(G.sky.voters(), 4) eq(G.sky.needed(), 3)
+  -- (second review) Alice alone with the traffic game can pass a day/night vote: 1 of 1
+  local keepP = { players[2], players[3], players[4], players[5] }
+  players[2], players[3], players[4], players[5] = nil, nil, nil, nil
+  eq(G.sky.voters(), 1) eq(G.sky.needed(), 1)
+  players[2], players[3], players[4], players[5] = keepP[1], keepP[2], keepP[3], keepP[4]
+  players[6] = nil
+end)
+
+test("roleplay AI 17 (second review): no bounty can be put on the background traffic game", function()
+  credits(MONEY)
+  players[6] = "Traffic"
+  AI.setup("bg_name=Traffic\n")
+  eq(esRpBg(6), true)
+  local bc = G.bounty.c
+  chats = {}
+  G.bounty.place(1, "Traffic", bc.min, rclock)
+  eq(said(1), "Traffic doesn't take part in bounties.")
+  eq(bal("Alice"), 1000, "credits left the wallet")
+  -- a player still can be the target (the check goes on to the quote or the next rule)
+  chats = {}
+  G.bounty.place(1, "Bob", bc.min, rclock)
+  eq(said(1):find("doesn't take part in bounties", 1, true), nil, said(1))
   players[6] = nil
 end)
 
@@ -10238,7 +10343,7 @@ test("roleplay AI patrol 2: one police car of a police config is AI with pol 1; 
   eq(R.isAI(1, 1), false, "a fullsize sport car became AI")
   eq(AI.spawnCfg(1, 2, "fullsize", "police"), nil, "the police car went to the inner layers")
   eq(R.ai.isPol["1:2"], 1)
-  eq(AI.spawnCfg(1, 3, "midsize", "police"), 0)
+  eq(AI.spawnCfg(1, 3, "fullsize", "police"), 0)
   eq(R.isAI(1, 3), false, "a second police car became AI")
   eq(AI.spawn(1, 4, "simple_traffic"), nil) eq(R.isAI(1, 4), true)
   eq(R.aiCount(1), 1, "the police car took a traffic car's place") eq(R.polCount(1), 1)
@@ -10251,7 +10356,7 @@ test("roleplay AI patrol 2: one police car of a police config is AI with pol 1; 
     return string.format('1-%d:{"jbm":"%s","vcf":{"model":"%s","partConfigFilename":"vehicles/%s/%s.pc","parts":{}},"pos":[0,0,0]}',
       vid, m, m, m, cfg)
   end
-  eq(esVehEdited(1, 2, cfgData(2, "fullsize", "interceptor")), nil) eq(R.isAI(1, 2), true)
+  eq(esVehEdited(1, 2, cfgData(2, "fullsize", "police")), nil) eq(R.isAI(1, 2), true)
   esVehEdited(1, 2, spawnData(1, 2, "simple_traffic"))
   eq(R.isAI(1, 2), false, "a police car edited into a traffic car stayed AI")
   -- (review) no config named in the spawn: never the police car (a player's own fast car of a police model, or a
@@ -10259,11 +10364,25 @@ test("roleplay AI patrol 2: one police car of a police config is AI with pol 1; 
   AI.setup(AI.EACH)
   AI.till(function() return AI.ai(1) > 0 end, 60)
   eq(AI.spawn(1, 1, "scintilla"), 0) eq(R.isAI(1, 1), false, "a scintilla without a config became the police car")
-  eq(AI.spawn(1, 2, "etk800"), 0) eq(R.ai.isPol["1:2"], nil)
-  eq(AI.spawnCfg(1, 3, "covet", "police"), nil) eq(AI.spawn(1, 4, "etki"), 0)
+  eq(AI.spawn(1, 2, "fullsize"), 0) eq(R.ai.isPol["1:2"], nil)
+  eq(AI.spawnCfg(1, 3, "fullsize", "police"), nil) eq(AI.spawn(1, 4, "etki"), 0)
   eq(R.ai.isPol["1:3"], 1) eq(R.isAI(1, 4), false, "an etki became the police car")
-  -- an edit of the police car that names no config: no longer AI
-  esVehEdited(1, 3, spawnData(1, 3, "covet")) eq(R.isAI(1, 3), false,"an edit without a config kept the police car AI")
+  -- an edit of the police car that names no config, or into a faster police config: no longer AI
+  esVehEdited(1, 3, spawnData(1, 3, "fullsize")) eq(R.isAI(1, 3), false,"an edit without a config kept the police car AI")
+  -- (second review) only the plain patrol car, fullsize "police", is ever the AI police car: no fast or special
+  -- police config of any model, also as the first police car in the window (the helper spawns only that one)
+  for i, mc in ipairs({ { "scintilla", "gts_polizia" }, { "bolide", "polizia" }, { "sunburst2", "interceptor" },
+                        { "etk800", "854_police_a" }, { "fullsize", "interceptor" }, { "fullsize", "bcpd" },
+                        { "fullsize", "unmarked" }, { "midsize", "police" }, { "covet", "police" } }) do
+    AI.setup(AI.EACH)
+    AI.till(function() return AI.ai(1) > 0 end, 60)
+    eq(AI.spawnCfg(1, 10 + i, mc[1], mc[2]), 0, mc[1] .. "/" .. mc[2] .. " skipped the inner layers")
+    eq(R.isAI(1, 10 + i), false, mc[1] .. "/" .. mc[2] .. " became the AI police car")
+    eq(AI.spawnCfg(1, 30 + i, "fullsize", "police"), nil)
+    eq(R.ai.isPol["1:" .. (30 + i)], 1, "the plain patrol car isn't the AI police car")
+  end
+  eq(next(R.POLMOD), "fullsize") eq(next(R.POLMOD, "fullsize"), nil)
+  eq(next(R.POLCFG), "fullsize/police") eq(next(R.POLCFG, "fullsize/police"), nil)
   -- shared mode: a police car of the host is never AI
   AI.setup("ai_total=6\nai_police=nocops\nhost=Bob\n")
   AI.till(function() return AI.ai(2) > 0 end, 120)
@@ -10314,7 +10433,9 @@ test("roleplay AI patrol 4: pur - start, arrest (slow, once in 2 minutes, no rew
   eq(said(1), "The AI police stopped you: 50 credits fine.")
   local fz
   for _, c in ipairs(client) do if c.id == 1 and c.ev == "esRpFz" then fz = c.data end end
-  eq(fz, "10", "the car isn't held")
+  -- (second review) the helper holds the car exactly as long as the server's arrest window (jail 10, the game's
+  -- police let go after about 5 s): never frozen while the panel already says free
+  eq(fz, "5", "the helper's freeze and the arrest window differ")
   eq(R.jail[1].till - R.jail[1].at, 5, "a reset counts as fleeing after the game let the car go")
   local new = log():sub(#before + 1)
   assert(new:find('"ev":"rparrest","cop":"","ai":1,"name":"Alice","lvl":1,"n":50,"r":0', 1, true), new)

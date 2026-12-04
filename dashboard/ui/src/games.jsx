@@ -1449,6 +1449,7 @@ const BG_CHECK = {
   "r9.ok": () => "Set up once", "r9.no": () => "Open the traffic game for set-up first.", "r9.check": () => "Press 'Check the set-up'.",
   "r9.folder": () => "The game didn't use its own folder. This game version may not support a second folder, so the background game can't be used.",
   "r10.ok": () => "Car and player limits raised", "r10.no": () => "Raise the car limit and add one player place for the traffic game.",
+  "r10.restart": () => "Restart the server so it uses the raised car and player limits.",
   "r11.invite": n => `The server is invite-only: add ${n} to the list.`,
   "r11.discord": n => `Discord members only is on: ${n} must be linked to a member.`,
   "r12.no": () => "Switch on roleplay and AI traffic first.",
@@ -1544,7 +1545,7 @@ function RpBgOffered({ d, det, again }) {
       {bg.checks.filter(c => !c.hide).map(c => <li key={c.id} style={{ margin: "2px 0" }}>
         <span aria-hidden="true" style={{ color: c.ok ? "var(--ok-ink, inherit)" : "var(--warn-ink)" }}>{c.ok ? "✓ " : "✗ "}</span>{bgCheckText(c)}
         {c.warn && <span className="muted">{" · "}{"16 GB is tight for two games."}</span>}
-        {c.id === "r10" && !c.ok && d.cfg.ai && <>{" "}<button className="btn sm" disabled={busy} onClick={async () => {
+        {c.id === "r10" && !c.ok && c.code !== "r10.restart" && d.cfg.ai && <>{" "}<button className="btn sm" disabled={busy} onClick={async () => {
           if (!confirm("Raise the car and player limits in the server's settings?")) return;
           try { const r = await L.api("/api/roleplay/maxcars", { json: { action: "raise" } }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 6000); }
         }}>{"Raise them"}</button></>}</li>)}</ul>
