@@ -481,8 +481,9 @@ async function reviewGate(id, starting = true) {
         <tr><td>Server list</td><td>${g.private ? "Private (hidden from the list)" : "Public (anyone can find it)"}</td></tr>
         <tr><td>Who can join</td><td>${g.allowlist ? "Only players on your allow-list" : "Everyone"}</td></tr>
         <tr><td>AuthKey</td><td>${g.authkey ? yes(true) : `<span class="pill bad"><span class="dot"></span>Missing - the server can't start</span>`}</td></tr>
-        <tr><td>Two-step login for the dashboard</td><td>${yes(sc.totp)}</td></tr>
         <tr><td>Dashboard reachable from the internet</td><td>${yes(sc.remote, false)}${sc.remote && !sc.https ? " (without HTTPS!)" : ""}</td></tr>
+        <tr><th colspan="2" style="text-align:left;padding-top:12px">Extras (optional)</th></tr>
+        <tr><td>Two-step login for the dashboard</td><td>${yes(sc.totp)}</td></tr>
         <tr><td>Security alerts / Discord</td><td>${yes(sc.alerts)} ${yes(sc.discord)}</td></tr>
         <tr><td>Anti-bot / chat filter</td><td>${yes(p.antibot)} ${yes(p.filter)}</td></tr>
         <tr><td>Admins in game</td><td>${p.admins.length ? esc(p.admins.join(", ")) : "None"}</td></tr>

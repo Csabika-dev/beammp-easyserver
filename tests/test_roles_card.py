@@ -34,8 +34,9 @@ TEXTS = [
     "Changes a minute", "Discord allows only a few role changes at a time. Many changes are spread over several minutes.",
     "Given: {0} roles to {1} people. Waiting: {2}.",
     "Save", "Preview", "Turn on", "Turn off and take back roles", "Turn off and keep roles",
-    "Take back the roles the bot gave? This happens over the next minutes.",
-    "Turn off and keep the roles? The bot forgets which roles it gave and never takes them back.",
+    # 1.26: asked in the dashboard's own dialog: a title and a text
+    "Take back the roles the bot gave?", "This happens over the next minutes.",
+    "Turn off and keep the roles?", "The bot forgets which roles it gave and never takes them back.",
     "Preview: nothing changes in Discord until you turn it on.",
     "{0} roles to give, {1} to take back. About {2} minutes.",
     "Change", "Reward", "Player", "Discord", "give", "take back", "keep", "leave alone",
@@ -101,7 +102,7 @@ class CardSource(unittest.TestCase):
         self.assertIn('action: "save", rewards: rows.map(rwOut), per_min: Number(perMin)', c)
         self.assertIn('L.api("/api/discordroles/preview")', c)
         # both "off" buttons ask first; nothing is sent when the answer is no
-        self.assertRegex(c, r"if \(!confirm\(take \? \"Take back the roles")
+        self.assertRegex(c, r"if \(!\(await ask\(take \? \{ title: \"Take back the roles")
         # the permission steps show while the bot can't change roles (missing or not checked yet)
         self.assertIn('d.perm !== "ok" && <div className="issue warning">', c)
         # the "Turn on" button of the pop-up only when it was opened for turning on, and not while already on

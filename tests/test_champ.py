@@ -400,8 +400,8 @@ class Page(unittest.TestCase):
         for act in ("champ_new", "champ_state", "champ_add", "champ_remove", "champ_fix", "champ_end", "champ_delete"):
             self.assertIn('action: "%s"' % act, games, act)
         # starting a new one asks first when the old one has rounds, and also when it only has players signed up
-        self.assertIn("d.champ && d.champ_rounds > 0 && !confirm(", games)
-        self.assertIn("d.champ && !d.champ_rounds && d.champ_table.length > 0 && !confirm(", games)
+        self.assertIn("d.champ && d.champ_rounds > 0 && !(await askDanger(", games)
+        self.assertIn("d.champ && !d.champ_rounds && d.champ_table.length > 0 && !(await askDanger(", games)
 
     def test_texts_are_found_for_translation(self):
         import importlib
@@ -410,9 +410,10 @@ class Page(unittest.TestCase):
         for k in ("League - everyone can score, runs until you end it", "Tournament - players sign up, fixed number of rounds",
                   "Type", "Which games give points", "Races", "Demolition derby", "King of the hill", "Who can make a round count",
                   "Every game", "Only games started by an admin", "Players needed for a round to count", "Number of rounds",
-                  "Guests can score", "Sign-up open", "Start the tournament", "Round {} of {}", "1 round", "{} rounds", "Rounds",
+                  "Guests can score", "Sign-up open", "Close sign-up and start", "Round {} of {}", "1 round", "{} rounds", "Rounds",
                   "Add a player", "Which player should be added?", "Correct points", "New points for {}", "Final standings",
-                  "Delete", "Delete this championship from the list? This can't be undone.",
+                  "Delete", "Delete this championship from the list?", "This can't be undone.", "Create championship",
+                  "End the championship",
                   "Positions come from each player's game, so a modified game can cheat. Remove a player or correct the points here if that happens.",
                   "Championship: place {} of {}, {} points", "sign up for the tournament that's open"):
             self.assertIn(k, i18n.keys, k)
@@ -420,7 +421,7 @@ class Page(unittest.TestCase):
     def test_page_is_built(self):
         with open(os.path.join(os.path.dirname(self.UI), "webui.html"), encoding="utf-8") as f:
             page = f.read()
-        for text in ("Start the tournament", "Championship: place ", "Delete this championship from the list?", "ch_g_"):
+        for text in ("Close sign-up and start", "Championship: place ", "Delete this championship from the list?", "ch_g_"):
             self.assertIn(text, page, "run: cd dashboard/ui && npm run build")
 
 

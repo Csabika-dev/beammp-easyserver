@@ -2,12 +2,11 @@
 import { useEffect, useState } from "react";
 import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
-import { cacheGet, cachedApi, Oops, Skel, SkelCard } from "./ui.jsx";
+import { ask, cacheGet, cachedApi, Oops, Skel, SkelCard } from "./ui.jsx";
 import { Performance } from "./extras.jsx";
 
 const MARK = { pass: ["ok", "✓"], ok: ["ok", "✓"], fail: ["bad", "✕"], bad: ["bad", "✕"], warn: ["warn", "!"], info: ["info", "i"] };
 const Check = ({ state, children }) => { const k = MARK[state] || MARK.info; return <div className="check"><span className={"mark " + k[0]}>{k[1]}</span><div>{children}</div></div>; };
-const Msg = ({ text }) => <p className="small muted">{text}</p>;
 const srv = () => encodeURIComponent(L.state().SERVER || "");
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 // who may see the tunnel card: the owner (changes it) and admins (read only); the server refuses everyone else too
@@ -17,7 +16,7 @@ const tunnelRole = () => {
   const role = r ? r.role : ses.role || "owner";   // an extra account has its own role on each server
   return role === "owner" ? "owner" : role === "admin" ? "admin" : "";
 };
-const toTunnel = () => { const el = document.getElementById("tunnel-card"); if (el) { el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); el.classList.add("found"); setTimeout(() => el.classList.remove("found"), 1800); } };
+const toTunnel = () => { const el = document.getElementById("tunnel-card"); if (el) { const c = el.querySelector("details.cmp"); if (c) c.open = true; el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); el.classList.add("found"); setTimeout(() => el.classList.remove("found"), 1800); } };
 
 /* ---------------- Docker: the host or the panel opens the ports, so this replaces the port forwarding card */
 function PanelPorts() {
@@ -59,7 +58,7 @@ function Tunnel() {
   if (container) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>
     <div className="row"><h2 style={{ margin: 0 }}>Join without port forwarding <span className="badge">Not available</span></h2></div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>Not available here - see the README (Docker → Join without port forwarding).</p></div>);
-  if (err && !d) return <div className="card" style={{ marginTop: 16 }}><Msg text={err} /></div>;
+  if (err && !d) return <Oops err={err} retry={load} title="Join without port forwarding couldn't load" style={{ marginTop: 16 }} />;
   if (!d) return <SkelCard lines={3} style={{ marginTop: 16 }} />;
   const owner = who === "owner";
   const post = async (path, body, k, done) => {
@@ -68,8 +67,14 @@ function Tunnel() {
     setBusy(""); load();
   };
   const turnOn = () => post("/api/tunnel/switch", { on: true, accept: "playit" }, "on", r => L.toast(r.downloading ? "Tunnel turned on - downloading the playit.gg program" : "Saved"));
-  const turnOff = () => { if (confirm("Turn off the tunnel? Friends then need your home address and port forwarding again (if Automatic port forwarding is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.")) post("/api/tunnel/switch", { on: false }, "off", () => L.toast("Tunnel turned off")); };
-  const remove = () => { if (confirm("Remove the playit.gg program and its key from this computer? To use the tunnel again you'll need a new secret key from playit.gg.")) post("/api/tunnel/remove", {}, "remove", () => { setAgree(false); L.toast("Removed"); }); };
+  const turnOff = async () => {
+    if (await ask({ title: "Turn off the tunnel?", text: "Friends then need your home address and port forwarding again (if Automatic port forwarding is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.", ok: "Turn off", danger: true }))
+      post("/api/tunnel/switch", { on: false }, "off", () => L.toast("Tunnel turned off"));
+  };
+  const remove = async () => {
+    if (await ask({ title: "Remove the playit.gg program and its key from this computer?", text: "To use the tunnel again you'll need a new secret key from playit.gg.", ok: "Remove", danger: true }))
+      post("/api/tunnel/remove", {}, "remove", () => { setAgree(false); L.toast("Removed"); });
+  };
   const download = () => post("/api/tunnel/download", {}, "download");
   const saveKey = () => { const v = key.trim(); if (!v) return; post("/api/tunnel/key", { key: v }, "key", r => { setKey(""); setEditKey(false); L.toast(r.note || "Key saved."); }); setKey(""); };
   const saveAddrs = () => post("/api/tunnel/address", { addrs: Object.fromEntries(d.servers.map(s => [s.id, (addrs[s.id] || "").trim()])) }, "addr", () => { setTest(null); L.toast("Addresses saved"); });
@@ -79,17 +84,15 @@ function Tunnel() {
   const results = {}; (test || d.servers.map(s => s.test).filter(Boolean)).forEach(r => { results[r.id] = r; });
   const tunneled = d.servers.filter(s => s.address);
   const intro = <p className="small muted" style={{ margin: "8px 0 0" }}>Your router can't forward ports, or your internet provider shares one address between many homes? A tunnel gives your server an internet address of its own. Friends join it like any other address and install nothing.</p>;
-  const facts = <>
-    <p className="small" style={{ margin: "6px 0" }}>The tunnel is run by playit.gg, a company that isn't part of EasyServer. Their program runs on this computer and keeps a connection open to their servers.</p>
-    <ul className="small" style={{ margin: "4px 0" }}>
-      <li><b>All game traffic goes through playit.gg. They can see who connects and when, and could read what is sent.</b></li>
-      <li>BeamMP needs TCP and UDP. playit.gg only offers that with playit Premium, a paid plan - see their website for the price. EasyServer gets no money from it.</li>
-      <li>You make the playit.gg account yourself, on their website. The dashboard never sees your playit.gg password.</li>
-      <li>Players get a little more lag, because the game traffic takes a detour through playit.gg's servers.</li>
-      <li>{win ? "On Windows the program runs with your account's rights, like any program you install. It could read your files and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices on your home network. Keep your playit.gg account safe."
-        : "It runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports, and on your home network only devices that have a public address of their own (and name lookups)."}</li>
-      <li>If playit.gg changes its plans or is down, friends can't join through the tunnel until it's back - or until you turn this off and use port forwarding.</li>
-    </ul></>;
+  const company = <p className="small" style={{ margin: "6px 0" }}>The tunnel is run by playit.gg, a company that isn't part of EasyServer. Their program runs on this computer and keeps a connection open to their servers.</p>;
+  const fTraffic = <li><b>All game traffic goes through playit.gg. They can see who connects and when, and could read what is sent.</b></li>;
+  const fPremium = <li>BeamMP needs TCP and UDP. playit.gg only offers that with playit Premium, a paid plan - see their website for the price. EasyServer gets no money from it.</li>;
+  const fAccount = <li>You make the playit.gg account yourself, on their website. The dashboard never sees your playit.gg password.</li>;
+  const fLag = <li>Players get a little more lag, because the game traffic takes a detour through playit.gg's servers.</li>;
+  const fRights = <li>{win ? "On Windows the program runs with your account's rights, like any program you install. It could read your files and the keys the dashboard saved, and a tunnel made on playit.gg could reach other programs on this PC and devices on your home network. Keep your playit.gg account safe."
+    : "It runs in a locked-down account that can't read your server or dashboard files. On this computer it can only reach your game ports, and on your home network only devices that have a public address of their own (and name lookups)."}</li>;
+  const fDown = <li>If playit.gg changes its plans or is down, friends can't join through the tunnel until it's back - or until you turn this off and use port forwarding.</li>;
+  const facts = <>{company}<ul className="small" style={{ margin: "4px 0" }}>{fTraffic}{fPremium}{fAccount}{fLag}{fRights}{fDown}</ul></>;
   // port forwarding and the tunnel side by side, so the owner can choose (shown open while off, folded away while on)
   const compare = <>
     <h3 className="ph" style={{ margin: "12px 0 4px" }}>Two ways to let friends in</h3>
@@ -119,12 +122,14 @@ function Tunnel() {
     {owner && d.on && <button className="btn sm" disabled={busy === "off"} onClick={turnOff}>Turn off</button>}</div>;
   if (!d.available) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}
     <p className="small muted" style={{ margin: "8px 0 0" }}>Not available on this computer: playit.gg has no program for it.</p></div>);
-  if (!d.on) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}{compare}
-    <h3 className="ph" style={{ margin: "12px 0 4px" }}>Before you turn it on</h3>{facts}
+  if (!d.on) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
+    <details className="cmp" style={{ margin: "8px 0" }}><summary className="small"><b>Port forwarding or tunnel?</b></summary>{compare}</details>
+    <h3 className="ph" style={{ margin: "12px 0 4px" }}>Before you turn it on</h3>
+    <ul className="small" style={{ margin: "4px 0" }}>{fTraffic}{fPremium}{fRights}</ul>
+    <details style={{ margin: "8px 0" }}><summary className="small"><b>What to know about playit.gg</b></summary>{company}<ul className="small" style={{ margin: "4px 0" }}>{fAccount}{fLag}{fDown}</ul>{version}</details>
     {owner ? <>
       <label className="toggle" style={{ marginTop: 8 }}><input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} /><span><b>I understand that the playit.gg program will run on this computer and that the game traffic goes through playit.gg.</b></span></label>
       <div className="row" style={{ marginTop: 8 }}><button className="btn primary" disabled={!agree || busy === "on"} onClick={turnOn}>Turn on and download</button></div>
-      {version}
       {(d.installed || d.key) && <div className="row" style={{ marginTop: 8 }}><button className="btn sm" disabled={busy === "remove"} onClick={remove}>Remove the playit.gg program</button></div>}
     </> : <p className="small muted" style={{ margin: "8px 0 0" }}>Only the owner can change this.</p>}
   </div>);
@@ -132,7 +137,7 @@ function Tunnel() {
   const canDownload = owner && !jobRuns && (d.state === "changed" || d.state === "not_installed" || d.installed !== d.version);
   return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>{head}{intro}
     {!owner && <p className="small muted" style={{ margin: "6px 0 0" }}>Only the owner can change this.</p>}
-    <details style={{ margin: "8px 0" }}><summary className="small"><b>Port forwarding or tunnel?</b></summary>{compare}</details>
+    <details className="cmp" style={{ margin: "8px 0" }}><summary className="small"><b>Port forwarding or tunnel?</b></summary>{compare}</details>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>What to know about playit.gg</b></summary>{facts}{version}</details>
     <Check state={scls}><b>{stext}</b>
       {jobRuns && <div className="small muted">{`Downloading the playit.gg program… ${job.percent || 0}%`}</div>}
@@ -186,7 +191,7 @@ function HealthReport({ tick }) {
   };
   useEffect(() => { load(false); }, [tick]);
   const { h, reps, err } = st;
-  if (err && !h) return <div className="card"><Msg text={err} /></div>;
+  if (err && !h) return <Oops err={err} retry={() => load(false)} title="The health report couldn't load" />;
   if (!h) return <SkelCard lines={7} />;
   const pill = h.overall === "fail" ? <span className="badge bad">{h.failed > 1 ? `${h.failed} problems` : `${h.failed} problem`}</span>
     : h.overall === "warn" ? <span className="badge warn">{h.warned > 1 ? `${h.warned} warnings` : `${h.warned} warning`}</span> : <span className="badge good">All good</span>;
@@ -241,7 +246,7 @@ function PortForward({ onChange }) {
   const [natTip, setNatTip] = useState("");
   const natBad = !!(d && !d.relay && ["cgnat", "double", "mismatch"].includes(d.nat));
   useEffect(() => { if (natBad) cachedApi("/api/network").then(n => setNatTip(n.nat_tip || ""), () => {}); }, [natBad]);
-  if (err && !d) return <div className="card" style={{ marginTop: 16 }}><Msg text={err} /></div>;
+  if (err && !d) return <Oops err={err} retry={() => load(false)} title="Automatic port forwarding couldn't load" style={{ marginTop: 16 }} />;
   if (!d) return <SkelCard lines={2} style={{ marginTop: 16 }} />;
   const ports = [...new Set(d.ports.map(x => x.port))].join(", ");
   const relayTxt = d.tunnel ? "Players join through the tunnel (Join without port forwarding), so nothing has to be opened on your router."
@@ -312,9 +317,10 @@ function NetworkCheck({ tick }) {
   if (!d) return <div style={{ marginTop: 24 }}>{err ? <Oops err={err} retry={() => load(false)} /> : <><Skel w={180} h={20} /><Skel w="45%" style={{ margin: "10px 0 16px" }} /><div className="grid g3">{[0, 1, 2].map(i => <SkelCard key={i} lines={2} />)}</div></>}</div>;
   const Stat = ({ label, v, note, mono = true }) => <div className="card stat"><div className="label">{label}</div><div className={"value" + (mono ? " mono" : "")}>{v}</div><div className="note">{note}</div></div>;
   return (<div style={{ marginTop: 24 }}>
-    <div className="row"><div><h2 style={{ fontSize: 20 }}>Network check</h2><p className="sub">{`Finds out whether players can reach your server on port ${d.port}.`}</p></div><span className="spacer" />
+    <div className="row"><div><h2>Network check</h2><p className="sub">{`Finds out whether players can reach your server on port ${d.port}.`}</p></div><span className="spacer" />
       <button className="btn" onClick={() => load(false)}>Check again</button>
       <button className="btn primary" disabled={deep} onClick={() => load(true)}>{deep ? "Checking…" : "Check server list"}</button></div>
+    <p className="small muted" style={{ margin: "0 0 12px" }}>"Check server list" downloads BeamMP's public list (a few MB) to see whether your server shows up - the most reliable test that internet players can find you.</p>
     <div className="grid g3" style={{ marginBottom: 16 }}>
       {d.lan_ip && <Stat label="Home network address" v={<Ip>{d.lan_ip + ":" + d.port}</Ip>} note="For friends on your Wi-Fi" />}
       {d.relay ? <Stat label="Internet address (relay)" v={<Ip>{d.relay}</Ip>} note="Your home address is hidden" />
@@ -324,7 +330,6 @@ function NetworkCheck({ tick }) {
     </div>
     <div className="card tight">{d.checks.map((c, i) => <Check key={i} state={c.state}><b>{c.name}</b><div className="small muted"><Blur text={c.detail} /></div></Check>)}</div>
     {d.tips.length > 0 && <div className="card" style={{ marginTop: 16 }}><h2>What to do</h2><ul>{d.tips.map((t, i) => <li key={i}><Blur text={t} /></li>)}</ul></div>}
-    <p className="small muted" style={{ marginTop: 12 }}>"Check server list" downloads BeamMP's public list (a few MB) to see whether your server shows up - the most reliable test that internet players can find you.</p>
   </div>);
 }
 

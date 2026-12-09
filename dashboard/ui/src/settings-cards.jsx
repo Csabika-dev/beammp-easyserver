@@ -4,14 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
 import { $, S, val, chk, TIME, Pill, Mono, Toggle, Warn, useLoad, post, SkelCard, Oops } from "./ui.jsx";
-import { Modal } from "./mods.jsx";
+import { ask, askText, askChecks, everyVisible, Dialog, DialogButtons } from "./ui.jsx";
 import { clock, CardWait } from "./ui.jsx";   // 1.24 weekly report
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const isOwner = () => { const r = S().SESSION.role; return r === "owner" || !r; };
 
-// A card that couldn't load: its name, why, and a Try again button.
-const Failed = ({ title, err, retry }) => <><h2>{title}</h2><p className="small muted">{err}</p>{retry && <button className="btn sm primary" onClick={retry}>Try again</button>}</>;
+// A card that couldn't load: its name, then the same "couldn't load" box as everywhere (why, and Try again).
+const Failed = ({ title, err, retry }) => <><h2>{title}</h2><Oops inline err={err} retry={retry} /></>;
+// A text pointed to "Settings → Access from the internet": show every card, then go there.
+const toRemote = () => { dispatchEvent(new Event("es-settings-all")); setTimeout(() => { const el = $("remote-card"); if (el) el.scrollIntoView({ block: "start" }); }, 60); };
 const QR = ({ q, px }) => q ? <svg viewBox={`-4 -4 ${q[0] + 8} ${q[0] + 8}`} width={px} height={px} style={{ background: "#fff", borderRadius: 8, display: "block" }} role="img" aria-label="QR code"><path d={q[1]} fill="#000" /></svg> : null;
 // A QR code drawn from a path the server sent (only path letters and numbers are allowed through)
 export const KeyQR = ({ r, px, label }) => {
@@ -28,7 +30,10 @@ export function Supporter() {
   if (!d) return <SkelCard lines={2} style={{ marginBottom: 16 }} />;
   const owner = (S().SESSION.role || "owner") === "owner";
   const activate = async () => { setBusy(true); try { const r = await L.api("/api/supporter", { json: { key: val("sup_key").trim() } }); L.toast(r.note, 7000); L.bridge.refreshShell(); L.bridge.show("settings"); } catch (e) { L.toast(e.message, 8000); setBusy(false); } };
-  const remove = async () => { if (!confirm("Remove the supporter licence from this computer? You can activate it again here or on another computer.")) return; try { const r = await L.api("/api/supporter", { json: { action: "remove" } }); L.toast(r.note, 6000); L.bridge.show("settings"); } catch (e) { L.toast(e.message); } };
+  const remove = async () => {
+    if (!(await ask({ title: "Remove the supporter licence from this computer?", text: "You can activate it again here or on another computer.", ok: "Remove" }))) return;
+    try { const r = await L.api("/api/supporter", { json: { action: "remove" } }); L.toast(r.note, 6000); L.bridge.show("settings"); } catch (e) { L.toast(e.message); }
+  };
   const early = async e => { try { await L.api("/api/supporter", { json: { early_access: e.target.checked } }); L.toast("Saved"); } catch (x) { L.toast(x.message); } };
   return (<div className="card" style={{ marginBottom: 16 }} key={v}>{d.active ? <>
     <div className="row"><h2 style={{ margin: 0 }}>Supporter <span className="badge good">Active</span></h2><span className="spacer" />{owner && <button className="btn sm" onClick={remove}>Remove from this computer</button>}</div>
@@ -53,7 +58,7 @@ export function Phone() {
   const topic = nt.subscribe ? nt.subscribe.split("/").pop() : "";
   const save = async () => { try { await L.api("/api/ntfy", { json: { enabled: chk("nt_on") } }); L.toast("Saved"); again(); } catch (e) { L.toast(e.message); } };
   const test = async () => { try { await L.api("/api/ntfy", { json: { test: true } }); L.toast("Test sent - check your phone"); } catch (e) { L.toast(e.message, 6000); } };
-  const fresh = async () => { if (!confirm("Make a new topic? Phones subscribed to the old one stop getting notifications.")) return; try { await L.api("/api/ntfy", { json: { new_topic: true } }); again(); } catch (e) { L.toast(e.message); } };
+  const fresh = async () => { if (!(await ask({ title: "Make a new topic?", text: "Phones subscribed to the old one stop getting notifications.", ok: "Make a new topic", danger: true }))) return; try { await L.api("/api/ntfy", { json: { new_topic: true } }); again(); } catch (e) { L.toast(e.message); } };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>Phone app</h2>
     <p className="small muted">Manage your servers from your phone like a normal app - with its own icon, full screen, no browser bar.{standalone && <> <b>You're using it as an app right now.</b></>}</p>
     <div className="grid g2" style={{ gap: 12, marginTop: 6 }}>
@@ -62,7 +67,8 @@ export function Phone() {
           <li>On the phone, download <b>BeamMP-EasyServer.apk</b> from <a href={pa.apk} {...NEW_TAB}>the latest release</a> and open it (allow "install unknown apps" for your browser when asked).</li>
           <li>{"Open the app and scan this code with the phone's camera - the app connects to this dashboard" + (pa.https ? " and remembers its certificate, so nobody can pretend to be your server" : "") + "."}</li></ol>
         <p className="small muted" style={{ margin: "0 0 6px" }}>Updating the app? Uninstall the old EasyServer app first, then install the new file and scan the code again.</p>
-        {pa.https ? <QR q={pa.qr} px={170} /> : <Warn>Turn on <b>HTTPS</b> (Settings → Access from the internet) first - the app only connects over an encrypted connection.</Warn>}
+        {pa.https ? <QR q={pa.qr} px={170} /> : <><Warn>Turn on <b>HTTPS</b> (Settings → Access from the internet) first - the app only connects over an encrypted connection.</Warn>
+          <button className="btn sm" style={{ marginTop: 6 }} onClick={toRemote}>{"Open Access from the internet"}</button></>}
         {pa.https && <div className="small muted" style={{ marginTop: 6 }}>Address: <span className="mono"><Blur text={pa.url} /></span></div>}
       </div>
       <div className="card tight" style={{ padding: "12px 14px" }}><b>iPhone</b>
@@ -154,8 +160,10 @@ export function DiscordBot() {
     try { await L.api("/api/discordbot", { json: body }); L.toast(body.enabled ? "Saved - connecting to Discord…" : "Saved"); setTimeout(refresh, body.enabled ? 4000 : 0); }
     catch (e) { L.toast(e.message, 6000); }
   };
-  return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>Discord bot {pill}</h2>
-    <p className="small muted">Control your servers from Discord with slash commands. Anyone in your Discord can use <b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most), <b>/events</b>, <b>/player</b>, <b>/leaderboard</b>, <b>/results</b> and <b>/join</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b>, <b>/sleep</b> and <b>/whitelist</b> (add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p>
+  return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><div className="row"><h2 style={{ margin: 0 }}>Discord bot</h2><span className="spacer" />{pill}</div>
+    <p className="small muted">{"Control your servers from Discord with slash commands."}</p>
+    <details style={{ margin: "8px 0" }}><summary className="small"><b>{"Which commands?"}</b></summary>
+    <p className="small muted">{"Anyone in your Discord can use "}<b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most), <b>/events</b>, <b>/player</b>, <b>/leaderboard</b>, <b>/results</b> and <b>/join</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b>, <b>/sleep</b> and <b>/whitelist</b> (add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p></details>
     {b.error && b.enabled && <div className="issue error"><span className="ic">✕</span><span>{b.error}</span></div>}
     <details style={{ margin: "8px 0" }} open={!(b.has_token && !keepOpen)}><summary className="small"><b>How to set it up (5 minutes)</b></summary><ol className="small">
       <li>Open <a href="https://discord.com/developers/applications" {...NEW_TAB}>discord.com/developers/applications</a> → <b>New Application</b> → give it a name (for example "BeamMP server").</li>
@@ -176,7 +184,7 @@ export function DiscordBot() {
     <Toggle id="bot_status" on={b.status_msg} title="Live status message">One message that shows every server, its players, CPU and memory and the next events - updated every minute. Pin it in the channel. Works without the bot</Toggle>
     <Toggle id="bot_bridge" on={b.bridge} title="Chat bridge">The game chat shows up in the channel, and messages written there appear in the game as [Discord] name: text. Needs the bot, and MESSAGE CONTENT INTENT turned on (Developer Portal → Bot). Commands, muted players and filtered words are never sent</Toggle>
     {b.servers.length > 1 && <label className="f"><span>Bridge which server</span><select id="bot_bserver" style={{ maxWidth: 260 }} defaultValue={b.bridge_server}>{b.servers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
-    <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" onClick={refresh}>Refresh</button></div>
+    <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" onClick={refresh}>Check again</button></div>
   </div>);
 }
 
@@ -197,16 +205,15 @@ const rwOut = r => {
 };
 
 function RewardsPreview({ pv, canOn, onOn, onClose }) {
-  return (<Modal onClose={onClose} width="min(760px,100%)">
-    <h2 style={{ marginTop: 0 }}>Preview: nothing changes in Discord until you turn it on.</h2>
+  return (<Dialog title="Preview: nothing changes in Discord until you turn it on." onClose={onClose} width="min(760px,100%)">
     <p className="small"><b>{`${pv.give} roles to give, ${pv.take} to take back. About ${pv.minutes} minutes.`}</b></p>
     {pv.rows.length ? <div style={{ overflowX: "auto", margin: "0 0 10px" }}><table className="small"><thead><tr><th>{"Change"}</th><th>{"Reward"}</th><th>{"Role"}</th><th>{"Player"}</th><th>{"Discord"}</th></tr></thead>
       <tbody>{pv.rows.map((x, i) => <tr key={i}><td>{RW_DO[x.do] || x.do}</td><td>{x.reward}</td><td data-notr>{x.role}</td><td data-notr>{x.name}</td><td data-notr>{x.user}</td></tr>)}</tbody></table></div>
       : <p className="small muted">Nothing to change right now.</p>}
     {pv.unlinked.map((u, i) => <p key={"u" + i} className="small muted" style={{ margin: "4px 0" }}>{`${u.n} players earned "${u.reward}" but didn't link their Discord.`}</p>)}
     {pv.problems.map((p, i) => <div key={"p" + i} className="issue warning"><span className="ic">⚠</span><span><b>{p.reward}</b>{": "}{p.why}</span></div>)}
-    <div className="row" style={{ marginTop: 12 }}>{canOn && <button className="btn primary" onClick={onOn}>Turn on</button>}<button className="btn" onClick={onClose}>Close</button></div>
-  </Modal>);
+    <DialogButtons><button className="btn" onClick={onClose}>Close</button>{canOn && <button className="btn primary" data-autofocus="" onClick={onOn}>Turn on</button>}</DialogButtons>
+  </Dialog>);
 }
 
 export function DiscordRewards() {
@@ -225,7 +232,11 @@ export function DiscordRewards() {
     : d.on ? <span className="badge good">On</span> : <span className="badge">Off</span>;
   const run = async f => { if (busy) return; setBusy(true); try { await f(); } finally { setBusy(false); } };
   const send = async body => { try { const r = await L.api("/api/discordroles", { json: body }); if (r.note) L.toast(r.note, 8000); again(); return r; } catch (e) { L.toast(e.message, 8000); return null; } };
-  const save = () => send({ action: "save", rewards: rows.map(rwOut), per_min: Number(perMin) });
+  const save = () => {
+    const n = Number(perMin);
+    if (!Number.isInteger(n) || n < 1 || n > 30) { L.toast("Changes a minute: pick a number from 1 to 30.", 7000, "error"); return Promise.resolve(null); }
+    return send({ action: "save", rewards: rows.map(rwOut), per_min: Number(perMin) });
+  };
   // Preview (and Turn on) show what is saved: unsaved changes are saved first while role rewards are off
   const preview = on => run(async () => {
     if (dirty && !(await save())) return;
@@ -233,7 +244,8 @@ export function DiscordRewards() {
   });
   const turnOn = () => run(async () => { const r = await send({ action: "on", seen: pv.hash }); if (r) setPv(null); });
   const off = take => run(async () => {
-    if (!confirm(take ? "Take back the roles the bot gave? This happens over the next minutes." : "Turn off and keep the roles? The bot forgets which roles it gave and never takes them back.")) return;
+    if (!(await ask(take ? { title: "Take back the roles the bot gave?", text: "This happens over the next minutes.", ok: "Take back roles", danger: true }
+      : { title: "Turn off and keep the roles?", text: "The bot forgets which roles it gave and never takes them back.", ok: "Keep roles", danger: true }))) return;
     await send({ action: "off", take_back: take });
   });
   const check = () => run(() => { keep.current = true; return send({ action: "check" }); });
@@ -242,7 +254,7 @@ export function DiscordRewards() {
   const offButtons = (d.on || d.given > 0) && <>
     {d.on && <button className="btn" disabled={busy} onClick={() => off(true)}>Turn off and take back roles</button>}
     <button className="btn" disabled={busy} onClick={() => off(false)}>Turn off and keep roles</button></>;
-  const head = <><h2>{T_} {pill}</h2>
+  const head = <><div className="row"><h2 style={{ margin: 0 }}>{T_}</h2><span className="spacer" />{pill}</div>
     <p className="small muted">Give a role in your Discord to the players who earned it: the last champion, last month's season winners, everyone with a badge, or the top players. The bot also takes the role back when the reason ends.</p>
     <p className="small muted">Only players who linked their Discord get roles: they type /discord in the game, then /link with the code in your Discord. The bot never creates or deletes roles, never gives a role with powerful permissions, and only takes back roles it gave itself.</p></>;
   if (d.bot !== "online") return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>{head}
@@ -251,6 +263,7 @@ export function DiscordRewards() {
   </div>);
   const roleIds = new Set(d.roles.map(r => r.id));
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>{head}
+    <details style={{ margin: "8px 0" }}><summary className="small"><b>{"More about role rewards"}</b></summary>
     <p className="small muted">Privacy: the dashboard keeps a list of which reward role it gave to which Discord account (account numbers and BeamMP names, on this computer only). Nothing is sent anywhere except to your Discord.</p>
     {d.perm !== "ok" && <div className="issue warning"><span className="ic">⚠</span><div><div style={{ fontWeight: 600 }}>The bot can't change roles yet. In Discord:</div>
       <ol className="small" style={{ margin: "6px 0", paddingLeft: 18 }}>
@@ -261,7 +274,7 @@ export function DiscordRewards() {
       <div className="row" style={{ gap: 6 }}><button className="btn sm primary" disabled={busy} onClick={check}>Check again</button>
         {d.invite && <a className="btn sm" style={{ textDecoration: "none" }} href={d.invite} {...NEW_TAB}>Add the bot again with Manage Roles</a>}</div></div></div>}
     <p className="small muted">{"Use plain roles made for rewards (a name and a colour). A role that opens a private channel is fine; a role with moderator permissions is refused."}</p>
-    <p className="small muted">Reward roles need no permissions. If a role is refused for its permissions, open it in Discord → Permissions and turn every permission off.</p>
+    <p className="small muted">Reward roles need no permissions. If a role is refused for its permissions, open it in Discord → Permissions and turn every permission off.</p></details>
     {rows.map((r, i) => <div key={i} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 10, margin: "0 0 10px" }}>
       <div className="row" style={{ alignItems: "flex-start", gap: 8 }}>
         <label className="f" style={rwField}><span>{"What"}</span><select value={r.kind} onChange={e => put(i, { kind: e.target.value })}>{RW_KINDS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
@@ -282,7 +295,7 @@ export function DiscordRewards() {
       {rwWhy(d.rewards.find(x => x.id && x.id === r.id)) && <p className="small" style={{ color: "var(--warn-ink)", margin: "6px 0 0" }}>{rwWhy(d.rewards.find(x => x.id === r.id))}</p>}
     </div>)}
     <div className="row" style={{ margin: "0 0 14px" }}><button className="btn sm" disabled={rows.length >= d.max} onClick={add}>Add a reward</button></div>
-    <label className="f" style={{ maxWidth: 360 }}><span>{"Changes a minute"}</span><input type="number" min={1} max={30} value={perMin} onChange={e => setPerMin(e.target.value)} />
+    <label className="f" style={{ maxWidth: 360 }}><span>{"Changes a minute"}</span><input type="number" min={1} max={30} value={perMin} onChange={e => setPerMin(e.target.value)} aria-invalid={!(Number(perMin) >= 1 && Number(perMin) <= 30) ? "true" : undefined} />
       <small>{"Discord allows only a few role changes at a time. Many changes are spread over several minutes."}</small></label>
     <p className="small">{`Given: ${d.given} roles to ${d.people} people. Waiting: ${d.waiting}.`}{d.note && <> {d.note}</>}</p>
     {d.stuck > 0 && <p className="small" style={{ color: "var(--warn-ink)" }}>{`${d.stuck} roles can't be taken back right now: ${d.stuck_why}`}</p>}
@@ -308,7 +321,9 @@ export function Integrations() {
   const send = async (body, re = true) => { try { const r = await L.api("/api/integrations", { json: body }); L.toast(r.note, 6000); if (re) again(); } catch (e) { L.toast(e.message, 8000); } };
   const tgSave = () => { const b = { telegram_enabled: chk("tg_on"), telegram_chat: val("tg_chat") }; if (val("tg_token").trim()) b.telegram_token = val("tg_token").trim(); send(b); };
   // Find only suggests the newest chat that wrote to the bot (anyone can): it is saved after the owner says it is theirs
-  const tgFind = async () => { try { const r = await L.api("/api/integrations", { json: { telegram_find: true } }); if (r.found && confirm(r.note)) send({ telegram_chat: r.found.id }); } catch (e) { L.toast(e.message, 8000); } };
+  const tgFind = async () => { try { const r = await L.api("/api/integrations", { json: { telegram_find: true } }); if (r.found && await ask({ title: "Use this chat?", text: r.note, ok: "Use this chat" })) send({ telegram_chat: r.found.id }); } catch (e) { L.toast(e.message, 8000); } };
+  const tgRemove = async () => { if (await ask({ title: "Remove the Telegram bot token?", text: "Alerts then stop going to Telegram.", ok: "Remove" })) send({ telegram_token: "" }); };
+  const whRemove = async () => { if (await ask({ title: "Remove the webhook?", text: "Alerts then stop going to that app.", ok: "Remove" })) send({ webhook_url: "" }); };
   const whSave = () => { const b = { webhook_enabled: chk("wh_on") }; if (val("wh_url").trim()) b.webhook_url = val("wh_url").trim(); send(b); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>{T_}</h2>
     <p className="small muted">The same alerts as Discord and email (the switches under Notifications decide which), sent to more places. Security alerts always go to every channel that is set up.</p>
@@ -318,17 +333,17 @@ export function Integrations() {
         <label className="f"><span>Bot token</span><input type="password" id="tg_token" autoComplete="off" placeholder={T.has_token ? "Saved (encrypted) - paste a new one to replace" : "123456789:ABC…"} /></label>
         <label className="f"><span>Chat ID</span><div className="row" style={{ gap: 6 }}><input type="text" id="tg_chat" defaultValue={T.chat} placeholder="found automatically" /><button className="btn sm" disabled={!T.has_token} onClick={tgFind}>Find my chat</button></div></label>
         <label className="toggle"><input type="checkbox" id="tg_on" defaultChecked={!!T.enabled} /><span><b>Send alerts to Telegram</b></span></label>
-        <div className="row" style={{ gap: 6 }}><button className="btn sm primary" onClick={tgSave}>Save</button><button className="btn sm" disabled={!(T.has_token && T.chat)} onClick={() => send({ test: "telegram" }, false)}>Send test</button>
-          {T.has_token && <button className="btn sm" onClick={() => confirm("Remove the Telegram bot token?") && send({ telegram_token: "" })}>Remove</button>}</div></div>
+        <div className="row" style={{ gap: 6 }}><button className="btn primary" onClick={tgSave}>Save</button><button className="btn" disabled={!(T.has_token && T.chat)} onClick={() => send({ test: "telegram" }, false)}>Send test</button>
+          {T.has_token && <button className="btn" onClick={tgRemove}>Remove</button>}</div></div>
       <div><h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Any app with a webhook</h3>
         <p className="small muted" style={{ margin: "0 0 8px" }}>Slack, Mattermost, Rocket.Chat, Google Chat, Microsoft Teams (Workflows), Home Assistant, n8n, Zapier… Paste the incoming-webhook address the app gives you.</p>
         <label className="f"><span>Webhook address</span><input type="password" id="wh_url" autoComplete="off" placeholder={W.has_url ? `Saved: ${W.host} - paste a new one to replace` : "https://hooks.slack.com/services/…"} /></label>
         <label className="toggle"><input type="checkbox" id="wh_on" defaultChecked={!!W.enabled} /><span><b>Send alerts to the webhook</b></span></label>
-        <div className="row" style={{ gap: 6 }}><button className="btn sm primary" onClick={whSave}>Save</button><button className="btn sm" disabled={!W.has_url} onClick={() => send({ test: "webhook" }, false)}>Send test</button>
-          {W.has_url && <button className="btn sm" onClick={() => confirm("Remove the webhook?") && send({ webhook_url: "" })}>Remove</button>}</div></div>
+        <div className="row" style={{ gap: 6 }}><button className="btn primary" onClick={whSave}>Save</button><button className="btn" disabled={!W.has_url} onClick={() => send({ test: "webhook" }, false)}>Send test</button>
+          {W.has_url && <button className="btn" onClick={whRemove}>Remove</button>}</div></div>
     </div>
     <div style={{ borderTop: "1px solid var(--line)", marginTop: 14, paddingTop: 12 }}>
-      <label className="toggle"><input type="checkbox" defaultChecked={!!d.event_ads} onChange={e => send({ event_ads: e.target.checked })} /><span><b>Advertise events automatically</b><small>{`Posts to ${d.discord ? "Discord" : "Discord (once the webhook is set)"}, Telegram and the webhook when you plan a new event and the day before it, and reminds players in the game chat every 30 minutes in the 3 hours before. Events are set up in Config → Events`}</small></span></label></div>
+      <label className="toggle"><input type="checkbox" defaultChecked={!!d.event_ads} onChange={e => send({ event_ads: e.target.checked })} /><span><b>Advertise events automatically</b><small>{"Saves right away. "}{`Posts to ${d.discord ? "Discord" : "Discord (once the webhook is set)"}, Telegram and the webhook when you plan a new event and the day before it, and reminds players in the game chat every 30 minutes in the 3 hours before. Events are set up in Config → Events`}</small></span></label></div>
   </div>);
 }
 
@@ -338,8 +353,8 @@ export function StatusPage() {
   if (err && !d) return <div className="card" style={{ margin: "0 0 16px" }}><Failed title="Public status page" err={err} retry={again} /></div>;
   if (!d) return <SkelCard style={{ margin: "0 0 16px" }} />;
   const P = d.preview;
-  const save = () => {
-    if (chk("sp_on") && !d.on && !confirm("Turn on the public status page? Anyone who can reach your dashboard address can see it without logging in.")) return;
+  const save = async () => {
+    if (chk("sp_on") && !d.on && !(await ask({ title: "Turn on the public status page?", text: "Anyone who can reach your dashboard address can see it without logging in.", ok: "Turn on" }))) return;
     post("/api/statuspage", { on: chk("sp_on"), players: chk("sp_players"), map: chk("sp_map"), mods: chk("sp_mods"), address: chk("sp_addr"), credit: chk("sp_credit"), title: val("sp_title"), about: val("sp_about"), discord: val("sp_discord") }, 6000, again);
   };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>
@@ -357,7 +372,7 @@ export function StatusPage() {
     {d.on && <p className="small">{d.lan_url && <>On your network: <a href={d.lan_url} target="_blank" rel="noopener">{d.lan_url}</a><br /></>}{d.remote ? <>On the internet: <a href={d.url} target="_blank" rel="noopener">{d.url}</a></>
       : <span className="muted">Players outside your network can only open it once internet access to the dashboard is on (Network). Or share the Discord status message instead.</span>}</p>}
     <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>{P.servers.map((x, i) => <span key={i} className="badge">{`${x.name}: ${x.state}` + (x.history.d30 != null ? ` · ${x.history.d30}% (30 d)` : "")}</span>)}</div>
-    <div className="row" style={{ marginTop: 10 }}><button className="btn sm primary" onClick={save}>Save</button></div>
+    <div className="row" style={{ marginTop: 10 }}><button className="btn primary" onClick={save}>Save</button></div>
   </div>);
 }
 
@@ -374,7 +389,7 @@ export function Devices({ tick }) {
       <td>{x.name || "Browser"}{x.this && <> <span className="pill good">this device</span></>}{owner && x.user !== "owner" && <> <span className="muted small">{"· " + x.user}</span></>}</td>
       <td className="small muted">{L.ago(x.last)}<br />{x.ip}</td><td className="small muted">{"since " + L.fmtTime(x.created)}</td>
       <td className="num"><button className="btn sm" onClick={() => call({ action: "forget", id: x.id })}>Forget</button></td></tr>)}</tbody></table>
-      <div className="row" style={{ marginTop: 10 }}><button className="btn sm danger" onClick={() => { if (confirm("Forget every remembered device? They'll have to log in again.")) call({ action: "forget_all" }); }}>Forget all</button></div></>
+      <div className="row" style={{ marginTop: 10 }}><button className="btn sm danger" onClick={async () => { if (await ask({ title: "Forget every remembered device?", text: "They'll have to log in again.", ok: "Forget all", danger: true })) call({ action: "forget_all" }); }}>Forget all</button></div></>
       : <p className="small muted">None yet.</p>}
   </div>);
 }
@@ -387,13 +402,13 @@ function UserServers({ u, d, allRoles, rname, onSave, onClose }) {
     const map = {}; document.querySelectorAll("[data-sv]").forEach(s => { if (s.value) map[s.dataset.sv] = s.value; });
     onClose(); onSave(all ? "all" : map);
   };
-  return (<Modal onClose={onClose}><h2 style={{ marginTop: 0 }}>{`Servers for ${u.name}`}</h2>
+  return (<Dialog title={`Servers for ${u.name}`} onClose={onClose}>
     <label className="toggle"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /><span><b>All servers, same role</b><small>{`${rname(u.role)} everywhere - change it in the list`}</small></span></label>
     <div style={{ opacity: all ? .4 : 1 }}>{d.servers.map(s => <div key={s.id} className="row small" style={{ gap: 8, padding: "4px 0" }}><b style={{ minWidth: 140 }}>{s.name}</b>
       <select data-sv={s.id} style={{ width: "auto" }} defaultValue={u.servers === "all" ? "" : (u.servers[s.id] || "")}><option value="">No access</option>{allRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></div>)}</div>
     <p className="small muted">With only some servers, the account can't change dashboard-wide settings.</p>
-    <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" onClick={onClose}>Cancel</button></div>
-  </Modal>);
+    <DialogButtons><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={save}>Save</button></DialogButtons>
+  </Dialog>);
 }
 export function Users() {
   const [d, again, v, err] = useLoad("/api/users");
@@ -413,6 +428,14 @@ export function Users() {
     try { setInvite(await L.api("/api/teaminvite", { json: { role, servers: srv === "all" ? "all" : { [srv]: role }, remote: S().SESSION.container ? true : chk("iv_remote") } })); } catch (e) { L.toast(e.message, 6000); }
   };
   const discordLogin = async e => { const on = e.target.checked; try { await L.api("/api/discordlogin", { json: { on } }); L.toast(on ? "Discord sign-in is on" : "Discord sign-in is off"); } catch (x) { L.toast(x.message, 7000); again(); } };
+  const resetTwoStep = async u => { if (await ask({ title: `Turn off two-step login for ${u.name}?`, text: "They'll be logged out and can set it up again (at home).", ok: "Turn off two-step" })) call({ action: "reset_2fa", name: u.name }); };
+  const unlink = async u => { if (await ask({ title: `Unlink Discord from ${u.name}?`, text: "They'll be logged out.", ok: "Unlink" })) call({ action: "discord_unlink", name: u.name }); };
+  const newPw = async u => {
+    const pw = await askText({ title: `New password for ${u.name}`, label: "New password", type: "password", autocomplete: "new-password", hint: "At least 10 characters.", ok: "Set password", check: x => x.length < 10 ? "Use at least 10 characters." : "" });
+    if (pw) call({ action: "password", name: u.name, password: pw });
+  };
+  const delUser = async u => { if (await ask({ title: `Delete the account ${u.name}?`, text: "They can't log in any more. This can't be undone.", ok: "Delete", danger: true })) call({ action: "delete", name: u.name }); };
+  const delRole = async id => { if (await ask({ title: "Delete this role?", text: "This can't be undone.", ok: "Delete", danger: true })) roleCall({ action: "delete", id }); };
   const saveRole = id => { const c = document.querySelector(`[data-crole="${CSS.escape(id)}"]`); roleCall({ action: "save", id, name: c.querySelector('[data-k="name"]').value, perms: [...c.querySelectorAll("[data-perm]:checked")].map(x => x.dataset.perm) }); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>Users &amp; roles</h2>
     <p className="small muted">Give friends their own login with only the rights they need. You (the owner) log in with the main password and an empty name. Everything they do shows up in Logs → Activity log.</p>
@@ -423,18 +446,18 @@ export function Users() {
         <span className="muted">{(u.last_login ? `last login ${L.ago(u.last_login)}` : "never logged in") + (u.invited_by ? " · invited" : "")}</span><span className="spacer" /></div>
       <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>{many && <button className="btn sm" onClick={() => setSrvFor(u)}>Servers…</button>}
         {!S().SESSION.container && <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" defaultChecked={!!u.remote} onChange={e => call({ action: "remote", name: u.name, remote: e.target.checked })} /> From the internet</label>}
-        {u.totp && !S().SESSION.container && <button className="btn sm" onClick={() => { if (confirm("Turn off two-step login for " + u.name + "? They'll be logged out and can set it up again (at home).")) call({ action: "reset_2fa", name: u.name }); }}>Reset two-step</button>}
-        {u.discord && <button className="btn sm" onClick={() => { if (confirm("Unlink Discord from " + u.name + "? They'll be logged out.")) call({ action: "discord_unlink", name: u.name }); }}>Unlink Discord</button>}
-        <button className="btn sm" onClick={() => { const pw = prompt("New password for " + u.name + " (at least 10 characters):"); if (pw) call({ action: "password", name: u.name, password: pw }); }}>New password</button>
+        {u.totp && !S().SESSION.container && <button className="btn sm" onClick={() => resetTwoStep(u)}>Reset two-step</button>}
+        {u.discord && <button className="btn sm" onClick={() => unlink(u)}>Unlink Discord</button>}
+        <button className="btn sm" onClick={() => newPw(u)}>New password</button>
         <button className="btn sm" onClick={() => call({ action: "disable", name: u.name })}>{u.disabled ? "Enable" : "Disable"}</button>
-        <button className="btn sm danger" onClick={() => { if (confirm("Delete the account " + u.name + "?")) call({ action: "delete", name: u.name }); }}>Delete</button></div></div>)
+        <span className="spacer" /><button className="btn sm danger" onClick={() => delUser(u)}>Delete</button></div></div>)
       : <p className="small muted">No extra accounts yet.</p>}
     {d.discord_login.available && <label className="toggle" style={{ marginTop: 12 }}><input type="checkbox" defaultChecked={!!d.discord_login.on} onChange={discordLogin} /><span><b>Let team members sign in with Discord</b><small>They link their Discord once under My account, then sign in with one click instead of typing a password. Two-step login and the internet rules stay the same. You (the owner) always use your password. It goes through a small EasyServer sign-in service, which stores nothing.</small></span></label>}
     <h3 style={{ marginTop: 16 }}>Invite someone</h3>
     <p className="small muted">{`Easiest: send a link. They pick their own name and password${d.remote_enabled ? " (and set up two-step login if they may log in from the internet)" : ""} - you never handle their password. The link works once and stops working after 1 hour, so send it right away.`}</p>
     <div className="row" style={{ gap: 8, flexWrap: "wrap" }}><label className="small">Role <RoleSel id="iv_role" defaultValue="moderator" /></label>
       {many && <label className="small">Servers <select id="iv_srv" style={{ width: "auto" }}><option value="all">All servers</option>{d.servers.map(s => <option key={s.id} value={s.id}>{`Only ${s.name}`}</option>)}</select></label>}
-      {!S().SESSION.container && <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" id="iv_remote" disabled={!d.remote_enabled} />{d.remote_enabled ? " May log in from the internet" : " May log in from the internet (turn on Internet access first)"}</label>}
+      {!S().SESSION.container && <label className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" id="iv_remote" disabled={!d.remote_enabled} />{d.remote_enabled ? " May log in from the internet" : " May log in from the internet (turn on Access from the internet first)"}</label>}
       <button className="btn sm primary" onClick={makeInvite}>Make invite link</button></div>
     {S().SESSION.container && <p className="small muted">{"In the Docker version everyone logs in over the internet, so every account needs two-step login. They set it up when they open the invite link. If someone loses their phone, delete the account and invite them again."}</p>}
     {invite && <div className="card tight" style={{ padding: "10px 12px", marginTop: 8 }}><div className="small">{invite.note}</div><textarea readOnly rows={2} className="mono" style={{ marginTop: 6 }} value={invite.link} />
@@ -454,7 +477,7 @@ export function Users() {
     <p className="small muted">Make your own role by ticking what it may do, e.g. "Map master": maps &amp; events plus mods, but no banning.</p>
     {d.custom_roles.map(r => <div key={r.id} className="card tight" style={{ padding: "10px 12px", marginTop: 8 }} data-crole={r.id}>
       <div className="row"><input type="text" data-k="name" defaultValue={r.name} maxLength={40} style={{ maxWidth: 220 }} /><span className="spacer" />
-        <button className="btn sm" onClick={() => saveRole(r.id)}>Save</button><button className="btn sm danger" onClick={() => { if (confirm("Delete this role?")) roleCall({ action: "delete", id: r.id }); }}>Delete</button></div>
+        <button className="btn sm" onClick={() => saveRole(r.id)}>Save</button><button className="btn sm danger" onClick={() => delRole(r.id)}>Delete</button></div>
       <div className="row small" style={{ flexWrap: "wrap", gap: 10, marginTop: 6 }}>{d.perm_groups.map(g => <label key={g.id} title={g.about} style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" data-perm={g.id} defaultChecked={r.perms.includes(g.id)} /> {g.name}</label>)}</div></div>)}
     <div className="row" style={{ marginTop: 8, gap: 8 }}><input type="text" id="cr_name" maxLength={40} placeholder="New role name" style={{ maxWidth: 220 }} /><button className="btn sm" onClick={() => roleCall({ action: "save", name: val("cr_name"), perms: ["map"] })}>Add role</button></div>
     <p className="small muted">{"Every role can look at everything. Only you can manage accounts, passwords, internet access and server plugins. "}{d.perm_groups.map((g, i) => <span key={g.id}>{i > 0 && " · "}<b>{g.name}</b>{": " + g.about}</span>)}</p>
@@ -530,12 +553,11 @@ function GoogleDrive() {
   const waiting = d && d.flow && d.flow.state === "waiting";
   useEffect(() => {
     if (!waiting) return;
-    const t = setInterval(() => L.api("/api/gdrive").then(x => { if (!x.flow || x.flow.state !== "waiting") setTick(n => n + 1); else setD(o => ({ ...o, flow: x.flow })); }).catch(() => {}), 3000);
-    return () => clearInterval(t);
+    return everyVisible(() => L.api("/api/gdrive").then(x => { if (!x.flow || x.flow.state !== "waiting") setTick(n => n + 1); else setD(o => ({ ...o, flow: x.flow })); }).catch(() => {}), 3000);
   }, [waiting]);
   if (!d) return err ? <Oops err={err} retry={load} style={{ marginTop: 16 }} /> : <SkelCard lines={3} style={{ marginTop: 16 }} />;
   const act = async (action, extra, msg) => {
-    if (msg && !confirm(msg)) return;
+    if (msg && !(await ask(msg))) return;
     setBusy(action);
     try { const r = await L.api("/api/gdrive", { json: { action, ...extra } }); if (r.note) L.toast(r.note, 8000); if (r.flow) setD(o => ({ ...o, flow: r.flow })); else setTick(n => n + 1); }
     catch (e) { L.toast(e.message, 9000); }
@@ -543,12 +565,11 @@ function GoogleDrive() {
   };
   const est = d.estimate, dr = d.drive, f = d.flow;
   const tooBig = dr && dr.free != null && est.known && est.total - (d.used_by_us || 0) > dr.free;
-  const restore = x => {
+  // one dialog with two tick boxes: Cancel always cancels (C-22)
+  const restore = async x => {
     const from = x.computer === d.computer ? "" : ` (from the computer ${x.computer})`;
-    if (!confirm(`Restore the backup from ${L.fmtTime(x.t)}${from} onto this server? Its config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.`)) return;
-    const mods = x.mods && confirm(["This backup has the mods in it too. Put those mods back as well?", "", "OK = settings and mods, Cancel = only the settings."].join("\n"));
-    const alerts = confirm(ALERTS_ASK);
-    act("restore", { id: x.id, mods, alerts });
+    const r = await askRestore(`Restore the backup from ${L.fmtTime(x.t)}${from} onto this server?`, x.mods);
+    if (r) act("restore", { id: x.id, mods: !!r.mods, alerts: !!r.alerts });
   };
   const useText = est.known ? `About ${L.fmtSize(est.total)} of your Google Drive: the last ${est.keep} nightly backups, ${L.fmtSize(est.per_night)} each. Older ones are deleted by themselves.`
     : `It keeps the last ${est.keep} nightly backups there. They're usually small (settings only) - the exact size shows after the first backup.`;
@@ -568,7 +589,7 @@ function GoogleDrive() {
       <label className="toggle"><input type="checkbox" checked={d.on} disabled={busy === "on"} onChange={e => act("on", { on: e.target.checked })} /><span><b>{"Copy every nightly backup to Google Drive"}</b><small>{`The last ${est.keep} of each server are kept there`}</small></span></label>
       {d.last && <p className="small" style={{ marginTop: 4, color: d.last.ok ? "var(--good-ink)" : "var(--warning)" }}>{`${d.last.ok ? "Last copy" : "The last copy failed"} (${L.fmtTime(d.last.t)}): ${d.last.note}`}</p>}
       <div className="row" style={{ gap: 8 }}><button className="btn" disabled={busy === "now"} onClick={() => act("now")}>{"Copy now"}</button>
-        <button className="btn ghost" disabled={busy === "disconnect"} onClick={() => act("disconnect", {}, "Disconnect Google Drive? No more copies go there. The copies already in your Drive stay - delete the folder there if you don't want them.")}>{"Disconnect"}</button></div>
+        <button className="btn ghost" disabled={busy === "disconnect"} onClick={() => act("disconnect", {}, { title: "Disconnect Google Drive?", text: "No more copies go there. The copies already in your Drive stay - delete the folder there if you don't want them.", ok: "Disconnect" })}>{"Disconnect"}</button></div>
       {d.files.length > 0 && <details style={{ marginTop: 12 }}><summary className="small"><b>{`Backups in your Drive (${d.files.length})`}</b>{" - restore one onto this server"}</summary>
         {d.files.map(x => <div key={x.id} className="row small" style={{ padding: "3px 0" }}><span>{L.fmtTime(x.t) + (x.computer !== d.computer ? ` · from ${x.computer}` : "") + ` · server ${x.server}` + (x.mods ? " · with mods" : "") + " · " + L.fmtSize(x.size)}</span><span className="spacer" />
           <button className="btn sm" disabled={busy === "restore"} onClick={() => restore(x)}>{"Restore"}</button></div>)}</details>}
@@ -591,13 +612,17 @@ function GoogleDrive() {
         <li>{"Clients → Create client → type "}<b>{"TVs and Limited Input devices"}</b>{". Paste the Client ID and Client secret here."}</li></ol>
       <label className="f"><span>{"Client ID"}</span><input type="text" id="gd_cid" defaultValue={d.own_client_id} placeholder="1234567890-abc….apps.googleusercontent.com" autoComplete="off" spellCheck={false} /></label>
       <label className="f"><span>{"Client secret"}</span><input type="password" id="gd_sec" placeholder={d.own_app ? "Saved (encrypted) - paste a new one to replace" : "GOCSPX-…"} autoComplete="off" /></label>
-      <button className="btn" disabled={busy === "own_app"} onClick={() => act("own_app", { client_id: val("gd_cid"), client_secret: val("gd_sec") }, d.connected ? "Switching the Google app disconnects Google Drive - you connect it again after. Go on?" : "")}>{"Save"}</button>
+      <button className="btn" disabled={busy === "own_app"} onClick={() => act("own_app", { client_id: val("gd_cid"), client_secret: val("gd_sec") }, d.connected ? { title: "Switch the Google app?", text: "Switching the Google app disconnects Google Drive - you connect it again after.", ok: "Switch" } : null)}>{"Save"}</button>
     </details>
   </div>);
 }
 
-// a backup's alert and email settings only come back when the owner says so (the file could be someone else's)
-const ALERTS_ASK = ["Also put back the alert and email settings from this backup?", "", "OK = yes, Cancel = keep your current ones."].join("\n");
+// Restoring a backup: one question with two tick boxes, { mods, alerts } or null (Cancel).
+// A backup's alert and email settings only come back when the owner ticks it (the file could be someone else's).
+const askRestore = (title, hasMods) => askChecks({ title, ok: "Restore", danger: true,
+  text: "Its config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.",
+  checks: [...(hasMods ? [{ key: "mods", label: "Also put back the mods", hint: "This backup has the mods in it too.", on: true }] : []),
+    { key: "alerts", label: "Also put back the alert and email settings", hint: "Off: your current ones stay." }] });
 
 export function Backups() {
   const [d, again, v, err] = useLoad(["/api/backups", "/api/settings", "/api/resources"]);
@@ -607,10 +632,9 @@ export function Backups() {
   const [bk, st, rs] = d, n = rs.now || {}, owner = isOwner();
   const fmtUp = k => k == null ? "-" : k >= 1000 ? (k / 1000).toFixed(1) + " Mbit/s" : Math.round(k) + " kbit/s";
   const restore = async b => {
-    const when = L.fmtTime(b.t);
-    if (!confirm("Restore the backup from " + when + "? The server's config, allow-list, bans, moderation, messages and game records go back to how they were then. How things are right now is saved as a backup first.")) return;
-    const mods = !!b.mods && confirm("This backup has the mods in it too. Put those mods back as well?\n\nOK = settings and mods, Cancel = only the settings.");
-    const alerts = confirm(ALERTS_ASK);
+    const r = await askRestore(`Restore the backup from ${L.fmtTime(b.t)}?`, !!b.mods);
+    if (!r) return;
+    const mods = !!r.mods, alerts = !!r.alerts;
     setBusy(b.file); L.toast("Restoring…", 20000);
     try { const r = await L.api("/api/backups/restore", { json: { file: b.file, mods, alerts } }); L.toast(r.note, 9000); again(); } catch (e) { L.toast(e.message, 8000); }
     setBusy("");
@@ -649,7 +673,7 @@ export function Backups() {
         <div className="card tight stat" style={{ padding: "10px 14px" }}><div className="label">Upload used</div><div className="value">{fmtUp(n.up_kbps)}</div><div className="note">{rs.upload_mbit ? `of ${rs.upload_mbit} Mbit/s` : "set your speed below"}</div></div>
       </div>
       <LoadGraphs upMbit={rs.upload_mbit} />
-      <label className="f"><span>Your upload speed (Mbit/s)</span><div className="row"><input type="number" id="up_mbit" min={0} step={0.1} defaultValue={rs.upload_mbit || ""} placeholder="e.g. 20" style={{ maxWidth: 160 }} />
+      <label className="f"><span>Your upload speed (Mbit/s)</span><div className="row"><input type="number" id="up_mbit" min={0} max={10000} step={0.1} defaultValue={rs.upload_mbit || ""} placeholder="e.g. 20" style={{ maxWidth: 160 }} />
         <button className="btn" onClick={() => post("/api/resources", { upload_mbit: val("up_mbit") }, undefined, again)}>Save</button></div>
         <small>Run a speed test (for example speedtest.net) on this computer and enter the <b>upload</b> number. Without it you only get memory and processor warnings.</small></label>
     </div>

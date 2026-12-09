@@ -22,7 +22,7 @@ TEXTS = (
     "Trailers per player",
     "0 = no limit. 1 also stops double trailers (the dolly counts as a trailer).",
     "Limits count what each player has spawned. The server can't see which car a trailer is hooked to. To limit all "
-    "vehicles together, use \"Cars per player\" in the server settings (needs a restart).",
+    "vehicles together, use \"Cars per player\" under Basics at the top of this page (needs a restart).",
     "Mod props and trailers count only if the mod says what they are. Others count as cars.",
 )
 

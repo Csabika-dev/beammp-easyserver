@@ -9,7 +9,7 @@ import { Players } from "./players.jsx";
 import { Mods } from "./mods.jsx";
 import { Config } from "./config.jsx";
 import { Settings, TwoStep } from "./settings.jsx";
-import { cacheGet, cachedApi, cacheClear, PageWait } from "./ui.jsx";
+import { cacheGet, cachedApi, cacheClear, PageWait, Skel, SkelCard, ask, plural, everyVisible, useEveryVisible } from "./ui.jsx";
 import { Checklist, QuickSearch } from "./extras.jsx";
 import { Games } from "./games.jsx";
 
@@ -262,8 +262,8 @@ function SecurityBar() {
   useEffect(() => {
     L.bridge.checkSecurity = () => load().catch(() => {});
     load().catch(() => {});
-    const t = setInterval(() => load().catch(() => {}), 30000);
-    return () => { clearInterval(t); L.bridge.checkSecurity = async () => {}; };
+    const stop = everyVisible(() => load().catch(() => {}), 30000);     // rests while the tab is hidden (1.26)
+    return () => { stop(); L.bridge.checkSecurity = async () => {}; };
   }, [load]);
   const a = (d && d.active) || [];
   if (!a.length) return <div id="secbar" />;
@@ -428,13 +428,18 @@ function StatePill({ state }) {
   const [cls, label] = PILL[state] || ["", state || "Unknown"];
   return <span className={"pill " + cls}><span className="dot" />{label}</span>;
 }
+// While the server is on its way between two states, the Start / Stop part says so instead of offering Start (1.26)
+const BUSY = { starting: "Starting…", stopping: "Stopping…", restarting: "Restarting…" };
+// One pattern for every banner (1.26): a short sentence with a full stop, a plain next step, and a button only
+// for someone who may press it
 const Banner = ({ kind, title, note, btn, primary, onClick }) => (
   <div className={"banner " + kind}><b>{title}</b>{note && <span className="muted">{note}</span>}<span className="spacer" />
-    <button className={"btn sm" + (primary ? " primary" : "")} onClick={onClick}>{btn}</button></div>
+    {btn && <button className={"btn sm" + (primary ? " primary" : "")} onClick={onClick}>{btn}</button>}</div>
 );
 
 // "New in …" after an update: dashboard/whatsnew.json is made from CHANGELOG.md with the website.
-// Shown once per version in each browser until "Got it" is pressed.
+// Shown once per version in each browser until "Got it" is pressed. An install that began with this version
+// (1.26: the session's first_version) has nothing "new" to show: it counts as seen.
 let NEWS = null;
 function News() {
   const [n, setN] = useState(null);
@@ -443,6 +448,9 @@ function News() {
     (async () => {
       try { NEWS = NEWS || await (await fetch("/whatsnew.json", { cache: "no-cache" })).json(); } catch (e) { return; }
       const Ls = NEWS.languages || {}, x = Ls[S().LANG] || Ls.en;
+      // whatsnew.json names the release ("1.25"), the install its full version ("1.25.0")
+      const fv = S().SESSION.first_version || "";
+      if (NEWS.version && fv && (fv === NEWS.version || fv.startsWith(NEWS.version + "."))) { L.store.set("es-news-seen", NEWS.version); return; }
       if (live && NEWS.version && x && x.items && x.items.length && L.store.get("es-news-seen", "") !== NEWS.version) setN(x);
     })();
     return () => { live = false; };
@@ -458,75 +466,104 @@ function News() {
   );
 }
 
+// The Overview's own placeholder (1.26): four small tiles and three cards, like the page that comes
+const OverviewWait = () => <div aria-busy="true" aria-label="Loading">
+  <Skel w={220} h={28} /><Skel w="40%" h={13} style={{ margin: "12px 0 22px" }} />
+  <div className="grid g4">{[0, 1, 2, 3].map(i => <div key={i} className="card stat skelcard" aria-hidden="true"><Skel w="55%" h={12} /><Skel w="35%" h={24} style={{ marginTop: 12 }} /></div>)}</div>
+  <div className="grid g3" style={{ marginTop: 16 }}>{[0, 1, 2].map(i => <SkelCard key={i} lines={2} />)}</div></div>;
+
 function Overview({ reload }) {
-  const [d, setD] = useState(() => cacheGet("/api/overview") ?? null), [err, setErr] = useState(""), [map, setMap] = useState(() => (cacheGet("/api/overview") || {}).map || ""), [sleeping, setSleeping] = useState(false);
-  const last = useRef(null);
-  const load = useCallback(async () => {
-    const x = await cachedApi("/api/overview");
-    last.current = x; setD(x); setMap(x.map || ""); L.bridge.setUnread(x.unread);
+  const [c0] = useState(() => cacheGet("/api/overview") ?? null);
+  const [d, setD] = useState(c0), [err, setErr] = useState(""), [map, setMap] = useState((c0 || {}).map || ""), [sleeping, setSleeping] = useState(false);
+  const [stale, setStale] = useState(false);
+  const last = useRef(c0 ? JSON.stringify(c0) : ""), served = useRef((c0 || {}).map), fails = useRef(0);
+  // A new answer redraws the page whenever anything in it changed (1.26: before, only the state, the number of
+  // players and the unread count did). The Map box keeps what you picked, unless the server's map changed.
+  const take = useCallback(x => {
+    fails.current = 0; setStale(false);
+    L.bridge.setUnread(x.unread);
     if (L.bridge.setModUpd) L.bridge.setModUpd(x.mod_updates);
+    const j = JSON.stringify(x);
+    if (j === last.current) return;
+    last.current = j; setD(x);
+    if (x.map !== served.current) { served.current = x.map; setMap(x.map || ""); }
   }, []);
+  const load = useCallback(async () => take(await cachedApi("/api/overview")), [take]);
   useEffect(() => { setErr(""); load().catch(e => { if (e.message !== "Please log in") setErr(e.message); }); }, [load, reload]);
-  useEffect(() => {
-    const t = setInterval(async () => {
-      try {
-        const x = await L.api("/api/overview"), d0 = last.current;
-        if (!d0 || x.status.state !== d0.status.state || (x.online || []).length !== (d0.online || []).length || x.unread !== d0.unread) { last.current = x; setD(x); L.bridge.setUnread(x.unread); }
-      } catch (e) {}
-    }, 10000);
-    return () => clearInterval(t);
-  }, []);
-  if (!d) return <PageWait err={err} retry={() => load().then(() => setErr(""), e => setErr(e.message))} />;
+  // Every 10 seconds while the tab is shown. After two failed tries in a row it says the numbers may be old.
+  useEveryVisible(async () => {
+    try { take(await cachedApi("/api/overview")); }
+    catch (e) { if (e.message !== "Please log in" && ++fails.current >= 2) setStale(true); }
+  }, 10000);
+  if (!d) return err ? <PageWait err={err} retry={() => load().then(() => setErr(""), e => setErr(e.message))} /> : <OverviewWait />;
   const s = d.status, online = d.online || [], go = v => () => L.bridge.show(v);
+  // a banner only offers a page this account can open (a viewer or moderator has no Config, Mods or Updates)
+  const can = v => L.myTabs().some(t => t[0] === v);
+  const viewer = isViewer(), running = s.state === "running";
   const act = a => e => L.serverAction(a, e.currentTarget);
+  const mapTitle = id => (d.map_titles || {})[id] || id;     // "West Coast, USA"; a map mod keeps its id
   const applyMap = async e => {
     const b = e.currentTarget;
     if (map === d.map) { L.toast("That's already the current map"); return; }
-    if (s.state === "running" && !confirm("Switch to " + map + "?\n\nThe server restarts now" + (online.length ? " and " + online.length + " player(s) are disconnected for a moment" : "") + ".")) return;
+    if (running && !(await ask({ title: `Switch to ${mapTitle(map)}?`, ok: "Switch map", danger: online.length > 0,
+      text: online.length ? plural(online.length, "The server restarts now, and {} player is disconnected for a moment.", "The server restarts now, and {} players are disconnected for a moment.")
+        : "The server restarts now." }))) return;
     b.disabled = true;
     try { const r = await L.api("/api/map", { json: { map } }); L.toast(r.note, 6000); } catch (x) { L.toast(x.message); }
     setTimeout(() => L.bridge.show("overview"), 1500);
   };
   const groups = [["Built-in maps", d.maps.builtin], ["Map mods", d.maps.mods]].filter(g => g[1].length);
   const known = d.maps.builtin.includes(d.map) || d.maps.mods.includes(d.map);
+  const canSleep = L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container;
+  // Start / Stop for every state: Restart and Stop while it runs, the state's own word while it is on its way,
+  // Start when it is stopped or crashed
+  const control = viewer ? null
+    : running ? <><button className="btn" onClick={act("restart")}>Restart</button><button className="btn danger" onClick={act("stop")}>Stop</button></>
+    : BUSY[s.state] ? <button className="btn" disabled aria-busy="true">{BUSY[s.state]}</button>
+    : <><button className="btn primary" onClick={act("start")}>Start server</button>
+      {s.state === "failed" && <button className="btn ghost" onClick={go("logs")}>Open logs</button>}</>;
+  const nobody = "Nobody is playing right now.";
   return (<>
     <div className="row">
       <div><h1>{d.name || "BeamMP server"}</h1>
-        <p className="sub">{d.lan_ip && <><Ip>{d.lan_ip + ":" + d.port}</Ip>{" · "}</>}{(d.map || "?") + " · "}{d.private ? "Private" : "Public"}{d.relay && <>{" · players join via "}<Ip>{d.relay}</Ip></>}</p></div>
+        <p className="sub">{d.lan_ip && <><Ip>{d.lan_ip + ":" + d.port}</Ip>{" · "}</>}{d.map && <><span data-notr="">{mapTitle(d.map)}</span>{" · "}</>}{d.private ? "Private" : "Public"}{d.relay && <>{" · players join via "}<Ip>{d.relay}</Ip></>}</p></div>
       <span className="spacer" />
       <button className="btn sm" title="A ready-to-paste message with the address" onClick={() => L.openInvite()}>Copy invite</button><StatePill state={s.state} />
     </div>
-    {!d.reviewed && <div className="banner info" style={{ marginTop: 12 }}>Before this server goes live, look over its settings once. <a href="#" onClick={async e => { e.preventDefault(); if (await L.reviewGate(undefined, false)) { L.toast("Thanks - this server is ready to start"); L.bridge.show("overview"); } }}>Review settings</a></div>}
-    {d.restart_needed && <Banner kind="info" title="Restart needed" note="Your changes apply after a restart." btn="Restart now" primary onClick={act("restart")} />}
-    {s.state === "failed" && <Banner kind="bad" title="The server crashed." note="Check the Logs page for the reason." btn="Open logs" onClick={go("logs")} />}
-    {!!d.config_errors && <Banner kind="bad" title={d.config_errors + " config error(s)"} btn="Fix" onClick={go("config")} />}
-    {!d.has_authkey && <Banner kind="warn" title="No AuthKey set." note="Players outside your network can't find the server." btn="Add AuthKey" onClick={go("config")} />}
-    {d.update_available && <Banner kind="info" title="A BeamMP server update is available." btn="See update" onClick={go("updates")} />}
-    {!!d.quarantined && <Banner kind="warn" title={d.quarantined + " mod(s) blocked by the virus check."} btn="Review" onClick={go("mods")} />}
-    <Checklist />
-    <News />
+    {stale && <div className="banner warn" role="status" style={{ marginTop: 12 }}>Can't reach the dashboard right now. The numbers below may be old.</div>}
+    {!d.reviewed && !viewer && <div className="banner info" style={{ marginTop: 12 }}>{running ? "Your server is running. Take a quick look at its settings." : "Before this server goes live, look over its settings once."} <a href="#" onClick={async e => { e.preventDefault(); if (await L.reviewGate(undefined, false)) { L.toast("Thanks - this server is ready to start"); L.bridge.show("overview"); } }}>Review settings</a></div>}
+    {d.restart_needed && <Banner kind="info" title="Restart needed." note="Your changes apply after a restart." btn={viewer ? "" : "Restart now"} primary onClick={act("restart")} />}
+    {s.state === "failed" && <Banner kind="bad" title="The server crashed." note="The Logs page shows why." btn="Open logs" onClick={go("logs")} />}
+    {!!d.config_errors && <Banner kind="bad" title={plural(d.config_errors, "{} problem in the server settings.", "{} problems in the server settings.")} note={can("config") ? "Config shows what to change." : ""} btn={can("config") ? "Open Config" : ""} onClick={go("config")} />}
+    {!d.has_authkey && <Banner kind="warn" title="No AuthKey yet." note="The server can't start without one. Get a free key at keymaster.beammp.com." btn={can("config") ? "Add AuthKey" : ""} onClick={go("config")} />}
+    {d.update_available && <Banner kind="info" title="A BeamMP server update is available." btn={can("updates") ? "See update" : ""} onClick={go("updates")} />}
+    {!!d.quarantined && <Banner kind="warn" title={plural(d.quarantined, "{} mod was blocked by the virus check.", "{} mods were blocked by the virus check.")} btn={can("mods") ? "Review" : ""} onClick={go("mods")} />}
+    {/* 1.26: the server comes first, the checklist and "New in …" after it */}
     <div className="grid g4">
-      <div className="card stat"><div className="label">Players online</div><div className="value">{online.length}<span className="muted small"> / {d.max_players ?? "?"}</span>{d.reserved ? <span className="muted small">{` +${d.reserved} reserved`}</span> : null}</div><div className="note">{online.length ? online.slice(0, 3).join(", ") + (online.length > 3 ? "…" : "") : "Nobody right now"}</div></div>
-      <div className="card stat"><div className="label">Uptime</div><div className="value">{s.state === "running" ? L.fmtDur(s.uptime) : "-"}</div><div className="note">{s.restarts ? s.restarts + " automatic restart(s)" : "No crashes"}</div></div>
-      <div className="card stat"><div className="label">Mods</div><div className="value">{d.mods}</div><div className="note">{d.quarantined ? d.quarantined + " blocked" : "All virus-checked"}</div></div>
-      <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "?"}</div><div className="note">{d.update_available ? "Update available" : d.update_checked === false ? "Not checked yet" : "Up to date"}</div></div>
+      <div className="card stat"><div className="label">Players online</div><div className="value">{online.length}{d.max_players != null && <span className="muted small"> / {d.max_players}</span>}{d.reserved ? <span className="muted small">{` +${d.reserved} reserved`}</span> : null}</div><div className="note">{online.length ? online.slice(0, 3).join(", ") + (online.length > 3 ? "…" : "") : nobody}</div></div>
+      <div className="card stat"><div className="label">Uptime</div><div className="value">{running ? L.fmtDur(s.uptime) : "Not running"}</div>
+        <div className="note">{s.restarts ? plural(s.restarts, "{} automatic restart", "{} automatic restarts") : running ? "No crashes" : s.state === "failed" ? "The server crashed." : BUSY[s.state] || "The server is stopped."}</div></div>
+      <div className="card stat"><div className="label">Mods</div><div className="value">{d.mods}</div><div className="note">{d.quarantined ? d.quarantined + " blocked" : d.mods ? "All virus-checked" : "No mods yet"}</div></div>
+      <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "Unknown"}</div><div className="note">{d.update_available ? "Update available" : d.update_checked === false ? "Not checked yet" : "Up to date"}</div></div>
     </div>
     <div className="grid g3" style={{ marginTop: 16 }}>
-      <div className="card"><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
+      {(control || canSleep) && <div className="card"><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
         <div className="row">
-          {isViewer() ? null : s.state === "running" ? <><button className="btn" onClick={act("restart")}>Restart</button><button className="btn danger" onClick={act("stop")}>Stop</button></> : <button className="btn primary" onClick={act("start")}>Start server</button>}
+          {control}
           {L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container && <><span className="spacer" />
             <button className="btn" disabled={sleeping} title="Put the server computer to sleep - wake it with the phone app's Wake up button or its power button" onClick={async () => { if (await L.sleepComputer()) setSleeping(true); }}>{sleeping ? "Going to sleep…" : "Sleep PC"}</button></>}
-        </div></div>
-      <div className="card"><h2>Map</h2><p className="muted small">Switch the map in one click. The server restarts, so players are disconnected for a moment and reconnect on the new map.</p>
+        </div></div>}
+      <div className="card"><h2>Map</h2><p className="muted small">{viewer ? "The map the server plays now." : "Switch the map in one click. The server restarts, so players are disconnected for a moment and reconnect on the new map."}</p>
         <div className="row">
-          <select style={{ flex: 1, minWidth: 0 }} value={map} onChange={e => setMap(e.target.value)}>
-            {groups.map(([l, xs]) => <optgroup key={l} label={l}>{xs.map(x => <option key={x} value={x}>{x}</option>)}</optgroup>)}
-            {d.map && !known && <option value={d.map}>{d.map}</option>}
+          <select style={{ flex: 1, minWidth: 0 }} value={map} disabled={viewer} aria-label="Map" onChange={e => setMap(e.target.value)}>
+            {groups.map(([l, xs]) => <optgroup key={l} label={l}>{xs.map(x => <option key={x} value={x} data-notr="">{mapTitle(x)}</option>)}</optgroup>)}
+            {d.map && !known && <option value={d.map} data-notr="">{mapTitle(d.map)}</option>}
           </select>
-          <button className="btn primary" onClick={applyMap}>Apply</button></div></div>
-      <div className="card"><h2>Who's online</h2>{online.length ? <div className="row">{online.map(p => <span className="pill" key={p}><span className="dot" />{p}</span>)}</div> : <p className="muted">Nobody is playing right now.</p>}</div>
+          {!viewer && <button className="btn primary" onClick={applyMap}>Apply</button>}</div></div>
+      <div className="card"><h2>Who's online</h2>{online.length ? <div className="row">{online.map(p => <span className="pill" key={p}><span className="dot" />{p}</span>)}</div> : <p className="muted">{nobody}</p>}</div>
     </div>
+    <Checklist />
+    <News />
   </>);
 }
 

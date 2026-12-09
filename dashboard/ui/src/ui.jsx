@@ -235,7 +235,8 @@ function AskText({ o, done, back }) {
 export const askText = (o = {}) => openDialog((done, back) => <AskText o={o} done={done} back={back} />);
 
 /* askChoice({ title, text, label, options, value, ok, cancel, danger }) gives the value picked, or null.
-   options: [{ value, label, hint }] or [[value, label]]. Up to 6 options show as a list to tick, more as a drop-down. */
+   options: [{ value, label, hint, notr }] or [[value, label]]. notr: true keeps a label (a car or player name) out of
+   the page translation. Up to 6 options show as a list to tick, more as a drop-down. */
 function AskChoice({ o, done, back }) {
   const { title, text, label, value, ok = "OK", cancel = "Cancel", danger = false } = o;
   const opts = (o.options || []).map(x => Array.isArray(x) ? { value: x[0], label: x[1] } : x);
@@ -248,10 +249,10 @@ function AskChoice({ o, done, back }) {
       {opts.length > 6
         ? <label className="f"><span>{label}</span>
           <select data-autofocus="" value={String(v)} onChange={e => setV(opts.find(x => String(x.value) === e.target.value).value)}>
-            {opts.map(x => <option key={String(x.value)} value={String(x.value)}>{x.label}</option>)}</select></label>
+            {opts.map(x => <option key={String(x.value)} value={String(x.value)} data-notr={x.notr ? "" : undefined}>{x.label}</option>)}</select></label>
         : <fieldset className="dlg-choice"><legend className={label ? "" : "sr"}>{label || title}</legend>
           {opts.map((x, i) => <label key={String(x.value)} className="dlg-opt"><input type="radio" name={name} checked={v === x.value} data-autofocus={(v === x.value || (v == null && !i)) ? "" : undefined}
-            onChange={() => setV(x.value)} /><span><b>{x.label}</b>{x.hint && <small>{x.hint}</small>}</span></label>)}</fieldset>}
+            onChange={() => setV(x.value)} /><span><b data-notr={x.notr ? "" : undefined}>{x.label}</b>{x.hint && <small>{x.hint}</small>}</span></label>)}</fieldset>}
       <DialogButtons>
         <button type="button" className="btn" onClick={() => done(null)}>{cancel}</button>
         <button type="submit" className={danger ? "btn danger fill" : "btn primary"} disabled={v === null || v === undefined}>{ok}</button>

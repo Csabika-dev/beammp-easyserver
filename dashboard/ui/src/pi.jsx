@@ -1,9 +1,8 @@
 // "Other computers" card (Servers page): find a Raspberry Pi, a Linux mini PC or NAS, or a Windows PC on the home
 // network and install or update EasyServer on it from here. On Windows it can also make a ready-to-go Pi SD card.
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import * as L from "./legacy.js";
-import { CardWait, Empty, Pill, useLoad } from "./ui.jsx";
+import { CardWait, Dialog, DialogButtons, Empty, Pill, ask, useEveryVisible, useLoad } from "./ui.jsx";
 
 export const canSetUpPi = () => ((L.state().SESSION || {}).role || "owner") === "owner";
 
@@ -77,7 +76,7 @@ function Known({ p, busy, act, running }) {
       {!p.problem && <button className="btn sm primary" disabled={busy || running || (needPw && !pw)}
         onClick={() => act({ action: p.version ? "update" : "install", ip: p.ip, password: pw || undefined }).then(ok => ok && setPw(""))}>{p.version ? "Update" : "Install EasyServer"}</button>}
       {!win && p.version && (p.sudo || p.root) && <button className="btn sm ghost" onClick={show}>{"Show its password"}</button>}
-      <button className="btn sm ghost" onClick={() => { if (confirm(`Forget ${p.ip}? EasyServer stays on that computer; you can find and add it again.`)) act({ action: "forget", ip: p.ip }); }}>{"Forget"}</button>
+      <button className="btn sm ghost" onClick={async () => { if (await ask({ title: `Forget ${p.ip}?`, text: "EasyServer stays on that computer. You can find and add it again.", ok: "Forget" })) act({ action: "forget", ip: p.ip }); }}>{"Forget"}</button>
     </div>
     {p.problem && <div className="small" style={{ padding: "0 14px 12px", color: "var(--warning)" }}>{p.problem}</div>}
     {shown && <div className="small" style={{ padding: "0 14px 12px" }}>{"Dashboard password: "}<b className="mono">{shown}</b>{" "}
@@ -96,9 +95,10 @@ function CardMaker({ d, busy, act }) {
   };
   useEffect(() => { look(); }, []);
   const ready = f.user && f.password.length >= 8 && f.disk !== null && f.erase_ok && (!f.ssid || f.country.length === 2);
-  const go = () => {
+  const go = async () => {
     const disk = disks.find(x => x.n === f.disk);
-    if (!confirm(`Erase everything on ${disk.model} (${gb(disk.size)}${disk.letters.length ? ", " + disk.letters.join(" ") : ""}) and put Raspberry Pi OS on it?`)) return;
+    if (!(await ask({ title: `Erase everything on ${disk.model} (${gb(disk.size)}${disk.letters.length ? ", " + disk.letters.join(" ") : ""})?`,
+      text: "Raspberry Pi OS is put on it. What is on the card now can't be brought back.", ok: "Erase and write", danger: true }))) return;
     act({ action: "card", ...f, country: f.country.toUpperCase() }).then(ok => ok && setF(x => ({ ...x, password: "", wifi_password: "", erase_ok: false })));
   };
   return <div style={{ marginTop: 10 }}>
@@ -142,25 +142,23 @@ function OtherHelp() {
 
 // First time talking to a computer: its password must not go to something that only answers at its address.
 // The owner compares the computer's SSH fingerprint; "go on" sends that same fingerprint back with the request.
-function TrustAsk({ ask, close, go }) {
-  useEffect(() => { const k = e => { if (e.key === "Escape") close(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
-  const kind = (/ssh_host_([a-z0-9]+)_key\.pub/.exec(ask.text) || [])[1];   // which of its keys this is (the dashboard's text names the file)
-  const ip = ask.ip;
-  return createPortal(<div className="rv-back" role="dialog" aria-modal="true" aria-labelledby="trust-title" onClick={e => { if (e.target === e.currentTarget) close(); }}><div className="rv">
-    <h2 id="trust-title" style={{ marginTop: 0 }}>{"Is this really your computer?"}</h2>
+function TrustAsk({ ask: q, close, go }) {
+  const kind = (/ssh_host_([a-z0-9]+)_key\.pub/.exec(q.text) || [])[1];   // which of its keys this is (the dashboard's text names the file)
+  const ip = q.ip;
+  // 1.26: the shared dialog (Escape, focus kept inside and given back)
+  return <Dialog title="Is this really your computer?" onClose={close}>
     <p>{`First time talking to ${ip} - nothing was sent to it yet. Another device on your network could answer in its place, so check its fingerprint before your password goes there:`}</p>
-    <p className="mono" style={{ wordBreak: "break-all", fontWeight: 600 }}>{ask.fingerprint}</p>
+    <p className="mono" style={{ wordBreak: "break-all", fontWeight: 600 }}>{q.fingerprint}</p>
     {kind ? <>
       <p className="small">{"On that computer, type this command. It must show exactly the same fingerprint:"}</p>
       <p className="small mono" style={{ wordBreak: "break-all" }}>{"ssh-keygen -lf /etc/ssh/ssh_host_" + kind + "_key.pub"}</p>
       <p className="small">{"On a Windows PC:"}</p>
       <p className="small mono" style={{ wordBreak: "break-all" }}>{"ssh-keygen -lf C:\\ProgramData\\ssh\\ssh_host_" + kind + "_key.pub"}</p>
-    </> : <p className="small" data-notr="">{ask.text}</p>}
+    </> : <p className="small" data-notr="">{q.text}</p>}
     <p className="small muted">{"If it's different, press Cancel: that is not your computer."}</p>
-    <div className="row" style={{ marginTop: 14, gap: 8 }}><span className="spacer" />
-      <button className="btn ghost" onClick={close} autoFocus>{"Cancel"}</button>
-      <button className="btn primary" onClick={go}>{"It's the same - go on"}</button></div>
-  </div></div>, document.body);
+    <DialogButtons><button type="button" className="btn" onClick={close} data-autofocus="">{"Cancel"}</button>
+      <button type="button" className="btn primary" onClick={go}>{"It's the same - go on"}</button></DialogButtons>
+  </Dialog>;
 }
 
 export function RaspberryPi() {
@@ -169,10 +167,10 @@ export function RaspberryPi() {
   const [manual, setManual] = useState("");
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState(null);   // a new computer's fingerprint, waiting for the owner's yes
+  const [trustQ, setAsk] = useState(null);   // a new computer's fingerprint, waiting for the owner's yes
   const running = !!(d && ((d.job && d.job.state === "running") || d.scanning));
   const watching = !!(d && d.job && d.job.state === "waiting");
-  useEffect(() => { if (!running && !watching) return; const t = setInterval(again, running ? 2000 : 8000); return () => clearInterval(t); }, [running, watching]);
+  useEveryVisible(again, running ? 2000 : watching ? 8000 : 0);       // rests while the tab is hidden (1.26)
   useEffect(() => { if (d && !d.scan && !d.scanning) scan(); }, [!!d]);
   if (!d) return <CardWait err={err} retry={again} />;
   async function scan() { try { await L.api("/api/pi", { json: { action: "scan" } }); } catch (e) { L.toast(e.message); } again(); }
@@ -186,7 +184,7 @@ export function RaspberryPi() {
     }
     finally { setBusy(false); }
   };
-  const trust = ask && <TrustAsk ask={ask} close={() => setAsk(null)} go={() => { const a = ask; setAsk(null); act({ ...a.body, fingerprint: a.fingerprint }); }} />;
+  const trust = trustQ && <TrustAsk ask={trustQ} close={() => setAsk(null)} go={() => { const a = trustQ; setAsk(null); act({ ...a.body, fingerprint: a.fingerprint }); }} />;
   const known = new Set(d.pis.map(p => p.ip));
   const found = ((d.scan && d.scan.found) || []).filter(f => !known.has(f.ip));
   const job = d.job;
@@ -252,7 +250,7 @@ export function AllComputers() {
   const [d, again] = useLoad("/api/machines");
   const [busy, setBusy] = useState(false);
   const moving = !!(d && d.job && d.job.kind === "move" && d.job.state === "running");
-  useEffect(() => { const t = setInterval(again, moving ? 3000 : 20000); return () => clearInterval(t); }, [moving]);
+  useEveryVisible(again, moving ? 3000 : 20000);                      // rests while the tab is hidden (1.26)
   const ms = d ? d.machines.filter(m => m.version) : [];
   if (!ms.length) return null;
   const act = async body => {
@@ -262,9 +260,9 @@ export function AllComputers() {
     finally { setBusy(false); }
   };
   const here = d.here.servers.find(s => s.id === (L.state().SERVER || "main")) || d.here.servers[0] || { name: "" };
-  const move = m => {
-    if (!confirm([`Move "${here.name}" to ${m.host || m.ip}?`, "",
-      "Its settings, mods, bans, stats, championships and lap times are copied there and replace the server on that computer (that computer keeps a backup of how it was). Then the server on this computer stops."].join("\n"))) return;
+  const move = async m => {
+    if (!(await ask({ title: `Move "${here.name}" to ${m.host || m.ip}?`, ok: "Move", danger: true,
+      text: "Its settings, mods, bans, stats, championships and lap times are copied there and replace the server on that computer (that computer keeps a backup of how it was). Then the server on this computer stops." }))) return;
     act({ action: "move", ip: m.ip, stop_here: true });
   };
   return (<div className="card" style={{ marginTop: 16 }}>

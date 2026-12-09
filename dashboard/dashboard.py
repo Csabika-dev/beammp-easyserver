@@ -182,6 +182,18 @@ CTL_OUT = (CONTAINER and os.environ.get("EASY_CTL_OUT")) or CTL_OUT
 BUILTIN_MAPS = ["gridmap_v2", "west_coast_usa", "east_coast_usa", "utah", "italy",
                 "jungle_rock_island", "industrial", "small_island", "automation_test_track",
                 "hirochi_raceway", "johnson_valley", "derby", "driver_training"]
+# 1.26: the names players know the built-in maps by (the game's own map names). Sent with the map lists, so pages
+# show "West Coast, USA" instead of "west_coast_usa". A map mod has no entry: its id is shown as it is.
+MAP_TITLES = {"gridmap_v2": "Grid Map", "west_coast_usa": "West Coast, USA", "east_coast_usa": "East Coast, USA",
+              "utah": "Utah, USA", "italy": "Italy", "jungle_rock_island": "Jungle Rock Island",
+              "industrial": "Industrial Site", "small_island": "Small Island, USA",
+              "automation_test_track": "Automation Test Track", "hirochi_raceway": "Hirochi Raceway",
+              "johnson_valley": "Johnson Valley", "derby": "Derby Arenas", "driver_training": "Driver Training"}
+# 1.26 (V-4): one message about a missing AuthKey, the same on the Overview, Health, Servers and Config. The BeamMP
+# server stops by itself a few seconds after it starts with no key (private or public), the Docker supervisor and
+# the installers don't start it at all, so "can't start" is what happens.
+AUTHKEY_MISSING = "No AuthKey yet. The server can't start without one."
+AUTHKEY_GET = "Get a free key at keymaster.beammp.com and add it under Config → AuthKey."
 
 SECRET_NAMES = ("MODS_PASSWORD", "VT_API_KEY", "DISCORD_WEBHOOK", "SMTP_PASSWORD", "TOTP_SECRET",
                 "BEAMMP_AUTH_KEY", "DISCORD_BOT_TOKEN", "DUCKDNS_TOKEN", "NTFY_TOPIC", "WAKE_TOPIC", "USERS_KEY",
@@ -1614,7 +1626,7 @@ def validate_config(text, dashboard_port, has_authkey):
     if isinstance(ak, str) and ak.strip():
         add("warning", "AuthKey", "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage")
     elif g.get("Private") is False and not has_authkey:
-        add("warning", "Private", "Without an AuthKey the server won't appear in the public list")
+        add("warning", "Private", AUTHKEY_MISSING)
     mp = g.get("MaxPlayers")
     if isinstance(mp, int) and not isinstance(mp, bool) and mp > 24:
         add("info", "MaxPlayers", "More than 24 players needs a strong PC and fast upload speed")
@@ -1862,7 +1874,7 @@ class Notifier:
         if (self.s.get("ntfy_enabled") or everywhere) and self.sec.has("NTFY_TOPIC"):
             try:
                 ntfy_send(item["title"], item["message"], item["level"], dashboard_url(item.get("server"), notify=True))
-                item["delivery"].append("phone")
+                notes.append("phone")           # (1.26: went into item["delivery"], which the end overwrote)
             except Exception as e:
                 sys.stderr.write("ntfy: %s\n" % short_err(e))
         if (self.s.get("discord_enabled") or everywhere) and self.sec.has("DISCORD_WEBHOOK"):
@@ -5213,6 +5225,28 @@ def track_shapes(only_map):
     return out
 
 
+def games_used(inst=None):
+    """1.26 (D-16): for each Games card that a viewer never sees while it was never used, whether it is used: on, or
+    something to show. The same rules as the cards' own checks in games.jsx (money: on or someone has credits; track
+    of the week: on or past weeks; challenges and jobs: on or done in the last 7 days; bounties, roleplay: on).
+    A part that can't be read counts as used, so the card shows and says what is wrong."""
+    inst = inst or I()
+    out = {}
+
+    def one(key, fn):
+        try:
+            out[key] = bool(fn())
+        except Exception:                       # noqa: BLE001 - a broken file: let the card show its own warning
+            out[key] = True
+    one("money", lambda: read_money_cfg(inst)["on"] or any(r["balance"] > 0 for r in (read_wallets(inst)[0] or [])))
+    one("totw", lambda: read_totw_cfg(inst)["on"] or bool(read_totw_past(inst)))
+    one("challenges", lambda: read_chal_cfg(inst)["on"] or bool(chal_recent()))
+    one("jobs", lambda: read_jobs_cfg(inst)["on"] or any(r["ok"] for r in jobs_recent()))
+    one("bounties", lambda: read_bounty_cfg(inst)["on"])
+    one("roleplay", lambda: read_rp_cfg(inst)["on"])
+    return out
+
+
 def games_summary():
     cfg = read_games_cfg()
     t_now = now()
@@ -6398,14 +6432,14 @@ def setup_checklist():
     inst = I()
     g = toml_parse(APP.read_config_text())[0].get("General", {})
     name = str(g.get("Name") or "")
-    private = g.get("Private") is True
     s = APP.settings
     played = any(e.get("ev") == "join" for e in read_events(now() - 365 * 86400)[-5000:])
     reach = (APP.state.get("reach_ok") or {}).get(inst.id)
     items = [
         {"id": "name", "done": bool(name.strip()) and not re.search(r"BeamMP Server$|^BeamMP Server|^My Server$", name.strip()),
          "go": "config"},
-        {"id": "authkey", "done": private or inst.has_authkey(), "go": "config"},
+        # 1.26 (V-4): a private server needs a key too - without one the server can't start
+        {"id": "authkey", "done": inst.has_authkey(), "go": "config"},
         {"id": "mods", "done": any(x["enabled"] for x in list_mods() if x["name"] != TOOLS_MOD), "go": "mods"},
         {"id": "reach", "done": bool(reach) or played, "go": "network"},
         {"id": "invite", "done": played or bool(inst.meta.get("invited")), "go": "invite"},
@@ -9068,8 +9102,8 @@ def health_report(deep=False):
       ("%d problem%s in the settings: %s" % (len(errs), "" if len(errs) == 1 else "s", "; ".join(i.get("message", "") for i in errs[:3])))
       if errs else "The server settings are valid.", "Open Config - the problems are marked there." if errs else "")
     c("authkey", "AuthKey", "pass" if inst.has_authkey() else "fail",
-      "Set (stored encrypted)." if inst.has_authkey() else "No AuthKey - the server can't start or show up in the list.",
-      "" if inst.has_authkey() else "Get a free key at keymaster.beammp.com and paste it under Config → AuthKey.")
+      "Set (stored encrypted)." if inst.has_authkey() else AUTHKEY_MISSING,
+      "" if inst.has_authkey() else AUTHKEY_GET)
     # 4. our plugin
     plug = os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))
     online = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
@@ -26210,6 +26244,38 @@ ACTION_LABELS["/api/roleplay/maxcars/back"] = "Put the car limit back"
 ACTION_LABELS["/api/roleplay/refund"] = "Gave back a roleplay fine to {player}"
 ACTION_LABELS["/api/roleplay/traffic"] = "Changed who drives the AI traffic"
 ACTION_LABELS["/api/roleplay/bg"] = "Background traffic game: {action}"
+# 1.26 (V-9): words for the write routes that showed their raw address in the Activity log
+ACTION_LABELS["/api/license/ok"] = "Read the license notice"
+ACTION_LABELS["/api/review/ok"] = "Looked over the server settings"
+ACTION_LABELS["/api/backups"] = "Changed automatic backups"
+ACTION_LABELS["/api/checklist"] = "Changed the setup checklist"
+ACTION_LABELS["/api/config/validate"] = "Checked the server settings"
+ACTION_LABELS["/api/discordgate"] = "Changed Discord members only"
+ACTION_LABELS["/api/discordgate/unlink"] = "Unlinked {name} from Discord"
+ACTION_LABELS["/api/discordlogin"] = "Changed Discord sign-in"
+ACTION_LABELS["/api/gdrive"] = "Google Drive backups: {action}"
+ACTION_LABELS["/api/machines"] = "Other computers: {action}"
+ACTION_LABELS["/api/mapvote"] = "Changed map vote"
+ACTION_LABELS["/api/me/2fa/begin"] = "Started setting up two-step login for their account"
+ACTION_LABELS["/api/me/2fa/confirm"] = "Turned on two-step login for their account"
+ACTION_LABELS["/api/me/2fa/disable"] = "Turned off two-step login for their account"
+ACTION_LABELS["/api/me/discord/link"] = "Linked their Discord account"
+ACTION_LABELS["/api/me/discord/unlink"] = "Unlinked their Discord account"
+ACTION_LABELS["/api/me/password"] = "Changed their own password"
+ACTION_LABELS["/api/mods/desc"] = "Changed the download size in the server description"
+ACTION_LABELS["/api/mods/updates"] = "Changed mod update settings"
+ACTION_LABELS["/api/notifications/clear"] = "Cleared the notifications"
+ACTION_LABELS["/api/players/clear"] = "Cleared the player statistics"
+ACTION_LABELS["/api/plugins/adopt"] = "Let EasyServer manage a server plugin"
+ACTION_LABELS["/api/plugins/fetch"] = "Downloaded a server plugin"
+ACTION_LABELS["/api/plugins/upload"] = "Uploaded a server plugin"
+ACTION_LABELS["/api/power/helper"] = "Wake helper: {action}"
+ACTION_LABELS["/api/resources"] = "Changed the upload speed"
+ACTION_LABELS["/api/roles"] = "Roles: {action} {name}"
+ACTION_LABELS["/api/servers/settings"] = "Changed a server's name or start setting"
+ACTION_LABELS["/api/teaminvite"] = "Team invites: {action}"
+ACTION_LABELS["/api/updates/check"] = "Checked for updates or changed the update channel"
+ACTION_LABELS["/api/logs/explain"] = "Asked to explain the log"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -29846,7 +29912,9 @@ class Handler(BaseHTTPRequestHandler):
                         "online": len(analytics_online()), "usage": inst.server.usage(),
                         "limits": inst.meta.get("limits") or {}, "autostart": bool(inst.meta.get("autostart", True)),
                         "has_authkey": inst.has_authkey()})
-        self.send(200, {"servers": out, "system": system_info(), "platform": "windows" if IS_WIN else "linux"})
+        # maps: the ones "Add a server" may pick (post_servers_create takes only built-in maps), with their names
+        self.send(200, {"servers": out, "system": system_info(), "platform": "windows" if IS_WIN else "linux",
+                        "maps": BUILTIN_MAPS, "map_titles": MAP_TITLES})
 
     def post_servers_create(self, q):
         b = self.body_json()
@@ -30061,7 +30129,7 @@ class Handler(BaseHTTPRequestHandler):
             "mod_updates": sum(1 for u in ((getattr(app, "mod_updates", {}) or {}).get(I().id) or {}).values() if u.get("update")),
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
-            "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()},
+            "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES,
             "reserved": reserved_cfg(I())["places"] if reserved_cfg(I())["on"] else 0,
         })
 
@@ -30075,7 +30143,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_mapvote(self, q):
         on, maps = read_mapvote()
-        self.send(200, {"enabled": on, "maps": maps, "available": BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS]})
+        self.send(200, {"enabled": on, "maps": maps, "available": BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS],
+                        "map_titles": MAP_TITLES})
 
     def post_mapvote(self, q):
         b = self.body_json()
@@ -30384,7 +30453,7 @@ class Handler(BaseHTTPRequestHandler):
                            "advanced": bool(opt.get("advanced"))})
         self.send(200, {"fields": fields, "raw": text, "issues": issues,
                         "has_authkey": I().has_authkey(),
-                        "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}})
+                        "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES})
 
     def _map_change_ok(self, old_text, new_text):
         """A config text may only switch the map for an account that may switch maps (POST /api/map)."""
@@ -31020,7 +31089,7 @@ class Handler(BaseHTTPRequestHandler):
         g = toml_parse(APP.read_config_text())[0].get("General", {})
         ccfg = read_classes_cfg()
         self.send(200, dict(cfg, radii=list(LAP_RADII), tracks=laps_summary(25, classes=True), map=map_name(g.get("Map")) or "",
-                            plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
+                            map_titles=MAP_TITLES, plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
                             status_page=bool(APP.settings.get("statuspage_on")),
                             classes={"on": ccfg["on"], "list": [{"id": c["id"], "name": c["name"]} for c in ccfg["classes"]
                                                                 if c["on"]] if ccfg["on"] else []}))
@@ -31231,7 +31300,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- games: races, cops and robbers, speed traps, badges, seasons, live map, weekly recap
     def get_games(self, q):
-        self.send(200, games_summary())
+        # 1.26 (D-16): "used" says which cards a read-only account would see, so the page draws no placeholder for
+        # a card that turns out empty
+        self.send(200, dict(games_summary(), used=games_used()))
 
     def post_games(self, q):
         b = self.body_json()

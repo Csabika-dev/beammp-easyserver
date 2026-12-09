@@ -981,7 +981,8 @@ class Page(Base):
         self.assertIn('L.api("/api/laps/classes", { json: { action: "fill" } })', card)
         self.assertIn('<Toggle id="cc_on" on={d.on}', card)
         # removing a saved class asks first, and its moved cars go with it (the server refuses a move to a class that's gone)
-        self.assertIn("if (d.classes.some(x => x.id === c.id) && !confirm(`Remove the class ${c.name}? Its times are deleted.`)) return; ed(\"remove\", c.id);", card)
+        # 1.26: the dashboard's own dialog, red because the times go
+        self.assertIn("if (d.classes.some(x => x.id === c.id) && !(await ask({ title: `Remove the class ${c.name}?`, text: \"Its times are deleted.\", ok: \"Remove\", danger: true }))) return;", card)
         self.assertIn("over: Object.fromEntries(Object.entries(over).filter(([, id]) => id !== a))", card)
         # Open has no switch; the other built-ins have one, own classes Rename and Remove
         self.assertIn('c.id === "open" ? null : <label', card)
@@ -1040,7 +1041,7 @@ class Page(Base):
         self.assertIn('{"All cars"}', lt)
         # Remove: in a class view only that class (cls), in All cars every board of the track (today's body)
         self.assertIn("const { boards, sel, rows, noClass, clearText, removeTitle, removeBody } = lapBoard(t, classesOn, pick[t.id]);", lt)
-        self.assertIn("if (confirm(clearText)) save({ action: \"clear\", id: t.id });", lt)
+        self.assertIn("if (await ask({ title: \"Clear times?\", text: clearText, ok: \"Clear times\", danger: true })) save({ action: \"clear\", id: t.id });", lt)
         self.assertIn("title={removeTitle}", lt)
         self.assertIn("onClick={() => save(removeBody(r))}>Remove</button>", lt)
         self.assertIn("{rows.length ? <table><tbody>{rows.map((r, i) =>", lt)
@@ -1281,7 +1282,7 @@ out(editClasses(st, "add", "spec", "Other", []).error || null);
                   "A lap only counts if it's driven in the same car from start to finish.",
                   "Mod cars and cars the server can't tell go in Open.", "All cars", "Class", "Cars", "Add a class",
                   "Class id (what players type)", "Class name", "Move a car", "Car", "Move", "Moved cars", "Rename", "Remove",
-                  "Remove the class {}? Its times are deleted.", "Fill classes from old times",
+                  "Remove the class {}?", "Its times are deleted.", "Fill classes from old times",
                   "Copies each player's old best lap into the class of the car they drove. Names that look like guest names are skipped; old times don't say for sure who was a guest.",
                   "{} record on {}: {}", "/class looks at the player's first car.", "1 driver", "{} drivers",
                   "No class times on this track yet.", "Clear every time on {}, in all classes too? The track stays.",

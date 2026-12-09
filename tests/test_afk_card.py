@@ -60,17 +60,20 @@ class AfkCard(unittest.TestCase):
 
     def test_placed_between_moderation_and_cars_chat_for_every_role(self):
         src = read("dashboard", "ui", "src", "config.jsx")
-        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<CarsChat />")
+        # 1.26: the cards are in groups; AFK kick ends "Rules and moderation", Cars & chat starts "Cars"
+        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<Group title=\"Cars\" />\s*<CarsChat />")
         self.assertEqual(src.count('useLoad("/api/afk")'), 1)
         self.assertNotIn("canModerate", card())          # viewers see it too (no names in it)
 
     def test_save_posts_every_field_and_confirms_turning_on(self):
         body = card()
         self.assertIn('post("/api/afk", { on, minutes: m, when: wh, reserved: chk("afk_res"), alert: chk("afk_alert") }', body)
-        self.assertIn('if (on && !d.on && !confirm(`Drop players who are away for ${m} minutes${wh === "full" ? '
-                      '" while the server is full" : ""}?\\n\\n• They get a warning in the chat 1 minute before\\n'
-                      '• In-game admins are never dropped\\n• It\'s not a ban - they can join again right away\\n\\n'
-                      'Continue?`)) return;', body)
+        # 1.26: the dashboard's own dialog, red (it drops players), with the same three lines
+        self.assertIn('if (on && !d.on && !(await ask({ title: wh === "full" ? `Drop players who are away for ${m} minutes while the server is full?` '
+                      ': `Drop players who are away for ${m} minutes?`,', body)
+        self.assertIn('text: "• They get a warning in the chat 1 minute before\\n• In-game admins are never dropped\\n'
+                      '• It\'s not a ban - they can join again right away", ok: "Turn it on", danger: true }))) return;', body)
+        self.assertNotIn("confirm(", body)
         for i in ("afk_on", "afk_min", "afk_when", "afk_res", "afk_alert"):
             self.assertIn('id="%s"' % i, body)
         self.assertIn("min={3} max={60}", body)

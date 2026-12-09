@@ -2453,7 +2453,7 @@ class ImportCard(unittest.TestCase):
         "This replaces the AuthKey this server has now. The backup can't bring the old key back.",
         "{} mod, {}", "{} mods, {}", "{} file skipped", "{} files skipped", "{} files, {} Lua files, {}",
         "Import \"{}\" as a new server on port {}?",
-        "Import into \"{}\"? Its settings are replaced. A backup of how it is now is made first.",
+        "Import into \"{}\"?", "Its settings are replaced. A backup of how it is now is made first.",
         "Imported {} mod.", "Imported {} mods.", "{} mod was blocked by the virus check.",
         "{} mods were blocked by the virus check.",
         # (final pass) these three never reached the translation list: a heading right after a plain <h3>, and a
@@ -2490,7 +2490,8 @@ class ImportCard(unittest.TestCase):
         routes answer them 403 anyway)."""
         p = self.src("pages.jsx")
         servers = p[p.index("export function Servers("):]
-        line = re.search(r'\n\s*\{\(S\(\)\.SESSION\.role === "owner" \|\| !S\(\)\.SESSION\.role\) && <ImportServer [^\n]*\n', servers)
+        # 1.26: in a folded card of its own
+        line = re.search(r'\n\s*\{\(S\(\)\.SESSION\.role === "owner" \|\| !S\(\)\.SESSION\.role\) && <Fold id="servers-import"[^\n]*<ImportServer [^\n]*\n', servers)
         self.assertIsNotNone(line)
         self.assertLess(servers.index("<AddServer "), line.start())
         self.assertLess(line.start(), servers.index("<AllComputers "))
@@ -2507,7 +2508,8 @@ class ImportCard(unittest.TestCase):
             self.assertTrue(any(a == k or (isinstance(k, tuple) and a in k) for k in consts), a)
         self.assertIn('fetch("/api/migrate/upload?name=" + encodeURIComponent(f.name), { method: "PUT", headers: '
                       '{ "X-ES-CSRF": CSRF, "X-ES-Server": SERVER }, body: f })', c)
-        self.assertRegex(c, r'if \(!MIG_WORKING\.includes\(state\)\) return;\s*const t = setInterval\(load, 2000\);')
+        # 1.26: the poll rests while the tab is hidden
+        self.assertIn("useEveryVisible(load, MIG_WORKING.includes(state) ? 2000 : 0, [state]);", c)
         working = re.search(r"const MIG_WORKING = (\[[^\]]*\]);", self.src("pages.jsx")).group(1)
         self.assertEqual(tuple(json.loads(working)), D.MIGRATE_WORKING)
 

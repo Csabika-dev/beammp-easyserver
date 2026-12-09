@@ -76,9 +76,9 @@ UI_TEXTS = [
     "forwarding, and shows your home IP to everyone. Make it private and share the tunnel address instead.",
     "Open Config → Private server",
     "Turn off", "Remove the playit.gg program", "Download again",
-    "Turn off the tunnel? Friends then need your home address and port forwarding again (if Automatic port forwarding "
+    "Turn off the tunnel?", "Friends then need your home address and port forwarding again (if Automatic port forwarding "
     "is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.",
-    "Remove the playit.gg program and its key from this computer? To use the tunnel again you'll need a new secret key "
+    "Remove the playit.gg program and its key from this computer?", "To use the tunnel again you'll need a new secret key "
     "from playit.gg.",
     " on your router, so your home address can still be reached. To stop that, run the Mac installer again and don't "
     "let it open the port.",

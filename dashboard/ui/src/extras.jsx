@@ -1,7 +1,7 @@
 // Lap times, player profiles, the performance graphs, the first-time checklist and quick search (Ctrl+K).
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { CardWait, Empty, Head, Toggle, chk, useLoad } from "./ui.jsx";
+import { CardWait, Empty, Head, Toggle, ask, askText, chk, revealIn, useLoad } from "./ui.jsx";
 import { PLACES, placeShown } from "./search-places.js";
 
 const S = () => L.state();
@@ -14,7 +14,11 @@ export function LapTimes({ canEdit }) {
   if (!d) return <CardWait err={err} retry={again} style={{ marginTop: 16 }} />;
   const classesOn = !!(d.classes && d.classes.on);
   const save = async body => { try { const r = await L.api("/api/laps", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } };
-  const rename = t => { const n = (prompt("New name for " + t.name, t.name) || "").trim(); if (n && n !== t.name) save({ action: "rename", id: t.id, name: n }); };
+  const rename = async t => {
+    const n = await askText({ title: `Rename ${t.name}`, label: "New name", value: t.name, maxLength: 60, ok: "Rename" });
+    if (n && n !== t.name) save({ action: "rename", id: t.id, name: n });
+  };
+  const mapName = m => (d.map_titles || {})[m] || m;      // "West Coast, USA"; a map mod keeps its id (1.26)
   const del = t => {
     // gone at once, really deleted after the Undo time
     L.undoable(`${t.name} deleted.`, "/api/laps", { action: "delete", id: t.id }, { onUndo: again, after: again });
@@ -27,12 +31,12 @@ export function LapTimes({ canEdit }) {
     const show = id => setPick(o => ({ ...o, [t.id]: id }));
     return <div className="card tight laptrack">
     <div className="row" style={{ padding: "12px 14px 6px" }}>
-      <div><b>{t.name}</b><div className="small muted">{`${t.kind === "sprint" ? "Sprint" : "Loop"} · ${t.checkpoints === 1 ? "1 checkpoint" : `${t.checkpoints} checkpoints`}${t.map ? " · " + t.map : ""} · ${t.drivers === 1 ? "1 driver" : `${t.drivers} drivers`}`}</div></div>
+      <div><b>{t.name}</b><div className="small muted">{`${t.kind === "sprint" ? "Sprint" : "Loop"} · ${t.checkpoints === 1 ? "1 checkpoint" : `${t.checkpoints} checkpoints`}${t.map ? " · " + mapName(t.map) : ""} · ${t.drivers === 1 ? "1 driver" : `${t.drivers} drivers`}`}</div></div>
       <span className="spacer" />
       {canEdit && <button className="btn sm ghost" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>Manage</button>}</div>
     {open === t.id && <div className="row" style={{ padding: "0 14px 10px", gap: 6 }}>
       <button className="btn sm" onClick={() => rename(t)}>Rename</button>
-      <button className="btn sm" onClick={() => { if (confirm(clearText)) save({ action: "clear", id: t.id }); }}>Clear times</button>
+      <button className="btn sm" onClick={async () => { if (await ask({ title: "Clear times?", text: clearText, ok: "Clear times", danger: true })) save({ action: "clear", id: t.id }); }}>Clear times</button>
       <button className="btn sm danger" onClick={() => del(t)}>Delete track</button></div>}
     {boards.length > 0 && <div className="row" role="group" aria-label="Class" style={{ padding: "0 14px 8px", gap: 6 }}>
       <button className={"btn sm " + (sel ? "ghost" : "primary")} aria-pressed={!sel} onClick={() => show(null)}>{"All cars"}</button>
@@ -201,9 +205,12 @@ function ClassEditor({ d, changed }) {
     return true;
   };
   const add = () => { if (ed("add", nid, nname)) { setNid(""); setNname(""); } };
-  const rename = c => { const n = prompt("Class name", c.name); if (n !== null) ed("rename", c.id, n); };
+  const rename = async c => { const n = await askText({ title: "Rename the class", label: "Class name", value: c.name, ok: "Rename" }); if (n !== null) ed("rename", c.id, n); };
   // a saved class loses its times when the settings are saved: ask first
-  const remove = c => { if (d.classes.some(x => x.id === c.id) && !confirm(`Remove the class ${c.name}? Its times are deleted.`)) return; ed("remove", c.id); };
+  const remove = async c => {
+    if (d.classes.some(x => x.id === c.id) && !(await ask({ title: `Remove the class ${c.name}?`, text: "Its times are deleted.", ok: "Remove", danger: true }))) return;
+    ed("remove", c.id);
+  };
   const save = async () => {
     const body = { action: "save", on: chk("cc_on"), classes: classes.map(c => ({ id: c.id, name: c.name, on: c.on })), over };
     setBusy(true);
@@ -562,12 +569,14 @@ export function Performance() {
 /* ================================================================== first-time setup checklist (Overview) */
 const STEPS = {
   name: ["Give your server a name", "It's what players see in the server list.", "Open Config"],
-  authkey: ["Add an AuthKey", "Without it, nobody outside your home can find the server in the list.", "Add AuthKey"],
+  authkey: ["Add an AuthKey", "The server can't start without one. It's free at keymaster.beammp.com.", "Add AuthKey"],
   mods: ["Add some mods", "Maps and cars from the BeamNG repository, virus-checked. Or keep it vanilla.", "Add mods"],
   reach: ["Check friends can reach it", "The Health page tests your port forwarding from outside.", "Run the check"],
   invite: ["Invite your friends", "A ready-made message for Discord or WhatsApp with everything they need.", "Copy invite"],
   alerts: ["Get alerts on your phone", "Crashes, reports and updates on Discord, your phone or by email.", "Set it up"],
 };
+// 1.26: a read-only account sees how far the setup is, without buttons it may not press
+const viewerOnly = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
 export function Checklist() {
   const [d, again] = useLoad("/api/checklist");
   const [busy, setBusy] = useState(false);
@@ -578,20 +587,20 @@ export function Checklist() {
     if (it.go === "config" && it.id === "authkey") { L.bridge.show("config"); return; }
     L.bridge.show(it.go);
   };
-  const pct = Math.round(d.done / d.total * 100);
-  return (<div className="card checklist" style={{ marginBottom: 16 }}>
+  const pct = Math.round(d.done / d.total * 100), viewer = viewerOnly();
+  return (<div className="card checklist" style={{ margin: "16px 0" }}>
     <div className="row"><div><h2 style={{ margin: 0 }}>Get your server ready</h2>
       <p className="small muted" style={{ margin: "4px 0 0" }}>{`${d.done} of ${d.total} done. Each step ticks itself off when it's done.`}</p></div>
-      <span className="spacer" /><button className="btn sm ghost" disabled={busy} onClick={() => post({ hidden: true })}>Hide</button></div>
+      <span className="spacer" />{!viewer && <button className="btn sm ghost" disabled={busy} onClick={() => post({ hidden: true })}>Hide</button>}</div>
     <div className="bar" style={{ margin: "12px 0 6px" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Setup progress"><i style={{ width: pct + "%" }} /></div>
     <ol className="steps">{d.items.map(it => { const s = STEPS[it.id], ok = it.done || it.skipped; return (
       <li key={it.id} className={ok ? "ok" : ""}>
         <span className="tick" aria-hidden="true">{ok ? "✓" : ""}</span>
         <div><b>{s[0]}</b>{it.skipped && !it.done && <span className="small muted">{" (skipped)"}</span>}{!ok && <div className="small muted">{s[1]}</div>}</div>
         <span className="spacer" />
-        {!ok && <><button className="btn sm" onClick={() => go(it)}>{s[2]}</button>
+        {!ok && !viewer && <><button className="btn sm" onClick={() => go(it)}>{s[2]}</button>
           <button className="btn sm ghost" disabled={busy} onClick={() => post({ skip: it.id })}>Skip</button></>}
-        {it.skipped && !it.done && <button className="btn sm ghost" disabled={busy} onClick={() => post({ skip: it.id, on: false })}>Undo</button>}
+        {it.skipped && !it.done && !viewer && <button className="btn sm ghost" disabled={busy} onClick={() => post({ skip: it.id, on: false })}>Undo</button>}
       </li>); })}</ol>
   </div>);
 }
@@ -629,8 +638,12 @@ export function QuickSearch() {
   if (!open) return null;
   const go = h => {
     setOpen(false);
-    if (h.p[0] === "settings") { window.esSettingsAll = true; dispatchEvent(new Event("es-settings-all")); }   // every setting, not just Normal
+    // every setting, not just Normal. 1.26 (V-8): the flag is read when Settings opens, and the event is sent
+    // again after it opened, so it also works when Settings was already on screen
+    const settings = h.p[0] === "settings", all = () => { window.esSettingsAll = true; dispatchEvent(new Event("es-settings-all")); };
+    if (settings) all();
     L.bridge.show(h.p[0]);
+    if (settings) { window.esSettingsAll = true; setTimeout(all, 0); }
     // after the page opens, scroll to the part that was picked and light it up for a moment
     const want = h.p[1].toLowerCase(), tr = (h.label || "").toLowerCase();
     let tries = 0;
@@ -639,8 +652,8 @@ export function QuickSearch() {
       const el = [...document.querySelectorAll("main [data-place]")].find(e => e.dataset.place === h.p[1])
         || [...document.querySelectorAll("main h1, main h2, main h3, main .toggle b, main summary")]
           .find(e => { const t = e.textContent.trim().toLowerCase(); return t === want || t === tr || t.startsWith(want) || (tr && t.startsWith(tr)); });
-      if (el) { const box = el.closest(".card") || el; box.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); box.classList.add("found"); setTimeout(() => box.classList.remove("found"), 1800); }
-      else if (++tries < 15) setTimeout(find, 120);
+      if (el) { revealIn(el); const box = el.closest(".card") || el; box.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); box.classList.add("found"); setTimeout(() => box.classList.remove("found"), 1800); }
+      else if (++tries < 25) { if (settings && tries === 5) all(); setTimeout(find, 120); }
     };
     setTimeout(find, 150);
   };

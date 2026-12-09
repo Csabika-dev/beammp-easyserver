@@ -5,7 +5,7 @@
 // Chat lines, event names and step texts go to the game in English: they are only ever React text in data-notr.
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { S, DAYS, useLoad, CardWait } from "./ui.jsx";
+import { S, DAYS, useLoad, CardWait, Fold, Oops, SkelLines, ask } from "./ui.jsx";
 import { openPackLater } from "./modpacks.jsx";
 
 // The four shipped styles: name and about text. A style the map doesn't know shows the file's own text (data-notr).
@@ -173,9 +173,10 @@ function Preview({ id, onClose, onApplied, onChanged }) {
       el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [id]);
   const box = { marginTop: 12, padding: "12px 14px", scrollMarginTop: 60 };
+  // loading and errors look like the rest of the page (B-31)
   if (!p) return (<div ref={ref} className="card tight" style={box}>
-    {err ? <div className="row"><span className="small" role="alert" style={{ color: "var(--crit-ink)" }}>{err}</span><span className="spacer" /><button className="btn sm" onClick={load}>Try again</button><button className="btn sm" onClick={onClose}>{"Cancel"}</button></div>
-      : <p className="small muted" style={{ margin: 0 }}>{"Loading…"}</p>}</div>);
+    {err ? <><Oops inline err={err} retry={load} /><div className="row" style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={onClose}>{"Cancel"}</button></div></>
+      : <SkelLines lines={4} />}</div>);
   const lines = p.lines || [], ev = lines.find(l => l.id === "event.add");
   const ids = lines.filter(l => l.can && l.kind !== "info" && ticks[l.id]).map(l => l.id), n = ids.length;
   const set = (lid, on) => setTicks(t => ({ ...t, [lid]: on }));
@@ -217,21 +218,20 @@ export function ServerStyles({ reloadPage }) {
   const [d, again, , err] = useLoad("/api/styles");
   const [open, setOpen] = useState(null);
   const [after, setAfter] = useState(() => AFTER && AFTER.srv === S().SERVER ? AFTER : null);
-  const head = <>
-    <h2>{"Server styles"}</h2>
-    <p className="small muted">{"One click sets up a whole server: games, lap boards, credits, vehicle rules, chat messages and a weekly event. You see every change first, and you can undo it for 24 hours. Nothing is downloaded unless you open a pack and tick mods yourself."}</p>
-  </>;
-  if (!d) return <CardWait err={err} retry={again} />;
+  const head = <p className="small muted">{"One click sets up a whole server: games, lap boards, credits, vehicle rules, chat messages and a weekly event. You see every change first, and you can undo it for 24 hours. Nothing is downloaded unless you open a pack and tick mods yourself."}</p>;
+  if (!d) return <CardWait err={err} retry={again} lines={0} style={{ marginTop: 12 }} />;
   const last = d.last, canUndo = !!(last && last.undo_until && last.undo_until * 1000 > Date.now());
   const lastName = last ? nameOf(last.id, last.name) : "";
   const preview = id => { AFTER = null; setAfter(null); setOpen(o => o === id ? null : id); };
   const applied = x => { AFTER = { ...x, srv: S().SERVER }; setAfter(AFTER); setOpen(null); reloadPage ? reloadPage() : again(); };
   const undo = async () => {
-    if (!confirm(`Undo ${lastName}? Settings it changed go back, and the event, messages and tags it added are removed. Things you changed since stay as they are. Mods you added from packs stay on the server, and credits players earned are kept.`)) return;
+    if (!(await ask({ title: `Undo ${lastName}?`, ok: "Undo",
+      text: "Settings it changed go back, and the event, messages and tags it added are removed. Things you changed since stay as they are. Mods you added from packs stay on the server, and credits players earned are kept." }))) return;
     try { const r = await L.api("/api/styles/undo", { json: { t: last.t } }); L.toast(r.note, 8000); AFTER = null; setAfter(null); reloadPage ? reloadPage() : again(); }
     catch (e) { L.toast(e.message, 8000); again(); }
   };
-  return (<div className="card" style={{ marginTop: 16 }}>{head}
+  // a folding card on the Config page (1.26); the pill names the style applied last, while it can be undone
+  return (<Fold id="config-styles" title="Server styles" on={canUndo ? true : undefined} pill={canUndo ? lastName : undefined} style={{ marginTop: 12 }}>{head}
     {d.error ? <div className="banner warn" style={{ margin: 0 }}>{d.error}</div> : <>
       {last && <div className="row" style={{ flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
         <span className="small">{known(last.id) ? `Last applied: ${lastName}, ${L.fmtTime(last.t)} by ${last.who}.` : <Notr>{fill("Last applied: {}, {} by {}.", lastName, L.fmtTime(last.t), last.who)}</Notr>}</span>
@@ -256,5 +256,5 @@ export function ServerStyles({ reloadPage }) {
         <div className="row" style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={() => { AFTER = null; setAfter(null); }}>{"Close"}</button></div>
       </div>}
     </>}
-  </div>);
+  </Fold>);
 }

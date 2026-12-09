@@ -16,14 +16,14 @@ def read(*p):
 CARD_TEXTS = [
     "Reserved places", "Keep places for my people", "Extra places", "In-game admins", "Dashboard team",
     "Friends (one BeamMP username per line, not case-sensitive)", "Discord role (optional)", "Nobody from Discord",
-    "Reserved places don't get anyone past bans, maintenance, the invite list or Discord members only. Guests never get one.",
+    "Reserved places don't get anyone past bans, maintenance, the allow-list or Discord members only. Guests never get one.",
     "Only players who linked their BeamMP name in your Discord count here.",
     "The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once.",
     "Reserved places do nothing right now: this BeamMP-Server doesn't tell the plugin its player limit.",
     "Your BeamMP-Server may be too old for reserved places - update it on the Updates page.",
     "Your hosting plan may limit how many players you may have.",
     "Set up the Discord bot first (Settings → Discord bot) to use a role.",
-    "Not used in the last 7 days.", "Turn reserved places off? Players already on a reserved place stay connected.",
+    "Not used in the last 7 days.", "Turn reserved places off?", "Players already on a reserved place stay connected.",
 ]
 
 
@@ -43,11 +43,13 @@ class ReservedCard(unittest.TestCase):
 
     def test_save_posts_every_field_and_confirms_both_ways(self):
         src = read("dashboard", "ui", "src", "config.jsx")
-        body = src[src.index("const save = () =>"):src.index("const linkNote")]
+        body = src[src.index("const save = async () =>"):src.index("const linkNote")]
         for k in ("on", "places", "admins", "team", "friends", "role"):
             self.assertRegex(body, r"\b%s:" % k if k != "on" else r"\{ on,")
-        self.assertIn("confirm(`Keep ${p} extra place(s) for your people?", body)
-        self.assertIn("confirm(\"Turn reserved places off?", body)
+        # 1.26: the dashboard's own dialog (ask) in place of confirm(), and a whole sentence per count
+        self.assertIn('ask({ title: plural(p, "Keep 1 extra place for your people?", "Keep {} extra places for your people?")', body)
+        self.assertIn('ask({ title: "Turn reserved places off?"', body)
+        self.assertNotIn("confirm(", body)
 
     def test_overview_and_profile(self):
         app = read("dashboard", "ui", "src", "app.jsx")
