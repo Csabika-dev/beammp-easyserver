@@ -53,13 +53,15 @@ Details for every item are further down - or watch the [setup video](https://you
 
 1. **Get a free AuthKey** at [keymaster.beammp.com](https://keymaster.beammp.com) (log in with Discord → **Keys** → **+** → copy it).
 2. **Install:**
-   - **Windows:** download `BeamMP-EasyServer-Windows.zip` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), extract it, double-click `Install-BeamMP-Server.bat`.
-   - **Linux:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash`
+   - **Windows:** download `BeamMP-EasyServer-Windows.zip` from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest), extract it (right-click → **Extract All**), double-click `Install-BeamMP-Server.bat`. Windows may show a blue box, "Windows protected your PC", because EasyServer is free and not signed: click **More info** → **Run anyway**, then **Yes** on the next question.
+   - **Linux:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash` - it asks for your computer's password. Nothing shows while you type. That's normal: type it and press Enter.
    - **Mac:** `curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/mac/install.sh | bash` - see [Mac](#mac).
    - **Docker or Pterodactyl:** see [Docker and Pterodactyl](#docker-and-pterodactyl).
 
    **Which version?** Everyone gets **Stable** - the tested version (the release marked *Latest*, and the commands above).
-3. **Open the dashboard** at `http://localhost:30815` on the server computer (Windows: the **BeamMP Dashboard** shortcut), create your password, and you're running. From other devices at home use `http://<server-ip>:30815`.
+3. **Open the dashboard** at `http://localhost:30815` on the server computer (Windows: the **BeamMP Dashboard** shortcut), and you're running. From other devices at home use `http://<server-ip>:30815`.
+   - **Windows:** the first time, you create your password.
+   - **Linux and Mac:** the installer makes your first password and shows it **once**, near the end of the install (the line that starts with **Password:**). Write it down. Forgot it? Linux: `sudo beammp reset-login`. Mac: `limactl shell easyserver -- sudo beammp reset-login` in Terminal.
 
 Then work through the [guides](#-guides) below - start with [Let friends join over the internet](#let-friends-join-over-the-internet).
 
@@ -91,7 +93,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 | **Notifications** | Crashes, updates, blocked mods, failed logins, joins, health problems ... sent to Discord, email, phone, Telegram or any webhook if you like |
 | **Settings** | Alerts, **weekly report**, password, two-step login, **users & roles**, internet access (HTTPS), hide your IP, backups, DuckDNS, Discord bot, **Discord role rewards**, phone app, **public status page**, sleep & wake-up |
 
-In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Turkish, Russian, Czech and Italian - the game chat too (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you click "Open port automatically" (and closed again when you turn it off).
+In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Turkish, Russian, Czech and Italian - the game chat too (more languages are one file each - see `dashboard/lang/README.md`). Dark and light mode, works on phones (Android app, or add it to the iPhone home screen). Before anything changes your network the dashboard shows exactly what will change and asks first. Your router is only changed if you pick **Do it for me** in the installer, or click "Open port automatically" later (and the port is closed again when you turn it off).
 
 ---
 
@@ -105,10 +107,11 @@ In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Tu
 
 ### Windows
 
-1. Download **BeamMP-EasyServer-Windows.zip** from the [Releases page](https://github.com/Csabika-dev/beammp-easyserver/releases/latest) and extract it (or use the green **Code** button → **Download ZIP** and open the `windows` folder)
-2. Double-click **`Install-BeamMP-Server.bat`**
-3. Click **Yes** when Windows asks for permission
-4. Fill in the window (paste your AuthKey) and press **Install**
+1. Download **BeamMP-EasyServer-Windows.zip** from the [Releases page](https://github.com/Csabika-dev/beammp-easyserver/releases/latest) and extract it (right-click the zip → **Extract All** → **Extract**)
+2. Double-click **`Install-BeamMP-Server.bat`** in the new folder (not inside the zip)
+3. Windows may show a blue box, "Windows protected your PC", because EasyServer is free and not signed. Click **More info**, then **Run anyway**. (Or a "Security Warning" box: click **Run**.)
+4. Click **Yes** when Windows asks for permission
+5. Fill in the window (paste your AuthKey) and press **Install**. Cars per player, the port, the install folder and the VirusTotal key are under **More options**.
 
 That's it. You get a **Start BeamMP Server** shortcut on your desktop.
 
@@ -140,12 +143,14 @@ Open a terminal and paste:
 curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash
 ```
 
+It asks for your computer's password (the one you log in with). Nothing shows while you type. That's normal: type it and press Enter.
+
 #### Option B: download and run
 
 1. Download **BeamMP-EasyServer-Linux.zip** from the [Releases page](https://github.com/Csabika-dev/beammp-easyserver/releases/latest) and extract it
 2. Double-click **`install.sh`** and choose **Run in Terminal**
    - Doesn't run? Right-click inside the folder → **Open in Terminal**, then type `bash install.sh` and press Enter
-3. Enter your password and answer the questions
+3. Enter your computer's password (nothing shows while you type) and answer the questions
 
 #### What the Linux installer does automatically
 
@@ -157,7 +162,7 @@ curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stabl
 - **Laptop mode:** keeps the server running with the lid closed and stops the machine from going to sleep
 - Sets up **easy mod uploading**: a drag & drop web page, a `BeamMP-Mods` folder, and automatic restart when mods change
 - **Virus-checks every mod** and **stores your keys encrypted** (see below)
-- Installs the **web dashboard** (runs as its own limited user, separate from the game server)
+- Installs the **web dashboard** (runs as its own limited user, separate from the game server). It makes your first dashboard password and shows it **once**, at the end of the install (the line that starts with **Password:**). Write it down. Forgot it? `sudo beammp reset-login`
 - Installs a simple `beammp` command to manage it
 
 #### Managing the server
@@ -221,7 +226,7 @@ It installs Lima and miniupnpc with Homebrew, makes the VM (2 CPU cores, 2 GB of
 - **How friends outside your home get in.** *Do it for me*: your Mac asks the router to keep the game port open to the Mac (UPnP), checked every 20 minutes. Or set up port forwarding yourself (TCP + UDP to your Mac's address) - the installer shows what to type.
 - **Keep the Mac awake while plugged in** - a sleeping Mac kicks everyone.
 
-Then open the **BeamMP Dashboard** shortcut on your desktop (`http://localhost:30815`), or `http://<your-mac-ip>:30815` from your phone.
+Then open the **BeamMP Dashboard** shortcut on your desktop (`http://localhost:30815`), or `http://<your-mac-ip>:30815` from your phone. The installer makes your first dashboard password and shows it **once**, in the middle of the install (the line that starts with **Password:**, just before the Mac part finishes). Write it down. Forgot it? Run `limactl shell easyserver -- sudo beammp reset-login` in Terminal.
 
 Update: run the same command again. Remove everything (the VM, with its mods and settings): add `-s -- --uninstall`, so `... | bash -s -- --uninstall`.
 
@@ -327,7 +332,7 @@ Click a guide to open it. Every path like **Config → Who can join** means: ope
 <details>
 <summary><b>First start: the checklist</b></summary>
 
-1. Open the dashboard on the server computer (`http://localhost:30815`) and **create a password** (at least 8 characters; 12 if you'll ever use it from outside your home).
+1. Open the dashboard on the server computer (`http://localhost:30815`). On Windows, **create a password** (at least 8 characters; 12 if you'll ever use it from outside your home). On Linux and a Mac, log in with the password the installer showed at the end.
 2. **Config → AuthKey**: if you didn't enter it during install, paste it now. Without it the server works on your home network but isn't in the public list.
 3. **Config → Basics**: server name, description, map, max players. Press **Save changes**.
 4. Pick a **security preset** (Config → Security presets) - see [Choose how open your server is](#choose-how-open-your-server-is).
@@ -341,7 +346,7 @@ Click a guide to open it. Every path like **Config → Who can join** means: ope
 
 Friends on the **same Wi-Fi** can join right away (BeamMP → Direct connect → the server's home address, port 30814).
 
-For everyone else, the quick way: **Health → Automatic port forwarding → "Open port 30814 automatically"**. Most routers accept it (UPnP) and the dashboard keeps the forward in place. Then click **Copy invite** on the Overview page and paste it to your friends.
+For everyone else: if you picked **Do it for me** in the installer, this is already on - just click **Copy invite** on the Overview page and paste it to your friends; the port opens by itself. Otherwise, the quick way: **Health → Automatic port forwarding → "Open port 30814 automatically"**. Most routers accept it (UPnP) and the dashboard keeps the forward in place. Then click **Copy invite** on the Overview page and paste it to your friends.
 
 If your router has UPnP switched off or doesn't support it, do it by hand:
 1. Give the server computer a fixed address in your router (often called *DHCP reservation* or *static lease*), so the next step keeps working.

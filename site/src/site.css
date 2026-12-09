@@ -148,11 +148,12 @@ pre{margin:0;padding:10px 12px;border-radius:6px;background:var(--code);font:13.
 .step-nav{display:flex;gap:16px;align-items:center;justify-content:flex-end;margin-top:8px}
 @media (max-width:520px){.stop-name{font-size:12px}.stop-num{width:36px;height:36px;font-size:18px}.road-stops::before,.road-stops::after{top:16px}}
 
-.os{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;margin:0 0 12px;border:2px solid var(--ink);border-radius:6px;overflow:hidden}
+.os{position:relative;display:inline-grid;grid-template-columns:1fr 1fr 1fr;margin:0 0 12px;border:2px solid var(--ink);border-radius:6px;overflow:hidden}
 .os button{position:relative;z-index:1;font-size:14px;font-weight:600;padding:5px 16px;border:0;background:transparent;cursor:pointer;transition:color .25s}
 .os button[aria-selected="true"]{color:var(--page)}
-.os-pill{position:absolute;top:0;bottom:0;left:0;width:50%;background:var(--ink);transition:transform .3s var(--ease)}
+.os-pill{position:absolute;top:0;bottom:0;left:0;width:33.3334%;background:var(--ink);transition:transform .3s var(--ease)}
 .os-linux .os-pill{transform:translateX(100%)}
+.os-mac .os-pill{transform:translateX(200%)}
 
 /* ---------- What it does: pick a feature ---------- */
 .explorer{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:28px;align-items:start}

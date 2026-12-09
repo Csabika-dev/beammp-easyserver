@@ -3,13 +3,13 @@ export default {
   meta: {
     home: {
       title: "BeamMP EasyServer - saját BeamNG.drive multiplayer szerver egy kattintással",
-      description: "Ingyenes egykattintásos telepítő és webes vezérlőpult BeamMP (BeamNG.drive multiplayer) szerverekhez Windowsra és Linuxra. Vírusellenőrzött modok, játékosstatisztika, moderálás, Discord, telefonos app.",
+      description: "Ingyenes egykattintásos telepítő és webes vezérlőpult BeamMP (BeamNG.drive multiplayer) szerverekhez Windowsra, Linuxra és Macre. Vírusellenőrzött modok, játékosstatisztika, moderálás, Discord, telefonos app.",
       ogTitle: "BeamMP EasyServer",
       ogDescription: "Saját BeamNG.drive multiplayer szerver egy kattintással - és irányíthatod a telefonodról.",
     },
     features: {
       title: "Funkciók - BeamMP EasyServer",
-      description: "Mit tud a BeamMP EasyServer: vezetett telepítés, telefonról is használható vezérlőpult, vírusellenőrzött modok, járműszabályok, szerverpluginek és csapatfiókok. Ingyenes Windowsra és Linuxra.",
+      description: "Mit tud a BeamMP EasyServer: vezetett telepítés, telefonról is használható vezérlőpult, vírusellenőrzött modok, járműszabályok, szerverpluginek és csapatfiókok. Ingyenes Windowsra, Linuxra és Macre.",
       ogTitle: "BeamMP EasyServer - funkciók",
       ogDescription: "Indíts BeamMP szervert a barátaidnak konfigurációs fájlok szerkesztése nélkül.",
     },
@@ -68,7 +68,7 @@ export default {
 
   home: {
     h1: "Saját BeamNG.drive multiplayer szerver, egy kattintással beállítva",
-    lead: "Az EasyServer feltelepíti a hivatalos BeamMP szervert, és ad hozzá egy vezérlőpultot a gépedre vagy a telefonodra. Adj hozzá modokat, nézd meg, ki játszik, és tartsd távol a trollokat - konfigurációs fájlok és parancssor nélkül. Ingyenes és nyílt forráskódú, Windowsra és Linuxra.",
+    lead: "Az EasyServer feltelepíti a hivatalos BeamMP szervert, és ad hozzá egy vezérlőpultot a gépedre vagy a telefonodra. Adj hozzá modokat, nézd meg, ki játszik, és tartsd távol a trollokat - konfigurációs fájlok és parancssor nélkül. Ingyenes és nyílt forráskódú, Windowsra, Linuxra és Macre.",
     how: "Hogyan működik",
 
     startTitle: "Kezdés",
@@ -82,15 +82,18 @@ export default {
       { short: "Telepítés", title: "Telepítés",
         text: ["Ez a tesztelt **Stable** verziót telepíti. A legújabb funkciókért nézd meg a [Rolling](#versions) verziót."] },
       { short: "Vezérlőpult", title: "Nyisd meg a vezérlőpultot",
-        text: ["A szervergépen nyisd meg a **http://localhost:30815** címet, és válassz jelszót. Telefonról vagy egy másik otthoni gépről a **http://<szerver-ip>:30815** címet használd."] },
+        text: ["A szervergépen nyisd meg a **http://localhost:30815** címet. Windowson itt választasz jelszót. Linuxon és Macen a telepítő készített neked egyet, és egyszer megmutatta, a telepítés vége felé. Azzal lépj be.", "Telefonról vagy egy másik otthoni gépről a **http://<szerver-ip>:30815** címet használd."] },
       { short: "Barátok", title: "Engedd be a barátaidat",
-        text: ["Az **Állapot** oldalon kattints a **Port megnyitása automatikusan** gombra. A legtöbb router elfogadja. Ha a tiéd nem, továbbítsd te a 30814-es portot (TCP és UDP), és az Állapot oldal szól, ha működik. Egyáltalán nem tudsz portot továbbítani? Használd az Állapot oldalon a **Csatlakozás porttovábbítás nélkül** funkciót: ez egy alagút a playit.gg-n át, amihez az ő fizetős csomagjuk kell.",
-          "Utána kattints a **Meghívó másolása** gombra, és illeszd be Discordon. [Lépésről lépésre útmutatók]({GH}#-guides) (angolul)"] },
+        text: ["A telepítőben a **Do it for me** lehetőséget választottad? Akkor itt nincs több dolgod: a port magától kinyílik, amikor meghívod a barátaidat. Ha nem, az **Állapot** oldalon kattints a **Port megnyitása automatikusan** gombra. A legtöbb router elfogadja. Ha a tiéd nem, továbbítsd te a 30814-es portot (TCP és UDP), és az Állapot oldal szól, ha működik. Egyáltalán nem tudsz portot továbbítani? Használd az Állapot oldalon a **Csatlakozás porttovábbítás nélkül** funkciót: ez egy alagút a playit.gg-n át, amihez az ő fizetős csomagjuk kell.",
+          "Utána kattints az Áttekintés oldalon a **Meghívó másolása** gombra, és illeszd be Discordon. [Lépésről lépésre útmutatók]({GH}#-guides) (angolul)"] },
     ],
     osLabel: "A rendszered",
-    windows: "Windows", linux: "Linux",
-    winInstall: "Töltsd le a **BeamMP-EasyServer-Windows.zip** fájlt a [legújabb kiadásból]({LATEST}), csomagold ki, és kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
+    windows: "Windows", linux: "Linux", macTab: "Mac",
+    winInstall: "Töltsd le a **BeamMP-EasyServer-Windows.zip** fájlt a [legújabb kiadásból]({LATEST}). Kattints rá jobb gombbal, válaszd az **Összes kibontása** lehetőséget, majd az új mappában kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
+    winSmartScreen: "Lehet, hogy a Windows egy kék ablakot mutat: „A Windows megvédte a számítógépet”. Ez azért van, mert az EasyServer ingyenes, és nincs aláírva. Kattints a **További információ**, majd a **Futtatás mindenképp** gombra. Utána a következő kérdésnél kattints az **Igen** gombra.",
     linuxInstall: "Illeszd be ezt egy terminálba:",
+    linuxPassword: "Elkéri a géped jelszavát. Gépelés közben semmi nem jelenik meg. Ez így normális: csak írd be, és nyomj Entert.",
+    macInstall: "Illeszd be ezt a Terminálba, a szokásos felhasználóddal. A szervert egy kis linuxos virtuális gépben futtatja, ami a Mackel együtt indul. Ha elkéri a Maced jelszavát, gépelés közben semmi nem jelenik meg. Ez így normális.",
     videoTitle: "BeamMP szerver 5 perc alatt - telepítési videó (angolul)",
     videoPlay: "Telepítési videó lejátszása (angolul)",
     videoConsent: "A YouTube-ról töltődik be, ami így látja az IP-címedet.",
@@ -186,8 +189,8 @@ export default {
     faq: [
       ["Ingyenes?", "Igen. Ingyenes és nyílt forráskódú (GPL-3.0 licenc), minden funkcióval és reklámok nélkül. A BeamMP és a szervere is ingyenes. A játékhoz kell a saját BeamNG.drive példányod."],
       ["Ez a hivatalos BeamMP szerver?", "Az EasyServer a **hivatalos** BeamMP szervert telepíti, és naprakészen tartja. Maga az EasyServer közösségi projekt, nem a BeamMP csapat készítette vagy támogatja."],
-      ["Milyen gép kell hozzá?", "Bármilyen 64 bites Windows 10 vagy 11 rendszerű PC, vagy Linux (Ubuntu, Linux Mint, Debian és mások, akár egy Raspberry Pi 4 vagy 5 64 bites rendszerrel). Egy baráti társaságnak egy régi laptop is elég. A feltöltési sebesség többet számít, mint a processzor."],
-      ["Átállítja a routeremet?", "Csak ha a **Port megnyitása automatikusan** gombra kattintasz, ami megkéri a routert, hogy nyissa meg a játék portját. Különben csak a gép saját tűzfalán nyitja meg a portot, és előtte rákérdez."],
+      ["Milyen gép kell hozzá?", "Bármilyen 64 bites Windows 10 vagy 11 rendszerű PC, Linux (Ubuntu, Linux Mint, Debian és mások, akár egy Raspberry Pi 4 vagy 5 64 bites rendszerrel), vagy egy Mac macOS 13-mal vagy újabbal. Egy baráti társaságnak egy régi laptop is elég. A feltöltési sebesség többet számít, mint a processzor."],
+      ["Átállítja a routeremet?", "Csak ha a telepítőben a **Do it for me** lehetőséget választod, vagy később a **Port megnyitása automatikusan** gombra kattintasz. Mindkettő megkéri a routert, hogy nyissa meg a játék portját, és csak azt. Különben csak a gép saját tűzfalán nyitja meg a portot."],
       ["Használhatom telefonról?", "Igen. A vezérlőpult bármilyen telefonos böngészőben működik, van Android app, és iPhone-on a kezdőképernyőre teheted. Otthonon kívülről is kezelheted, ha bekapcsolod a HTTPS-t és a kétlépcsős bejelentkezést."],
       ["Hibát találtam, vagy van egy ötletem", "[Nyiss egy issue-t a GitHubon]({GH}/issues/new/choose). Biztonsági problémánál inkább a privát bejelentést használd."],
     ],
@@ -198,7 +201,7 @@ export default {
 
   features: {
     h1: "Indíts BeamMP szervert a barátaidnak, konfigurációs fájl nélkül",
-    lead: "Az EasyServer feltelepíti a hivatalos BeamMP szervert, és ad egy oldalt, ahonnan irányíthatod. Ingyenes, nyílt forráskódú, és Windowson és Linuxon is megy.",
+    lead: "Az EasyServer feltelepíti a hivatalos BeamMP szervert, és ad egy oldalt, ahonnan irányíthatod. Ingyenes, nyílt forráskódú, és Windowson, Linuxon és Macen is megy.",
     howInstall: "Telepítés lépései",
     onPage: "Ezen az oldalon",
     online: "Elérhetővé tétel", onlineSub: "Ennél a résznél akad el a legtöbb ember.",
@@ -261,7 +264,7 @@ export default {
     },
     qa: [
       ["what-do-i-need", "start", "Mi kell egy szerver üzemeltetéséhez?", [
-        { ul: ["Egy gép, ami bekapcsolva marad, amíg játszotok: bármilyen 64 bites Windows 10/11 rendszerű PC, vagy Linux (Ubuntu, Linux Mint, Debian, akár egy Raspberry Pi 4/5 64 bites rendszerrel). Egy baráti társaságnak egy régi laptop is jó.",
+        { ul: ["Egy gép, ami bekapcsolva marad, amíg játszotok: bármilyen 64 bites Windows 10/11 rendszerű PC, Linux (Ubuntu, Linux Mint, Debian, akár egy Raspberry Pi 4/5 64 bites rendszerrel), vagy egy Mac macOS 13-mal vagy újabbal. Egy baráti társaságnak egy régi laptop is jó.",
           "Egy ingyenes BeamMP **AuthKey** (lásd a következő kérdést).",
           "A saját BeamNG.drive példányod a játékhoz. Maga a szerver ingyenes."] },
         "A feltöltési sebesség többet számít, mint a processzor: minden játékos tőled tölti le a modokat."]],
@@ -270,6 +273,9 @@ export default {
           "Kattints a **Keys**, majd a **+** gombra, és adj neki bármilyen nevet.",
           "Másold ki a kulcsot, és illeszd be a telepítőbe, vagy később a **Konfiguráció → AuthKey** résznél."] },
         "Kulcs nélkül is működik a szerver az otthoni hálózatodon, csak nem lesz fent a nyilvános listán. Nyilvános szerverenként egy kulcs kell."]],
+      ["windows-protected", "start", "A Windows azt írja: „A Windows megvédte a számítógépet”, amikor elindítom a telepítőt", [
+        "Ez a kék ablak azért jön fel, mert az EasyServer ingyenes, és nincs fizetős tanúsítvánnyal aláírva. Kattints a **További információ**, majd a **Futtatás mindenképp** gombra. Utána, amikor a Windows engedélyt kér, kattints az **Igen** gombra.",
+        "Ezt csak a GitHubon lévő [legújabb kiadás]({LATEST}) zip fájljával csináld. Ha az ablak felvillan és bezárul, vagy azt írja: „Unzip the folder first”, kattints jobb gombbal a zip fájlra, válaszd az **Összes kibontása** lehetőséget, és az új mappából indítsd az **Install-BeamMP-Server.bat** fájlt."]],
       ["windows-or-linux", "start", "Windowst vagy Linuxot válasszak?", [
         "**Ugyanazon a gépen játszol, amin a szerver fut?** A Windows a legegyszerűbb: töltsd le a zipet, és kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
         "**Külön gép csak a szervernek?** A Linux jobb. A szerver a háttérben fut, a gép indulásakor magától elindul, összeomlás után újraindul, és **laptop módban** lecsukott fedéllel is megy. Egy parancs mindent feltelepít."]],
@@ -362,9 +368,10 @@ export default {
         "Időjárást nem kínálunk: a játék csak néhány pályán tud esőt és ködöt csinálni, és a szerver nem tudja megmondani, sikerült-e."]],
 
       ["forgot-password", "dash", "Elfelejtettem a vezérlőpult jelszavát / elveszett a telefonom a kétlépcsős belépéshez", [
-        { ul: ["**Windows:** kattints duplán a **Reset-Dashboard-Login.bat** fájlra az EasyServer mappában.",
-          "**Linux:** `sudo beammp reset-login`"] },
-        "Utána nyisd meg a vezérlőpultot **a szervergépen**, és válassz új jelszót. A kétlépcsős belépés kikapcsol, úgyhogy állítsd be újra az új telefonoddal.",
+        { ul: ["**Windows:** kattints duplán a **Reset-Dashboard-Login.bat** fájlra az EasyServer mappában. Utána nyisd meg a vezérlőpultot **a szervergépen**, és válassz új jelszót.",
+          "**Linux:** futtasd a `sudo beammp reset-login` parancsot, és írj be egy új jelszót.",
+          "**Mac:** futtasd a Terminálban a `limactl shell easyserver -- sudo beammp reset-login` parancsot, és írj be egy új jelszót."] },
+        "A kétlépcsős belépés kikapcsol, úgyhogy állítsd be újra az új telefonoddal.",
         "Az EasyServer nem tudja megmutatni a régi jelszót: az 1.24-es verzió óta csak a hash-ét őrzi, amiből nem lehet visszacsinálni a jelszót. Csak a visszaállítás segít."]],
       ["connection-reset", "dash", "A böngésző azt írja: „a kapcsolat alaphelyzetbe állt” vagy „nem biztonságos”", [
         "**„A kapcsolat alaphelyzetbe állt”:** be van kapcsolva a HTTPS, de `http://` címet nyitottál meg. Használd a `https://` címet, vagy frissíts 1.12.1-re vagy újabbra, ami magától átirányít.",

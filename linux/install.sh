@@ -67,7 +67,8 @@ die()  { echo "${C_RED}${C_BOLD}  [ERROR]${C_RESET} $*" >&2; pause_if_terminal; 
 
 pause_if_terminal() {
   # Keeps the window open when the script was started by double-clicking.
-  if [[ $OPT_UNATTENDED -eq 0 && -t 0 ]]; then
+  # (not on a Mac: there this runs inside the VM, in the Mac's own Terminal window, which stays open)
+  if [[ $OPT_UNATTENDED -eq 0 && -t 0 && "${EASY_HOST:-}" != mac ]]; then
     read -r -p "Press Enter to close..." _ </dev/tty || true
   fi
 }
@@ -1628,19 +1629,29 @@ fi
 
 LAN_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
 [[ "${EASY_HOST:-}" == mac && -n "${EASY_HOST_LAN_IP:-}" ]] && LAN_IP="$EASY_HOST_LAN_IP"   # players reach the Mac
-PUB_IP=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || echo "unknown")
+# 1.26.0 (F-4): on a Mac this runs inside the VM, and the Mac installer prints the real summary
+# right after. Here it only says the VM part is ready (plus the first password, which only this part knows).
+if [[ "${EASY_HOST:-}" == mac ]]; then
+cat <<EOF
 
+${C_GREEN}${C_BOLD}  The server is set up inside the VM.${C_RESET} The Mac part finishes next - keep this window open.
+
+EOF
+else
+# 1.26.0 (F-8): no "friends over the internet" address here: it doesn't work until the port is open,
+# and people share screenshots of this window. Copy invite on the dashboard gives the right one.
 cat <<EOF
 
 ${C_GREEN}${C_BOLD}  All done!${C_RESET}
 
   Friends on the same Wi-Fi/network connect to:  ${C_BOLD}${LAN_IP:-?}:${PORT}${C_RESET}
-  Friends over the internet connect to:          ${C_BOLD}${PUB_IP}:${PORT}${C_RESET}
-
 EOF
+[[ "$MODPAGE_ON" == 1 ]] && echo "  Friends from outside your home: open the dashboard and press ${C_BOLD}Copy invite${C_RESET}."
+echo
+fi
 GW_IP=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}')
 if [[ "${EASY_HOST:-}" == mac ]]; then
-  echo "    -> Port forwarding: the Mac installer explains this in a moment."
+  :   # the Mac installer explains port forwarding in its own summary
 elif [[ "${PORTS_CHOICE:-}" == auto && "$MODPAGE_ON" == 1 ]]; then
   echo "    -> The dashboard opens port ${PORT} on your router when you invite friends"
   echo "       (Copy invite, or /join in Discord) and closes it 30 minutes after the last player leaves."
@@ -1679,6 +1690,10 @@ fi
 cat <<EOF
     Config editor, mods, player stats, network check, updates, notifications...
 EOF
+fi
+if [[ "${EASY_HOST:-}" == mac ]]; then
+  # the commands and folders below are inside the VM, not on the Mac; and no "Press Enter to close" here
+  exit 0
 fi
 cat <<EOF
 

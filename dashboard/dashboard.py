@@ -8890,9 +8890,12 @@ def network_check(cfg, status, deep):
             except Exception as e:
                 c("Server list leak", "warn", "Couldn't download the server list (%s)" % e.__class__.__name__)
     elif pip:
-        c("Public IP address", "ok", "Friends over the internet connect to %s:%d" % (pip, port))
+        ok = tcp_open(pip, port, timeout=4) if running and tcp else None
+        # 1.26.0 (F-8): the address is only "where friends connect" once something answers there
+        c("Public IP address", "ok", ("Friends over the internet connect to %s:%d" if ok is not False else
+                                      "Your internet address is %s:%d. Friends can join here when the port is open (see the next line).")
+          % (pip, port))
         if running and tcp:
-            ok = tcp_open(pip, port, timeout=4)
             c("Reachable from the internet (quick test)", "ok" if ok else "warn",
               "Your router forwards port %d" % port if ok else
               "Not reachable via your public IP from here. Many routers block this test even when port "
@@ -20970,8 +20973,33 @@ LANG_PATH_RE = re.compile(r"/lang/([a-z]{2}(?:-[a-z]{2})?)\.json")
 LANG_DIR = os.path.join(HERE, "lang")
 
 
+def lang_dir_stamp():
+    """What the language folder holds now: (folder, ((file, change time, size), ...)). Changes when a file is added,
+    removed or changed, so the answers made from it can be kept until then (1.26.0)."""
+    out = []
+    try:
+        with os.scandir(LANG_DIR) as it:
+            for e in it:
+                if LANG_PATH_RE.fullmatch("/lang/" + e.name):
+                    try:
+                        st = e.stat()
+                    except OSError:
+                        continue
+                    out.append((e.name, st.st_mtime_ns, st.st_size))
+    except OSError:
+        return (LANG_DIR, None)
+    return (LANG_DIR, tuple(sorted(out)))
+
+
+_LANG_INDEX = [None, []]       # (stamp, list): every language file is read whole, so only once per change (1.26.0)
+
+
 def lang_index():
     """The translations next to the dashboard (lang/xx.json): [{"code", "name"}]. Adding a language = adding a file."""
+    stamp = lang_dir_stamp()
+    kept = _LANG_INDEX
+    if kept[0] == stamp:
+        return [dict(x) for x in kept[1]]
     out = []
     try:
         names = sorted(os.listdir(LANG_DIR))
@@ -20985,7 +21013,118 @@ def lang_index():
         name = d.get("language") if isinstance(d, dict) else None
         if isinstance(name, str) and name.strip():
             out.append({"code": m.group(1), "name": name.strip()[:40]})
+    _LANG_INDEX[:] = [stamp, [dict(x) for x in out]]
     return out
+
+
+# ---- 1.26.0 speed: the public files that only change with an update (language files, whatsnew.json, the phone-app
+# files) carry an ETag and "no-cache": the browser keeps them and asks again each time, and gets a short "304 not
+# changed" while nothing changed. Big text files go out gzip-compressed when the browser takes it, compressed once
+# and kept. Only public answers with nothing private and nothing a visitor can put in them are compressed: an
+# answer that holds a secret next to text an attacker chooses could leak the secret through its size (BREACH).
+GZIP_MIN = 1400                # smaller answers fit one network packet anyway
+_STATIC = collections.OrderedDict()     # key -> {"stamp", "etag", "gz" or "body"}
+_STATIC_MAX = 40               # about 40 x 200 KB at most (the big files are kept compressed only)
+_STATIC_LOCK = threading.Lock()
+
+
+def accepts_gzip(value):
+    """Does an Accept-Encoding header take gzip ("gzip;q=0" says no)?"""
+    for part in str(value or "").lower().split(","):
+        name, _, params = part.partition(";")
+        if name.strip() not in ("gzip", "x-gzip"):
+            continue
+        q = 1.0
+        for p in params.split(";"):
+            k, _, v = p.partition("=")
+            if k.strip() == "q":
+                try:
+                    q = float(v.strip())
+                except ValueError:
+                    q = 0.0
+        return q > 0
+    return False
+
+
+def gzip_bytes(data, level=6):
+    """gzip (the browser's Content-Encoding) with the standard library: zlib with the gzip wrapper, time stamp 0."""
+    co = zlib.compressobj(level, zlib.DEFLATED, 31)
+    return co.compress(data) + co.flush()
+
+
+def content_etag(data):
+    """A strong ETag made from the content itself."""
+    return '"%s"' % hashlib.sha256(data).hexdigest()[:32]
+
+
+def etag_matches(header, etag):
+    """If-None-Match: "*" or a list of tags (a weak W/ tag counts too, as the standard says for this header)."""
+    for t in str(header or "").split(","):
+        t = t.strip()
+        if t == "*" or (t[2:] if t.startswith("W/") else t) == etag:
+            return True
+    return False
+
+
+def compressible(ctype):
+    return ctype.startswith(("text/", "application/json", "application/manifest+json", "application/javascript"))
+
+
+def static_entry(key, stamp, load, zip_ok):
+    """The kept ETag (and gzip bytes) of one public file; made again when its stamp (change time and size, or the
+    EasyServer version) differs. load() gives the bytes; an OSError from it goes to the caller."""
+    with _STATIC_LOCK:
+        e = _STATIC.get(key)
+        if e is not None and e["stamp"] == stamp:
+            _STATIC.move_to_end(key)
+            return e
+    body = load()
+    e = {"stamp": stamp, "etag": content_etag(body)}
+    if zip_ok and len(body) >= GZIP_MIN:
+        e["gz"] = gzip_bytes(body)           # big text: only the compressed bytes are kept
+    else:
+        e["body"] = body
+    with _STATIC_LOCK:
+        _STATIC[key] = e
+        _STATIC.move_to_end(key)
+        while len(_STATIC) > _STATIC_MAX:
+            _STATIC.popitem(last=False)
+    return e
+
+
+_PAGE_GZ = [None]              # (page text, version, pieces, compressed pieces)
+
+
+def page_gzip(src, version, nonce):
+    """The dashboard page, gzip-compressed, with this answer's nonce in it. The page is the same every time except
+    the nonce, so the parts between the nonces are compressed once and kept (each ends on a full flush, so nothing
+    refers back across a nonce), and only the nonce goes in as a small stored block. About 270 KB instead of 950 KB.
+    Safe to compress: no session token, no password and nothing from the request is in the page."""
+    c = _PAGE_GZ[0]
+    if c is None or c[0] is not src or c[1] != version:
+        pieces = [p.encode("utf-8") for p in src.replace("__VERSION__", version).split("__NONCE__")]
+        packed = []
+        for i, p in enumerate(pieces):
+            co = zlib.compressobj(6, zlib.DEFLATED, -15)
+            packed.append(co.compress(p) + co.flush(zlib.Z_FINISH if i == len(pieces) - 1 else zlib.Z_FULL_FLUSH))
+        c = (src, version, pieces, packed)
+        _PAGE_GZ[0] = c
+    n = nonce.encode("ascii")
+    stored = b"\x00" + struct.pack("<HH", len(n), len(n) ^ 0xFFFF) + n      # a stored (not compressed) block
+    out = [b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"]                    # gzip header, time stamp 0
+    crc = size = 0
+    for i, (p, d) in enumerate(zip(c[2], c[3])):
+        if i:
+            out.append(stored)
+            crc = zlib.crc32(n, crc)
+            size += len(n)
+        out.append(d)
+        crc = zlib.crc32(p, crc)
+        size += len(p)
+    out.append(struct.pack("<II", crc & 0xFFFFFFFF, size & 0xFFFFFFFF))
+    return b"".join(out)
+
+
 APP_FILES = ("/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png")
 # Network first, so the dashboard is always live; the cached page only shows
 # when the server can't be reached. API answers are never cached.
@@ -25180,6 +25319,20 @@ def license_seen(user):
     return isinstance(seen, dict) and seen.get(str(user or "owner")) == LICENSE_ID
 
 
+def install_first_version():
+    """The EasyServer version this install began with, or "" when it began before 1.26.0 (see App.__init__)."""
+    v = APP.state.get("first_version") if APP else ""
+    return v if isinstance(v, str) else ""
+
+
+def license_mark_seen(who):
+    """Note that this person has the licence note behind them (pressed "I understand", or a new install's owner)."""
+    with LOCK:
+        seen = dict(APP.settings.data.get("license_seen") or {})
+        seen[str(who or "owner")[:64]] = LICENSE_ID
+        APP.settings.update({"license_seen": seen})
+
+
 # The role tables in this section are looked up by the exact path, and the handler is found from the
 # same path. So a path must have exactly ONE spelling: if "/api/plugins_install" or
 # "/api/plugins-install" also reached post_plugins_install, the tables would not know that spelling and
@@ -26193,6 +26346,7 @@ class App:
         self.sleep_busy_why = ""
         self.last_use = 0              # last click in the dashboard (keeps the computer awake)
         self.sleeping = False
+        fresh_data = not os.path.lexists(STATE_FILE)   # no state.json yet: this is the first start of a new install
         self.state = read_json(STATE_FILE, {}, keep=True)
         try:
             for _ in json.JSONEncoder(indent=1).iterencode(self.state):     # as write_json saves it (1.21.1):
@@ -26201,6 +26355,11 @@ class App:
             self.state = {}
         if not isinstance(self.state, dict):
             self.state = {}
+        # 1.26.0: the EasyServer version this install began with ("" = before 1.26.0, or not known). Only an install
+        # that began at 1.26.0 or later is "new": the "now under the GPL-3.0 license" note is not for its people.
+        # An update from an older version has a state.json already, so it keeps "" and still shows the note once.
+        if not isinstance(self.state.get("first_version"), str):
+            self.state["first_version"] = EASY_VERSION if fresh_data else ""
         for name, kept in DAMAGED_JSON:
             self.notifier.add("server", "%s couldn't be read" % name,
                               "The dashboard started without it, so some settings may be back at their defaults. "
@@ -28931,12 +29090,16 @@ class Handler(BaseHTTPRequestHandler):
     def https(self):
         return isinstance(self.connection, ssl.SSLSocket)
 
-    def headers_common(self, ctype, length, extra=None):
+    def headers_common(self, ctype, length, extra=None, static=False):
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(length))
+        if length is not None:                  # (None: a 304, which has no body)
+            self.send_header("Content-Length", str(length))
         # Only a public player page may be kept by a browser (it says "public, ..." itself, as one header). Every other
         # answer stays "no-store" whatever else it adds, as it always was: two headers, and no-store wins.
-        if not str((extra or {}).get("Cache-Control", "")).startswith("public"):
+        # 1.26.0: also the public files that only change with an update (static=True, see send_static): they say
+        # "no-cache" with an ETag themselves. Never an /api answer or a page with anything private in it.
+        cc = str((extra or {}).get("Cache-Control", ""))
+        if not (cc.startswith("public") or (static and cc)):
             self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -28949,7 +29112,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(k, one)
         self.end_headers()
 
-    def send(self, code, obj=None, ctype="application/json", extra=None):
+    def send(self, code, obj=None, ctype="application/json", extra=None, static=False):
         # An answer sent before the request body was read (a refusal, an error)
         # must close the connection: otherwise the unread body (which may hold
         # a password) would be taken as the start of the next request.
@@ -28980,9 +29143,31 @@ class Handler(BaseHTTPRequestHandler):
             data = str(obj).encode()
         self.send_response(code)
         self.headers_common(ctype + ("; charset=utf-8" if not ctype.startswith(("application/zip", "application/octet")) else ""),
-                            len(data), extra)
-        if self.command != "HEAD":
+                            None if code == 304 else len(data), extra, static=static)
+        if self.command != "HEAD" and code != 304:
             self.wfile.write(data)
+
+    def send_static(self, key, stamp, load, ctype, extra=None):
+        """A public file that only changes with an update (1.26.0): a strong ETag, "no-cache" (the browser keeps it
+        but asks every time) and "304 not changed" when its copy is still right; gzip when the browser takes it.
+        key names the file, stamp says when it changed, load() gives its bytes (an OSError goes to the caller)."""
+        zip_ok = compressible(ctype)
+        e = static_entry(key, stamp, load, zip_ok)
+        gz = "gz" in e and accepts_gzip(self.headers.get("Accept-Encoding"))
+        if "gz" in e and not gz:
+            body = load()                       # a browser without gzip (rare): the file itself, read again
+            etag = content_etag(body)
+        else:
+            body = e["gz"] if gz else e["body"]
+            etag = e["etag"][:-1] + '-gz"' if gz else e["etag"]     # one tag per form (plain / compressed)
+        extra = dict(extra or {}, **{"Cache-Control": "no-cache", "ETag": etag})
+        if zip_ok:
+            extra["Vary"] = "Accept-Encoding"
+        if etag_matches(self.headers.get("If-None-Match"), etag):
+            return self.send(304, b"", ctype, extra, static=True)
+        if gz:
+            extra["Content-Encoding"] = "gzip"
+        return self.send(200, body, ctype, extra, static=True)
 
     def fail(self, code, msg, **extra):
         self.send(code, dict({"ok": False, "error": msg}, **extra))
@@ -29150,7 +29335,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path in APP_FILES:
                 return self.app_file(path)
             if method == "GET" and path == "/lang/index.json":
-                return self.send(200, {"languages": lang_index()}, extra={"Cache-Control": "no-cache"})
+                return self.send_static("/lang/index.json", lang_dir_stamp(),
+                                        lambda: json.dumps({"languages": lang_index()}).encode(), "application/json")
             if method == "GET" and LANG_PATH_RE.fullmatch(path):
                 return self.lang_file(path)
             if method == "GET" and path == "/whatsnew.json":
@@ -29262,46 +29448,65 @@ class Handler(BaseHTTPRequestHandler):
 
     def app_file(self, path):
         """Files that make the dashboard installable as a phone app (no login needed, nothing private)."""
+        # 1.26.0: kept by the browser with an ETag (see send_static); they only change with an EasyServer update
         if path == "/manifest.webmanifest":
-            body = json.dumps({
+            return self.send_static(path, EASY_VERSION, lambda: json.dumps({
                 "name": "BeamMP Dashboard", "short_name": "BeamMP", "id": "/", "start_url": "/", "scope": "/",
                 "display": "standalone", "background_color": "#151514", "theme_color": "#1f5fd6",
                 "description": "Manage your BeamMP servers", "orientation": "any",
                 "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-                          {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}).encode()
-            return self.send(200, body, "application/manifest+json", {"Cache-Control": "max-age=3600"})
+                          {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}).encode(),
+                "application/manifest+json")
         if path == "/sw.js":
-            return self.send(200, SW_JS.encode(), "text/javascript", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+            return self.send_static(path, EASY_VERSION, lambda: SW_JS.encode(), "text/javascript", {"Service-Worker-Allowed": "/"})
         size = {"/icon-192.png": 192, "/icon-512.png": 512, "/apple-touch-icon.png": 180}[path]
-        return self.send(200, app_icon_png(size), "image/png", {"Cache-Control": "max-age=86400"})
+        return self.send_static(path, EASY_VERSION, lambda: app_icon_png(size), "image/png")
 
     def lang_file(self, path):
         """A translation of the dashboard (dashboard/lang/xx.json). Public: the login page is translated too."""
         code = LANG_PATH_RE.fullmatch(path).group(1)
+        name = os.path.join(LANG_DIR, code + ".json")
+
+        def load():
+            with open(name, "rb") as f:
+                return f.read(2 * 1024 * 1024)
         try:
-            with open(os.path.join(LANG_DIR, code + ".json"), "rb") as f:
-                body = f.read(2 * 1024 * 1024)
+            st = os.stat(name)
         except OSError:
             return self.fail(404, "not found")
-        return self.send(200, body, "application/json", {"Cache-Control": "no-cache"})
+        if not stat.S_ISREG(st.st_mode):
+            return self.fail(404, "not found")
+        return self.send_static(path, (name, st.st_mtime_ns, st.st_size), load, "application/json")
 
     def whatsnew_file(self):
         """The "New in" cards shown on the Overview after an update (dashboard/whatsnew.json, made from
         CHANGELOG.md when the website is built). Public like the language files: nothing private in it."""
+        name = os.path.join(HERE, "whatsnew.json")
+
+        def load():
+            with open(name, "rb") as f:
+                return f.read(256 * 1024)
         try:
-            with open(os.path.join(HERE, "whatsnew.json"), "rb") as f:
-                body = f.read(256 * 1024)
+            st = os.stat(name)
         except OSError:
+            st = None
+        if st is None or not stat.S_ISREG(st.st_mode):
             return self.send(200, {"version": "", "languages": {}}, extra={"Cache-Control": "no-cache"})
-        return self.send(200, body, "application/json", {"Cache-Control": "no-cache"})
+        return self.send_static("/whatsnew.json", (name, st.st_mtime_ns, st.st_size), load, "application/json")
 
     def page(self):
         nonce = secrets.token_urlsafe(16)
-        html_ = APP.page.replace("__NONCE__", nonce).replace("__VERSION__", EASY_VERSION)
         csp = ("default-src 'none'; script-src 'nonce-%s'; style-src 'unsafe-inline'; img-src 'self' data:; "
                "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; "
                "frame-ancestors 'none'; base-uri 'none'") % nonce
-        self.send(200, html_.encode(), "text/html", {"Content-Security-Policy": csp})
+        # 1.26.0: gzip when the browser takes it (about 270 KB instead of 950 KB). The page itself stays "no-store":
+        # its nonce is new on every answer.
+        extra = {"Content-Security-Policy": csp, "Vary": "Accept-Encoding"}
+        if accepts_gzip(self.headers.get("Accept-Encoding")):
+            extra["Content-Encoding"] = "gzip"
+            return self.send(200, page_gzip(APP.page, EASY_VERSION, nonce), "text/html", extra)
+        html_ = APP.page.replace("__NONCE__", nonce).replace("__VERSION__", EASY_VERSION)
+        self.send(200, html_.encode(), "text/html", extra)
 
     def overlay_page(self, path):
         key = path[len("/overlay/"):]
@@ -29417,8 +29622,12 @@ class Handler(BaseHTTPRequestHandler):
             "totp": app.secrets.has("TOTP_SECRET"),
             "discord_login": dlogin_available() and dlogin_conf() is not None,
             "version": EASY_VERSION, "platform": "windows" if IS_WIN else "linux",
+            "mac": on_mac(),            # 1.26.0: Linux in the small VM on a Mac (the login "Forgot your password?" help)
             "https": self.https,
-            "license_ok": bool(sess) and license_seen(sess.get("user", "owner")),
+            # 1.26.0: an install that began at 1.26.0 or later never shows the licence note (also Linux and Mac,
+            # where the installer makes the first password, and team members)
+            "license_ok": bool(sess) and (license_seen(sess.get("user", "owner")) or bool(install_first_version())),
+            "first_version": (install_first_version() or None) if sess else None,
             "easy_required": (app.updates or {}).get("easy_required") if sess else None,
             "easy_auto": self.session_easy_auto() if sess else None,
             "container": CONTAINER,
@@ -29454,6 +29663,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, owner_pw_unusable(pw))
         if not owner_pw_store(pw, first=True):  # (another setup won meanwhile)
             return self.fail(403, "Setup is only possible once, on the server computer itself")
+        if install_first_version():             # 1.26.0: a new install - "now under the GPL-3.0 license" isn't news
+            license_mark_seen("owner")          # (a login reset on an older install still shows it)
         tok = app.new_session(self.ip)
         self.send(200, {"ok": True}, extra={"Set-Cookie": self.cookie_header(tok)})
 
@@ -30131,11 +30342,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_license_ok(self, q):
         """Pressed "I understand" on the licence screen: once per person."""
         sess = APP.session(self.cookie("es_session"), self.ip) or {}
-        who = str(sess.get("user") or "owner")[:64]
-        with LOCK:
-            seen = dict(APP.settings.data.get("license_seen") or {})
-            seen[who] = LICENSE_ID
-            APP.settings.update({"license_seen": seen})
+        license_mark_seen(str(sess.get("user") or "owner")[:64])
         self.send(200, {"ok": True})
 
     def post_review_ok(self, q):

@@ -5,13 +5,13 @@ export default {
   meta: {
     home: {
       title: "BeamMP EasyServer - host a BeamNG.drive multiplayer server in one click",
-      description: "Free one-click installer and web dashboard for BeamMP (BeamNG.drive multiplayer) servers on Windows and Linux. Mods with virus check, player stats, moderation, Discord, phone app.",
+      description: "Free one-click installer and web dashboard for BeamMP (BeamNG.drive multiplayer) servers on Windows, Linux and Mac. Mods with virus check, player stats, moderation, Discord, phone app.",
       ogTitle: "BeamMP EasyServer",
       ogDescription: "Host your own BeamNG.drive multiplayer server in one click - and run it from your phone.",
     },
     features: {
       title: "Features - BeamMP EasyServer",
-      description: "What BeamMP EasyServer does: guided setup, a dashboard you can use from your phone, virus-checked mods, vehicle rules, server plugins and team accounts. Free for Windows and Linux.",
+      description: "What BeamMP EasyServer does: guided setup, a dashboard you can use from your phone, virus-checked mods, vehicle rules, server plugins and team accounts. Free for Windows, Linux and Mac.",
       ogTitle: "BeamMP EasyServer - features",
       ogDescription: "Host a BeamMP server for your friends without editing config files.",
     },
@@ -70,7 +70,7 @@ export default {
 
   home: {
     h1: "Your own BeamNG.drive multiplayer server, set up in one click",
-    lead: "EasyServer installs the official BeamMP server and gives you a dashboard for it on your PC or phone. Add mods, see who's playing and keep trolls out, without config files or a command line. It's free and open source, for Windows and Linux.",
+    lead: "EasyServer installs the official BeamMP server and gives you a dashboard for it on your PC or phone. Add mods, see who's playing and keep trolls out, without config files or a command line. It's free and open source, for Windows, Linux and Mac.",
     how: "How it works",
 
     startTitle: "Get started",
@@ -84,15 +84,18 @@ export default {
       { short: "Install", title: "Install",
         text: ["This installs the tested **Stable** version. For the newest features, see [Rolling](#versions)."] },
       { short: "Dashboard", title: "Open the dashboard",
-        text: ["On the server computer, go to **http://localhost:30815** and choose a password. From your phone or another PC at home, use **http://<server-ip>:30815**."] },
+        text: ["On the server computer, go to **http://localhost:30815**. On Windows, you choose a password there. On Linux and Mac, the installer made one for you and showed it once, near the end of the install. Log in with that one.", "From your phone or another PC at home, use **http://<server-ip>:30815**."] },
       { short: "Friends", title: "Let friends in",
-        text: ["On the Health page, click **Open port automatically**. Most routers accept it. If yours doesn't, forward port 30814 (TCP and UDP) yourself, and the Health page tells you when it works. Can't forward ports at all? Use **Join without port forwarding** on the Health page: a tunnel through playit.gg, which needs their paid plan.",
-          "Then click **Copy invite** and paste it in Discord. [Step-by-step guides]({GH}#-guides)"] },
+        text: ["Picked **Do it for me** in the installer? Then you're done here: the port opens by itself when you invite friends. Otherwise, on the Health page, click **Open port automatically**. Most routers accept it. If yours doesn't, forward port 30814 (TCP and UDP) yourself, and the Health page tells you when it works. Can't forward ports at all? Use **Join without port forwarding** on the Health page: a tunnel through playit.gg, which needs their paid plan.",
+          "Then click **Copy invite** on the Overview and paste it in Discord. [Step-by-step guides]({GH}#-guides)"] },
     ],
     osLabel: "Your system",
-    windows: "Windows", linux: "Linux",
-    winInstall: "Download **BeamMP-EasyServer-Windows.zip** from the [latest release]({LATEST}), extract it and double-click **Install-BeamMP-Server.bat**.",
+    windows: "Windows", linux: "Linux", macTab: "Mac",
+    winInstall: "Download **BeamMP-EasyServer-Windows.zip** from the [latest release]({LATEST}). Right-click it, choose **Extract All**, then double-click **Install-BeamMP-Server.bat** in the new folder.",
+    winSmartScreen: "Windows may show a blue box: \"Windows protected your PC\". That's because EasyServer is free and not signed. Click **More info**, then **Run anyway**. Then click **Yes** on the next question.",
     linuxInstall: "Paste this into a terminal:",
+    linuxPassword: "It asks for your computer's password. Nothing shows while you type. That's normal: just type it and press Enter.",
+    macInstall: "Paste this into Terminal, as your normal user. It runs the server in a small Linux VM that starts with your Mac. If it asks for your Mac's password, nothing shows while you type. That's normal.",
     videoTitle: "How to make a BeamMP server in 5 minutes - setup video",
     videoPlay: "Play the setup video",
     videoConsent: "Loads from YouTube, which then sees your IP address.",
@@ -188,8 +191,8 @@ export default {
     faq: [
       ["Is it free?", "Yes. It's free and open source (GPL-3.0 license), with every feature and no ads. BeamMP and its server are free too. You need your own copy of BeamNG.drive to play."],
       ["Is this the official BeamMP server?", "EasyServer installs the **official** BeamMP server and keeps it updated. EasyServer itself is a community project, not made or endorsed by the BeamMP team."],
-      ["What computer do I need?", "Any 64-bit Windows 10 or 11 PC, or Linux (Ubuntu, Linux Mint, Debian and others, including a Raspberry Pi 4 or 5 with a 64-bit OS). An old laptop is enough for a group of friends. Upload speed matters more than the processor."],
-      ["Does it change my router?", "Only if you click **Open port automatically**, which asks your router to open the game port. Otherwise it just opens the port in the computer's own firewall, and asks first."],
+      ["What computer do I need?", "Any 64-bit Windows 10 or 11 PC, Linux (Ubuntu, Linux Mint, Debian and others, including a Raspberry Pi 4 or 5 with a 64-bit OS), or a Mac with macOS 13 or newer. An old laptop is enough for a group of friends. Upload speed matters more than the processor."],
+      ["Does it change my router?", "Only if you pick **Do it for me** in the installer, or click **Open port automatically** later. Both ask your router to open the game port, and only that port. Otherwise it just opens the port in the computer's own firewall."],
       ["Can I use it from my phone?", "Yes. The dashboard works in any phone browser, there's an Android app, and you can add it to the iPhone home screen. Managing it from outside your home works once HTTPS and two-step login are on."],
       ["I found a bug or have an idea", "[Open an issue on GitHub]({GH}/issues/new/choose). For security problems, please use private reporting instead."],
     ],
@@ -200,7 +203,7 @@ export default {
 
   features: {
     h1: "Host BeamMP for your friends without touching a config file",
-    lead: "EasyServer installs the official BeamMP server, then gives you one page to run it from. It's free, open source and works on Windows and Linux.",
+    lead: "EasyServer installs the official BeamMP server, then gives you one page to run it from. It's free, open source and works on Windows, Linux and Mac.",
     howInstall: "How to install",
     onPage: "On this page",
     online: "Getting it online", onlineSub: "The part most people get stuck on.",
@@ -264,7 +267,7 @@ export default {
     // id, topic, question, answer blocks (a string is a paragraph; {ul: []} and {ol: []} are lists), most asked
     qa: [
       ["what-do-i-need", "start", "What do I need to host a server?", [
-        { ul: ["A computer that stays on while you play: any 64-bit Windows 10/11 PC, or Linux (Ubuntu, Linux Mint, Debian, also a Raspberry Pi 4/5 with a 64-bit system). An old laptop is fine for a group of friends.",
+        { ul: ["A computer that stays on while you play: any 64-bit Windows 10/11 PC, Linux (Ubuntu, Linux Mint, Debian, also a Raspberry Pi 4/5 with a 64-bit system), or a Mac with macOS 13 or newer. An old laptop is fine for a group of friends.",
           "A free BeamMP **AuthKey** (see the next question).",
           "Your own copy of BeamNG.drive to play. The server itself is free."] },
         "Upload speed matters more than the processor: every player downloads your mods from you."]],
@@ -273,6 +276,9 @@ export default {
           "Click **Keys**, then **+**, and give it any name.",
           "Copy the key and paste it into the installer, or later under **Config → AuthKey**."] },
         "Without a key the server still works on your home network, it just isn't in the public server list. One key per public server."]],
+      ["windows-protected", "start", "Windows says \"Windows protected your PC\" when I start the installer", [
+        "That blue box comes up because EasyServer is free and not signed with a paid certificate. Click **More info**, then **Run anyway**. Then click **Yes** when Windows asks for permission.",
+        "Only do this with the zip from the [latest release]({LATEST}) on GitHub. If the window flashes and closes, or says \"Unzip the folder first\", right-click the zip, choose **Extract All**, and start **Install-BeamMP-Server.bat** from the new folder."]],
       ["windows-or-linux", "start", "Should I use Windows or Linux?", [
         "**Playing on the same PC you host on?** Windows is the easiest: download the zip, double-click **Install-BeamMP-Server.bat**.",
         "**A spare computer just for the server?** Linux is better. The server runs in the background, starts by itself when the computer boots, restarts after a crash, and with **laptop mode** keeps running with the lid closed. One command installs everything."]],
@@ -363,9 +369,10 @@ export default {
         "Weather isn't offered: the game can only make rain and fog on some maps, and the server can't tell if it worked."]],
 
       ["forgot-password", "dash", "I forgot the dashboard password / lost my phone for two-step login", [
-        { ul: ["**Windows:** double-click **Reset-Dashboard-Login.bat** in the EasyServer folder.",
-          "**Linux:** `sudo beammp reset-login`"] },
-        "Then open the dashboard **on the server computer** and choose a new password. Two-step login is turned off, so set it up again with your new phone.",
+        { ul: ["**Windows:** double-click **Reset-Dashboard-Login.bat** in the EasyServer folder. Then open the dashboard **on the server computer** and choose a new password.",
+          "**Linux:** run `sudo beammp reset-login` and type a new password.",
+          "**Mac:** run `limactl shell easyserver -- sudo beammp reset-login` in Terminal and type a new password."] },
+        "Two-step login is turned off, so set it up again with your new phone.",
         "EasyServer can't show you the old password: since 1.24 it keeps only a hash of it, which can't be turned back into the password. Resetting is the only way."]],
       ["connection-reset", "dash", "The browser says “connection reset” or “not secure”", [
         "**\"Connection reset\":** HTTPS is on, but you opened an `http://` address. Use `https://`, or update to 1.12.1 or newer, which sends you there automatically.",

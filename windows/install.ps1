@@ -1067,7 +1067,13 @@ Add-Row 'Server name' $tbName
 $haveKey = [bool](Read-EsSecretsRaw $prevDir).ContainsKey('BEAMMP_AUTH_KEY')
 $haveVt  = [bool](Read-EsSecretsRaw $prevDir).ContainsKey('VT_API_KEY')
 $tbKey = New-Object System.Windows.Forms.TextBox; $tbKey.UseSystemPasswordChar = $true; $tbKey.Text = $prev.AuthKey
-Add-Row 'AuthKey' $tbKey
+Add-Row 'AuthKey' $tbKey 230
+# 1.26.0 (F-10): a pasted key shows only dots, so "Show" lets people check that the paste worked
+$chkShowKey = New-Object System.Windows.Forms.CheckBox
+$chkShowKey.Text = 'Show'; $chkShowKey.AutoSize = $true
+$chkShowKey.Location = New-Object System.Drawing.Point(430, ($y - 34))
+$chkShowKey.add_CheckedChanged({ $tbKey.UseSystemPasswordChar = -not $chkShowKey.Checked })
+$form.Controls.Add($chkShowKey)
 
 $link = New-Object System.Windows.Forms.LinkLabel
 $link.Text = 'Get a free AuthKey (log in with Discord, Keys -> +)'
@@ -1075,7 +1081,12 @@ if ($haveKey) { $link.Text = 'Saved encrypted - leave empty to keep it. Get a ne
 $link.AutoSize = $true
 $link.Location = New-Object System.Drawing.Point(187, ($y - 8))
 $link.add_LinkClicked({ Start-Process $KeymasterUrl })
-$form.Controls.Add($link); $y += 24
+$form.Controls.Add($link); $y += 20
+
+$keyNote = New-Object System.Windows.Forms.Label
+$keyNote.Text = 'Your keys are saved encrypted.'
+$keyNote.AutoSize = $true; $keyNote.ForeColor = [System.Drawing.Color]::DimGray
+$keyNote.Location = New-Object System.Drawing.Point(190, $y); $form.Controls.Add($keyNote); $y += 30
 
 $cbMap = New-Object System.Windows.Forms.ComboBox
 $cbMap.DropDownStyle = 'DropDown'   # allows typing a mod map name
@@ -1085,32 +1096,6 @@ Add-Row 'Map' $cbMap
 $nPlayers = New-Object System.Windows.Forms.NumericUpDown
 $nPlayers.Minimum = 1; $nPlayers.Maximum = 100; $nPlayers.Value = $prev.MaxPlayers
 Add-Row 'Max players' $nPlayers 80
-
-$nCars = New-Object System.Windows.Forms.NumericUpDown
-$nCars.Minimum = 1; $nCars.Maximum = 20; $nCars.Value = $prev.MaxCars
-Add-Row 'Cars per player' $nCars 80
-
-$nPort = New-Object System.Windows.Forms.NumericUpDown
-$nPort.Minimum = 1024; $nPort.Maximum = 65535; $nPort.Value = $prev.Port
-Add-Row 'Port' $nPort 100
-
-$tbDir = New-Object System.Windows.Forms.TextBox; $tbDir.Text = $prevDir
-Add-Row 'Install folder' $tbDir
-
-$tbVt = New-Object System.Windows.Forms.TextBox; $tbVt.UseSystemPasswordChar = $true
-Add-Row 'VirusTotal key' $tbVt
-$vtLink = New-Object System.Windows.Forms.LinkLabel
-$vtLink.Text = 'Optional extra virus check for mods - get a free key'
-if ($haveVt) { $vtLink.Text = 'Saved encrypted - leave empty to keep it ("off" removes it)' }
-$vtLink.AutoSize = $true
-$vtLink.Location = New-Object System.Drawing.Point(187, ($y - 8))
-$vtLink.add_LinkClicked({ Start-Process 'https://www.virustotal.com/gui/join-us' })
-$form.Controls.Add($vtLink); $y += 24
-
-$keyNote = New-Object System.Windows.Forms.Label
-$keyNote.Text = 'Keys are stored encrypted (Windows DPAPI), never in plain text.'
-$keyNote.AutoSize = $true; $keyNote.ForeColor = [System.Drawing.Color]::DimGray
-$keyNote.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($keyNote); $y += 28
 
 $chkPublic = New-Object System.Windows.Forms.CheckBox
 $chkPublic.Text = 'Show in the public BeamMP server list'; $chkPublic.AutoSize = $true
@@ -1127,7 +1112,52 @@ $chkStart.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add
 
 $chkDash = New-Object System.Windows.Forms.CheckBox
 $chkDash.Text = 'Install the web dashboard (manage the server from any PC or phone)'; $chkDash.AutoSize = $true; $chkDash.Checked = $true
-$chkDash.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($chkDash); $y += 40
+$chkDash.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($chkDash); $y += 34
+
+# 1.26.0 (F-10): what most people never change sits under "More options", closed at first
+# (open at once when an earlier install changed one of them). All of it is in the dashboard too.
+$moreLink = New-Object System.Windows.Forms.LinkLabel
+$moreLink.Text = 'More options (cars per player, port, folder, virus check)'; $moreLink.AutoSize = $true
+$moreLink.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($moreLink); $y += 30
+
+$more = New-Object System.Windows.Forms.Panel
+$more.Location = New-Object System.Drawing.Point(0, $y); $more.Width = 540
+$form.Controls.Add($more)
+$py = 0
+function Add-MoreRow($label, $control, $width = 300) {
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $label; $l.AutoSize = $true
+    $l.Location = New-Object System.Drawing.Point(20, ($script:py + 3))
+    $more.Controls.Add($l)
+    $control.Location = New-Object System.Drawing.Point(190, $script:py)
+    $control.Width = $width
+    $more.Controls.Add($control)
+    $script:py += 36
+}
+
+$nCars = New-Object System.Windows.Forms.NumericUpDown
+$nCars.Minimum = 1; $nCars.Maximum = 20; $nCars.Value = $prev.MaxCars
+Add-MoreRow 'Cars per player' $nCars 80
+
+$nPort = New-Object System.Windows.Forms.NumericUpDown
+$nPort.Minimum = 1024; $nPort.Maximum = 65535; $nPort.Value = $prev.Port
+Add-MoreRow 'Port' $nPort 100
+
+$tbDir = New-Object System.Windows.Forms.TextBox; $tbDir.Text = $prevDir
+Add-MoreRow 'Install folder' $tbDir
+
+$tbVt = New-Object System.Windows.Forms.TextBox; $tbVt.UseSystemPasswordChar = $true
+Add-MoreRow 'VirusTotal key' $tbVt
+$vtLink = New-Object System.Windows.Forms.LinkLabel
+$vtLink.Text = 'Optional extra virus check for mods - get a free key'
+if ($haveVt) { $vtLink.Text = 'Saved encrypted - leave empty to keep it ("off" removes it)' }
+$vtLink.AutoSize = $true
+$vtLink.Location = New-Object System.Drawing.Point(187, ($py - 8))
+$vtLink.add_LinkClicked({ Start-Process 'https://www.virustotal.com/gui/join-us' })
+$more.Controls.Add($vtLink); $py += 30
+$more.Height = $py
+$more.Visible = $false
+$y += 6
 
 $btn = New-Object System.Windows.Forms.Button
 $btn.Text = 'Install'; $btn.Width = 140; $btn.Height = 38
@@ -1143,6 +1173,33 @@ $btnCancel.Location = New-Object System.Drawing.Point(340, $y)
 $btnCancel.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
 $form.CancelButton = $btnCancel
 $form.Controls.Add($btnCancel)
+$form.ClientSize = New-Object System.Drawing.Size($form.ClientSize.Width, ($y + 58))
+
+# (open/closed is kept in $script:moreOpen: $more.Visible reads False until the window is on screen)
+$script:moreOpen = $false
+function Set-MoreOpen([bool]$open) {
+    if ($open -eq $script:moreOpen) { return }
+    $script:moreOpen = $open
+    $d = if ($open) { $more.Height } else { -$more.Height }
+    $more.Visible = $open
+    foreach ($b in $btn, $btnCancel) { $b.Top += $d }
+    $form.ClientSize = New-Object System.Drawing.Size($form.ClientSize.Width, ($form.ClientSize.Height + $d))
+}
+$moreLink.add_LinkClicked({ Set-MoreOpen (-not $script:moreOpen) })
+if ($prev.Port -ne 30814 -or $prev.MaxCars -ne 1 -or $prevDir.TrimEnd('\') -ne $DefaultDir) { Set-MoreOpen $true }
+
+# 1.26.0 (F-9): Install with no AuthKey asks once, because the server can't start without one
+$form.add_FormClosing({
+    param($s, $e)
+    if ($form.DialogResult -ne [System.Windows.Forms.DialogResult]::OK -or ($tbKey.Text -replace '\s', '')) { return }
+    # a key saved before counts only if it is in the folder this install goes to (More options can change it)
+    $kd = $tbDir.Text.Trim().TrimEnd('\'); if (-not $kd) { $kd = $DefaultDir }
+    try { if ((Read-EsSecretsRaw $kd).ContainsKey('BEAMMP_AUTH_KEY')) { return } } catch { if ($haveKey) { return } }
+    $a = [System.Windows.Forms.MessageBox]::Show($form,
+        "You didn't add an AuthKey. The server can't start without one.`r`n`r`nInstall anyway? You can add the key later in the dashboard (the Add AuthKey button), or by running this installer again.",
+        'No AuthKey', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($a -ne [System.Windows.Forms.DialogResult]::Yes) { $e.Cancel = $true; $form.DialogResult = [System.Windows.Forms.DialogResult]::None; $tbKey.Focus() | Out-Null }
+})
 
 if ($form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Write-Host 'Cancelled.'; exit }
 
@@ -1253,7 +1310,8 @@ UpdateReminderTime = "30s"
         if ($cfg.VtKey -match '^[a-fA-F0-9]{64}$') { Set-EsSecret $cfg.Dir 'VT_API_KEY' $cfg.VtKey.ToLowerInvariant(); Ok "VirusTotal key saved encrypted ($(Hide-EsKey $cfg.VtKey))" }
         else { Warn "That doesn't look like a VirusTotal key (64 letters/numbers) - not saved." }
     }
-    if (-not (Read-EsSecretsRaw $cfg.Dir).ContainsKey('BEAMMP_AUTH_KEY')) { Warn 'No AuthKey yet - run this installer again to add it before playing online.' }
+    $hasAuthKey = [bool](Read-EsSecretsRaw $cfg.Dir).ContainsKey('BEAMMP_AUTH_KEY')
+    if (-not $hasAuthKey) { Warn 'No AuthKey yet - the server can''t start without one.' }
 
     # ---- firewall ----
     Step "Opening port $($cfg.Port) in Windows Firewall"
@@ -1322,17 +1380,10 @@ UpdateReminderTime = "30s"
     $lan = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
             Select-Object -First 1).IPAddress
-    $pub = 'unknown'
-    foreach ($u in 'https://api.ipify.org', 'https://ifconfig.me/ip', 'https://icanhazip.com') {
-        try {
-            $ip = (Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 6).Content.Trim()
-            if ($ip -match '^[0-9a-fA-F.:]{3,45}$') { $pub = $ip; break }
-        } catch { }
-    }
-
     # start through the shortcut via Explorer so it runs as you (not as admin);
-    # that way the mod tool can restart it later
-    if ($cfg.StartNow) {
+    # that way the mod tool can restart it later.
+    # 1.26.0 (F-9): not without an AuthKey - the BeamMP server would stop by itself after a few seconds.
+    if ($cfg.StartNow -and $hasAuthKey) {
         if ($Unattended) { Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }   # no desktop to start it from
         else { Start-Process explorer.exe -ArgumentList "`"$($sc.Start)`"" }
     }
@@ -1340,8 +1391,17 @@ UpdateReminderTime = "30s"
     Write-Host ''
     Write-Host '  All done!' -ForegroundColor Green
     Write-Host ''
+    if (-not $hasAuthKey) {
+        Write-Host '  Your server needs an AuthKey before it can start, so it was not started.' -ForegroundColor Yellow
+        if ($dashOk) { Write-Host '  Add it in the dashboard (the Add AuthKey button), or run this installer again.' -ForegroundColor Yellow }
+        else { Write-Host '  Run this installer again and paste the key into the AuthKey box.' -ForegroundColor Yellow }
+        Write-Host "  Get a free key here: $KeymasterUrl"
+        Write-Host ''
+    }
+    # 1.26.0 (F-8): no "friends over the internet" address here: it doesn't work until the port is open,
+    # and people share screenshots of this window. Copy invite on the dashboard gives the right one.
     Write-Host "  Friends on the same Wi-Fi connect to:   $($lan):$($cfg.Port)"
-    Write-Host "  Friends over the internet connect to:   $($pub):$($cfg.Port)"
+    if ($dashOk) { Write-Host '  Friends from outside your home: open the dashboard and press Copy invite.' }
     if ($cfg.Ports -eq 'auto' -and $dashOk) {
         Write-Host "    -> The dashboard opens port $($cfg.Port) on your router when you invite friends" -ForegroundColor Cyan
         Write-Host '       (Copy invite, or /join in Discord) and closes it 30 minutes after the last player leaves.'

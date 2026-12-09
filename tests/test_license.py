@@ -13,6 +13,10 @@ class LicenseScreen(unittest.TestCase):
 
     def setUp(self):
         D.APP.settings.update({"license_seen": {}})
+        # an install updated from an older version (1.26.0: a new install doesn't show the note at all, see
+        # test_polish126_server.Licence)
+        self.addCleanup(D.APP.state.__setitem__, "first_version", D.APP.state.get("first_version"))
+        D.APP.state["first_version"] = ""
 
     def test_owner_sees_it_until_they_press_i_understand(self):
         self.assertFalse(self.o.call("/api/session")[1]["license_ok"])

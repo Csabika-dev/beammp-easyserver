@@ -3,13 +3,13 @@ export default {
   meta: {
     home: {
       title: "BeamMP EasyServer - własny serwer multiplayer BeamNG.drive jednym kliknięciem",
-      description: "Darmowy instalator jednym kliknięciem i panel w przeglądarce dla serwerów BeamMP (multiplayer BeamNG.drive) na Windows i Linux. Mody ze skanem antywirusowym, statystyki graczy, moderacja, Discord, aplikacja na telefon.",
+      description: "Darmowy instalator jednym kliknięciem i panel w przeglądarce dla serwerów BeamMP (multiplayer BeamNG.drive) na Windows, Linux i Maca. Mody ze skanem antywirusowym, statystyki graczy, moderacja, Discord, aplikacja na telefon.",
       ogTitle: "BeamMP EasyServer",
       ogDescription: "Postaw własny serwer multiplayer BeamNG.drive jednym kliknięciem i steruj nim z telefonu.",
     },
     features: {
       title: "Funkcje - BeamMP EasyServer",
-      description: "Co potrafi BeamMP EasyServer: prowadzona instalacja, panel, z którego skorzystasz na telefonie, mody sprawdzane antywirusem, zasady pojazdów, pluginy serwera i konta zespołu. Za darmo na Windows i Linux.",
+      description: "Co potrafi BeamMP EasyServer: prowadzona instalacja, panel, z którego skorzystasz na telefonie, mody sprawdzane antywirusem, zasady pojazdów, pluginy serwera i konta zespołu. Za darmo na Windows, Linux i Maca.",
       ogTitle: "BeamMP EasyServer - funkcje",
       ogDescription: "Postaw serwer BeamMP dla znajomych bez edytowania plików konfiguracyjnych.",
     },
@@ -68,7 +68,7 @@ export default {
 
   home: {
     h1: "Twój własny serwer multiplayer BeamNG.drive, ustawiony jednym kliknięciem",
-    lead: "EasyServer instaluje oficjalny serwer BeamMP i daje ci do niego panel na komputerze lub telefonie. Dodawaj mody, sprawdzaj, kto gra, i trzymaj trolli z daleka - bez plików konfiguracyjnych i wiersza poleceń. Za darmo i open source, na Windows i Linux.",
+    lead: "EasyServer instaluje oficjalny serwer BeamMP i daje ci do niego panel na komputerze lub telefonie. Dodawaj mody, sprawdzaj, kto gra, i trzymaj trolli z daleka - bez plików konfiguracyjnych i wiersza poleceń. Za darmo i open source, na Windows, Linux i Maca.",
     how: "Jak to działa",
 
     startTitle: "Pierwsze kroki",
@@ -82,15 +82,18 @@ export default {
       { short: "Instalacja", title: "Instalacja",
         text: ["To instaluje przetestowaną wersję **Stable**. Najnowsze funkcje znajdziesz w wersji [Rolling](#versions)."] },
       { short: "Panel", title: "Otwórz panel",
-        text: ["Na komputerze z serwerem wejdź na **http://localhost:30815** i wybierz hasło. Z telefonu albo innego komputera w domu użyj **http://<ip-serwera>:30815**."] },
+        text: ["Na komputerze z serwerem wejdź na **http://localhost:30815**. Na Windows wybierasz tam hasło. Na Linuksie i Macu instalator sam utworzył hasło i pokazał je jeden raz, pod koniec instalacji. Zaloguj się nim.", "Z telefonu albo innego komputera w domu użyj **http://<ip-serwera>:30815**."] },
       { short: "Znajomi", title: "Wpuść znajomych",
-        text: ["Na stronie **Stan** kliknij **Otwórz port automatycznie**. Większość routerów to przyjmuje. Jeśli twój nie, przekieruj port 30814 (TCP i UDP) samodzielnie, a strona Stan powie ci, kiedy działa. Nie możesz w ogóle przekierować portów? Użyj **Dołącz bez przekierowania portów** na stronie Stan: to tunel przez playit.gg, który wymaga ich płatnego planu.",
-          "Potem kliknij **Kopiuj zaproszenie** i wklej je na Discordzie. [Poradniki krok po kroku]({GH}#-guides) (po angielsku)"] },
+        text: ["Wybrałeś w instalatorze **Do it for me**? To tutaj nic więcej nie trzeba: port otworzy się sam, gdy zaprosisz znajomych. W przeciwnym razie na stronie **Stan** kliknij **Otwórz port automatycznie**. Większość routerów to przyjmuje. Jeśli twój nie, przekieruj port 30814 (TCP i UDP) samodzielnie, a strona Stan powie ci, kiedy działa. Nie możesz w ogóle przekierować portów? Użyj **Dołącz bez przekierowania portów** na stronie Stan: to tunel przez playit.gg, który wymaga ich płatnego planu.",
+          "Potem kliknij **Kopiuj zaproszenie** na stronie Przegląd i wklej je na Discordzie. [Poradniki krok po kroku]({GH}#-guides) (po angielsku)"] },
     ],
     osLabel: "Twój system",
-    windows: "Windows", linux: "Linux",
-    winInstall: "Pobierz **BeamMP-EasyServer-Windows.zip** z [najnowszego wydania]({LATEST}), rozpakuj i kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
+    windows: "Windows", linux: "Linux", macTab: "Mac",
+    winInstall: "Pobierz **BeamMP-EasyServer-Windows.zip** z [najnowszego wydania]({LATEST}). Kliknij go prawym przyciskiem, wybierz **Wyodrębnij wszystkie**, a potem w nowym folderze kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
+    winSmartScreen: "Windows może pokazać niebieskie okno: „System Windows ochronił ten komputer”. To dlatego, że EasyServer jest darmowy i nie ma podpisu. Kliknij **Więcej informacji**, a potem **Uruchom mimo to**. Przy następnym pytaniu kliknij **Tak**.",
     linuxInstall: "Wklej to do terminala:",
+    linuxPassword: "Zapyta o hasło do twojego komputera. Podczas pisania nic się nie pojawia. To normalne: po prostu je wpisz i naciśnij Enter.",
+    macInstall: "Wklej to do Terminala, jako zwykły użytkownik. Serwer działa w małej maszynie wirtualnej z Linuksem, która uruchamia się razem z Makiem. Jeśli zapyta o hasło do Maca, podczas pisania nic się nie pojawia. To normalne.",
     videoTitle: "Jak postawić serwer BeamMP w 5 minut - film instalacyjny (po angielsku)",
     videoPlay: "Odtwórz film instalacyjny (po angielsku)",
     videoConsent: "Ładuje się z YouTube, który wtedy widzi Twój adres IP.",
@@ -186,8 +189,8 @@ export default {
     faq: [
       ["Czy to jest darmowe?", "Tak. Jest darmowe i open source (licencja GPL-3.0), ze wszystkimi funkcjami i bez reklam. BeamMP i jego serwer też są darmowe. Do grania potrzebujesz własnej kopii BeamNG.drive."],
       ["Czy to oficjalny serwer BeamMP?", "EasyServer instaluje **oficjalny** serwer BeamMP i dba o jego aktualizacje. Sam EasyServer to projekt społeczności, nie jest tworzony ani wspierany przez zespół BeamMP."],
-      ["Jakiego komputera potrzebuję?", "Dowolnego 64-bitowego PC z Windows 10 lub 11 albo Linuksa (Ubuntu, Linux Mint, Debian i inne, także Raspberry Pi 4 lub 5 z 64-bitowym systemem). Dla grupy znajomych wystarczy stary laptop. Prędkość wysyłania ma większe znaczenie niż procesor."],
-      ["Czy zmienia coś w moim routerze?", "Tylko jeśli klikniesz **Otwórz port automatycznie**, co prosi router o otwarcie portu gry. W przeciwnym razie otwiera port tylko w zaporze samego komputera, i najpierw pyta."],
+      ["Jakiego komputera potrzebuję?", "Dowolnego 64-bitowego PC z Windows 10 lub 11, Linuksa (Ubuntu, Linux Mint, Debian i inne, także Raspberry Pi 4 lub 5 z 64-bitowym systemem) albo Maca z macOS 13 lub nowszym. Dla grupy znajomych wystarczy stary laptop. Prędkość wysyłania ma większe znaczenie niż procesor."],
+      ["Czy zmienia coś w moim routerze?", "Tylko jeśli wybierzesz w instalatorze **Do it for me** albo później klikniesz **Otwórz port automatycznie**. Oba sposoby proszą router o otwarcie portu gry, i tylko tego portu. W przeciwnym razie otwiera port tylko w zaporze samego komputera."],
       ["Czy mogę korzystać z telefonu?", "Tak. Panel działa w każdej przeglądarce na telefonie, jest aplikacja na Androida, a na iPhonie możesz dodać go do ekranu głównego. Zarządzanie spoza domu działa, gdy włączysz HTTPS i logowanie dwuetapowe."],
       ["Znalazłem błąd albo mam pomysł", "[Zgłoś to na GitHubie]({GH}/issues/new/choose). Problemy z bezpieczeństwem zgłaszaj prywatnie."],
     ],
@@ -198,7 +201,7 @@ export default {
 
   features: {
     h1: "Postaw BeamMP dla znajomych, nie dotykając pliku konfiguracyjnego",
-    lead: "EasyServer instaluje oficjalny serwer BeamMP, a potem daje ci jedną stronę do zarządzania nim. Za darmo, open source, działa na Windows i Linux.",
+    lead: "EasyServer instaluje oficjalny serwer BeamMP, a potem daje ci jedną stronę do zarządzania nim. Za darmo, open source, działa na Windows, Linux i Macu.",
     howInstall: "Jak zainstalować",
     onPage: "Na tej stronie",
     online: "Wystawienie do sieci", onlineSub: "Tu utyka większość ludzi.",
@@ -261,7 +264,7 @@ export default {
     },
     qa: [
       ["what-do-i-need", "start", "Czego potrzebuję, żeby postawić serwer?", [
-        { ul: ["Komputera, który jest włączony, gdy gracie: dowolnego 64-bitowego PC z Windows 10/11 albo Linuksa (Ubuntu, Linux Mint, Debian, także Raspberry Pi 4/5 z 64-bitowym systemem). Dla grupy znajomych wystarczy stary laptop.",
+        { ul: ["Komputera, który jest włączony, gdy gracie: dowolnego 64-bitowego PC z Windows 10/11, Linuksa (Ubuntu, Linux Mint, Debian, także Raspberry Pi 4/5 z 64-bitowym systemem) albo Maca z macOS 13 lub nowszym. Dla grupy znajomych wystarczy stary laptop.",
           "Darmowego **AuthKey** BeamMP (zobacz następne pytanie).",
           "Własnej kopii BeamNG.drive do grania. Sam serwer jest darmowy."] },
         "Prędkość wysyłania ma większe znaczenie niż procesor: każdy gracz pobiera mody od ciebie."]],
@@ -270,6 +273,9 @@ export default {
           "Kliknij **Keys**, potem **+**, i nadaj mu dowolną nazwę.",
           "Skopiuj klucz i wklej go do instalatora albo później w **Konfiguracja → AuthKey**."] },
         "Bez klucza serwer dalej działa w sieci domowej, tylko nie ma go na publicznej liście. Jeden klucz na jeden publiczny serwer."]],
+      ["windows-protected", "start", "Windows pisze „System Windows ochronił ten komputer”, gdy uruchamiam instalator", [
+        "To niebieskie okno pojawia się, bo EasyServer jest darmowy i nie jest podpisany płatnym certyfikatem. Kliknij **Więcej informacji**, a potem **Uruchom mimo to**. Następnie kliknij **Tak**, gdy Windows poprosi o zgodę.",
+        "Rób tak tylko z plikiem zip z [najnowszego wydania]({LATEST}) na GitHubie. Jeśli okno mignie i się zamknie albo napisze „Unzip the folder first”, kliknij zip prawym przyciskiem, wybierz **Wyodrębnij wszystkie** i uruchom **Install-BeamMP-Server.bat** z nowego folderu."]],
       ["windows-or-linux", "start", "Windows czy Linux?", [
         "**Grasz na tym samym PC, na którym stoi serwer?** Windows jest najprostszy: pobierz zip i kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
         "**Osobny komputer tylko na serwer?** Linux jest lepszy. Serwer działa w tle, sam startuje przy włączeniu komputera, wraca po awarii, a w **trybie laptopa** działa przy zamkniętej klapie. Jedna komenda instaluje wszystko."]],
@@ -360,9 +366,10 @@ export default {
         "Pogody nie ma: gra potrafi robić deszcz i mgłę tylko na niektórych mapach, a serwer nie wie, czy się udało."]],
 
       ["forgot-password", "dash", "Zapomniałem hasła do panelu / zgubiłem telefon do logowania dwuetapowego", [
-        { ul: ["**Windows:** kliknij dwukrotnie **Reset-Dashboard-Login.bat** w folderze EasyServer.",
-          "**Linux:** `sudo beammp reset-login`"] },
-        "Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło. Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie.",
+        { ul: ["**Windows:** kliknij dwukrotnie **Reset-Dashboard-Login.bat** w folderze EasyServer. Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło.",
+          "**Linux:** uruchom `sudo beammp reset-login` i wpisz nowe hasło.",
+          "**Mac:** uruchom w Terminalu `limactl shell easyserver -- sudo beammp reset-login` i wpisz nowe hasło."] },
+        "Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie.",
         "EasyServer nie może pokazać starego hasła: od wersji 1.24 trzyma tylko jego skrót (hash), którego nie da się zamienić z powrotem na hasło. Jedyna droga to reset."]],
       ["connection-reset", "dash", "Przeglądarka pisze „połączenie zresetowane” albo „niezabezpieczona”", [
         "**„Połączenie zresetowane”:** HTTPS jest włączony, ale otworzyłeś adres `http://`. Użyj `https://` albo zaktualizuj do 1.12.1 lub nowszej, która przekierowuje sama.",

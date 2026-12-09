@@ -9,27 +9,57 @@ import { Players } from "./players.jsx";
 import { Mods } from "./mods.jsx";
 import { Config } from "./config.jsx";
 import { Settings, TwoStep } from "./settings.jsx";
-import { cacheGet, cachedApi, cacheClear, prefetch, PageWait } from "./ui.jsx";
+import { cacheGet, cachedApi, cacheClear, PageWait } from "./ui.jsx";
 import { Checklist, QuickSearch } from "./extras.jsx";
 import { Games } from "./games.jsx";
 
-// What each page asks for first: fetched quietly in the background after logging in, so pages open without waiting
-const PREFETCH = ["/api/overview", "/api/config", "/api/allowlist", "/api/mapvote", "/api/restarts", "/api/vehicles", "/api/tools", "/api/preset", "/api/timed",
-  "/api/config/history", "/api/templates", "/api/rotation", "/api/messages", "/api/events", "/api/moderation", "/api/extras", "/api/joinalerts",
-  "/api/mods", "/api/mods/updates", "/api/plugins", "/api/players", "/api/bans", "/api/updates", "/api/notifications", "/api/settings", "/api/supporter",
-  "/api/phoneapp", "/api/ntfy", "/api/discordbot", "/api/integrations", "/api/statuspage", "/api/users", "/api/devices", "/api/guard", "/api/backups", "/api/resources", "/api/laps", "/api/laps/classes", "/api/checklist", "/api/resources?range=day", "/api/games"];
+// What the most used pages ask for first: fetched quietly in the background after logging in, so they open
+// without waiting. [page, path]: only the pages this account can open, and only when the browser is idle (1.26).
+const PREFETCH = [["overview", "/api/overview"], ["overview", "/api/checklist"], ["players", "/api/players"], ["players", "/api/bans"],
+  ["config", "/api/config"], ["config", "/api/allowlist"], ["config", "/api/mapvote"], ["config", "/api/restarts"], ["config", "/api/vehicles"],
+  ["config", "/api/tools"], ["config", "/api/preset"], ["config", "/api/timed"], ["config", "/api/config/history"], ["config", "/api/templates"],
+  ["config", "/api/rotation"], ["config", "/api/messages"], ["config", "/api/events"], ["config", "/api/moderation"], ["config", "/api/extras"],
+  ["config", "/api/joinalerts"], ["mods", "/api/mods"], ["mods", "/api/mods/updates"], ["mods", "/api/plugins"],
+  ["games", "/api/games"], ["games", "/api/laps"], ["games", "/api/laps/classes"]];
+// Runs once the frame is drawn and the browser has a quiet moment; one call at a time. It stops when the
+// tab is hidden or the frame goes away, and is skipped on "save data" and very slow connections.
+function startPrefetch() {
+  const c = navigator.connection || {};
+  if (c.saveData || /2g/.test(c.effectiveType || "")) return () => {};
+  const mine = new Set(L.myTabs().map(t => t[0]));
+  const list = PREFETCH.filter(([t]) => mine.has(t)).map(([, p]) => p);
+  let stop = false, idle = 0;
+  const run = async () => {
+    for (const p of list) {
+      if (stop || document.hidden) return;
+      if (cacheGet(p) !== undefined) continue;
+      try { await cachedApi(p); } catch (e) {}
+      await new Promise(r => setTimeout(r, 60));
+    }
+  };
+  const t = setTimeout(() => { idle = window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: 4000 }) : setTimeout(run, 0); }, 900);
+  return () => { stop = true; clearTimeout(t); if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle); };
+}
+
+// The browser tab's name: "Logs - Racing server - BeamMP EasyServer", with ⚠️ while a security alert is on.
+const TITLE = { page: "", alert: false };
+function setTitle(x) {
+  Object.assign(TITLE, x);
+  const { SERVERS, SERVER } = S(), srv = SERVERS.length > 1 && (SERVERS.find(s => s.id === SERVER) || {}).name;
+  document.title = (TITLE.alert ? "⚠️ " : "") + [TITLE.page && L.tr(TITLE.page), srv, "BeamMP EasyServer"].filter(Boolean).join(" - ");
+}
 
 const S = () => L.state();
 // 1.21.1: a read-only account (built-in role "viewer") doesn't get buttons the server only refuses
 const isViewer = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
-const Icon = ({ n }) => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: L.I[n] }} />;
+const Icon = ({ n, style }) => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={style} dangerouslySetInnerHTML={{ __html: L.I[n] }} />;
 const Logo = () => <div className="logo" dangerouslySetInnerHTML={{ __html: L.LOGO_SVG }} />;
 const Ip = ({ children }) => <span className="ipb" title="Hidden - click to show">{children}</span>;
 
-function LangSelect({ onChange }) {
+function LangSelect({ onChange, style }) {
   const { LANG, LANGS } = S();
   return (
-    <select className="langpick" aria-label="Language" data-notr value={LANG} onChange={e => onChange(e.target.value)}>
+    <select className="langpick" aria-label="Language" data-notr value={LANG} style={style} onChange={e => onChange(e.target.value)}>
       {LANGS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
     </select>
   );
@@ -45,8 +75,30 @@ function AuthCard({ onLang, children }) {
   );
 }
 
+// 1.26: every sign-in screen shows its error the same way: red, read out by screen readers, and it stays
+// until the next try. The line keeps its space, so the card doesn't jump when an error appears.
+const FormError = ({ msg }) => <p className="small" role="alert" style={{ color: "var(--critical)", minHeight: "1.5em", margin: "8px 0 0" }}>{msg}</p>;
+
+// "Forgot your password?" on the login screen: what to do on this kind of server.
+function ForgotHelp() {
+  const [open, setOpen] = useState(false);
+  const ses = S().SESSION || {};
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button type="button" className="btn ghost sm" aria-expanded={open} onClick={() => setOpen(!open)}>Forgot your password?</button>
+      {open && <div className="small muted" style={{ marginTop: 8 }}>
+        <p>Team members: ask the owner. The owner can set a new password for you in Settings → Users &amp; roles.</p>
+        {ses.container ? <p>Owner: set Reset dashboard login (EASY_RESET_LOGIN) to 1 in your hosting panel and restart the server. Then log in with the password from EASY_OWNER_PASSWORD.</p>
+          : ses.platform === "windows" ? <p>Owner: on the server computer, double-click Reset-Dashboard-Login.bat in the BeamMP server folder. Then open the dashboard on that computer and make a new password.</p>
+          : ses.mac ? <p>{"Owner on a Mac: in Terminal, run "}<span className="mono">limactl shell easyserver -- sudo beammp reset-login</span></p>
+          : <p>{"Owner on Linux: on the server computer, run "}<span className="mono">sudo beammp reset-login</span></p>}
+      </div>}
+    </div>
+  );
+}
+
 function Setup({ onLang, boot }) {
-  const [p1, setP1] = useState(""), [p2, setP2] = useState(""), [busy, setBusy] = useState(false);
+  const [p1, setP1] = useState(""), [p2, setP2] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   // Docker: there is no screen on the server, so the first password comes from the hosting panel
   if (S().SESSION.container) return (
     <AuthCard onLang={onLang}><h1>{"Set a password in your hosting panel"}</h1>
@@ -58,16 +110,23 @@ function Setup({ onLang, boot }) {
       <p className="sub">Open this dashboard once on the server computer itself (<span className="mono">http://localhost:{location.port || 30815}</span>) to create the password.</p>
     </AuthCard>
   );
-  const go = async () => {
-    if (p1 !== p2) return L.toast("The passwords don't match");
-    if (busy) return; setBusy(true);                      // no double submit
-    try { await L.api("/api/setup", { json: { password: p1 } }); boot(); } catch (e) { setBusy(false); L.toast(e.message); }
+  // A real form (1.26): Enter sends it, and a problem shows under the button instead of a short toast
+  const go = async ev => {
+    ev.preventDefault();
+    if (busy) return;                                     // no double submit
+    if (p1.length < 8) return setErr("Use at least 8 characters");
+    if (p1 !== p2) return setErr("The passwords don't match");
+    setErr(""); setBusy(true);
+    try { await L.api("/api/setup", { json: { password: p1 } }); boot(); } catch (e) { setBusy(false); setErr(e.message); }
   };
   return (
     <AuthCard onLang={onLang}><h1>Create a password</h1><p className="sub">You'll use it to open the dashboard from any device.</p>
-      <label className="f"><span>Password</span><input type="password" autoComplete="new-password" value={p1} onChange={e => setP1(e.target.value)} /><small>At least 8 characters. 12+ if you want internet access later.</small></label>
-      <label className="f"><span>Repeat password</span><input type="password" autoComplete="new-password" value={p2} onChange={e => setP2(e.target.value)} /></label>
-      <button className="btn primary" disabled={busy} onClick={go}>Create password</button>
+      <form onSubmit={go}>
+        <label className="f"><span>Password</span><input type="password" autoComplete="new-password" autoFocus value={p1} onChange={e => setP1(e.target.value)} /><small>At least 8 characters. 12+ if you want internet access later.</small></label>
+        <label className="f"><span>Repeat password</span><input type="password" autoComplete="new-password" value={p2} onChange={e => setP2(e.target.value)} /></label>
+        <button className="btn primary" type="submit" disabled={busy}>Create password</button>
+        <FormError msg={err} />
+      </form>
     </AuthCard>
   );
 }
@@ -80,7 +139,7 @@ function Login({ onLang, boot, msg: msg0, needCode: need0 }) {
   const [msg, setMsg] = useState(msg0 || ""), [busy, setBusy] = useState(false);
   const submit = async ev => {
     ev.preventDefault();
-    setBusy(true); L.store.set("es-remember", remember ? "1" : "0");
+    setBusy(true); setMsg(""); L.store.set("es-remember", remember ? "1" : "0");
     try {
       await L.api("/api/login", { json: { user: user.trim(), password: pw, code, remember } });
       // Lets the browser's password manager offer to save the password (Chrome / Edge / Android; others save on submit)
@@ -93,7 +152,7 @@ function Login({ onLang, boot, msg: msg0, needCode: need0 }) {
     try { location.href = (await L.api("/api/discord/start", { method: "POST" })).url; } catch (e) { setMsg(e.message); }
   };
   return (
-    <AuthCard onLang={onLang}><h1>BeamMP Dashboard</h1><p className="sub">Log in to manage your server.</p>
+    <AuthCard onLang={onLang}><h1>BeamMP EasyServer</h1><p className="sub">Log in to manage your server.</p>
       <form autoComplete="on" onSubmit={submit}>
         <label className="f"><span>Name <span className="muted">(leave empty if you're the owner)</span></span><input type="text" autoComplete="username" spellCheck="false" maxLength={24} value={user} onChange={e => setUser(e.target.value)} /></label>
         <label className="f"><span>Password</span><input type="password" autoComplete="current-password" autoFocus value={pw} onChange={e => setPw(e.target.value)} /></label>
@@ -101,8 +160,9 @@ function Login({ onLang, boot, msg: msg0, needCode: need0 }) {
         <label className="toggle" style={{ border: 0, padding: "4px 0 12px" }}><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /><span><b>Stay logged in on this device</b><small>For 30 days. Only turn this on on your own phone or computer. Log out (or Settings → Remembered devices) to forget it</small></span></label>
         <button className="btn primary" type="submit" disabled={busy}>Log in</button>
         {ses.discord_login && <button className="btn" type="button" style={{ marginLeft: 8 }} onClick={discord}>Sign in with Discord</button>}
-        <p className="small muted">{msg}</p>
+        <FormError msg={msg} />
       </form>
+      <ForgotHelp />
     </AuthCard>
   );
 }
@@ -113,7 +173,7 @@ function DiscordCode({ onLang, retry, onCode }) {
     <AuthCard onLang={onLang}><h1>Two-step code</h1><p className="sub">Discord said it's you. Now the code from your authenticator app.</p>
       <form onSubmit={e => { e.preventDefault(); onCode(code); }}>
         <label className="f"><span>Two-step code</span><input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="123456" autoFocus value={code} onChange={e => setCode(e.target.value)} /></label>
-        <button className="btn primary" type="submit">Log in</button><p className="small muted">{retry ? "That code didn't work - try the next one." : ""}</p>
+        <button className="btn primary" type="submit">Log in</button><FormError msg={retry ? "That code didn't work - try the next one." : ""} />
       </form>
     </AuthCard>
   );
@@ -140,9 +200,11 @@ function TeamInvite({ onLang, tok, boot }) {
   if (!d) return <AuthCard onLang={onLang}><p className="muted">Loading…</p></AuthCard>;
   if (d.error) return <AuthCard onLang={onLang}><h1>Invite</h1><p className="sub">{d.error}</p><button className="btn" onClick={toLogin}>Go to the login page</button></AuthCard>;
   const t = d.totp;
-  const go = async () => {
+  const go = async ev => {
+    ev.preventDefault();
+    if (busy) return;
     if (f.pw !== f.pw2) return setErr("The passwords don't match");
-    setBusy(true);
+    setErr(""); setBusy(true);
     try {
       const r = await fetch("/api/teaminvite/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: tok, name: f.name.trim(), password: f.pw, code: t ? f.code : "" }) });
       const j = await r.json().catch(() => ({}));
@@ -153,7 +215,8 @@ function TeamInvite({ onLang, tok, boot }) {
   return (
     <AuthCard onLang={onLang}><h1>Join the team</h1>
       <p className="sub">You're invited to help run <b>{d.server}</b> as <b>{d.role}</b>{d.servers ? " (" + d.servers.join(", ") + ")" : ""}. Pick your login:</p>
-      <label className="f"><span>Your name</span><input type="text" maxLength={24} autoComplete="username" spellCheck="false" placeholder="letters, numbers, . _ -" value={f.name} onChange={set("name")} /></label>
+      <form onSubmit={go}>
+      <label className="f"><span>Your name</span><input type="text" maxLength={24} autoComplete="username" spellCheck="false" autoFocus placeholder="letters, numbers, . _ -" value={f.name} onChange={set("name")} /></label>
       <label className="f"><span>Password</span><input type="password" autoComplete="new-password" placeholder="at least 10 characters" value={f.pw} onChange={set("pw")} /></label>
       <label className="f"><span>Repeat password</span><input type="password" autoComplete="new-password" value={f.pw2} onChange={set("pw2")} /></label>
       {t && <>
@@ -162,7 +225,8 @@ function TeamInvite({ onLang, tok, boot }) {
         <p className="small muted">Or type this key in the app: <span className="mono">{t.secret}</span></p>
         <label className="f"><span>6-digit code from the app</span><input type="text" inputMode="numeric" maxLength={7} autoComplete="one-time-code" value={f.code} onChange={set("code")} /></label>
       </>}
-      <button className="btn primary" disabled={busy} onClick={go}>Create my login</button><p className="small muted">{err}</p>
+      <button className="btn primary" type="submit" disabled={busy}>Create my login</button><FormError msg={err} />
+      </form>
     </AuthCard>
   );
 }
@@ -187,7 +251,7 @@ function SecurityBar() {
   const load = useCallback(async () => {
     const x = await L.api("/api/security");
     const a = x.active || [];
-    document.title = (a.length ? "⚠️ " : "") + "BeamMP Dashboard";
+    setTitle({ alert: a.length > 0 });
     setD(x);
     // pop-up on this device (needs permission, given under Settings); clicking it stops the alert
     if (window.Notification && Notification.permission === "granted") a.filter(y => !seen.current.has(y.id + ":" + y.sent)).forEach(y => {
@@ -241,8 +305,9 @@ function RequiredBar() {
   );
 }
 
-// The licence screen: everyone who logs in reads what GPL-3.0 means once and presses "I understand"
-// (remembered per person on the server). The dashboard waits behind it.
+// The licence screen: someone who logs in reads what GPL-3.0 means once and presses "I understand"
+// (remembered per person on the server). The dashboard waits behind it. 1.26: short and plain; a brand-new
+// install doesn't show it (the server marks it as seen when the first password is made).
 const LICENSE_URL = "https://github.com/Csabika-dev/beammp-easyserver/blob/main/LICENSE";
 function LicenseGate({ done }) {
   const [busy, setBusy] = useState(false);
@@ -254,18 +319,12 @@ function LicenseGate({ done }) {
   const list = xs => <ul className="lic-list">{xs.map(x => <li key={x}>{x}</li>)}</ul>;
   return (
     <div className="rv-back" role="dialog" aria-modal="true" aria-labelledby="lic-title"><div className="rv lic">
-      <h2 id="lic-title">EasyServer is now under the GPL-3.0 license</h2>
-      <p className="muted">Please read what this means for you. You only have to do this once.</p>
-      <h3 className="lic-good">✓ You can</h3>
-      {list(["Use EasyServer for free, for anything - also for servers that take donations or sell VIP perks.",
-        "Change it however you like.",
-        "Share copies with anyone, for free or for money."])}
-      <h3 className="lic-warn">! If you share or sell a copy, you must</h3>
-      {list(["Give everyone who gets it the full source code, with your changes, under the same GPL-3.0 license.",
-        "Keep the license and the copyright notices in it."])}
-      <h3 className="lic-bad">✕ You can't</h3>
-      {list(["Turn EasyServer, or a changed copy of it, into closed-source software.",
-        "Hold the authors responsible when something goes wrong: it comes without any warranty."])}
+      <h2 id="lic-title">About the EasyServer license</h2>
+      <p className="muted">EasyServer is free and open source, under the GPL-3.0 license. You only see this once.</p>
+      {list(["You can use it for free, for anything. Servers that take donations or sell VIP perks are fine too.",
+        "You can change it and share copies.",
+        "If you share a copy, changed or not, share its full source code too, under the same license.",
+        "It comes without any warranty."])}
       <p className="small muted">Just running EasyServer for your own servers asks nothing else of you. Versions up to 1.16.1 were released under the MIT license.</p>
       <div className="row" style={{ marginTop: 14 }}>
         <a className="btn ghost" href={LICENSE_URL} target="_blank" rel="noopener">Read the full license</a>
@@ -291,11 +350,25 @@ function ServerPick() {
 function Shell({ tab, reload, unread, modUpd, onLang, logout }) {
   const [, redraw] = useState(0);
   const ses = S().SESSION, role = L.myRole();
-  useEffect(() => { const t = setTimeout(() => prefetch(PREFETCH), 900); return () => clearTimeout(t); }, []);
+  const bar = useRef(null);
+  useEffect(() => startPrefetch(), []);
+  // The tab's name says the page (and the server when there are several)
+  useEffect(() => { setTitle({ page: (L.myTabs().find(t => t[0] === tab) || [])[1] || "" }); }, [tab]);
+  // Phone bar: the open page is scrolled into view, so you can see where you are
+  useEffect(() => {
+    const b = bar.current, a = b && b.querySelector(".nav.active");
+    if (a && b.scrollWidth > b.clientWidth) b.scrollLeft = Math.max(0, a.offsetLeft - (b.clientWidth - a.offsetWidth) / 2);
+  }, [tab]);
   const dark = document.documentElement.dataset.theme === "dark";
   const glass = L.store.get("es-look", "glass") !== "classic";
   const flipLook = () => { L.store.set("es-look", glass ? "classic" : "glass"); L.applyTheme(); redraw(x => x + 1); };
-  const flip = () => { L.store.set("es-theme", dark ? "light" : "dark"); L.applyTheme(); redraw(x => x + 1); if (tab === "players") L.bridge.show("players"); };
+  // Light / dark: Automatic (follows the device) -> the other one -> the same one -> Automatic again (1.26),
+  // so the first click always changes what you see and "Automatic" can be picked again.
+  const pref = L.store.get("es-theme", "auto"), sysDark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const nextPref = pref === "auto" ? (sysDark ? "light" : "dark") : pref === (sysDark ? "light" : "dark") ? (sysDark ? "dark" : "light") : "auto";
+  const themeLabel = pref === "dark" ? "Light or dark: always dark" : pref === "light" ? "Light or dark: always light" : "Light or dark: follows your device";
+  const flip = () => { L.store.set("es-theme", nextPref); L.applyTheme(); redraw(x => x + 1); if (tab === "players") L.bridge.show("players"); };
+  const ICO = { display: "block", width: 18, height: 18 };        // the phone bar hides page icons; these buttons are only an icon
   const navBtn = ([k, label]) => (
     <button key={k} className={"nav" + (k === tab ? " active" : "")} aria-current={k === tab ? "page" : undefined} onClick={() => L.bridge.show(k)}>
       <Icon n={k} /><span>{label}</span>{k === "notifications" && <span className={"count" + (unread ? "" : " hidden")}>{unread}</span>}
@@ -324,15 +397,21 @@ function Shell({ tab, reload, unread, modUpd, onLang, logout }) {
         <div className="grow" />
         {corner.length > 0 && <div className="navgroup corner" role="group" aria-label="Dashboard setup">{corner.map(navBtn)}</div>}
         <div className="foot">
-          <button className="iconbtn" title="Light / dark mode" onClick={flip}><Icon n={dark ? "sun" : "moon"} /></button>
-          <button className="iconbtn" title={glass ? "Classic look" : "Glass look"} aria-pressed={glass} onClick={flipLook}><Icon n="glass" /></button>
+          <button className="iconbtn" title={themeLabel} aria-label={themeLabel} onClick={flip}><Icon n={dark ? "sun" : "moon"} /></button>
+          <button className="iconbtn" title="Glass look" aria-label="Glass look" aria-pressed={glass} onClick={flipLook}><Icon n="glass" /></button>
           <button className="small muted" title="My account" style={{ background: "none", border: 0, cursor: "pointer", padding: 0, color: "inherit" }} onClick={() => L.openMyAccount()}>{ses.user || "owner"}{role ? " · " + role.name : ""}</button>
           <span className="spacer" /><LangSelect onChange={onLang} />
-          <button className="iconbtn" title="Log out" onClick={logout}><Icon n="logout" /></button>
+          <button className="iconbtn" title="Log out" aria-label="Log out" onClick={logout}><Icon n="logout" /></button>
         </div>
       </aside>
       <div>
-        <nav className="mobilebar"><ServerPick /><button className="nav" aria-label="Search" onClick={() => window.esQuickSearch && window.esQuickSearch()}><Icon n="search" /></button>{navs}<button className="nav" onClick={flip}>Theme</button><button className="nav" onClick={flipLook}>{glass ? "Classic look" : "Glass look"}</button></nav>
+        {/* The phone bar (1.26): pages, then your own things at the end: light/dark, look, language, My account, Log out */}
+        <nav className="mobilebar" ref={bar} aria-label="Pages"><ServerPick /><button className="nav" title="Search" aria-label="Search" style={{ padding: "7px 9px" }} onClick={() => window.esQuickSearch && window.esQuickSearch()}><Icon n="search" style={ICO} /></button>{navs}
+          <button className="nav" title={themeLabel} aria-label={themeLabel} style={{ padding: "7px 9px" }} onClick={flip}><Icon n={dark ? "sun" : "moon"} style={ICO} /></button>
+          <button className="nav" title="Glass look" aria-label="Glass look" aria-pressed={glass} style={{ padding: "7px 9px" }} onClick={flipLook}><Icon n="glass" style={ICO} /></button>
+          <LangSelect onChange={onLang} style={{ flex: "none", alignSelf: "center" }} />
+          <button className="nav" onClick={() => L.openMyAccount()}>My account</button>
+          <button className="nav" onClick={logout}>Log out</button></nav>
         <SecurityBar />
         <RequiredBar />
         <QuickSearch />
@@ -455,11 +534,30 @@ function Overview({ reload }) {
 const PAGES = { overview: Overview, servers: Servers, updates: Updates, logs: Logs, notifications: Notifications, network: Health, players: Players, games: Games, mods: Mods, config: Config, settings: Settings };
 
 /* ------------------------------------------------------------------ the app */
-export function App() {
+// The first screen while the dashboard answers (1.26: "Loading…" instead of an empty page)
+const Loading = () => <div className="center"><div className="card authcard" aria-busy="true"><Logo /><p className="muted" role="status">Loading…</p></div></div>;
+
+// The dashboard didn't answer (often: it is restarting after an update). Says so in words, with a button.
+function NoAnswer({ msg, retry }) {
+  const [busy, setBusy] = useState(false);
+  const again = async () => { setBusy(true); try { await retry(); } finally { setBusy(false); } };
+  return (
+    <div className="center"><div className="card authcard" role="alert">
+      <Logo /><h2>Can't reach the dashboard</h2>
+      <p className="sub">The dashboard is not answering. It may be restarting after an update. Try again in a minute.</p>
+      {msg && <p className="small muted">{msg}</p>}
+      <button className="btn primary" disabled={busy} onClick={again}>{busy ? "Trying again…" : "Try again"}</button>
+    </div></div>
+  );
+}
+
+export function App({ firstSession, ready }) {
   const [screen, setScreen] = useState({ kind: "loading" });
   const [tab, setTabState] = useState("overview"), [reload, setReload] = useState(0), [unread, setUnread] = useState(0), [modUpd, setModUpd] = useState(0);
   const [epoch, setEpoch] = useState(0);              // a new language draws everything again from scratch
-  const tabRef = useRef("overview");
+  const tabRef = useRef("overview"), screenRef = useRef("loading");
+  const first = useRef(firstSession || null);         // main.jsx already asked for the session (1.26: side by side with the language)
+  screenRef.current = screen.kind;
 
   // show(): open a page, or draw it again when it's already open. open(): just make it the open page
   // (after logging in or a language change the frame is drawn from scratch anyway).
@@ -467,7 +565,9 @@ export function App() {
   const show = useCallback(t => {
     L.clearTimer();
     // Drawing the open page again (after saving something) keeps your place; only a new page starts at the top.
-    if (t === tabRef.current) { history.replaceState(null, "", "#" + t); setReload(r => r + 1); } else { open(t); window.scrollTo(0, 0); }
+    // A new page gets its own history step (1.26), so the browser's Back button goes back to the page before.
+    if (t === tabRef.current) { history.replaceState(null, "", "#" + t); setReload(r => r + 1); }
+    else { if (location.hash !== "#" + t) history.pushState(null, "", "#" + t); open(t); window.scrollTo(0, 0); }
   }, [open]);
 
   const finishDiscord = useCallback(async (note, code) => {
@@ -484,7 +584,9 @@ export function App() {
   const boot = useCallback(async () => {
     L.clearTimer();
     let ses;
-    try { ses = await L.api("/api/session"); } catch (e) { return setScreen({ kind: "error", msg: e.message }); }
+    try { const p = first.current || L.api("/api/session"); first.current = null; ses = await p; }
+    catch (e) { await ready; return setScreen({ kind: "error", msg: e.status ? e.message : "" }); }   // a network error's own text says nothing
+    await ready;                                      // the language is there before the first real screen
     L.setSession(ses);
     if (ses.needs_setup) return setScreen({ kind: "setup" });
     const h = location.hash;
@@ -507,7 +609,24 @@ export function App() {
     if (/^ack=[a-f0-9]{16}$/.test(hash)) { history.replaceState(null, "", location.pathname + "#overview"); await L.stopAlerts(hash.slice(4)); return open("overview"); }
     if (hash.startsWith("approve=")) { let n = ""; try { n = decodeURIComponent(hash.slice(8)).slice(0, 40); } catch (e) {} open("overview"); return setTimeout(() => L.approveFromLink(n), 0); }
     open(L.myTabs().some(t => t[0] === hash) ? hash : "overview");
-  }, [open, finishDiscord]);
+  }, [open, finishDiscord, ready]);
+
+  // Back / Forward, and a #page link pasted into the address bar, open that page (1.26). Only pages this
+  // account can open; anything else puts the open page's name back in the address.
+  useEffect(() => {
+    const onHash = () => {
+      const h = location.hash.slice(1);
+      if (/^(team|dc|dc_err|ack|approve)=/.test(h)) return void L.bridge.boot();   // a link that boot() handles
+      if (screenRef.current !== "app") return;
+      const t = h || "overview";
+      if (t === tabRef.current) return;
+      if (!L.myTabs().some(x => x[0] === t)) return void history.replaceState(null, "", "#" + tabRef.current);
+      L.clearTimer(); open(t); window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash); window.addEventListener("popstate", onHash);
+    return () => { window.removeEventListener("hashchange", onHash); window.removeEventListener("popstate", onHash); };
+  }, [open]);
+  useEffect(() => { if (screen.kind !== "app") { Object.assign(TITLE, { page: "", alert: false }); document.title = "BeamMP EasyServer"; } }, [screen.kind]);
 
   useEffect(() => {
     Object.assign(L.bridge, {
@@ -536,8 +655,8 @@ export function App() {
 
   const k = "e" + Math.floor(epoch);
   switch (screen.kind) {
-    case "loading": return null;
-    case "error": return <div className="center"><div className="card authcard"><h2>Can't reach the dashboard</h2><p className="muted">{screen.msg}</p></div></div>;
+    case "loading": return <Loading />;
+    case "error": return <NoAnswer msg={screen.msg} retry={boot} />;
     case "setup": return <Setup key={k} onLang={onLang} boot={boot} />;
     case "login": return <Login key={k + (screen.msg || "")} onLang={onLang} boot={boot} msg={screen.msg} />;
     case "dccode": return <DiscordCode key={k} onLang={onLang} retry={screen.retry} onCode={c => finishDiscord(screen.note, c)} />;

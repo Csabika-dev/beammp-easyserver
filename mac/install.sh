@@ -278,7 +278,6 @@ if [ "$MODE" = "install" ] && has_tty && [ "$(pmset -g custom 2>/dev/null | awk 
 fi
 
 # ---- 7. done -------------------------------------------------------------------
-PUB=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || echo "unknown")
 # (read as the dashboard's user: only that user may open its folder)
 UP=$(limactl shell --workdir / "$VM" -- sudo setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- \
        cat /opt/beammp-server/.easyserver/host.json 2>/dev/null </dev/null | sed -n 's/.*"upnp": "\([a-z]*\)".*/\1/p' || true)
@@ -288,7 +287,7 @@ cat <<EOF
 ${G}${B}  Done!${N}
 
   Friends on the same Wi-Fi connect to:  ${B}${IP:-this Mac}:$PORT${N}
-  Friends over the internet connect to:  ${B}$PUB:$PORT${N}
+  Friends from outside your home: open the dashboard and press ${B}Copy invite${N}.
 EOF
 if [ "$PORTS" = "auto" ] && [ "$UP" = "ok" ]; then
   echo "    -> Your router opened port $PORT (TCP + UDP) for this Mac. It's checked every 20 minutes."

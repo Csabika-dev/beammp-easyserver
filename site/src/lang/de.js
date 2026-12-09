@@ -3,13 +3,13 @@ export default {
   meta: {
     home: {
       title: "BeamMP EasyServer - dein eigener BeamNG.drive-Multiplayer-Server mit einem Klick",
-      description: "Kostenloser Ein-Klick-Installer und Web-Dashboard für BeamMP-Server (BeamNG.drive Multiplayer) unter Windows und Linux. Mods mit Virenprüfung, Spielerstatistiken, Moderation, Discord, Handy-App.",
+      description: "Kostenloser Ein-Klick-Installer und Web-Dashboard für BeamMP-Server (BeamNG.drive Multiplayer) unter Windows, Linux und Mac. Mods mit Virenprüfung, Spielerstatistiken, Moderation, Discord, Handy-App.",
       ogTitle: "BeamMP EasyServer",
       ogDescription: "Hoste deinen eigenen BeamNG.drive-Multiplayer-Server mit einem Klick - und steuere ihn vom Handy aus.",
     },
     features: {
       title: "Funktionen - BeamMP EasyServer",
-      description: "Was BeamMP EasyServer kann: geführte Einrichtung, ein Dashboard fürs Handy, virengeprüfte Mods, Fahrzeugregeln, Server-Plugins und Team-Konten. Kostenlos für Windows und Linux.",
+      description: "Was BeamMP EasyServer kann: geführte Einrichtung, ein Dashboard fürs Handy, virengeprüfte Mods, Fahrzeugregeln, Server-Plugins und Team-Konten. Kostenlos für Windows, Linux und Mac.",
       ogTitle: "BeamMP EasyServer - Funktionen",
       ogDescription: "Hoste einen BeamMP-Server für deine Freunde, ohne Konfigurationsdateien zu bearbeiten.",
     },
@@ -68,7 +68,7 @@ export default {
 
   home: {
     h1: "Dein eigener BeamNG.drive-Multiplayer-Server, mit einem Klick eingerichtet",
-    lead: "EasyServer installiert den offiziellen BeamMP-Server und gibt dir ein Dashboard dafür, am PC oder auf dem Handy. Mods hinzufügen, sehen, wer spielt, und Störenfriede draußen halten - ohne Konfigurationsdateien oder Kommandozeile. Kostenlos und Open Source, für Windows und Linux.",
+    lead: "EasyServer installiert den offiziellen BeamMP-Server und gibt dir ein Dashboard dafür, am PC oder auf dem Handy. Mods hinzufügen, sehen, wer spielt, und Störenfriede draußen halten - ohne Konfigurationsdateien oder Kommandozeile. Kostenlos und Open Source, für Windows, Linux und Mac.",
     how: "So funktioniert's",
 
     startTitle: "Loslegen",
@@ -82,15 +82,18 @@ export default {
       { short: "Installieren", title: "Installieren",
         text: ["Damit installierst du die getestete **Stable**-Version. Die neuesten Funktionen gibt es in [Rolling](#versions)."] },
       { short: "Dashboard", title: "Dashboard öffnen",
-        text: ["Öffne auf dem Server-Computer **http://localhost:30815** und wähle ein Passwort. Vom Handy oder einem anderen PC zu Hause nimmst du **http://<Server-IP>:30815**."] },
+        text: ["Öffne auf dem Server-Computer **http://localhost:30815**. Unter Windows wählst du dort ein Passwort. Unter Linux und Mac hat der Installer eins für dich gemacht und es einmal gezeigt, kurz vor dem Ende der Installation. Melde dich damit an.", "Vom Handy oder einem anderen PC zu Hause nimmst du **http://<Server-IP>:30815**."] },
       { short: "Freunde", title: "Freunde reinlassen",
-        text: ["Klicke auf der Seite **Zustand** auf **Port automatisch öffnen**. Die meisten Router machen das mit. Wenn deiner nicht mitmacht, leite Port 30814 (TCP und UDP) selbst weiter - die Zustand-Seite sagt dir, wann es klappt. Du kannst gar keine Ports weiterleiten? Nutze **Beitreten ohne Portweiterleitung** auf der Zustand-Seite: ein Tunnel über playit.gg, wofür du deren Bezahlplan brauchst.",
-          "Dann auf **Einladung kopieren** klicken und in Discord einfügen. [Schritt-für-Schritt-Anleitungen]({GH}#-guides)"] },
+        text: ["Im Installer **Do it for me** gewählt? Dann bist du hier fertig: Der Port öffnet sich von selbst, wenn du Freunde einlädst. Sonst klicke auf der Seite **Zustand** auf **Port automatisch öffnen**. Die meisten Router machen das mit. Wenn deiner nicht mitmacht, leite Port 30814 (TCP und UDP) selbst weiter - die Zustand-Seite sagt dir, wann es klappt. Du kannst gar keine Ports weiterleiten? Nutze **Beitreten ohne Portweiterleitung** auf der Zustand-Seite: ein Tunnel über playit.gg, wofür du deren Bezahlplan brauchst.",
+          "Dann auf der Übersicht auf **Einladung kopieren** klicken und in Discord einfügen. [Schritt-für-Schritt-Anleitungen]({GH}#-guides)"] },
     ],
     osLabel: "Dein System",
-    windows: "Windows", linux: "Linux",
-    winInstall: "Lade **BeamMP-EasyServer-Windows.zip** aus dem [neuesten Release]({LATEST}) herunter, entpacke es und doppelklicke auf **Install-BeamMP-Server.bat**.",
+    windows: "Windows", linux: "Linux", macTab: "Mac",
+    winInstall: "Lade **BeamMP-EasyServer-Windows.zip** aus dem [neuesten Release]({LATEST}) herunter. Klicke es mit der rechten Maustaste an, wähle **Alle extrahieren** und doppelklicke dann im neuen Ordner auf **Install-BeamMP-Server.bat**.",
+    winSmartScreen: "Windows zeigt vielleicht ein blaues Fenster: „Der Computer wurde durch Windows geschützt“. Das kommt, weil EasyServer kostenlos und nicht signiert ist. Klicke auf **Weitere Informationen** und dann auf **Trotzdem ausführen**. Bei der nächsten Frage klickst du auf **Ja**.",
     linuxInstall: "Füge das in ein Terminal ein:",
+    linuxPassword: "Es fragt nach dem Passwort deines Computers. Beim Tippen erscheint nichts. Das ist normal: Tippe es einfach ein und drücke Enter.",
+    macInstall: "Füge das ins Terminal ein, als dein normaler Benutzer. Es lässt den Server in einer kleinen Linux-VM laufen, die mit deinem Mac startet. Wenn es nach dem Passwort deines Macs fragt: Beim Tippen erscheint nichts. Das ist normal.",
     videoTitle: "BeamMP-Server in 5 Minuten erstellen - Einrichtungsvideo (Englisch)",
     videoPlay: "Einrichtungsvideo abspielen (Englisch)",
     videoConsent: "Wird von YouTube geladen, das dann deine IP-Adresse sieht.",
@@ -186,8 +189,8 @@ export default {
     faq: [
       ["Ist es kostenlos?", "Ja. Es ist kostenlos und Open Source (GPL-3.0-Lizenz), mit allen Funktionen und ohne Werbung. BeamMP und sein Server sind auch kostenlos. Zum Spielen brauchst du dein eigenes BeamNG.drive."],
       ["Ist das der offizielle BeamMP-Server?", "EasyServer installiert den **offiziellen** BeamMP-Server und hält ihn aktuell. EasyServer selbst ist ein Community-Projekt, nicht vom BeamMP-Team gemacht oder unterstützt."],
-      ["Welchen Computer brauche ich?", "Jeden 64-Bit-PC mit Windows 10 oder 11, oder Linux (Ubuntu, Linux Mint, Debian und andere, auch ein Raspberry Pi 4 oder 5 mit 64-Bit-System). Für eine Gruppe Freunde reicht ein alter Laptop. Die Upload-Geschwindigkeit zählt mehr als der Prozessor."],
-      ["Ändert es meinen Router?", "Nur wenn du auf **Port automatisch öffnen** klickst - das bittet deinen Router, den Spielport zu öffnen. Sonst öffnet es den Port nur in der Firewall des Computers, und fragt vorher."],
+      ["Welchen Computer brauche ich?", "Jeden 64-Bit-PC mit Windows 10 oder 11, Linux (Ubuntu, Linux Mint, Debian und andere, auch ein Raspberry Pi 4 oder 5 mit 64-Bit-System) oder einen Mac mit macOS 13 oder neuer. Für eine Gruppe Freunde reicht ein alter Laptop. Die Upload-Geschwindigkeit zählt mehr als der Prozessor."],
+      ["Ändert es meinen Router?", "Nur wenn du im Installer **Do it for me** wählst oder später auf **Port automatisch öffnen** klickst. Beides bittet deinen Router, den Spielport zu öffnen, und nur diesen Port. Sonst öffnet es den Port nur in der Firewall des Computers."],
       ["Kann ich es vom Handy aus nutzen?", "Ja. Das Dashboard funktioniert in jedem Handy-Browser, es gibt eine Android-App, und auf dem iPhone kannst du es zum Home-Bildschirm hinzufügen. Von unterwegs geht es, sobald HTTPS und die Zwei-Schritt-Anmeldung an sind."],
       ["Ich habe einen Fehler gefunden oder eine Idee", "[Erstelle ein Issue auf GitHub]({GH}/issues/new/choose). Sicherheitsprobleme bitte stattdessen privat melden."],
     ],
@@ -198,7 +201,7 @@ export default {
 
   features: {
     h1: "Hoste BeamMP für deine Freunde, ohne eine Konfigurationsdatei anzufassen",
-    lead: "EasyServer installiert den offiziellen BeamMP-Server und gibt dir eine Seite, um ihn zu steuern. Kostenlos, Open Source und für Windows und Linux.",
+    lead: "EasyServer installiert den offiziellen BeamMP-Server und gibt dir eine Seite, um ihn zu steuern. Kostenlos, Open Source und für Windows, Linux und Mac.",
     howInstall: "Wie man installiert",
     onPage: "Auf dieser Seite",
     online: "Online bringen", onlineSub: "Der Teil, an dem die meisten hängen bleiben.",
@@ -261,7 +264,7 @@ export default {
     },
     qa: [
       ["what-do-i-need", "start", "Was brauche ich, um einen Server zu hosten?", [
-        { ul: ["Einen Computer, der beim Spielen an bleibt: jeden 64-Bit-PC mit Windows 10/11, oder Linux (Ubuntu, Linux Mint, Debian, auch ein Raspberry Pi 4/5 mit 64-Bit-System). Für eine Gruppe Freunde reicht ein alter Laptop.",
+        { ul: ["Einen Computer, der beim Spielen an bleibt: jeden 64-Bit-PC mit Windows 10/11, Linux (Ubuntu, Linux Mint, Debian, auch ein Raspberry Pi 4/5 mit 64-Bit-System) oder einen Mac mit macOS 13 oder neuer. Für eine Gruppe Freunde reicht ein alter Laptop.",
           "Einen kostenlosen BeamMP-**AuthKey** (siehe nächste Frage).",
           "Dein eigenes BeamNG.drive zum Spielen. Der Server selbst ist kostenlos."] },
         "Die Upload-Geschwindigkeit zählt mehr als der Prozessor: Jeder Spieler lädt deine Mods von dir herunter."]],
@@ -270,6 +273,9 @@ export default {
           "Klicke auf **Keys**, dann auf **+**, und gib ihm einen beliebigen Namen.",
           "Kopiere den Schlüssel und füge ihn in den Installer ein, oder später unter **Konfiguration → AuthKey**."] },
         "Ohne Schlüssel läuft der Server trotzdem in deinem Heimnetz, er steht nur nicht in der öffentlichen Serverliste. Ein Schlüssel pro öffentlichem Server."]],
+      ["windows-protected", "start", "Windows sagt „Der Computer wurde durch Windows geschützt“, wenn ich den Installer starte", [
+        "Das blaue Fenster kommt, weil EasyServer kostenlos ist und nicht mit einem bezahlten Zertifikat signiert ist. Klicke auf **Weitere Informationen** und dann auf **Trotzdem ausführen**. Wenn Windows dann um Erlaubnis fragt, klicke auf **Ja**.",
+        "Mach das nur mit der Zip-Datei aus dem [neuesten Release]({LATEST}) auf GitHub. Wenn das Fenster kurz aufblitzt und zugeht oder „Unzip the folder first“ sagt: Klicke die Zip-Datei mit der rechten Maustaste an, wähle **Alle extrahieren** und starte **Install-BeamMP-Server.bat** aus dem neuen Ordner."]],
       ["windows-or-linux", "start", "Soll ich Windows oder Linux nehmen?", [
         "**Du spielst auf demselben PC, auf dem du hostest?** Windows ist am einfachsten: Zip herunterladen, auf **Install-BeamMP-Server.bat** doppelklicken.",
         "**Ein Extra-Computer nur für den Server?** Linux ist besser. Der Server läuft im Hintergrund, startet beim Hochfahren von selbst, startet nach einem Absturz neu und läuft mit dem **Laptop-Modus** auch bei zugeklapptem Deckel. Ein Befehl installiert alles."]],
@@ -360,9 +366,10 @@ export default {
         "Wetter gibt es nicht: Das Spiel kann Regen und Nebel nur auf manchen Karten machen, und der Server kann nicht erkennen, ob es geklappt hat."]],
 
       ["forgot-password", "dash", "Ich habe das Dashboard-Passwort vergessen / mein Handy für die Zwei-Schritt-Anmeldung verloren", [
-        { ul: ["**Windows:** Doppelklick auf **Reset-Dashboard-Login.bat** im EasyServer-Ordner.",
-          "**Linux:** `sudo beammp reset-login`"] },
-        "Öffne dann das Dashboard **auf dem Server-Computer** und wähle ein neues Passwort. Die Zwei-Schritt-Anmeldung ist dann aus, richte sie mit deinem neuen Handy wieder ein.",
+        { ul: ["**Windows:** Doppelklick auf **Reset-Dashboard-Login.bat** im EasyServer-Ordner. Öffne dann das Dashboard **auf dem Server-Computer** und wähle ein neues Passwort.",
+          "**Linux:** führe `sudo beammp reset-login` aus und tippe ein neues Passwort ein.",
+          "**Mac:** führe im Terminal `limactl shell easyserver -- sudo beammp reset-login` aus und tippe ein neues Passwort ein."] },
+        "Die Zwei-Schritt-Anmeldung ist dann aus, richte sie mit deinem neuen Handy wieder ein.",
         "EasyServer kann dir das alte Passwort nicht zeigen: Seit 1.24 speichert es nur einen Hash davon, der sich nicht zurück in das Passwort verwandeln lässt. Zurücksetzen ist der einzige Weg."]],
       ["connection-reset", "dash", "Der Browser sagt „Verbindung zurückgesetzt“ oder „nicht sicher“", [
         "**„Verbindung zurückgesetzt“:** HTTPS ist an, aber du hast eine `http://`-Adresse geöffnet. Nimm `https://`, oder aktualisiere auf 1.12.1 oder neuer, das leitet dich automatisch um.",

@@ -161,7 +161,8 @@ class DeepState(unittest.TestCase):
         with open(D.STATE_FILE, "w", encoding="utf-8") as f:
             f.write('{"wake_at": %s, "slept_at": %s}' % (deep, deep))
         app = D.App()                              # a second one, only to see what it read (the harness keeps its own)
-        self.assertEqual(app.state, {})
+        # 1.26.0: "first_version" is added after reading ("" = the file was there, so not a new install)
+        self.assertEqual(app.state, {"first_version": ""})
         app.save_state()                           # and saving works again
 
 
