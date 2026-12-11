@@ -1155,7 +1155,12 @@ class SignupHttp(unittest.TestCase):
         self.assertEqual((st, d.get("note")), (200, "Removed Bob from Derby night."), d)
         with open(os.path.join(D.INSTANCES["main"].STATS_DIR, "signup.txt"), encoding="utf-8") as f:
             self.assertIn("removed=dn@%d\tbob" % self.st, f.read())
-        acts = [a for a in D.read_activity(20) if a.get("who") == "sumod"]
+        # the dashboard writes the activity line right AFTER it has sent the answer, so give it a moment
+        for _ in range(40):
+            acts = [a for a in D.read_activity(20) if a.get("who") == "sumod"]
+            if acts and acts[0]["action"] != "Logged in":
+                break
+            time.sleep(0.05)
         self.assertEqual(acts[0]["action"], "Took a player off an event's sign-up list")
 
     def test_events_page(self):
