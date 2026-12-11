@@ -55,7 +55,7 @@ No new features. This version makes the dashboard tidier, clearer and faster: ev
   - **Linux, Mac and Windows:** the end of the install says "Friends from outside your home: open the dashboard and press Copy invite." instead of printing your public address. On a Mac, the install no longer stops in the middle with "Press Enter to close".
   - A new install no longer shows the license box. An updated install that hasn't seen it yet still shows it once, as before.
   - The README and the website explain the blue "Windows protected your PC" box (**More info** → **Run anyway**), and say that the Linux and Mac installers show your first password once, near the end.
-- **Fixed:** the Notifications page never listed the phone app under where an alert was sent. The phone bar's Search button had no icon in every language but English. 31 kinds of changes in the activity log now have words instead of a raw address. Some texts stayed in English in other languages (parts of the tunnel card, the Wake on LAN help, the anti-flood switches and others). They are translated now.
+- **Fixed:** the Notifications page never listed the phone app under where an alert was sent. The phone bar's Search button had no icon in every language but English. 31 kinds of changes in the activity log now have words instead of a raw address. Some texts stayed in English in other languages (parts of the tunnel card, the Wake on LAN help, the anti-flood switches and others). They are translated now. A few texts came out wrong in other languages because they were translated twice; that is fixed. Health check lines, log explanations, and the descriptions of templates, presets and plugins stayed in English; they are translated now.
 
 ### Good to know
 

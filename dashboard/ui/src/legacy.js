@@ -27,6 +27,11 @@ async function loadLangList() {
   } catch (e) {}
 }
 let LANG = "en", DICT = null, PATS = [];
+// A text on the page is translated once. Our own change fires the MutationObserver again, and a
+// translation can look like an English pattern ("Port megnyitása a routeren" fits "Port {}"), so
+// WROTE keeps what we last wrote per text node / per element attribute (skip it while it is still there),
+// and VALS holds every translation, so text app code has already translated is left alone too.
+let VALS = new Set(), WROTE = new WeakMap();
 const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function pickLang() {
   const saved = store.get("es-lang", "");
@@ -40,7 +45,7 @@ function pickLang() {
   return "en";
 }
 async function loadLang(code) {
-  LANG = "en"; DICT = null; PATS = [];
+  LANG = "en"; DICT = null; PATS = []; VALS = new Set(); WROTE = new WeakMap();
   if (code !== "en") {
     try {
       const r = await fetch("/lang/" + code + ".json", { cache: "no-cache" });
@@ -49,7 +54,7 @@ async function loadLang(code) {
       DICT = Object.create(null);
       for (const [k, v] of Object.entries(S)) {
         if (typeof v !== "string" || !v) continue;
-        DICT[k] = v;
+        DICT[k] = v; VALS.add(v);
         if (!k.includes("{}") || !/[A-Za-z]{2}/.test(k.replace(/\{\}/g, ""))) continue;
         const parts = k.split("{}");
         PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre: parts[0], post: parts[parts.length - 1], len: k.length, lit: k.length - 2 * (parts.length - 1) });
@@ -85,16 +90,37 @@ function tr(text, depth = 0) {
 }
 const trLines = t => typeof t === "string" ? t.split("\n").map(tr).join("\n") : t;
 const NO_TR = "script,style,textarea,code,pre,.mono,.log,.chatbox,[data-notr]";
+function trDom(v) {                              // tr() for text that is already on the page
+  const core = v.trim().replace(/\s+/g, " ");
+  return VALS.has(core) && DICT[core] === undefined ? v : tr(v);
+}
+function trText(n) {
+  const v = n.nodeValue;
+  if (!v || WROTE.get(n) === v) return;
+  const t = trDom(v);
+  if (t !== v) { WROTE.set(n, t); n.nodeValue = t; }
+}
+function trAttr(x, a) {                           // a: "placeholder", "title", "aria-label" or "value"
+  const v = a === "value" ? x.value : x.getAttribute(a);
+  if (!v) return;
+  let w = WROTE.get(x);
+  if (w && w[a] === v) return;
+  const t = trDom(v);
+  if (t === v) return;
+  if (!w) WROTE.set(x, w = {});
+  w[a] = t;
+  if (a === "value") x.value = t; else x.setAttribute(a, t);
+}
 function trNode(n) {
   if (!DICT || !n) return;
-  if (n.nodeType === 3) { const v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return; }
+  if (n.nodeType === 3) { const p = n.parentElement; if (!p || !p.closest(NO_TR)) trText(n); return; }  // not inside a log or code box
   if (n.nodeType !== 1 || n.closest(NO_TR)) return;
   const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: x => x.nodeType === 1 && x.matches(NO_TR) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   for (let x = n; x; x = w.nextNode()) {
-    if (x.nodeType === 3) { const v = tr(x.nodeValue); if (v !== x.nodeValue) x.nodeValue = v; continue; }
-    for (const a of ["placeholder", "title", "aria-label"]) { const v = x.getAttribute(a); if (v) { const t = tr(v); if (t !== v) x.setAttribute(a, t); } }
-    if (x.tagName === "INPUT" && (x.type === "button" || x.type === "submit") && x.value) x.value = tr(x.value);
+    if (x.nodeType === 3) { trText(x); continue; }
+    for (const a of ["placeholder", "title", "aria-label"]) trAttr(x, a);
+    if (x.tagName === "INPUT" && (x.type === "button" || x.type === "submit")) trAttr(x, "value");
   }
 }
 // React changes text in place (not only by adding nodes), so changed text and labels are translated too
@@ -103,7 +129,7 @@ new MutationObserver(ms => {
   for (const m of ms) {
     if (m.type === "childList") m.addedNodes.forEach(trNode);
     else if (m.type === "characterData") { const p = m.target.parentElement; if (!p || !p.closest(NO_TR)) trNode(m.target); }
-    else if (m.type === "attributes") { const x = m.target, v = x.getAttribute(m.attributeName); if (v && !x.closest(NO_TR)) { const t = tr(v); if (t !== v) x.setAttribute(m.attributeName, t); } }
+    else if (m.type === "attributes") { if (!m.target.closest(NO_TR)) trAttr(m.target, m.attributeName); }
   }
 }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
 // The browser's own boxes still get their text translated (each line on its own). The dashboard's own
