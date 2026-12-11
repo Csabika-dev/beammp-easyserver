@@ -120,7 +120,7 @@ export default {
       { title: "Bestimme, wie offen er ist",
         alt: "Sicherheits-Presets: Am sichersten, Öffentlich aber sicher, Nur Freunde, Offen für alle, Schwacher Computer",
         text: "Ein Klick stellt deinen Server irgendwo zwischen **Am sichersten** (nur mit Einladung, Anti-Bot, Flutschutz) und **Offen für alle** ein. Jede Konfigurationsänderung wird gespeichert, so siehst du, was sich geändert hat, und kannst es rückgängig machen.",
-        list: ["**Einladungsliste,** weil BeamMP kein Beitrittspasswort hat",
+        list: ["**Zulassungsliste,** weil BeamMP kein Beitrittspasswort hat",
           "**Anti-Bot:** Beitrittscodes, Gäste sperren und Verbindungslimits"] },
       { title: "Steuere ihn vom Handy",
         alt: "Das Dashboard auf einem Handy",
@@ -144,7 +144,7 @@ export default {
       ["Chat-Werkzeuge", "Begrüßung, zeitgesteuerte Ansagen, Chatfilter, Anti-Spam und /countdown."],
       ["Mehrere Server", "Mehr als einen Server auf einem PC, jeder mit eigenen Grenzen für CPU, RAM und Downloads."],
       ["Nächtliche Backups", "Wiederherstellen oder auf einen neuen Computer umziehen, mit einer Datei."],
-      ["IP verstecken", "Ein optionales Relay und Flutschutz gegen DDoS."],
+      ["Meine IP verstecken", "Ein optionales Relay und Flutschutz gegen DDoS."],
       ["Log-Erklärer", "Serverfehler in verständlichen Worten, mit dem, was zu tun ist."],
       ["Server-Stile", "Drift-Abend, Rennliga, Cruisen und Rollenspiel oder Derby: Ein Klick richtet Spiele, Credits, Chatnachrichten und ein wöchentliches Event ein. Du siehst jede Änderung vorher und kannst sie 24 Stunden lang rückgängig machen."],
       ["Lieferaufträge", "Spieler bringen Fracht zwischen Orten, die du markierst, und verdienen Credits nach Entfernung."],
@@ -219,7 +219,7 @@ export default {
     phoneCap: "Dasselbe auf dem Handy",
     runningRows: [
       ["Starten, stoppen, Karte wechseln", ["Wechsle die Karte aus einer Liste, statt ServerConfig.toml zu bearbeiten. Funktioniert in jedem Browser, auch auf dem Handy."]],
-      ["Spieler und Banns", ["Kicken, stummschalten und bannen im Dashboard, in Discord oder per Chatbefehl. Dazu gibt es eine Einladungsliste und den Wartungsmodus."]],
+      ["Spieler und Banns", ["Kicken, stummschalten und bannen im Dashboard, in Discord oder per Chatbefehl. Dazu gibt es eine Zulassungsliste und den Wartungsmodus."]],
       ["Serverregeln", ["Schreibe bis zu 8 Regeln unter **Konfiguration → Serverregeln**. Neue Spieler sehen sie beim Beitreten und stimmen zu, indem sie `/accept` tippen; `/rules` zeigt sie noch einmal. Du kannst auch verhindern, dass neue Spieler ein Auto spawnen, bevor sie zugestimmt haben. Standardmäßig aus."]],
       ["Banneinsprüche", ["Schalte **Spieler → Banneinsprüche** ein, und ein Spieler, der länger als einen Tag gebannt ist, sieht beim Beitrittsversuch einen kurzen Code. Er schickt ihn dir mit `/appeal` in deinem Discord (dafür brauchst du den Discord-Bot), oder er gibt ihn anders weiter und du tippst ihn ein. Du hebst den Bann auf, verkürzt ihn oder lehnst ab, mit einer kurzen Antwort, die der Spieler sieht. Es gibt kein Webformular. Standardmäßig aus."]],
       ["AFK-Kick", ["Spieler, die ihr Auto nicht bewegen und nicht schreiben, bekommen nach einer Weile (3 bis 60 Minuten) eine Warnung im Chat und verlassen dann den Server (**Konfiguration → AFK-Kick**). Wähle nur bei vollem Server oder immer. Das ist kein Bann: Sie können sofort wieder beitreten. Admins im Spiel werden nie rausgeworfen, und Spieler in einem Rennen oder einem anderen Spiel nicht, solange es läuft. Standardmäßig aus.", "Ein Spieler mit einem Cheat oder einem veränderten Spiel kann Bewegung vortäuschen und bleiben."]],
@@ -229,7 +229,7 @@ export default {
       ["Server-Stile", ["Wähle **Drift-Abend**, **Rennliga**, **Cruisen und Rollenspiel** oder **Derby** unter **Konfiguration → Server-Stile**. Ein Klick richtet Spiele, Rundentafeln, Credits, Fahrzeugregeln, Chatnachrichten und ein wöchentliches Event ein.", "Du siehst jede Änderung vorher, kannst abwählen, was du nicht willst, und sie 24 Stunden lang rückgängig machen. Es wird nichts heruntergeladen, außer du öffnest ein Modpack und wählst die Mods selbst aus."]],
       ["Lieferaufträge", ["Spieler bringen Fracht zwischen Orten, die du markierst, und bekommen Credits nach Entfernung (**Spiele → Lieferaufträge**). Admins markieren im Spiel mit `/job place` einen Ort, und Spieler nehmen mit `/job take` einen Auftrag an. Standardmäßig aus.", "Die Positionen kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel eine Lieferung vortäuschen. Das Tageslimit für Spiel-Credits hält das klein."]],
       ["Strecke der Woche", ["Jeden Montag wählt der Server eine deiner Rennstrecken aus (**Spiele → Strecke der Woche**). Die beste Runde bis Sonntagabend gewinnt Credits und ein Abzeichen, mit einem Sieger pro Autoklasse, wenn Autoklassen an sind. Standardmäßig aus.", "Du brauchst eingeschaltete Rundenzeiten und mindestens eine Rennstrecke. Rundenzeiten kommen aus den Spielen der Spieler, deshalb kann ein verändertes Spiel trotzdem eine vortäuschen."]],
-      ["Kopfgelder", ["Spieler setzen mit `/bounty name credits` Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie; schnappt ihn niemand rechtzeitig, gehen die Credits zurück (**Spiele → Kopfgelder**). Eine Gebühr verschwindet aus dem Spiel, und Spieler können mit `/bounty off` ablehnen. Standardmäßig aus.", "Braucht Credits (Geld und Garage) sowie Cops und Räuber. Kopfgelder erzeugen keine neuen Credits: Sie bewegen sie nur von einem Spieler zum anderen, und Gäste machen nie mit."]],
+      ["Kopfgelder", ["Spieler setzen mit `/bounty name credits` Credits auf einen anderen Spieler aus. Ein Cop, der diesen Spieler bei Cops und Räubern schnappt, bekommt sie; schnappt ihn niemand rechtzeitig, gehen die Credits zurück (**Spiele → Kopfgelder**). Eine Gebühr verschwindet aus dem Spiel, und Spieler können mit `/bounty off` ablehnen. Standardmäßig aus.", "Braucht Credits (Credits und Garage) sowie Cops und Räuber. Kopfgelder erzeugen keine neuen Credits: Sie bewegen sie nur von einem Spieler zum anderen, und Gäste machen nie mit."]],
       ["Rollenspielmodus", ["Schalte den **Rollenspielmodus** unter **Spiele → Rollenspiel** ein. Spieler auf deiner **Polizeiliste**, Admins im Spiel oder Mitglieder einer Discord-Rolle, die du wählst, gehen mit `/duty` in den Dienst. Polizisten halten einen Fahrer mit `/pullover` (oder `/po`) an, geben dann mit `/ticket 50` einen Strafzettel oder lassen ihn mit `/release` gehen. Ein Fahrer, der nicht anhält, wird gesucht, und ein gesuchter Fahrer, der 3 Sekunden langsam neben einem Polizisten bleibt, wird festgenommen. Standardmäßig aus, und solange er aus ist, wird nichts gespeichert.",
         "Die Regeln laufen von selbst: Admins machen Tempozonen im Spiel mit `/zone new name kmh`, zu schnelles Fahren kostet Credits, und 3 Resets pro Stunde sind frei, danach kostet jeder Credits. Bußgelder verschwinden aus dem Spiel; sind Credits aus, ist jedes Bußgeld nur eine Warnung. Die Geschwindigkeiten kommen aus den Spielen der Spieler, ein verändertes Spiel kann also ein Bußgeld umgehen. Noch nicht in einem echten Spiel ausprobiert.",
         "Experimentell, jedes aus, bis du es einschaltest: **KI-Verkehr**, gefahren von einem gemeinsamen Verkehrsspiel oder vom eigenen Spiel jedes Spielers, KI-Polizeiautos und unter Windows ein **Verkehrsspiel im Hintergrund**, das EasyServer auf deinem PC startet. Der Server kann keine Autos fahren, also fährt sie immer ein echtes Spiel, und der PC jedes Spielers muss jedes KI-Auto in seiner Nähe darstellen. So kostet KI-Verkehr jeden Spieler Bilder pro Sekunde: Fang mit wenigen Autos an (standardmäßig 6, höchstens 12). Das Hintergrundspiel braucht deine eigene Steam-Kopie von BeamNG.drive, ein zweites BeamMP-Konto und eine einmalige Einrichtung, und es belegt einen Spielerplatz."]],
@@ -308,7 +308,7 @@ export default {
 
       ["not-in-server-list", "join", "Mein Server erscheint nicht in der BeamMP-Serverliste", [
         { ol: ["**Konfiguration → AuthKey** muss ausgefüllt sein.",
-          "**Konfiguration → Privat** muss aus sein. Die Presets „Am sichersten“ und „Nur Freunde“ verstecken den Server absichtlich.",
+          "**Konfiguration → Optionen → Privater Server** muss aus sein. Die Presets „Am sichersten“ und „Nur Freunde“ verstecken den Server absichtlich.",
           "Der Port muss aus dem Internet erreichbar sein (siehe nächste Frage).",
           "Gib ihm nach dem Start ein, zwei Minuten."] },
         "**Zustand → Erneut prüfen** prüft das alles und sagt, was davon nicht stimmt."]],
@@ -317,30 +317,30 @@ export default {
         { ol: ["Gib dem Server-Computer im Router eine feste Adresse (oft *DHCP-Reservierung* oder *statische Zuweisung* genannt).",
           "**Leite Port 30814, TCP und UDP**, an diesen Computer weiter. Such nach „*dein Routermodell* Portweiterleitung“, um das genaue Menü zu finden.",
           "Im Dashboard: **Zustand → Vollständige Prüfung**. „Aus dem Internet erreichbar“ sollte grün sein."] },
-        "Immer noch rot? Manche Anbieter teilen sich eine Adresse zwischen vielen Haushalten (CGNAT), dann kann Portweiterleitung nicht funktionieren. Die Zustand-Seite sagt dir, wenn das der Fall ist: Frag deinen Anbieter nach einer öffentlichen IPv4-Adresse, schalte einen Tunnel ein (**Zustand → Beitreten ohne Portweiterleitung**) oder nutze dein eigenes Relay (**Einstellungen → IP verstecken**)."], true],
+        "Immer noch rot? Manche Anbieter teilen sich eine Adresse zwischen vielen Haushalten (CGNAT), dann kann Portweiterleitung nicht funktionieren. Die Zustand-Seite sagt dir, wenn das der Fall ist: Frag deinen Anbieter nach einer öffentlichen IPv4-Adresse, schalte einen Tunnel ein (**Zustand → Beitreten ohne Portweiterleitung**) oder nutze dein eigenes Relay (**Einstellungen → Meine IP verstecken**)."], true],
       ["port-or-tunnel", "join", "Portweiterleitung oder Tunnel: was soll ich nehmen?", [
         "Fang mit der **Portweiterleitung** an, wenn du die Einstellungen deines Routers ändern kannst. Sie ist kostenlos und direkt: **Zustand → Automatische Portweiterleitung** öffnet den Spielport bei den meisten Routern mit einem Klick, und nur den Spielport, nie das Dashboard. Spieler verbinden sich mit deiner Heimadresse und können sie sehen; ein öffentlicher Server zeigt sie in der BeamMP-Liste.",
         "Nimm den **Tunnel** (**Zustand → Beitreten ohne Portweiterleitung**), wenn Portweiterleitung nicht funktionieren kann, zum Beispiel wenn sich dein Anbieter eine Adresse zwischen vielen Haushalten teilt (CGNAT). Er braucht playit Premium, einen Bezahlplan von playit.gg, einer eigenen Firma. Sie sehen die IP-Adresse jedes Spielers und den ganzen Spielverkehr, und ihr Programm läuft auf deinem Computer. Alle Spieler kommen von einer Adresse, deshalb können Limits pro Verbindung und der Schutz „nur BeamMP“ sie nicht unterscheiden; Banns gelten nach Namen. Rechne mit etwas mehr Lag. Du kannst ihn jederzeit ausschalten und zur Portweiterleitung zurückgehen."]],
       ["one-player-cant-join", "join", "Ein bestimmter Spieler kommt nicht rein", [
-        "**Zustand → Jemand kann nicht beitreten?** → seinen BeamMP-Namen eingeben → **Prüfen**. Es liest seinen letzten Versuch und sagt, warum er gescheitert ist: gebannt, nicht auf der Einladungsliste, Wartung, Gäste gesperrt, Anti-Bot-Code, zu viele Spieler von einer Verbindung, Server voll und so weiter, samt Lösung.",
+        "**Zustand → Jemand kann nicht beitreten?** → seinen BeamMP-Namen eingeben → **Prüfen**. Es liest seinen letzten Versuch und sagt, warum er gescheitert ist: gebannt, nicht auf der Zulassungsliste, Wartung, Gäste gesperrt, Anti-Bot-Code, zu viele Spieler von einer Verbindung, Server voll und so weiter, samt Lösung.",
         "Abgelehnte Spieler stehen auch unter **Konfiguration → Wer beitreten darf → Kürzlich abgelehnt** mit einem **+ erlauben**-Knopf."]],
       ["server-full", "join", "Mein Server ist voll und meine Admins oder Freunde kommen nicht rein", [
         "Schalte **Konfiguration → Reservierte Plätze** ein. Es hält ein paar zusätzliche Plätze über Max. Spieler für die Leute frei, die du auswählst: deine Admins im Spiel, dein Dashboard-Team, ausgewählte Freunde und Spieler, die ihren BeamMP-Namen in deinem Discord verknüpft haben und eine Rolle haben, die du bestimmst. Ist der Server voll, kommen nur sie noch rein. Wer schon spielt, wird nicht gekickt, und es wirkt sofort, ohne Neustart.",
-        "Solange ein reservierter Platz belegt ist, zeigt die Serverliste mehr Spieler als das Maximum (zum Beispiel 17/16). Reservierte Plätze bringen niemanden an Banns, Wartungsmodus, Einladungsliste oder „Nur Discord-Mitglieder“ vorbei, und Gäste bekommen nie einen. Prüfe bei einem gemieteten Server zuerst das Spielerlimit deines Anbieters."]],
+        "Solange ein reservierter Platz belegt ist, zeigt die Serverliste mehr Spieler als das Maximum (zum Beispiel 17/16). Reservierte Plätze bringen niemanden an Banns, Wartungsmodus, Zulassungsliste oder „Nur Discord-Mitglieder“ vorbei, und Gäste bekommen nie einen. Prüfe bei einem gemieteten Server zuerst das Spielerlimit deines Anbieters."]],
       ["afk", "join", "Abwesende Spieler (AFK) belegen die Plätze auf meinem vollen Server", [
         "Schalte **Konfiguration → AFK-Kick** ein. Ein Spieler, der sein Auto nicht bewegt und nicht schreibt, solange du eingestellt hast (3 bis 60 Minuten), bekommt 1 Minute vorher eine Warnung im Chat und verlässt dann den Server. Das ist kein Bann: Er kann sofort wieder beitreten. Es wirkt sofort, ohne Neustart.",
         { ul: ["**Wann:** **Nur wenn der Server voll ist** wirft Spieler nur raus, solange alle Plätze belegt sind. **Immer** wirft sie auch raus, wenn Plätze frei sind.",
           "**Nie rausgeworfen:** Admins im Spiel, Spieler in einem Rennen, bei Cops und Räubern, in einem Partyspiel oder in einem Lieferauftrag, solange es läuft, und, wenn du **Leute mit reserviertem Platz behalten** an lässt, alle mit einem reservierten Platz."] },
         "Ein Spieler mit einem Cheat oder einem veränderten Spiel kann Bewegung vortäuschen und bleiben."]],
       ["password", "join", "Wie setze ich ein Passwort auf meinen Server / mache ihn nur für Freunde?", [
-        "BeamMP hat kein Beitrittspasswort, deshalb nutzt EasyServer eine **Einladungsliste**:",
+        "BeamMP hat kein Beitrittspasswort, deshalb nutzt EasyServer eine **Zulassungsliste**:",
         { ol: ["**Konfiguration → Wer beitreten darf**: Liste einschalten und die BeamMP-Namen deiner Freunde eintragen, einen pro Zeile.",
           "**Liste speichern**. Wirkt sofort, ohne Neustart."] },
         "Alle anderen bekommen eine „Nur mit Einladung“-Meldung. Am schnellsten geht es mit dem Preset **Am sichersten** oder **Nur Freunde** unter **Konfiguration → Sicherheits-Presets**. Mit dem Discord-Bot: `/whitelist add name`."]],
       ["ip-changes", "join", "Meine IP-Adresse zu Hause ändert sich ständig", [
         "Richte einen kostenlosen festen Namen ein: **Einstellungen → Feste Adresse (DuckDNS)**. Freunde verbinden sich dann mit `deinname.duckdns.org`, und das funktioniert weiter, wenn sich die Adresse ändert. Öffentliche Server brauchen das nicht: Die Serverliste hat immer die aktuelle Adresse."]],
       ["hide-ip", "join", "Können Spieler meine IP sehen? Was ist mit DDoS?", [
-        "Spieler verbinden sich mit deinem Server, also ja, sie können die Adresse herausfinden - wie bei jedem selbst gehosteten Spielserver. Wenn dich das stört, schickt **Einstellungen → IP verstecken** die Spieler über ein Relay, und der Flutschutz ist Teil der Presets **Am sichersten** und **Öffentlich aber sicher**. Siehe [Schütze deine IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (Englisch).",
+        "Spieler verbinden sich mit deinem Server, also ja, sie können die Adresse herausfinden - wie bei jedem selbst gehosteten Spielserver. Wenn dich das stört, schickt **Einstellungen → Meine IP verstecken** die Spieler über ein Relay, und der Flutschutz ist Teil der Presets **Am sichersten** und **Öffentlich aber sicher**. Siehe [Schütze deine IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (Englisch).",
         "Der Tunnel (**Zustand → Beitreten ohne Portweiterleitung**) gibt den Spielern ebenfalls eine andere Adresse. Aber der Eintrag eines öffentlichen Servers in der BeamMP-Liste zeigt weiterhin deine Heimadresse, also mach den Server privat, wenn du den Tunnel zum Verstecken nutzt."]],
 
       ["add-mods", "mods", "Wie füge ich Mods hinzu?", [
@@ -382,7 +382,7 @@ export default {
         "Handy verloren? **Einstellungen → Gemerkte Geräte → Vergessen**."]],
       ["team", "dash", "Wie gebe ich Freunden Zugang, damit sie beim Moderieren helfen?", [
         "**Einstellungen → Benutzer & Rollen**: Name, Rolle, Passwort → **Hinzufügen**.",
-        { ul: ["**Zuschauer**: ansehen, nichts ändern", "**Moderator**: kicken, stummschalten, bannen, Einladungsliste, Neustart, Wartung", "**Admin**: alles außer Benutzern, Passwörtern und Internetzugang"] },
+        { ul: ["**Zuschauer**: ansehen, nichts ändern", "**Moderator**: kicken, stummschalten, bannen, Zulassungsliste, Neustart, Wartung", "**Admin**: alles außer Benutzern, Passwörtern und dem Zugriff aus dem Internet"] },
         "Nur für die Moderation im Spiel trägst du ihre BeamMP-Namen unter **Konfiguration → Moderation & Anti-Bot → Admins** ein. Dann können sie `/kick`, `/ban` und `/mute` im Spielchat nutzen."]],
       ["ban-appeal", "dash", "Kann ein gebannter Spieler mich bitten, den Bann aufzuheben?", [
         "Ja, wenn du **Spieler → Banneinsprüche → Gebannte Spieler Einspruch einlegen lassen** einschaltest. Ein Spieler, der länger als einen Tag (oder für immer) gebannt ist, sieht dann beim Beitrittsversuch einen kurzen Code. Kicks, kurze Banns und die Anti-Bot-Prüfungen geben keinen Code.",
@@ -443,6 +443,17 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.26": [
+      ["Eigene Dialoge im Dashboard", "Jede Frage öffnet sich im eigenen Fenster des Dashboards statt in einem Browser-Popup. Escape bricht ab, und Dinge, die sich nicht rückgängig machen lassen, haben einen roten Knopf."],
+      ["Leiste fürs Handy", "Auf dem Handy hat die Leiste oben jetzt hell oder dunkel, das Aussehen, die Sprache, Mein Konto und Abmelden."],
+      ["Zurück-Knopf", "Die Vor- und Zurück-Knöpfe des Browsers führen jetzt zur Seite, auf der du warst, und ein Link mit einem Seitennamen öffnet diese Seite."],
+      ["Viel kürzere Seiten", "Die Karten auf Konfiguration, Mods und Spiele lassen sich zuklappen und stehen in Gruppen. Auf dem Handy ist die Konfiguration nur noch etwa ein Fünftel so lang wie vorher."],
+      ["Server starten zuerst", "Die Übersicht beginnt mit Starten, Stoppen und Neu starten, damit sie schon auf dem ersten Bildschirm eines Handys zu sehen sind."],
+      ["Klarere Fehlermeldungen", "Fehler sind einfache Sätze, und eine Karte, die nicht laden kann, sagt das und hat einen Knopf Nochmal versuchen."],
+      ["Schnelleres erstes Öffnen", "Die Dashboard-Seite wird komprimiert gesendet, etwa 280 KB statt 980 KB, und der Browser behält die Sprachdateien."],
+      ["Leichtere erste Installation", "Der Windows-Installer merkt, wenn er direkt aus der Zip-Datei geöffnet wurde, und versteckt die seltenen Felder unter Mehr Optionen. Eine neue Installation zeigt das Lizenzfenster nicht."],
+      ["Sicherere Voreinstellungen, ein Name für jede Sache", "Ein Bann beginnt bei 1 Tag statt für immer, und Für immer fragt vorher nach. Jede Karte und Einstellung hat überall denselben Namen, zum Beispiel Meine IP verstecken."],
+    ],
     "1.25": [
       ["Rollenspielmodus", "Tempozonen, eine Fahndungsstufe, Reset-Limits und Strafzettel für Rollenspiel-Server. Der Server wendet die Regeln von selbst an. Aus, bis du ihn einschaltest."],
       ["Spieler-Polizei", "Spieler aus deiner Polizeiliste oder einer Discord-Rolle gehen mit /duty in den Dienst, halten Fahrer an, geben Strafzettel und nehmen gesuchte Fahrer fest."],
@@ -600,7 +611,7 @@ export default {
         "EasyServer speichert seine Daten in einem eigenen Ordner auf dem Computer, auf dem es läuft (zum Beispiel `C:\\BeamMP-Server\\EasyServer\\data` unter Windows oder `/opt/beammp-server/.easyserver` unter Linux). Dazu gehören:",
         { ul: [
           "**Spieleraktivität**: Namen von Spielern, die beigetreten sind oder den Server verlassen haben, Kicks, Banns, Stummschaltungen samt Grund, Rennen, Rundenzeiten, Drift-Punkte, Lieferungen, Runden der Strecke der Woche, Abzeichen, Kartenabstimmungen, wer den Serverregeln zugestimmt hat, Kopfgelder, Spieler, die wegen Abwesenheit rausgeworfen wurden (AFK-Kick), Rollenspiel-Bußgelder, Anhaltungen, Festnahmen, Fahndungsstufen und wer in den Polizeidienst ging, und Meldungen. Das Ereignisprotokoll wird gekürzt, wenn es 20 MB erreicht; Rekorde und Bestenlisten bleiben, bis du sie zurücksetzt.",
-          "**Credits und Autos** (nur wenn der Besitzer Geld und Garage einschaltet): Die Credits und freigeschalteten Autos jedes Spielers werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert, und der Besitzer kann die Daten eines Spielers löschen oder alle zurücksetzen.",
+          "**Credits und Autos** (nur wenn der Besitzer Credits und Garage einschaltet): Die Credits und freigeschalteten Autos jedes Spielers werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert, und der Besitzer kann die Daten eines Spielers löschen oder alle zurücksetzen.",
           "**Herausforderungen, Titel und Rundenzeiten je Klasse** (nur wenn der Besitzer sie einschaltet): Der Herausforderungsfortschritt und die Summen jedes Spielers, die Chat-Titel und Namensfarben, die er besitzt und trägt, und seine besten Rundenzeiten je Autoklasse werden unter dem Spielernamen auf dem eigenen Server des Besitzers gespeichert. Der Besitzer kann sie entfernen oder alle zurücksetzen.",
           "**Chatverlauf**: standardmäßig eingeschaltet, damit du moderieren kannst. Er wird bei 5 MB gekürzt und kann im Dashboard geleert oder in der Konfiguration ausgeschaltet werden.",
           "**IP-Adressen**: Die Adressen der Spieler werden nur im Arbeitsspeicher gehalten, solange sie online sind, für das Beitrittslimit. Der Nur-BeamMP-Schutz sperrt scannende Adressen für bis zu einen Tag und merkt sie sich danach noch 30 Tage, und er merkt sich die Adressen bekannter Spieler 30 Tage lang. Die eigenen Logs des Dashboards halten fest, welche Adresse sich angemeldet oder es benutzt hat: Das Aktivitätsprotokoll wird bei 2 MB gekürzt, und unter Windows beginnt das Zugriffsprotokoll alle 30 Tage oder bei 5 MB neu und behält eine ältere Datei.",

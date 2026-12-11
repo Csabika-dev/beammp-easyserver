@@ -89,8 +89,8 @@ export default {
     ],
     osLabel: "A rendszered",
     windows: "Windows", linux: "Linux", macTab: "Mac",
-    winInstall: "Töltsd le a **BeamMP-EasyServer-Windows.zip** fájlt a [legújabb kiadásból]({LATEST}). Kattints rá jobb gombbal, válaszd az **Összes kibontása** lehetőséget, majd az új mappában kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
-    winSmartScreen: "Lehet, hogy a Windows egy kék ablakot mutat: „A Windows megvédte a számítógépet”. Ez azért van, mert az EasyServer ingyenes, és nincs aláírva. Kattints a **További információ**, majd a **Futtatás mindenképp** gombra. Utána a következő kérdésnél kattints az **Igen** gombra.",
+    winInstall: "Töltsd le a **BeamMP-EasyServer-Windows.zip** fájlt a [legújabb kiadásból]({LATEST}). Kattints rá jobb gombbal, válaszd az **Az összes kibontása** lehetőséget (angolul **Extract All**), majd az új mappában kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
+    winSmartScreen: "Lehet, hogy a Windows egy kék ablakot mutat: „A Windows megvédte a számítógépét” (angolul „Windows protected your PC”). Ez azért van, mert az EasyServer ingyenes, és nincs aláírva. Kattints a **További információ**, majd a **Futtatás mindenképp** gombra. Utána a következő kérdésnél kattints az **Igen** gombra.",
     linuxInstall: "Illeszd be ezt egy terminálba:",
     linuxPassword: "Elkéri a géped jelszavát. Gépelés közben semmi nem jelenik meg. Ez így normális: csak írd be, és nyomj Entert.",
     macInstall: "Illeszd be ezt a Terminálba, a szokásos felhasználóddal. A szervert egy kis linuxos virtuális gépben futtatja, ami a Mackel együtt indul. Ha elkéri a Maced jelszavát, gépelés közben semmi nem jelenik meg. Ez így normális.",
@@ -120,7 +120,7 @@ export default {
       { title: "Döntsd el, mennyire legyen nyitott",
         alt: "Biztonsági előbeállítások: Legbiztonságosabb, Nyilvános, de biztonságos, Csak barátok, Mindenkinek nyitott, Gyenge gép",
         text: "Egy kattintás bárhová állítja a szervered a **Legbiztonságosabb** (csak meghívóval, antibot, elárasztás elleni védelem) és a **Mindenkinek nyitott** között. Minden konfigurációs változás mentődik, így látod, mi változott, és vissza is vonhatod.",
-        list: ["**Meghívólista,** mert a BeamMP-ben nincs csatlakozási jelszó",
+        list: ["**Engedélylista,** mert a BeamMP-ben nincs csatlakozási jelszó",
           "**Antibot:** csatlakozási kódok, vendégek tiltása és kapcsolatkorlátok"] },
       { title: "Irányítsd a telefonodról",
         alt: "A vezérlőpult telefonon",
@@ -219,7 +219,7 @@ export default {
     phoneCap: "Ugyanez telefonon",
     runningRows: [
       ["Indítás, leállítás, pályaváltás", ["Listából válthatsz pályát a ServerConfig.toml szerkesztése helyett. Bármilyen böngészőben működik, telefonon is."]],
-      ["Játékosok és kitiltások", ["Kirúgás, némítás és kitiltás a vezérlőpultból, Discordból vagy chatparanccsal. Van meghívólista és karbantartási mód is."]],
+      ["Játékosok és kitiltások", ["Kirúgás, némítás és kitiltás a vezérlőpultból, Discordból vagy chatparanccsal. Van engedélylista és karbantartási mód is."]],
       ["Szerverszabályok", ["Írj fel legfeljebb 8 szabályt a **Konfiguráció → Szerverszabályok** alatt. Az új játékosok belépéskor látják őket, és a `/accept` beírásával elfogadják; a `/rules` újra megmutatja őket. Azt is megteheted, hogy az új játékosok addig nem rakhatnak le autót, amíg el nem fogadják. Alapból ki van kapcsolva."]],
       ["Kitiltási fellebbezések", ["Kapcsold be a **Játékosok → Kitiltási fellebbezések** funkciót, és az a játékos, akit egy napnál hosszabbra tiltottak ki, egy rövid kódot lát, amikor megpróbál belépni. A kódot a `/appeal` paranccsal küldi el neked a Discordodon (ehhez kell a Discord bot), vagy más úton adja át, és te beírod. Feloldod a kitiltást, lerövidíted vagy elutasítod, egy rövid válasszal, amit a játékos lát. Nincs webes űrlap. Alapból ki van kapcsolva."]],
       ["AFK-kirúgás", ["Aki egy ideig (3-60 percig) nem mozgatja az autóját és nem chatel, figyelmeztetést kap a chatben, aztán kilép a szerverről (**Konfiguráció → AFK-kirúgás**). Választhatod, hogy csak akkor, ha a szerver tele van, vagy mindig. Ez nem kitiltás: azonnal újra be tudnak lépni. A játékbeli adminokat soha nem teszi ki, és aki versenyben vagy másik játékban van, azt addig nem, amíg az tart. Alapból ki van kapcsolva.", "Aki csalóprogramot vagy módosított játékot használ, hamisíthat mozgást, és bennmaradhat."]],
@@ -229,7 +229,7 @@ export default {
       ["Szerverstílusok", ["Válaszd a **Drift-est**, **Versenyliga**, **Cirkálás és szerepjáték** vagy **Derbi** stílust a **Konfiguráció → Szerverstílusok** alatt. Egy kattintás beállítja a játékokat, a köridő-táblákat, a krediteket, a járműszabályokat, a chatüzeneteket és egy heti eseményt.", "Előbb látod az összes változtatást, kipipálhatod, amit nem kérsz, és 24 óráig visszavonhatod. Semmi nem töltődik le, hacsak nem nyitsz meg egy modcsomagot, és te magad nem jelölöd ki a modokat."]],
       ["Szállítási munkák", ["A játékosok árut visznek az általad megjelölt helyek között, és távolság szerint kreditet kapnak (**Játékok → Szállítási munkák**). Az adminok a játékban a `/job place` paranccsal jelölnek meg egy helyet, a játékosok pedig a `/job take` paranccsal vállalnak munkát. Alapból ki van kapcsolva.", "A pozíciók a játékosok saját játékából jönnek, ezért egy módosított játékkal hamisítani lehet egy szállítást. A játékok napi kreditkorlátja ezt kicsin tartja."]],
       ["A hét pályája", ["Minden hétfőn a szerver kiválaszt egyet a versenypályáid közül (**Játékok → A hét pályája**). A vasárnap éjszakáig elért legjobb kör krediteket és jelvényt nyer, autókategóriánként egy győztessel, ha az autókategóriák be vannak kapcsolva. Alapból ki van kapcsolva.", "Be kell kapcsolni a köridőket, és kell legalább egy versenypálya. A köridők a játékosok saját játékából jönnek, ezért egy módosított játékkal még mindig lehet hamisítani egyet."]],
-      ["Fejpénzek", ["A játékosok a `/bounty név kredit` paranccsal krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket; ha senki nem teszi meg időben, a kreditek visszamennek (**Játékok → Fejpénzek**). Egy díj kikerül a játékból, és a játékosok a `/bounty off` paranccsal nemet mondhatnak. Alapból ki van kapcsolva.", "Kreditek kellenek hozzá (Pénz és garázs), és a zsaruk és rablók. A fejpénzek nem hoznak létre új krediteket: csak az egyik játékostól a másikhoz mozgatják őket, és a vendégek soha nem vesznek részt benne."]],
+      ["Fejpénzek", ["A játékosok a `/bounty név kredit` paranccsal krediteket tesznek egy másik játékos fejére. Aki a zsaruk és rablók játékban zsaruként elfogja őt, megkapja őket; ha senki nem teszi meg időben, a kreditek visszamennek (**Játékok → Fejpénzek**). Egy díj kikerül a játékból, és a játékosok a `/bounty off` paranccsal nemet mondhatnak. Alapból ki van kapcsolva.", "Kreditek kellenek hozzá (Kreditek és garázs), és a zsaruk és rablók. A fejpénzek nem hoznak létre új krediteket: csak az egyik játékostól a másikhoz mozgatják őket, és a vendégek soha nem vesznek részt benne."]],
       ["Szerepjáték mód", ["Kapcsold be a **Szerepjáték mód** funkciót a **Játékok → Szerepjáték** alatt. A **Rendőrlistádon** lévő játékosok, a játékbeli adminok vagy az általad választott Discord-szerep tagjai a `/duty` paranccsal szolgálatba állnak. A rendőrök a `/pullover` (vagy `/po`) paranccsal megállítanak egy sofőrt, aztán `/ticket 50` paranccsal bírságot adnak, vagy a `/release` paranccsal elengedik. Aki nem áll meg, körözötté válik, és a körözött sofőrt, aki 3 másodpercig lassan marad egy rendőr mellett, letartóztatják. Alapból ki van kapcsolva, és amíg ki van kapcsolva, semmi nem mentődik.",
         "A szabályok maguktól működnek: az adminok a játékban hoznak létre sebességzónákat a `/zone new név kmh` paranccsal, a gyorshajtás kreditekbe kerül, és óránként 3 visszaállítás ingyenes, utána mindegyik kreditekbe kerül. A bírságok kikerülnek a játékból; ha a kreditek ki vannak kapcsolva, minden bírság csak figyelmeztetés. A sebességek a játékosok saját játékából jönnek, ezért egy módosított játék kikerülheti a bírságot. Igazi játékban még nem próbálták ki.",
         "Kísérleti, mindegyik ki van kapcsolva, amíg be nem kapcsolod: az **AI-forgalom**, amelyet egy közös forgalmi játék vagy minden játékos saját játéka vezet, az AI-rendőrautók, és Windowson egy **háttérben futó forgalmi játék**, amelyet az EasyServer indít a gépeden. A szerver nem tud autót vezetni, ezért mindig egy igazi játék vezeti őket, és minden játékos gépének még mindig meg kell jelenítenie a közelében lévő összes AI-autót. Ezért az AI-forgalom minden játékosnak képkockákba kerül: kezdd kevés autóval (alapból 6, legfeljebb 12). A háttérjátékhoz kell a saját Steam-másolatod a BeamNG.drive-ból, egy második BeamMP-fiók és egy egyszeri beállítás, és egy játékoshelyet foglal."]],
@@ -273,9 +273,9 @@ export default {
           "Kattints a **Keys**, majd a **+** gombra, és adj neki bármilyen nevet.",
           "Másold ki a kulcsot, és illeszd be a telepítőbe, vagy később a **Konfiguráció → AuthKey** résznél."] },
         "Kulcs nélkül is működik a szerver az otthoni hálózatodon, csak nem lesz fent a nyilvános listán. Nyilvános szerverenként egy kulcs kell."]],
-      ["windows-protected", "start", "A Windows azt írja: „A Windows megvédte a számítógépet”, amikor elindítom a telepítőt", [
+      ["windows-protected", "start", "A Windows azt írja: „A Windows megvédte a számítógépét” (angolul „Windows protected your PC”), amikor elindítom a telepítőt", [
         "Ez a kék ablak azért jön fel, mert az EasyServer ingyenes, és nincs fizetős tanúsítvánnyal aláírva. Kattints a **További információ**, majd a **Futtatás mindenképp** gombra. Utána, amikor a Windows engedélyt kér, kattints az **Igen** gombra.",
-        "Ezt csak a GitHubon lévő [legújabb kiadás]({LATEST}) zip fájljával csináld. Ha az ablak felvillan és bezárul, vagy azt írja: „Unzip the folder first”, kattints jobb gombbal a zip fájlra, válaszd az **Összes kibontása** lehetőséget, és az új mappából indítsd az **Install-BeamMP-Server.bat** fájlt."]],
+        "Ezt csak a GitHubon lévő [legújabb kiadás]({LATEST}) zip fájljával csináld. Ha az ablak felvillan és bezárul, vagy azt írja: „Unzip the folder first”, kattints jobb gombbal a zip fájlra, válaszd az **Az összes kibontása** lehetőséget (angolul **Extract All**), és az új mappából indítsd az **Install-BeamMP-Server.bat** fájlt."]],
       ["windows-or-linux", "start", "Windowst vagy Linuxot válasszak?", [
         "**Ugyanazon a gépen játszol, amin a szerver fut?** A Windows a legegyszerűbb: töltsd le a zipet, és kattints duplán az **Install-BeamMP-Server.bat** fájlra.",
         "**Külön gép csak a szervernek?** A Linux jobb. A szerver a háttérben fut, a gép indulásakor magától elindul, összeomlás után újraindul, és **laptop módban** lecsukott fedéllel is megy. Egy parancs mindent feltelepít."]],
@@ -309,7 +309,7 @@ export default {
 
       ["not-in-server-list", "join", "A szerverem nem jelenik meg a BeamMP szerverlistán", [
         { ol: ["A **Konfiguráció → AuthKey** legyen kitöltve.",
-          "A **Konfiguráció → Privát** legyen kikapcsolva. A „Legbiztonságosabb” és a „Csak barátok” előbeállítás szándékosan elrejti a szervert.",
+          "A **Konfiguráció → Beállítások → Privát szerver** legyen kikapcsolva. A „Legbiztonságosabb” és a „Csak barátok” előbeállítás szándékosan elrejti a szervert.",
           "A port legyen elérhető az internetről (lásd a következő kérdést).",
           "Indítás után adj neki egy-két percet."] },
         "Az **Állapot → Ellenőrzés újra** mindezt ellenőrzi, és megmondja, melyik a rossz."]],
@@ -323,18 +323,18 @@ export default {
         "Kezdd a **porttovábbítással**, ha át tudod állítani a routered beállításait. Ingyenes és közvetlen: az **Állapot → Automatikus porttovábbítás** a legtöbb routeren egy kattintással megnyitja a játék portját, és csak a játék portját, sosem a vezérlőpultét. A játékosok az otthoni címedre csatlakoznak, és látják azt; egy nyilvános szerver ezt kiírja a BeamMP listán.",
         "Az **alagutat** (**Állapot → Csatlakozás porttovábbítás nélkül**) akkor használd, ha a porttovábbítás nem működhet, például ha a szolgáltatód egy címen osztja meg sok háztartást (CGNAT). Kell hozzá a playit Premium, ami a playit.gg fizetős csomagja, és ők egy különálló cég. Ők látják minden játékos IP-címét és az összes játékforgalmat, és a programjuk a te gépeden fut. Minden játékos egyetlen címről érkezik, ezért a kapcsolatonkénti korlátok és a csak BeamMP-védelem nem tudja megkülönböztetni őket; a kitiltás név szerint működik. Számíts egy kicsit nagyobb laggra. Bármikor kikapcsolhatod, és visszatérhetsz a porttovábbításhoz."]],
       ["one-player-cant-join", "join", "Egy bizonyos játékos nem tud csatlakozni", [
-        "**Állapot → Valaki nem tud csatlakozni?** → írd be a BeamMP nevét → **Ellenőrzés**. Kiolvassa az utolsó próbálkozását, és megmondja, miért nem sikerült: kitiltva, nincs a meghívólistán, karbantartás, vendégek tiltva, antibot kód, túl sok játékos egy kapcsolatról, tele a szerver stb., a megoldással együtt.",
+        "**Állapot → Valaki nem tud csatlakozni?** → írd be a BeamMP nevét → **Ellenőrzés**. Kiolvassa az utolsó próbálkozását, és megmondja, miért nem sikerült: kitiltva, nincs az engedélylistán, karbantartás, vendégek tiltva, antibot kód, túl sok játékos egy kapcsolatról, tele a szerver stb., a megoldással együtt.",
         "Az elutasított játékosok a **Konfiguráció → Ki csatlakozhat → Nemrég elutasítva** résznél is megjelennek egy **+ engedélyezés** gombbal."]],
       ["server-full", "join", "Tele van a szerverem, és az adminjaim vagy barátaim nem tudnak belépni", [
         "Kapcsold be a **Konfiguráció → Fenntartott helyek** funkciót. Néhány extra helyet tart fenn a Max. játékos fölött az általad választott embereknek: a játékbeli adminjaidnak, a vezérlőpult-csapatodnak, kiválasztott barátoknak, és azoknak a játékosoknak, akik összekötötték a BeamMP nevüket a Discordodon, és megvan náluk egy általad választott rang. Ha a szerver tele van, csak ők tudnak még belépni. Aki már játszik, azt senki nem rúgja ki, és azonnal működik, újraindítás nélkül.",
-        "Amíg egy fenntartott hely használatban van, a szerverlista a maximumnál több játékost mutat (például 17/16). A fenntartott helyek nem visznek át a kitiltásokon, a karbantartáson, a meghívólistán és a Csak Discord-tagok szabályon, és vendég sosem kap ilyet. Bérelt szervernél előbb nézd meg a tárhelyszolgáltatód játékoskorlátját."]],
+        "Amíg egy fenntartott hely használatban van, a szerverlista a maximumnál több játékost mutat (például 17/16). A fenntartott helyek nem visznek át a kitiltásokon, a karbantartáson, az engedélylistán és a Csak Discord-tagok szabályon, és vendég sosem kap ilyet. Bérelt szervernél előbb nézd meg a tárhelyszolgáltatód játékoskorlátját."]],
       ["afk", "join", "Az épp távol lévő (AFK) játékosok foglalják a helyeket a tele szerveremen", [
         "Kapcsold be a **Konfiguráció → AFK-kirúgás** funkciót. Aki a beállított ideig (3-60 percig) nem mozgatja az autóját és nem chatel, 1 perccel előtte figyelmeztetést kap a chatben, aztán kilép a szerverről. Ez nem kitiltás: azonnal újra be tudnak lépni. Azonnal működik, újraindítás nélkül.",
         { ul: ["**Mikor:** a **Csak ha a szerver megtelt** csak akkor teszi ki a játékosokat, amikor minden hely foglalt. A **Mindig** akkor is, ha vannak szabad helyek.",
           "**Soha nem teszi ki:** a játékbeli adminokat, a versenyben lévő játékosokat, a zsaruk és rablók, egy partijáték vagy egy szállítási munka résztvevőit, amíg az tart, és ha bekapcsolva hagyod **A fenntartott hellyel rendelkezők maradjanak** opciót, mindenkit, akinek van fenntartott helye."] },
         "Aki csalóprogramot vagy módosított játékot használ, hamisíthat mozgást, és bennmaradhat."]],
       ["password", "join", "Hogyan teszek jelszót a szerverre / hogyan lesz csak a barátoké?", [
-        "A BeamMP-ben nincs csatlakozási jelszó, ezért az EasyServer **meghívólistát** használ helyette:",
+        "A BeamMP-ben nincs csatlakozási jelszó, ezért az EasyServer **engedélylistát** használ helyette:",
         { ol: ["**Konfiguráció → Ki csatlakozhat**: kapcsold be a listát, és írd be a barátaid BeamMP nevét, soronként egyet.",
           "**Lista mentése**. Azonnal érvényes, újraindítás nélkül."] },
         "Mindenki más „csak meghívóval” üzenetet kap. A leggyorsabb a **Legbiztonságosabb** vagy a **Csak barátok** előbeállítás a **Konfiguráció → Biztonsági előbeállítások** résznél. A Discord bottal: `/whitelist add név`."]],
@@ -384,7 +384,7 @@ export default {
         "Elveszett egy telefon? **Beállítások → Megjegyzett eszközök → Elfelejtés**."]],
       ["team", "dash", "Hogyan adhatok hozzáférést barátoknak a moderáláshoz?", [
         "**Beállítások → Felhasználók és szerepek**: név, szerep, jelszó → **Hozzáadás**.",
-        { ul: ["**Néző**: nézelődhet, nem változtathat semmit", "**Moderátor**: kirúgás, némítás, kitiltás, meghívólista, újraindítás, karbantartás", "**Admin**: minden, kivéve a felhasználókat, a jelszavakat és az internetes elérést"] },
+        { ul: ["**Néző**: nézelődhet, nem változtathat semmit", "**Moderátor**: kirúgás, némítás, kitiltás, engedélylista, újraindítás, karbantartás", "**Admin**: minden, kivéve a felhasználókat, a jelszavakat és az elérést az internetről"] },
         "Ha csak játékon belül moderálnának, add hozzá a BeamMP nevüket a **Konfiguráció → Moderáció és antibot → Adminok** résznél. Ezután használhatják a `/kick`, `/ban` és `/mute` parancsot a játék chatjében."]],
 
       ["ban-appeal", "dash", "Kérheti egy kitiltott játékos, hogy oldjam fel a kitiltást?", [
@@ -500,6 +500,17 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.26": [
+      ["A vezérlőpult saját párbeszédablakai", "Minden kérdés a vezérlőpult saját ablakában nyílik meg a böngészős felugró ablak helyett. Az Esc megszakítja, és a nem visszavonható dolgokhoz piros gomb tartozik."],
+      ["Telefonos sáv", "Telefonon a felső sáv most már tartalmazza a világos vagy sötét módot, a megjelenést, a nyelvet, a Fiókom és a Kijelentkezés."],
+      ["Működő Vissza gomb", "A böngésző Vissza és Előre gombja most már arra az oldalra visz, amelyen előtte voltál, és az oldalnévvel végződő link megnyitja az oldalt."],
+      ["Sokkal rövidebb oldalak", "A Konfiguráció, a Modok és a Játékok kártyái összehajtva, csoportokban vannak. Telefonon a Konfiguráció körülbelül ötödekkora, mint korábban."],
+      ["Először a szerver indítása", "Az Áttekintés az Indítással, a Leállítással és az Újraindítással kezdődik, így azok egy telefon első képernyőjén látszanak."],
+      ["Érthetőbb hibák", "A hibák egyszerű mondatok, és az a kártya, amelyik nem tud betöltődni, ezt kiírja, és van rajta Újra gomb."],
+      ["Gyorsabb első megnyitás", "A vezérlőpult oldala tömörítve érkezik, nagyjából 280 KB 980 KB helyett, és a böngésző megtartja a nyelvi fájlokat."],
+      ["Simább első telepítés", "A Windows-telepítő észreveszi, ha a zipből nyitották meg, és a ritka mezőket a További beállítások alatt tartja. Egy új telepítés nem mutatja a licencablakot."],
+      ["Biztonságosabb alapok, mindennek egy neve", "A kitiltás 1 naposan indul végleg helyett, és az Örökre előbb rákérdez. Minden kártyának és beállításnak mindenhol ugyanaz a neve, például IP-cím elrejtése."],
+    ],
     "1.25": [
       ["Szerepjáték mód", "Sebességzónák, körözési szint, visszaállítási korlátok és bírságok szerepjáték-szervereknek. A szerver magától alkalmazza a szabályokat. Addig ki van kapcsolva, amíg be nem kapcsolod."],
       ["Játékosrendőrök", "A rendőrlistádról vagy egy Discord-szerepből való játékosok a /duty paranccsal szolgálatba állnak, megállítják a sofőröket, bírságot adnak, és letartóztatják a körözött sofőröket."],
@@ -604,7 +615,7 @@ export default {
         "Az EasyServer az adatait a saját mappájában tartja azon a számítógépen, amelyik futtatja (például `C:\\BeamMP-Server\\EasyServer\\data` Windowson vagy `/opt/beammp-server/.easyserver` Linuxon). Ide tartozik:",
         { ul: [
           "**Játékosaktivitás**: a belépő és kilépő játékosok nevei, kirúgások, kitiltások, némítások és az okuk, versenyek, köridők, driftpontszámok, szállítások, a hét pályájának körei, jelvények, pályaszavazatok, hogy ki fogadta el a szerverszabályokat, fejpénzek, a távolléti (AFK) kirúgással kitett játékosok, szerepjátékos bírságok, megállítások, letartóztatások, körözési szintek és hogy ki állt rendőri szolgálatba, és jelentések. Az eseménynapló 20 MB-nál megvágódik; a rekordok és ranglisták addig maradnak, amíg nem nullázod őket.",
-          "**Kreditek és autók** (csak ha a tulajdonos bekapcsolja a Pénz és garázs funkciót): minden játékos kreditjeit és feloldott autóit játékosnév szerint a tulajdonos saját szerverén tároljuk, és a tulajdonos törölheti egy játékos adatait, vagy nullázhat mindenkit.",
+          "**Kreditek és autók** (csak ha a tulajdonos bekapcsolja a Kreditek és garázs funkciót): minden játékos kreditjeit és feloldott autóit játékosnév szerint a tulajdonos saját szerverén tároljuk, és a tulajdonos törölheti egy játékos adatait, vagy nullázhat mindenkit.",
           "**Kihívások, címek és kategóriánkénti köridők** (csak ha a tulajdonos bekapcsolja őket): minden játékos kihívásainak állása és összesítései, a birtokolt és viselt chatcímei és névszínei, valamint autókategóriánkénti legjobb köridői játékosnév szerint a tulajdonos saját szerverén vannak tárolva. A tulajdonos eltávolíthatja őket, vagy nullázhat mindenkit.",
           "**Chatelőzmények**: alapból be vannak kapcsolva, hogy moderálhass. 5 MB-nál megvágódnak, és a vezérlőpultban törölhetők vagy a konfigurációban kikapcsolhatók.",
           "**IP-címek**: a játékosok címei csak a memóriában vannak meg, amíg online vannak, a csatlakozási korlát miatt. A csak BeamMP-védelem a letapogató címeket legfeljebb egy napra blokkolja, utána még 30 napig megjegyzi őket, az ismert játékosok címeit pedig 30 napig jegyzi meg. A vezérlőpult saját naplói rögzítik, hogy melyik cím lépett be vagy használta: a tevékenységnapló 2 MB-nál megvágódik, a hozzáférési napló pedig Windowson 30 naponta vagy 5 MB-nál újraindul, és egy régebbi fájlt megtart.",

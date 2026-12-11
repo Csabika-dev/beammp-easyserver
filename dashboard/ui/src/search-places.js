@@ -65,6 +65,7 @@ export const PLACES = [
   ["notifications", "Notifications", "alerts messages"],
   ["settings", "Settings", "dashboard settings"],
   ["settings", "Notify me about", "notifications on discord email phone webhook ntfy telegram"],
+  ["settings", "Discord", "discord webhook channel post alerts"],   // 1.26: the webhook card
   ["settings", "Weekly report", "weekly summary report email discord players week"],   // 1.24 weekly report
   ["settings", "Security alerts", "attacks password guessing"],
   ["settings", "Access from the internet", "remote https phone outside"],

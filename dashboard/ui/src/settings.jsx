@@ -237,7 +237,7 @@ export function Settings({ reload }) {
         <p className="small muted" style={{ marginTop: 12 }}>Notifications always appear on the Notifications page. Also send them to:</p>
       </div>
       <div className="grid" style={{ alignContent: "start" }}>
-        <div className="card"><h2>Discord</h2><Toggle id="discord_enabled" on={s.discord_enabled} title="Send to Discord">Posts to a channel via a webhook</Toggle>
+        <div className="card" data-place="Discord"><h2>Discord</h2><Toggle id="discord_enabled" on={s.discord_enabled} title="Send to Discord">Posts to a channel via a webhook</Toggle>
           <label className="f" style={{ marginTop: 10 }}><span>Webhook URL</span><input type="password" id="webhook" placeholder={s.has_discord ? "Saved (encrypted) - paste a new one to replace" : "https://discord.com/api/webhooks/…"} autoComplete="off" /><small>Discord channel → Edit channel → Integrations → Webhooks → New webhook → Copy URL</small></label>
           <button className="btn sm" onClick={test("discord")}>Send test</button></div>
         <div className="card"><h2>Email</h2><Toggle id="email_enabled" on={s.email_enabled} title="Send emails">Uses your email provider's SMTP server</Toggle>

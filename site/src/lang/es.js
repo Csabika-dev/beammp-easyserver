@@ -120,7 +120,7 @@ export default {
       { title: "Elige lo abierto que está",
         alt: "Preajustes de seguridad: Lo más seguro, Público pero seguro, Solo amigos, Abierto a todos, Ordenador lento",
         text: "Un clic pone tu servidor en cualquier punto entre **Lo más seguro** (solo con invitación, anti-bots, protección contra inundaciones) y **Abierto a todos**. Cada cambio de configuración se guarda, así ves qué cambió y puedes deshacerlo.",
-        list: ["**Lista de invitados,** porque BeamMP no tiene contraseña para entrar",
+        list: ["**Lista de permitidos,** porque BeamMP no tiene contraseña para entrar",
           "**Anti-bots:** códigos de entrada, bloqueo de invitados y límites de conexiones"] },
       { title: "Contrólalo desde el móvil",
         alt: "El panel en un móvil",
@@ -144,7 +144,7 @@ export default {
       ["Herramientas de chat", "Mensaje de bienvenida, anuncios programados, filtro de chat, anti-spam y /countdown."],
       ["Varios servidores", "Más de un servidor en un PC, cada uno con sus propios límites de CPU, RAM y descargas."],
       ["Copias nocturnas", "Restaura, o muévete a otro ordenador, con un solo archivo."],
-      ["Oculta tu IP", "Un relé opcional y protección contra inundaciones frente a DDoS."],
+      ["Ocultar mi IP", "Un relé opcional y protección contra inundaciones frente a DDoS."],
       ["Explicador de registros", "Los errores del servidor en lenguaje claro, con lo que hay que hacer."],
       ["Estilos de servidor", "Noche de drift, Liga de carreras, Paseo y roleplay o Derbi: un clic prepara juegos, créditos, mensajes de chat y un evento semanal. Ves cada cambio antes y puedes deshacerlo durante 24 horas."],
       ["Encargos de reparto", "Los jugadores llevan carga entre los lugares que marcas y ganan créditos según la distancia."],
@@ -219,7 +219,7 @@ export default {
     phoneCap: "Lo mismo en el móvil",
     runningRows: [
       ["Arrancar, parar, cambiar de mapa", ["Cambia el mapa desde una lista en vez de editar ServerConfig.toml. Funciona en cualquier navegador, también en el móvil."]],
-      ["Jugadores y baneos", ["Expulsa, silencia y banea desde el panel, desde Discord o con un comando de chat. También hay una lista de invitados y modo mantenimiento."]],
+      ["Jugadores y baneos", ["Expulsa, silencia y banea desde el panel, desde Discord o con un comando de chat. También hay una lista de permitidos y modo mantenimiento."]],
       ["Reglas del servidor", ["Escribe hasta 8 reglas en **Configuración → Reglas del servidor**. Los jugadores nuevos las ven al entrar y aceptan escribiendo `/accept`; `/rules` las muestra otra vez. También puedes impedir que los jugadores nuevos saquen un coche hasta que acepten. Desactivado por defecto."]],
       ["Apelaciones de baneo", ["Activa **Jugadores → Apelaciones de baneo** y un jugador baneado por más de un día ve un código corto cuando intenta entrar. Te lo envía con `/appeal` en tu Discord, lo que necesita el bot de Discord, o te lo pasa de otra forma y tú lo escribes. Desbaneas, acortas el baneo o rechazas, con una respuesta corta que ve el jugador. No hay formulario web. Desactivado por defecto."]],
       ["Expulsión por AFK", ["Los jugadores que no mueven su coche y no escriben durante un rato (de 3 a 60 minutos) reciben un aviso en el chat y luego salen del servidor (**Configuración → Expulsión por AFK**). Elige solo cuando el servidor está lleno, o siempre. No es un baneo: pueden volver a entrar enseguida. Los admins del juego nunca se echan, y los jugadores en una carrera u otro juego no se echan mientras dura. Desactivado por defecto.", "Un jugador con un truco o un juego modificado puede falsificar el movimiento y quedarse."]],
@@ -308,7 +308,7 @@ export default {
         "**Sin coche hasta que acepten** impide que los jugadores nuevos saquen un coche hasta que escriban `/accept`. No afecta a los admins ni a los jugadores que ya aceptaron antes. Si cambias las reglas de verdad, puedes pedir a todos que acepten otra vez. Los invitados aceptan de nuevo en cada visita, porque no se guarda nada de ellos."]],
       ["not-in-server-list", "join", "Mi servidor no sale en la lista de servidores de BeamMP", [
         { ol: ["**Configuración → AuthKey** tiene que estar rellena.",
-          "**Configuración → Privado** tiene que estar desactivado. Los preajustes «Lo más seguro» y «Solo amigos» ocultan el servidor a propósito.",
+          "**Configuración → Opciones → Servidor privado** tiene que estar desactivado. Los preajustes «Lo más seguro» y «Solo amigos» ocultan el servidor a propósito.",
           "El puerto tiene que ser accesible desde internet (mira la siguiente pregunta).",
           "Dale uno o dos minutos después de arrancarlo."] },
         "**Estado → Comprobar de nuevo** revisa todo esto y te dice qué falla."]],
@@ -317,30 +317,30 @@ export default {
         { ol: ["En el router, dale al ordenador del servidor una dirección fija (suele llamarse *reserva DHCP* o *IP estática*).",
           "**Redirige el puerto 30814, TCP y UDP**, a ese ordenador. Busca «*modelo de tu router* abrir puertos» para encontrar el menú exacto.",
           "En el panel: **Estado → Comprobación completa**. «Accesible desde internet» debería salir en verde."] },
-        "¿Sigue en rojo? Algunos proveedores comparten una dirección entre muchas casas (CGNAT), y entonces abrir puertos no puede funcionar. La página Estado te avisa cuando es así: pide a tu proveedor una IPv4 pública, activa un túnel (**Estado → Entrar sin reenviar puertos**) o usa tu propio relé (**Ajustes → Oculta tu IP**)."], true],
+        "¿Sigue en rojo? Algunos proveedores comparten una dirección entre muchas casas (CGNAT), y entonces abrir puertos no puede funcionar. La página Estado te avisa cuando es así: pide a tu proveedor una IPv4 pública, activa un túnel (**Estado → Entrar sin reenviar puertos**) o usa tu propio relé (**Ajustes → Ocultar mi IP**)."], true],
       ["port-or-tunnel", "join", "¿Abrir puertos o un túnel: cuál uso?", [
         "Empieza por **abrir puertos** si puedes cambiar los ajustes de tu router. Es gratis y directo: **Estado → Reenvío de puertos automático** abre el puerto del juego con un clic en la mayoría de routers, y solo el puerto del juego, nunca el del panel. Los jugadores se conectan a la dirección de tu casa y pueden verla; un servidor público la muestra en la lista de BeamMP.",
         "Usa el **túnel** (**Estado → Entrar sin reenviar puertos**) cuando abrir puertos no puede funcionar, por ejemplo si tu proveedor comparte una dirección entre muchas casas (CGNAT). Necesita playit Premium, un plan de pago de playit.gg, otra empresa. Ven la IP de cada jugador y todo el tráfico del juego, y su programa se ejecuta en tu ordenador. Todos los jugadores llegan desde una sola dirección, así que los límites por conexión y la protección «solo BeamMP» no pueden distinguirlos; los baneos funcionan por nombre. Espera un poco más de lag. Puedes desactivarlo cuando quieras y volver a abrir puertos."]],
       ["one-player-cant-join", "join", "Un jugador concreto no puede entrar", [
-        "**Estado → ¿Alguien no puede entrar?** → escribe su nombre de BeamMP → **Comprobar**. Lee su último intento y te dice por qué falló: baneado, no está en la lista de invitados, mantenimiento, invitados bloqueados, código anti-bots, demasiados jugadores desde una conexión, servidor lleno, etc., con la solución.",
+        "**Estado → ¿Alguien no puede entrar?** → escribe su nombre de BeamMP → **Comprobar**. Lee su último intento y te dice por qué falló: baneado, no está en la lista de permitidos, mantenimiento, invitados bloqueados, código anti-bots, demasiados jugadores desde una conexión, servidor lleno, etc., con la solución.",
         "Los jugadores rechazados también salen en **Configuración → Quién puede entrar → Rechazados recientemente** con un botón **+ permitir**."]],
       ["server-full", "join", "Mi servidor está lleno y mis admins o amigos no pueden entrar", [
         "Activa **Configuración → Plazas reservadas**. Guarda unas plazas extra por encima de Máx. jugadores para las personas que elijas: tus admins del juego, tu equipo del panel, amigos concretos y jugadores que vincularon su nombre de BeamMP en tu Discord y tienen un rol que tú eliges. Cuando el servidor está lleno, solo ellos pueden entrar. No se expulsa a nadie que ya esté jugando, y funciona al momento, sin reiniciar.",
-        "Mientras se usa una plaza reservada, la lista de servidores muestra más jugadores que el máximo (por ejemplo 17/16). Las plazas reservadas no sirven para saltarse baneos, mantenimiento, la lista de invitados ni «solo miembros de Discord», y los invitados nunca reciben una. En un servidor alquilado, mira antes el límite de jugadores de tu proveedor."]],
+        "Mientras se usa una plaza reservada, la lista de servidores muestra más jugadores que el máximo (por ejemplo 17/16). Las plazas reservadas no sirven para saltarse baneos, mantenimiento, la lista de permitidos ni «solo miembros de Discord», y los invitados nunca reciben una. En un servidor alquilado, mira antes el límite de jugadores de tu proveedor."]],
       ["afk", "join", "Los jugadores ausentes (AFK) ocupan las plazas de mi servidor lleno", [
         "Activa **Configuración → Expulsión por AFK**. Un jugador que no mueve su coche y no escribe durante el tiempo que fijes (de 3 a 60 minutos) recibe un aviso en el chat 1 minuto antes y luego sale del servidor. No es un baneo: puede volver a entrar enseguida. Funciona al momento, sin reiniciar.",
         { ul: ["**Cuándo:** **Solo cuando el servidor está lleno** echa a los jugadores solo mientras todas las plazas están ocupadas. **Siempre** también los echa cuando hay plazas libres.",
           "**Nunca se echa a:** los admins del juego, los jugadores en una carrera, policías y ladrones, un juego de fiesta o un encargo de reparto mientras dura, y, si dejas activado **Mantener a quienes tienen plaza reservada**, todos los que tienen una plaza reservada."] },
         "Un jugador con un truco o un juego modificado puede falsificar el movimiento y quedarse."]],
       ["password", "join", "¿Cómo pongo contraseña al servidor / lo dejo solo para amigos?", [
-        "BeamMP no tiene contraseña para entrar, así que EasyServer usa una **lista de invitados**:",
+        "BeamMP no tiene contraseña para entrar, así que EasyServer usa una **lista de permitidos**:",
         { ol: ["**Configuración → Quién puede entrar**: activa la lista y escribe los nombres de BeamMP de tus amigos, uno por línea.",
           "**Guardar lista**. Funciona al momento, sin reiniciar."] },
         "Los demás reciben un mensaje de «solo con invitación». Lo más rápido es el preajuste **Lo más seguro** o **Solo amigos** en **Configuración → Preajustes de seguridad**. Con el bot de Discord: `/whitelist add nombre`."]],
       ["ip-changes", "join", "La IP de mi casa cambia todo el rato", [
         "Configura un nombre fijo gratis: **Ajustes → Dirección fija (DuckDNS)**. Tus amigos se conectan entonces a `tunombre.duckdns.org`, y sigue funcionando aunque cambie la dirección. Los servidores públicos no lo necesitan: la lista de servidores siempre tiene la dirección actual."]],
       ["hide-ip", "join", "¿Los jugadores pueden ver la IP de mi casa? ¿Y los DDoS?", [
-        "Los jugadores se conectan a tu servidor, así que sí, pueden averiguar la dirección, como con cualquier servidor de juego casero. Si te preocupa, **Ajustes → Oculta tu IP** hace pasar a los jugadores por un relé, y la protección contra inundaciones va incluida en los preajustes **Lo más seguro** y **Público pero seguro**. Mira [Protege tu IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (en inglés).",
+        "Los jugadores se conectan a tu servidor, así que sí, pueden averiguar la dirección, como con cualquier servidor de juego casero. Si te preocupa, **Ajustes → Ocultar mi IP** hace pasar a los jugadores por un relé, y la protección contra inundaciones va incluida en los preajustes **Lo más seguro** y **Público pero seguro**. Mira [Protege tu IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (en inglés).",
         "El túnel (**Estado → Entrar sin reenviar puertos**) también da a los jugadores otra dirección. Pero la entrada de un servidor público en la lista de BeamMP sigue mostrando la dirección de tu casa, así que haz el servidor privado si usas el túnel para ocultarla."]],
 
       ["add-mods", "mods", "¿Cómo añado mods?", [
@@ -382,7 +382,7 @@ export default {
         "¿Perdiste un móvil? **Ajustes → Dispositivos recordados → Olvidar**."]],
       ["team", "dash", "¿Cómo doy acceso a amigos para que ayuden a moderar?", [
         "**Ajustes → Usuarios y roles**: nombre, rol, contraseña → **Añadir**.",
-        { ul: ["**Espectador**: mirar, sin cambiar nada", "**Moderador**: expulsar, silenciar, banear, lista de invitados, reiniciar, mantenimiento", "**Admin**: todo menos usuarios, contraseñas y acceso desde internet"] },
+        { ul: ["**Espectador**: mirar, sin cambiar nada", "**Moderador**: expulsar, silenciar, banear, lista de permitidos, reiniciar, mantenimiento", "**Admin**: todo menos usuarios, contraseñas y acceso desde internet"] },
         "Solo para moderar dentro del juego, añade sus nombres de BeamMP en **Configuración → Moderación y anti-bots → Admins**. Entonces pueden usar `/kick`, `/ban` y `/mute` en el chat del juego."]],
       ["ban-appeal", "dash", "¿Puede un jugador baneado pedirme que levante el baneo?", [
         "Sí, si activas **Jugadores → Apelaciones de baneo → Dejar que los jugadores baneados apelen**. Un jugador baneado por más de un día (o para siempre) ve entonces un código corto cuando intenta entrar. Las expulsiones, los baneos cortos y las comprobaciones anti-bots no dan código.",
@@ -443,6 +443,17 @@ export default {
   // Translations of the "What's new" cards, by version. The cards themselves come from the
   // <!-- website --> block in CHANGELOG.md; when a new version has no translation here yet, it shows in English.
   whatsNew: {
+    "1.26": [
+      ["Los cuadros de diálogo del panel", "Cada pregunta se abre en el cuadro propio del panel, en vez de en una ventana emergente del navegador. Escape cancela, y lo que no se puede deshacer tiene un botón rojo."],
+      ["Barra del móvil", "En el móvil, la barra de arriba ahora tiene claro u oscuro, el aspecto, el idioma, Mi cuenta y Cerrar sesión."],
+      ["Botón Atrás", "Los botones Atrás y Adelante del navegador ahora van a la página en la que estabas, y un enlace con el nombre de una página abre esa página."],
+      ["Páginas mucho más cortas", "Las tarjetas de Configuración, Mods y Juegos se pliegan y están en grupos. En el móvil, Configuración es unas cinco veces más corta que antes."],
+      ["Primero, iniciar el servidor", "El Resumen empieza con Iniciar, Detener y Reiniciar, así que están en la primera pantalla del móvil."],
+      ["Errores más claros", "Los errores son frases sencillas, y una tarjeta que no puede cargar lo dice y tiene Reintentar."],
+      ["Primera apertura más rápida", "La página del panel se envía comprimida, unos 280 KB en vez de 980 KB, y el navegador guarda los archivos de idioma."],
+      ["Instalación inicial más fácil", "El instalador de Windows se da cuenta de cuándo se abrió desde dentro del zip y deja los campos poco usados en Más opciones. Una instalación nueva no muestra el cuadro de la licencia."],
+      ["Valores más seguros, un nombre para cada cosa", "Un baneo empieza en 1 día en vez de para siempre, y Para siempre pregunta antes. Cada tarjeta y cada ajuste tiene un solo nombre en todas partes, como Ocultar mi IP."],
+    ],
     "1.25": [
       ["Modo roleplay", "Zonas de velocidad, un nivel de búsqueda, límites de reinicios y multas de agente para servidores de roleplay. El servidor aplica las reglas por sí solo. Desactivado hasta que lo actives."],
       ["Policías jugadores", "Los jugadores de tu lista de policías o de un rol de Discord se ponen de servicio con /duty, paran a los conductores, ponen multas y arrestan a los conductores buscados."],

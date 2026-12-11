@@ -326,7 +326,7 @@ export function Integrations() {
   const whRemove = async () => { if (await ask({ title: "Remove the webhook?", text: "Alerts then stop going to that app.", ok: "Remove" })) send({ webhook_url: "" }); };
   const whSave = () => { const b = { webhook_enabled: chk("wh_on") }; if (val("wh_url").trim()) b.webhook_url = val("wh_url").trim(); send(b); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><h2>{T_}</h2>
-    <p className="small muted">The same alerts as Discord and email (the switches under Notifications decide which), sent to more places. Security alerts always go to every channel that is set up.</p>
+    <p className="small muted">The same alerts as Discord and email (the switches under Settings → Notify me about decide which), sent to more places. Security alerts always go to every channel that is set up.</p>
     <div className="grid g2" style={{ gap: 16 }}>
       <div><h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Telegram</h3>
         <ol className="small muted" style={{ margin: "0 0 8px", paddingLeft: 18 }}><li>In Telegram, open <b>@BotFather</b>, send <Mono>/newbot</Mono> and copy the token.</li><li>Paste it below and save.</li><li>Send your new bot a message (or add it to a group), then click <b>Find my chat</b>.</li></ol>

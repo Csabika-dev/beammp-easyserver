@@ -1,155 +1,215 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.25",
+ "version": "1.26",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.25",
+   "title": "New in 1.26",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Roleplay mode",
-     "Speed zones, a wanted level, reset limits and tickets for roleplay servers. The server applies the rules by itself. Off until you turn it on."
+     "The dashboard's own dialogs",
+     "Every question opens in the dashboard's own box instead of a browser pop-up. Escape cancels, and things that can't be undone have a red button."
     ],
     [
-     "Player police",
-     "Players from your police list or a Discord role go on duty with /duty, pull drivers over, give tickets and arrest wanted drivers."
+     "Phone bar",
+     "On a phone, the bar at the top now has light or dark, the look, the language, My account and Log out."
     ],
     [
-     "Speed zones and fines",
-     "Admins make speed zones in the game with /zone new. Speeding costs credits, and fines leave the game."
+     "Back button",
+     "The browser's Back and Forward buttons now go to the page you were on, and a link with a page name opens that page."
     ],
     [
-     "Reset limits",
-     "3 resets an hour are free, then each one costs credits. Spawning another car and /repair count too."
+     "Much shorter pages",
+     "The cards on Config, Mods and Games fold and sit in groups. On a phone, Config is about a fifth as long as before."
     ],
     [
-     "AI traffic (experimental)",
-     "The server can't drive cars, so a real game drives them: one shared traffic game or each player's own game. Every player's PC still runs each AI car near it, so keep it to a few."
+     "Start server first",
+     "The Overview starts with Start, Stop and Restart, so they are on the first screen of a phone."
     ],
     [
-     "Background traffic game (experimental)",
-     "Windows only. A second BeamNG.drive from your own Steam copy, logged in with a second BeamMP account, drives the shared AI traffic. It needs a one-time set-up and takes one player place."
+     "Clearer errors",
+     "Errors are plain sentences, and a card that can't load says so and has Try again."
+    ],
+    [
+     "Faster first open",
+     "The dashboard page is sent compressed, about 280 KB instead of 980 KB, and the browser keeps the language files."
+    ],
+    [
+     "Smoother first install",
+     "The Windows installer notices when it was opened from inside the zip and keeps the rare fields under More options. A new install doesn't show the license box."
+    ],
+    [
+     "Safer defaults, one name for each thing",
+     "A ban starts at 1 day instead of forever, and Forever asks first. Every card and setting has one name everywhere, like Hide my IP."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.25",
+   "title": "Neu in 1.26",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Rollenspielmodus",
-     "Tempozonen, eine Fahndungsstufe, Reset-Limits und Strafzettel für Rollenspiel-Server. Der Server wendet die Regeln von selbst an. Aus, bis du ihn einschaltest."
+     "Eigene Dialoge im Dashboard",
+     "Jede Frage öffnet sich im eigenen Fenster des Dashboards statt in einem Browser-Popup. Escape bricht ab, und Dinge, die sich nicht rückgängig machen lassen, haben einen roten Knopf."
     ],
     [
-     "Spieler-Polizei",
-     "Spieler aus deiner Polizeiliste oder einer Discord-Rolle gehen mit /duty in den Dienst, halten Fahrer an, geben Strafzettel und nehmen gesuchte Fahrer fest."
+     "Leiste fürs Handy",
+     "Auf dem Handy hat die Leiste oben jetzt hell oder dunkel, das Aussehen, die Sprache, Mein Konto und Abmelden."
     ],
     [
-     "Tempozonen und Bußgelder",
-     "Admins machen Tempozonen im Spiel mit /zone new. Zu schnelles Fahren kostet Credits, und Bußgelder verschwinden aus dem Spiel."
+     "Zurück-Knopf",
+     "Die Vor- und Zurück-Knöpfe des Browsers führen jetzt zur Seite, auf der du warst, und ein Link mit einem Seitennamen öffnet diese Seite."
     ],
     [
-     "Reset-Limits",
-     "3 Resets pro Stunde sind frei, danach kostet jeder Credits. Ein weiteres Auto spawnen und /repair zählen auch."
+     "Viel kürzere Seiten",
+     "Die Karten auf Konfiguration, Mods und Spiele lassen sich zuklappen und stehen in Gruppen. Auf dem Handy ist die Konfiguration nur noch etwa ein Fünftel so lang wie vorher."
     ],
     [
-     "KI-Verkehr (experimentell)",
-     "Der Server kann keine Autos fahren, also fährt sie ein echtes Spiel: ein gemeinsames Verkehrsspiel oder das eigene Spiel jedes Spielers. Der PC jedes Spielers lässt jedes KI-Auto in seiner Nähe laufen, halte es also bei wenigen."
+     "Server starten zuerst",
+     "Die Übersicht beginnt mit Starten, Stoppen und Neu starten, damit sie schon auf dem ersten Bildschirm eines Handys zu sehen sind."
     ],
     [
-     "Verkehrsspiel im Hintergrund (experimentell)",
-     "Nur Windows. Ein zweites BeamNG.drive aus deiner eigenen Steam-Kopie, angemeldet mit einem zweiten BeamMP-Konto, fährt den gemeinsamen KI-Verkehr. Es braucht eine einmalige Einrichtung und belegt einen Spielerplatz."
+     "Klarere Fehlermeldungen",
+     "Fehler sind einfache Sätze, und eine Karte, die nicht laden kann, sagt das und hat einen Knopf Nochmal versuchen."
+    ],
+    [
+     "Schnelleres erstes Öffnen",
+     "Die Dashboard-Seite wird komprimiert gesendet, etwa 280 KB statt 980 KB, und der Browser behält die Sprachdateien."
+    ],
+    [
+     "Leichtere erste Installation",
+     "Der Windows-Installer merkt, wenn er direkt aus der Zip-Datei geöffnet wurde, und versteckt die seltenen Felder unter Mehr Optionen. Eine neue Installation zeigt das Lizenzfenster nicht."
+    ],
+    [
+     "Sicherere Voreinstellungen, ein Name für jede Sache",
+     "Ein Bann beginnt bei 1 Tag statt für immer, und Für immer fragt vorher nach. Jede Karte und Einstellung hat überall denselben Namen, zum Beispiel Meine IP verstecken."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.25",
+   "title": "Novedades de 1.26",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Modo roleplay",
-     "Zonas de velocidad, un nivel de búsqueda, límites de reinicios y multas de agente para servidores de roleplay. El servidor aplica las reglas por sí solo. Desactivado hasta que lo actives."
+     "Los cuadros de diálogo del panel",
+     "Cada pregunta se abre en el cuadro propio del panel, en vez de en una ventana emergente del navegador. Escape cancela, y lo que no se puede deshacer tiene un botón rojo."
     ],
     [
-     "Policías jugadores",
-     "Los jugadores de tu lista de policías o de un rol de Discord se ponen de servicio con /duty, paran a los conductores, ponen multas y arrestan a los conductores buscados."
+     "Barra del móvil",
+     "En el móvil, la barra de arriba ahora tiene claro u oscuro, el aspecto, el idioma, Mi cuenta y Cerrar sesión."
     ],
     [
-     "Zonas de velocidad y multas",
-     "Los admins crean zonas de velocidad en el juego con /zone new. Ir demasiado rápido cuesta créditos, y las multas salen del juego."
+     "Botón Atrás",
+     "Los botones Atrás y Adelante del navegador ahora van a la página en la que estabas, y un enlace con el nombre de una página abre esa página."
     ],
     [
-     "Límites de reinicios",
-     "3 reinicios por hora son gratis, luego cada uno cuesta créditos. Sacar otro coche y /repair también cuentan."
+     "Páginas mucho más cortas",
+     "Las tarjetas de Configuración, Mods y Juegos se pliegan y están en grupos. En el móvil, Configuración es unas cinco veces más corta que antes."
     ],
     [
-     "Tráfico de IA (experimental)",
-     "El servidor no puede conducir coches, así que los conduce un juego real: un juego de tráfico compartido o el juego propio de cada jugador. El PC de cada jugador sigue ejecutando cada coche de IA que tenga cerca, así que usa solo unos pocos."
+     "Primero, iniciar el servidor",
+     "El Resumen empieza con Iniciar, Detener y Reiniciar, así que están en la primera pantalla del móvil."
     ],
     [
-     "Juego de tráfico en segundo plano (experimental)",
-     "Solo Windows. Un segundo BeamNG.drive de tu propia copia de Steam, con la sesión iniciada con una segunda cuenta de BeamMP, conduce el tráfico de IA compartido. Necesita una configuración única y ocupa una plaza de jugador."
+     "Errores más claros",
+     "Los errores son frases sencillas, y una tarjeta que no puede cargar lo dice y tiene Reintentar."
+    ],
+    [
+     "Primera apertura más rápida",
+     "La página del panel se envía comprimida, unos 280 KB en vez de 980 KB, y el navegador guarda los archivos de idioma."
+    ],
+    [
+     "Instalación inicial más fácil",
+     "El instalador de Windows se da cuenta de cuándo se abrió desde dentro del zip y deja los campos poco usados en Más opciones. Una instalación nueva no muestra el cuadro de la licencia."
+    ],
+    [
+     "Valores más seguros, un nombre para cada cosa",
+     "Un baneo empieza en 1 día en vez de para siempre, y Para siempre pregunta antes. Cada tarjeta y cada ajuste tiene un solo nombre en todas partes, como Ocultar mi IP."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.25 újdonságai",
+   "title": "Az 1.26 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "Szerepjáték mód",
-     "Sebességzónák, körözési szint, visszaállítási korlátok és bírságok szerepjáték-szervereknek. A szerver magától alkalmazza a szabályokat. Addig ki van kapcsolva, amíg be nem kapcsolod."
+     "A vezérlőpult saját párbeszédablakai",
+     "Minden kérdés a vezérlőpult saját ablakában nyílik meg a böngészős felugró ablak helyett. Az Esc megszakítja, és a nem visszavonható dolgokhoz piros gomb tartozik."
     ],
     [
-     "Játékosrendőrök",
-     "A rendőrlistádról vagy egy Discord-szerepből való játékosok a /duty paranccsal szolgálatba állnak, megállítják a sofőröket, bírságot adnak, és letartóztatják a körözött sofőröket."
+     "Telefonos sáv",
+     "Telefonon a felső sáv most már tartalmazza a világos vagy sötét módot, a megjelenést, a nyelvet, a Fiókom és a Kijelentkezés."
     ],
     [
-     "Sebességzónák és bírságok",
-     "Az adminok a játékban hoznak létre sebességzónákat a /zone new paranccsal. A gyorshajtás kreditekbe kerül, és a bírságok kikerülnek a játékból."
+     "Működő Vissza gomb",
+     "A böngésző Vissza és Előre gombja most már arra az oldalra visz, amelyen előtte voltál, és az oldalnévvel végződő link megnyitja az oldalt."
     ],
     [
-     "Visszaállítási korlátok",
-     "Óránként 3 visszaállítás ingyenes, utána mindegyik kreditekbe kerül. Egy másik autó lerakása és a /repair is számít."
+     "Sokkal rövidebb oldalak",
+     "A Konfiguráció, a Modok és a Játékok kártyái összehajtva, csoportokban vannak. Telefonon a Konfiguráció körülbelül ötödekkora, mint korábban."
     ],
     [
-     "AI-forgalom (kísérleti)",
-     "A szerver nem tud autót vezetni, ezért egy igazi játék vezeti őket: egy közös forgalmi játék vagy minden játékos saját játéka. Minden játékos gépe még mindig futtatja a közelében lévő összes AI-autót, ezért tartsd kevésnél."
+     "Először a szerver indítása",
+     "Az Áttekintés az Indítással, a Leállítással és az Újraindítással kezdődik, így azok egy telefon első képernyőjén látszanak."
     ],
     [
-     "Háttérben futó forgalmi játék (kísérleti)",
-     "Csak Windowson. Egy második BeamNG.drive a saját Steam-másolatodból, egy második BeamMP-fiókkal belépve, vezeti a közös AI-forgalmat. Egyszeri beállítás kell hozzá, és egy játékoshelyet foglal."
+     "Érthetőbb hibák",
+     "A hibák egyszerű mondatok, és az a kártya, amelyik nem tud betöltődni, ezt kiírja, és van rajta Újra gomb."
+    ],
+    [
+     "Gyorsabb első megnyitás",
+     "A vezérlőpult oldala tömörítve érkezik, nagyjából 280 KB 980 KB helyett, és a böngésző megtartja a nyelvi fájlokat."
+    ],
+    [
+     "Simább első telepítés",
+     "A Windows-telepítő észreveszi, ha a zipből nyitották meg, és a ritka mezőket a További beállítások alatt tartja. Egy új telepítés nem mutatja a licencablakot."
+    ],
+    [
+     "Biztonságosabb alapok, mindennek egy neve",
+     "A kitiltás 1 naposan indul végleg helyett, és az Örökre előbb rákérdez. Minden kártyának és beállításnak mindenhol ugyanaz a neve, például IP-cím elrejtése."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.25",
+   "title": "Nowości w 1.26",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Tryb Roleplay",
-     "Strefy prędkości, poziom poszukiwania, limity resetów i mandaty dla serwerów roleplay. Serwer stosuje zasady sam. Wyłączone, dopóki tego nie włączysz."
+     "Własne okna dialogowe panelu",
+     "Każde pytanie otwiera się w oknie panelu zamiast w wyskakującym okienku przeglądarki. Escape anuluje, a rzeczy, których nie da się cofnąć, mają czerwony przycisk."
     ],
     [
-     "Policja graczy",
-     "Gracze z twojej listy policji albo z roli Discord wchodzą na służbę przez /duty, zatrzymują kierowców, dają mandaty i aresztują poszukiwanych kierowców."
+     "Pasek na telefonie",
+     "Na telefonie pasek u góry ma teraz jasny lub ciemny motyw, wygląd, język, Moje konto i Wyloguj."
     ],
     [
-     "Strefy prędkości i kary",
-     "Admini tworzą strefy prędkości w grze przez /zone new. Przekroczenie prędkości kosztuje kredyty, a kary znikają z gry."
+     "Działający przycisk Wstecz",
+     "Przyciski Wstecz i Dalej w przeglądarce wracają do strony, na której byłeś, a link z nazwą strony otwiera tę stronę."
     ],
     [
-     "Limity resetów",
-     "3 resety na godzinę są darmowe, potem każdy kosztuje kredyty. Liczy się też wystawienie kolejnego auta i /repair."
+     "Dużo krótsze strony",
+     "Karty w Konfiguracji, Modach i Grach składają się i stoją w grupach. Na telefonie Konfiguracja jest mniej więcej pięć razy krótsza niż wcześniej."
     ],
     [
-     "Ruch AI (eksperymentalny)",
-     "Serwer nie umie prowadzić aut, więc prowadzi je prawdziwa gra: jedna wspólna gra ruchu albo własna gra każdego gracza. Komputer każdego gracza nadal uruchamia każde auto AI w pobliżu, więc zostaw ich niewiele."
+     "Najpierw start serwera",
+     "Przegląd zaczyna się od przycisków Uruchom, Zatrzymaj i Restart, więc są na pierwszym ekranie telefonu."
     ],
     [
-     "Gra ruchu w tle (eksperymentalna)",
-     "Tylko Windows. Drugie BeamNG.drive z twojej własnej kopii Steama, zalogowane na drugie konto BeamMP, prowadzi wspólny ruch AI. Wymaga jednorazowej konfiguracji i zajmuje jedno miejsce gracza."
+     "Jaśniejsze błędy",
+     "Błędy to zwykłe zdania, a karta, która nie może się wczytać, mówi o tym i ma przycisk Spróbuj ponownie."
+    ],
+    [
+     "Szybsze pierwsze otwarcie",
+     "Strona panelu jest wysyłana skompresowana, około 280 KB zamiast 980 KB, a przeglądarka zapamiętuje pliki językowe."
+    ],
+    [
+     "Gładsza pierwsza instalacja",
+     "Instalator na Windows zauważa, że został otwarty z wnętrza zipa, a rzadkie pola chowa pod Więcej opcji. Nowa instalacja nie pokazuje okna licencji."
+    ],
+    [
+     "Bezpieczniejsze ustawienia domyślne, jedna nazwa na rzecz",
+     "Ban zaczyna się od 1 dnia zamiast na zawsze, a Na zawsze pyta o potwierdzenie. Każda karta i ustawienie ma wszędzie jedną nazwę, np. Ukryj moje IP."
     ]
    ]
   }
