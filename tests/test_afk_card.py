@@ -32,7 +32,7 @@ CARD_TEXTS = [
     "dropped. In-game admins are never dropped either.",
     "Reserved places are off right now, so only the in-game admins are kept.",
     "Send an alert when someone is dropped",
-    "Uses the \\\"Moderation\\\" switch under Settings → Notifications. Every drop is in the activity log either way.",
+    "Uses the \\\"Moderation\\\" switch under Settings → Notify me about. Every drop is in the activity log either way.",
     "Players in a race, cops and robbers, a party game or a delivery job are never dropped while it runs. A player with "
     "no car counts as away too, unless they chat.",
     "Not the same as \\\"Remove abandoned cars\\\" under Cars & chat, which only removes the car.",

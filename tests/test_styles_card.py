@@ -46,7 +46,7 @@ U = [
     "There's already an event with this name.", "Already full (at most {}).", "Your role can't add events.",
     "A championship is already on, so it stays as it is.", 'It overlaps your event "{}", so it is added switched off.',
     "There's no race track on {} yet, so the race steps are left out. Make one with /track in the game, then add race steps under Events.",
-    "Players will earn credits, but no car has a price yet. Set prices under Games -> Money and garage.",
+    "Players will earn credits, but no car has a price yet. Set prices under Games → Credits and garage.",
     "These chat lines are in English. Your game chat is set to another language: you can edit them after applying.",
     "Suggested packs (nothing is downloaded now)", "You have {} of {}",
     "Applying this replaces the undo of {}: only the newest style can be undone.", "Open this pack",

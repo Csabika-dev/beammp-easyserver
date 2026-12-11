@@ -153,7 +153,7 @@ class Page(unittest.TestCase):
                 "Prize for 3rd place (credits)", "Fewest drivers for prizes", "Which maps",
                 "The map the server is on (any installed map when it has no track)", "Only the map the server is on",
                 "Any installed map", "Remind players in the chat", "Never", "Every 30 minutes", "Every hour", "Every 2 hours",
-                "Post the start, the halfway standings and the results to Discord", "Set up the Discord channel in Settings first.",
+                "Post the start, the halfway standings and the results to Discord", "Set up the Discord webhook first (Settings → Discord)",
                 "Show it on the public leaderboard", "Only players with a public page are named.",
                 "Prizes are paid in credits, outside the daily limits.",
                 "Credits are off, so the track of the week pays nothing. Winners still get the badge.",

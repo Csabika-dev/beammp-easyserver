@@ -5,7 +5,7 @@
 // Chat lines, event names and step texts go to the game in English: they are only ever React text in data-notr.
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { S, DAYS, useLoad, CardWait, Fold, Oops, SkelLines, ask } from "./ui.jsx";
+import { S, days as dayNames, useLoad, CardWait, Fold, Oops, SkelLines, ask } from "./ui.jsx";
 import { openPackLater } from "./modpacks.jsx";
 
 // The four shipped styles: name and about text. A style the map doesn't know shows the file's own text (data-notr).
@@ -30,7 +30,7 @@ const tr = t => (L.tr ? L.tr(t) : t);
 const nameOf = (id, fallback) => STYLE_NAMES[id] ? STYLE_NAMES[id][0] : String(fallback || "");
 const known = id => !!STYLE_NAMES[id];
 const game = g => tr(STYLE_GAMES[g] || g);
-const days = ds => (Array.isArray(ds) ? ds : []).map(d => tr(DAYS[d] || "")).filter(Boolean).join(", ");
+const days = ds => { const N = dayNames(); return (Array.isArray(ds) ? ds : []).map(d => N[d] || "").filter(Boolean).join(", "); };
 // A sentence with chat text (or other data-file text) in it: the sentence is translated here, then filled, and the
 // whole is shown as data-notr text so the English chat text is never changed by the page translation.
 function fill(pattern, ...xs) {
@@ -100,7 +100,7 @@ function whyText(l, ev) {
     case "bad_event": return "Couldn't check this event. Make it under Events instead.";
     case "overlap": return "";       // said by the info line under it
     case "no_track": return `There's no race track on ${i.map} yet, so the race steps are left out. Make one with /track in the game, then add race steps under Events.`;
-    case "no_prices": return "Players will earn credits, but no car has a price yet. Set prices under Games -> Money and garage.";
+    case "no_prices": return "Players will earn credits, but no car has a price yet. Set prices under Games → Credits and garage.";
   }
   return "";
 }
@@ -231,7 +231,7 @@ export function ServerStyles({ reloadPage }) {
     catch (e) { L.toast(e.message, 8000); again(); }
   };
   // a folding card on the Config page (1.26); the pill names the style applied last, while it can be undone
-  return (<Fold id="config-styles" title="Server styles" on={canUndo ? true : undefined} pill={canUndo ? lastName : undefined} style={{ marginTop: 12 }}>{head}
+  return (<Fold level={3} id="config-styles" title="Server styles" on={canUndo ? true : undefined} pill={canUndo ? lastName : undefined} style={{ marginTop: 12 }}>{head}
     {d.error ? <div className="banner warn" style={{ margin: 0 }}>{d.error}</div> : <>
       {last && <div className="row" style={{ flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
         <span className="small">{known(last.id) ? `Last applied: ${lastName}, ${L.fmtTime(last.t)} by ${last.who}.` : <Notr>{fill("Last applied: {}, {} by {}.", lastName, L.fmtTime(last.t), last.who)}</Notr>}</span>

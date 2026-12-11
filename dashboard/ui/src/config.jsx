@@ -1,7 +1,7 @@
 // Config page. The forms keep their values in the inputs themselves (uncontrolled); Save reads them by id (see ui.jsx).
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { $, S, val, chk, lines, commas, TIME, DAYS, clock, Mono, Toggle, Warn, everyText, warnText, useLoad, post, CardWait, PageWait, Fold, ask, plural } from "./ui.jsx";
+import { $, S, val, chk, lines, commas, TIME, days, clock, Mono, Toggle, Warn, everyText, warnText, useLoad, post, CardWait, PageWait, Fold, ask, plural } from "./ui.jsx";
 import { canModerate } from "./players.jsx";
 import { ServerStyles } from "./serverstyles.jsx";
 
@@ -13,7 +13,7 @@ const Issues = ({ list, showLine }) => list.length ? list.map((i, k) => <Issue k
 /* ---------------- 1.26: the cards fold closed (Fold in ui.jsx), in groups, each with the same Save button */
 const GROUP = { margin: "30px 0 0", fontSize: 13, fontWeight: 650, color: "var(--muted)", letterSpacing: ".02em" };
 const FOLD = { marginTop: 12 };
-const Group = ({ title }) => <h3 style={GROUP}>{title}</h3>;
+const Group = ({ title }) => <h2 style={GROUP}>{title}</h2>;   // the cards under it are h3 (Fold level 3)
 // a card's place while it loads: a folded card is small, so only its title bar shimmers
 const Wait = ({ err, retry }) => <CardWait err={err} retry={retry} lines={0} style={FOLD} />;
 const SaveRow = ({ onClick, children }) => <div className="row" style={{ marginTop: 14, gap: 8, flexWrap: "wrap" }}><button type="button" className="btn primary" onClick={onClick}>Save</button>{children}</div>;
@@ -59,7 +59,7 @@ function WhoCanJoin() {
     if (!on && al.enabled && !(await ask({ title: "Turn the allow-list off?", text: "Anyone will be able to join again.", ok: "Turn it off", danger: true }))) return;
     post("/api/allowlist", { enabled: on, names }, undefined, again);
   };
-  return (<Fold id="config-allowlist" title="Who can join" on={al.enabled} pill={al.enabled ? "Invite-only" : "Anyone can join"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-allowlist" title="Who can join" on={al.enabled} pill={al.enabled ? "Invite-only" : "Anyone can join"} style={FOLD} key={v}>
     <p className="small muted">BeamMP has no join password, so this works as an allow-list: when it's on, only the BeamMP usernames below can join and everyone else gets a friendly "invite-only" message. Guests (players without an account) are refused while it's on. Changes work immediately - no restart.</p>
     {!al.plugin && <Warn>The EasyServerStats plugin is missing, so the list can't be enforced. Run the installer's Update once.</Warn>}
     <Toggle id="al_on" on={al.enabled} title="Only let in players on the list">Players already online are not kicked</Toggle>
@@ -148,7 +148,7 @@ function DiscordOnly() {
     post("/api/discordgate/unlink", { name }, undefined, again);
   };
   const ok = g.links.filter(x => x.allowed).length;
-  return (<Fold id="config-discordonly" title="Discord members only" on={g.on} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-discordonly" title="Discord members only" on={g.on} style={FOLD} key={v}>
     <p className="small muted">Only players who are in your Discord can join - optionally only with a role (Members, Verified …). A new player gets a short code in the game and types <Mono>/link CODE</Mono> in your Discord once. Only they can see the code, so nobody can link someone else's name. Leaving the Discord or losing the role locks them out again (checked every 15 minutes).</p>
     {!g.plugin && <Warn>The EasyServerStats plugin is missing, so this can't be enforced. Run the installer's Update once.</Warn>}
     {!g.bot_setup ? <Warn>Set up the Discord bot first (Settings → Discord bot) - players link their name with it.</Warn>
@@ -194,7 +194,7 @@ function ReservedCard() {
     post("/api/reserved", { on, places: p, admins: chk("rp_admins"), team: chk("rp_team"), friends: lines("rp_friends"), role: val("rp_role") }, 6000, again);
   };
   const linkNote = <p className="small muted" style={{ margin: "2px 0 10px" }}>{"Only players who linked their BeamMP name in your Discord count here. They get a link code from Discord members only, by typing /event link in the game when event sign-up uses Discord, or by typing /discord in the game when the Discord bot is set up (role rewards)."}</p>;
-  return (<Fold id="config-reserved" title="Reserved places" on={d.on} pill={d.on ? (d.places === 1 ? "On · 1 place" : `On · ${d.places} places`) : "Off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-reserved" title="Reserved places" on={d.on} pill={d.on ? (d.places === 1 ? "On · 1 place" : `On · ${d.places} places`) : "Off"} style={FOLD} key={v}>
     <p className="small muted">{"Keep a few extra places for you, your admins and chosen friends. When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is ever kicked. Works right away, no restart."}</p>
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     {d.on && d.no_limit && <Warn>{"Reserved places do nothing right now: this BeamMP-Server doesn't tell the plugin its player limit. Update it on the Updates page."}</Warn>}
@@ -204,7 +204,7 @@ function ReservedCard() {
     <label className="f" style={{ maxWidth: 420 }}><span>Extra places</span><select id="rp_places" defaultValue={d.places} onChange={e => setN(Number(e.target.value))}>
       {[1, 2, 3, 4, 5].map(k => <option key={k} value={k}>{k}</option>)}</select>
       <small>{`On top of Max players (${max}). While they're used, the server list shows more players than the maximum, for example ${max + 1}/${max}.`}</small></label>
-    <Toggle id="rp_admins" on={d.admins} title="In-game admins">{`The admins under Config → Moderation (${c.admins})`}</Toggle>
+    <Toggle id="rp_admins" on={d.admins} title="In-game admins">{`The admins under Config → Moderation & anti-bot (${c.admins})`}</Toggle>
     <Toggle id="rp_team" on={d.team} title="Dashboard team">{`Admins and moderators of this server who linked their Discord and their BeamMP name (${c.team})`}</Toggle>
     <label className="f"><span>Friends (one BeamMP username per line, not case-sensitive)</span><textarea id="rp_friends" rows={5} spellCheck={false} placeholder={"Bazsi\nDani"} style={{ minHeight: 100 }} defaultValue={d.friends.join("\n")} /><small>{`${c.friends} on the list`}</small></label>
     <label className="f" style={{ maxWidth: 420 }}><span>Discord role (optional)</span><select id="rp_role" defaultValue={d.role}>
@@ -213,7 +213,7 @@ function ReservedCard() {
       {d.role && !d.roles.some(r => r.id === d.role) && <option value={d.role}>{"(a role that's gone)"}</option>}
     </select><small>{d.roles.length ? "Players who linked their BeamMP name in your Discord and have this role." : "The roles show up once the bot is connected."}</small></label>
     {!d.bot_setup && <Warn>{"Set up the Discord bot first (Settings → Discord bot) to use a role."}</Warn>}
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{`${c.total} people can use a reserved place.`} {d.used_7d ? `Used ${d.used_7d} times in the last 7 days.` : "Not used in the last 7 days."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{plural(c.total, "1 person can use a reserved place.", "{} people can use a reserved place.")} {d.used_7d ? plural(d.used_7d, "Used once in the last 7 days.", "Used {} times in the last 7 days.") : "Not used in the last 7 days."}</p>
     <More>{linkNote}
       <p className="small muted">{"Reserved places don't get anyone past bans, maintenance, the allow-list or Discord members only. Guests never get one."}</p></More>
     <SaveRow onClick={save} />
@@ -225,7 +225,7 @@ function MapVote() {
   const [mv, again, v, mvErr] = useLoad("/api/mapvote");
   if (!mv) return <Wait err={mvErr} retry={again} />;
   const save = () => post("/api/mapvote", { enabled: chk("mv_on"), maps: [...document.querySelectorAll("[data-vm]")].filter(x => x.checked).map(x => x.dataset.vm) }, undefined, again);
-  return (<Fold id="config-mapvote" title="Map vote" on={mv.enabled} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-mapvote" title="Map vote" on={mv.enabled} style={FOLD} key={v}>
     <p className="small muted">Players type <Mono>/vote</Mono> in the game chat to see the maps, then <Mono>/vote 2</Mono> to pick one. When more than half of the players online agree, everyone is told and the server switches about 30 seconds later. At most one change every 5 minutes.</p>
     <Toggle id="mv_on" on={mv.enabled} title="Let players vote for the map">Pick at least two maps below</Toggle>
     <MapTicks maps={mv.available} data="vm" ticked={x => mv.maps.includes(x) || !mv.maps.length} />
@@ -265,7 +265,7 @@ function DayNight() {
     post("/api/sky", { on, votes: chk("sk_votes"), admin: chk("sk_admin"), day: chk("sk_day"), night: chk("sk_night"), fixed: val("sk_fixed"),
       minutes: Number(val("sk_minutes")), cooldown: Number(val("sk_cooldown")), min: Number(val("sk_min")) }, 8000, again);
   };
-  return (<Fold id="config-daynight" title="Day and night" on={d.on} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-daynight" title="Day and night" on={d.on} style={FOLD} key={v}>
     <p className="small muted">{"Players can vote for day or night, or you can fix one for the whole server. The time stands still while it's set, so everyone sees the same light. Only the time of day changes - cars, physics and positions are never touched."}</p>
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     {d.on && !d.mod && <Warn>{"The helper mod isn't in place yet. Restart the server so players get it."}</Warn>}
@@ -302,7 +302,7 @@ function Restarts() {
     if ($("rs_auto")) body.auto_update = chk("rs_auto");
     post("/api/restarts", body, 6000, again);
   };
-  return (<Fold id="config-restarts" title="Restarts & updates" on={rs.on} pill={rs.on ? "Restart " + (rs.every === 24 ? "daily " + rs.at : "every " + rs.every + " h") : "Off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-restarts" title="Restarts & updates" on={rs.on} pill={rs.on ? "Restart " + (rs.every === 24 ? "daily " + rs.at : "every " + rs.every + " h") : "Off"} style={FOLD} key={v}>
     <p className="small muted">A fresh start now and then keeps a long-running server smooth. Players get a countdown in the chat first and can rejoin right after.</p>
     <Toggle id="rs_on" on={rs.on} title="Restart the server on a schedule">Off by default</Toggle>
     <div className="grid g3" style={{ gap: 12, margin: "4px 0 8px" }}>
@@ -329,7 +329,7 @@ function VehicleRules() {
   const save = () => post("/api/vehicles", { on: chk("vr_on"), props: chk("vr_props"), heavyprops: chk("vr_hprops"), trailers: chk("vr_trail"), heavymods: chk("vr_hmods"), exempt: chk("vr_exempt"), only: chk("vr_only"), cooldown: val("vr_cd"), spam: val("vr_spam"), cars: list("vr_cars"), allow: list("vr_allow"),
     longtrailers: chk("vr_long"), maxprops: val("vr_mprops"), maxtrailers: val("vr_mtrail") }, 7000, again);   // prop and trailer rules (1.24)
   const block = (jbm, on) => post("/api/vehicles/block", { jbm, block: on }, 6000, again);
-  return (<Fold id="config-vehicles" title="Vehicle rules: block props, heavy cars & spawn spam" on={r.on} pill={r.on ? `${v.blocked.length} blocked` : "Off"} style={FOLD} key={ver}>
+  return (<Fold level={3} id="config-vehicles" title="Vehicle rules: block props, heavy cars & spawn spam" on={r.on} pill={r.on ? `${v.blocked.length} blocked` : "Off"} style={FOLD} key={ver}>
     <p className="small muted">The server refuses a blocked car or prop before anyone sees it, and tells the player why. Works within 10 seconds, no restart, no extra mod for players.</p>
     <div className="grid g2" style={{ gap: 10 }}>{v.presets.map(p => <div key={p.id} className="card tight" style={{ padding: "12px 14px", ...(p.id === v.preset ? { borderColor: "var(--accent)" } : {}) }}>
       <div className="row"><b>{p.label}</b><span className="spacer" /><button className="btn sm" disabled={p.id === v.preset} onClick={() => post("/api/vehicles/preset", { preset: p.id }, 6000, again)}>{p.id === v.preset ? "In use" : "Use"}</button></div><div className="small muted">{p.about}</div></div>)}</div>
@@ -354,15 +354,15 @@ function VehicleRules() {
     <Toggle id="vr_only" on={r.only} title="Only allow these cars">One-make racing: everything else is refused</Toggle>
     <label className="f"><span>Allowed cars (when "only" is on)</span><input type="text" id="vr_allow" defaultValue={r.allow.join(", ")} placeholder="e.g. covet" spellCheck={false} /></label>
     <SaveRow onClick={save} />
-    {sugg.length > 0 && <><h3 style={{ marginTop: 16 }}>Found in your mods</h3><p className="small muted">Auto-detected props, trailers and heavy cars that are still allowed.</p>
+    {sugg.length > 0 && <><h4 style={{ marginTop: 16 }}>Found in your mods</h4><p className="small muted">Auto-detected props, trailers and heavy cars that are still allowed.</p>
       <table><tbody>{sugg.slice(0, 20).map(m => <tr key={m.jbm + m.mod}><td><b>{m.name || m.jbm}</b> <span className="small muted mono">{m.jbm}</span> <Kind k={(m.heavy && m.kind === "car" ? "heavy " : "") + m.kind} />
         <div className="small muted">{`${m.mod} · ${m.nodes.toLocaleString()} nodes, ${m.beams.toLocaleString()} beams`}</div></td><td className="num"><button className="btn sm" onClick={() => block(m.jbm, true)}>Block</button></td></tr>)}</tbody></table></>}
-    <h3 style={{ marginTop: 16 }}>{`Spawned on this server (last ${act.days} days)`}</h3>
+    <h4 style={{ marginTop: 16 }}>{`Spawned on this server (last ${act.days} days)`}</h4>
     {act.seen.length ? <table><tbody>{act.seen.slice(0, 25).map(s => <tr key={s.jbm}><td><span className="mono">{s.jbm}</span> <Kind k={s.kind} />{s.blocked && <span className="badge bad">blocked</span>}
       <div className="small muted">{s.players === 1 ? `${s.count}× by 1 player · last ${L.fmtTime(s.last)}` : `${s.count}× by ${s.players} players · last ${L.fmtTime(s.last)}`}</div></td>
       <td className="num">{r.cars.some(c => c.toLowerCase() === s.jbm.toLowerCase()) ? <button className="btn sm" onClick={() => block(s.jbm, false)}>Allow</button> : s.blocked ? null : <button className="btn sm" onClick={() => block(s.jbm, true)}>Block</button>}</td></tr>)}</tbody></table>
       : <p className="small muted">Nothing yet - the list fills up as players spawn cars.</p>}
-    {(act.blocked.length > 0 || act.spam.length > 0) && <><h3 style={{ marginTop: 16 }}>Refused lately</h3><ul className="small">
+    {(act.blocked.length > 0 || act.spam.length > 0) && <><h4 style={{ marginTop: 16 }}>Refused lately</h4><ul className="small">
       {act.blocked.slice(0, 10).map((b, i) => <li key={"b" + i}>{L.fmtTime(b.t) + ": "}<b>{b.name}</b> tried <span className="mono">{b.jbm}</span>{` (${b.why})`}</li>)}
       {act.spam.slice(0, 5).map((b, i) => <li key={"s" + i}>{L.fmtTime(b.t) + ": "}<b>{b.name}</b> spawned too many cars in a minute</li>)}</ul></>}
   </Fold>);
@@ -373,7 +373,7 @@ function Tools() {
   const [tl, again, v, terr] = useLoad("/api/tools");
   if (!tl) return <Wait err={terr} retry={again} />;
   const save = () => post("/api/tools", { suggest: chk("tl_sug"), tp: chk("tl_tp"), tp_cd: val("tl_tpcd"), repair: val("tl_rep"), repair_cd: val("tl_repcd") }, 8000, again);
-  return (<Fold id="config-tools" title="In-game tools: commands, teleport & repair" on={tl.installed} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-tools" title="In-game tools: commands, teleport & repair" on={tl.installed} style={FOLD} key={v}>
     <p className="small muted">{`Chat commands players can use. They need a tiny helper mod (${L.fmtSize(tl.size)}) that players download automatically when they join - EasyServer adds and removes it for you. It only shows this server's commands, and moves or repairs the player's own car when the server allows it.`}</p>
     <Toggle id="tl_sug" on={tl.suggest} title="Command suggestions in the chat">When players type "/" in the chat they see the commands of this server and can press Tab to complete them. A mistyped command gets a "did you mean ...?" answer either way.</Toggle>
     <Toggle id="tl_tp" on={tl.tp} title="/tp name - teleport to another player">The other player has to type /tpaccept, so nobody can be followed against their will</Toggle>
@@ -397,7 +397,7 @@ function Presets({ reloadPage }) {
     post("/api/preset", { id: p.id, preset: p.label }, 8000, reloadPage);
   };
   const cur = pr.current && pr.presets.find(x => x.id === pr.current);
-  return (<Fold id="config-presets" title="Security presets" on={cur ? true : undefined} pill={cur ? cur.label : undefined} style={FOLD}>
+  return (<Fold level={3} id="config-presets" title="Security presets" on={cur ? true : undefined} pill={cur ? cur.label : undefined} style={FOLD}>
     <p className="small muted">{"One click sets who can join, guests, anti-bot checks, the chat filter and flood protection together. "}{cur ? <>Right now this server matches <b>{cur.label}</b>.</> : "Your current settings are a custom mix."}</p>
     <div className="grid g2" style={{ gap: 10 }}>{pr.presets.map(p => <div key={p.id} className="card tight" style={{ padding: "12px 14px", ...(p.id === pr.current ? { borderColor: "var(--accent)" } : {}) }}>
       <div className="row"><b>{p.label}</b>{p.id === "most_secure" && <> <span className="badge">recommended</span></>}<span className="spacer" /><button className="btn sm" disabled={p.id === pr.current} onClick={() => use(p)}>{p.id === pr.current ? "In use" : "Use"}</button></div>
@@ -415,11 +415,12 @@ function Timed() {
   const add = () => { if (rows.length >= 20) return L.toast("At most 20"); setRows([...rows, { at: "20:00", days: [4, 5], text: "", discord: false, on: true, _k: Date.now() }]); };
   const save = () => post("/api/timed", { items: rows.map(({ _k, ...x }) => x) }, undefined, again);
   const nOn = tm.items.filter(x => x.on !== false).length;
-  return (<Fold id="config-timed" title="Announcements at set times" on={nOn > 0} pill={tm.items.length ? plural(nOn, "{} on", "{} on") : "None"} style={FOLD}>
+  return (<Fold level={3} id="config-timed" title="Announcements at set times" on={nOn > 0} pill={tm.items.length ? plural(nOn, "{} on", "{} on") : "None"} style={FOLD}>
     <p className="small muted">{`Say something in the game chat at a fixed time, e.g. "Race night starts at 21:00!" every Friday at 20:30. Only sent when someone is online${tm.discord ? "; tick Discord to post it there too (and to Telegram / the webhook if set up)" : ""}.`}</p>
+    {rows.length > 0 && <p className="small muted" style={{ margin: "0 0 4px" }}>{"This computer's time"}</p>}
     <div>{rows.length ? rows.map((x, i) => <div key={x._k} className="card tight" style={{ padding: "10px 12px", marginTop: 8 }}>
-      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}><input type="time" value={x.at || "20:00"} onChange={e => set(i, { at: e.target.value })} style={{ width: "auto", ...TIME }} />
-        {DAYS.map((d, j) => <label key={d} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(x.days || []).includes(j)} onChange={e => set(i, { days: e.target.checked ? [...(x.days || []), j].sort() : (x.days || []).filter(k => k !== j) })} /> {d}</label>)}
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}><input type="time" value={x.at || "20:00"} onChange={e => set(i, { at: e.target.value })} style={{ width: "auto", ...TIME }} aria-label="Time" title="This computer's time" />
+        {days().map((d, j) => <label key={j} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(x.days || []).includes(j)} onChange={e => set(i, { days: e.target.checked ? [...(x.days || []), j].sort() : (x.days || []).filter(k => k !== j) })} /> {d}</label>)}
         <span className="spacer" /><label className="small"><input type="checkbox" checked={!!x.discord} onChange={e => set(i, { discord: e.target.checked })} /> Discord</label>
         <label className="small"><input type="checkbox" checked={x.on !== false} onChange={e => set(i, { on: e.target.checked })} /> On</label>
         <button type="button" className="btn sm danger" aria-label="Remove this announcement" title="Remove this announcement (until you press Save)" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button></div>
@@ -440,7 +441,7 @@ function History({ reloadPage }) {
   const cmp = (v, i) => show(i === 0 && hi.items[1] ? "v=" + encodeURIComponent(hi.items[1].id) + "&w=" + encodeURIComponent(hi.items[0].id) : "v=" + encodeURIComponent(v.id));
   const restore = async v => { if (await ask({ title: "Go back to this version of the config?", text: "The current one is kept in the history too.", ok: "Restore" })) post("/api/config/restore", { v: v.id }, 7000, reloadPage); };
   const fmt = v => v === undefined || v === null ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v);
-  return (<Fold id="config-history" title="What changed?" sub={`Last ${hi.keep} versions are kept`} style={FOLD}>
+  return (<Fold level={3} id="config-history" title="What changed?" sub={`Last ${hi.keep} versions are kept`} style={FOLD}>
     <p className="small muted">Every time the config is saved - here, by a template, a preset or a map switch - the old version is kept. Compare and go back with one click.</p>
     {hi.items.length ? <table style={{ marginTop: 6 }}><tbody>{hi.items.slice(0, 15).map((v, i) => <tr key={v.id}><td>{L.fmtTime(v.t)}</td><td>{v.who}</td><td className="small muted">{v.why || ""}</td>
       <td className="num"><div className="row" style={{ justifyContent: "flex-end", gap: 6 }}><button className="btn sm" onClick={() => cmp(v, i)}>{i === 0 ? "Show change" : "Compare with now"}</button>
@@ -473,7 +474,7 @@ function Templates({ reloadPage }) {
     if (r.search && await ask({ title: "Find mods for it?", text: `This opens the mod browser with a search for "${r.search}".`, ok: "Find mods", cancel: "Not now" })) L.modBrowser(r.search);
   };
   const cur = tp.templates.find(t => t.id === tp.current);
-  return (<Fold id="config-templates" title="Quick setup: server templates" on={cur ? true : undefined} pill={cur ? cur.label : undefined} style={FOLD}>
+  return (<Fold level={3} id="config-templates" title="Quick setup: server templates" on={cur ? true : undefined} pill={cur ? cur.label : undefined} style={FOLD}>
     <p className="small muted">One click sets the player limit, car cleanup, AFK removal, chat tags, chat rules, a welcome message and tips for the kind of server you want. You can change everything afterwards.</p>
     <p className="small muted">{"For a whole server with games, credits and a weekly event, use Server styles at the top of this page."}</p>
     <div className="grid g2" style={{ gap: 10 }}>{tp.templates.map(t => <div key={t.id} className="card tight" style={{ padding: "12px 14px" }}>
@@ -488,7 +489,7 @@ function Rotation() {
   const [ro, again, v, roErr] = useLoad("/api/rotation");
   if (!ro) return <Wait err={roErr} retry={again} />;
   const save = () => post("/api/rotation", { on: chk("ro_on"), maps: [...document.querySelectorAll("[data-rm]")].filter(x => x.checked).map(x => x.dataset.rm), every: Number(val("ro_every")), at: val("ro_at"), warn: Number(val("ro_warn")), empty_only: chk("ro_empty") }, 6000, again);
-  return (<Fold id="config-rotation" title="Map rotation" on={ro.on} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-rotation" title="Map rotation" on={ro.on} style={FOLD} key={v}>
     <p className="small muted">Switch to the next map in the list every few hours, so the server doesn't get boring. Players get a countdown in the chat. Now playing: <b>{ro.current || "?"}</b>{(ro.next ? ` · next change ${L.fmtTime(ro.next)}` : "") + "."}</p>
     <Toggle id="ro_on" on={ro.on} title="Rotate the map">Off by default. Pick at least two maps, in order</Toggle>
     {/* like map vote: with no maps picked yet, all start ticked (B-10) */}
@@ -506,7 +507,7 @@ function Messages() {
   const [ms, again, v, msErr] = useLoad("/api/messages");
   if (!ms) return <Wait err={msErr} retry={again} />;
   const save = () => post("/api/messages", { welcome: chk("ms_welcome"), welcome_text: val("ms_wtext"), announce: chk("ms_announce"), every: Number(val("ms_every")), messages: val("ms_list") }, undefined, again);
-  return (<Fold id="config-messages" title="Welcome message & announcements" on={ms.welcome || ms.announce} pill={ms.welcome && ms.announce ? "Both on" : ms.welcome ? "Welcome on" : ms.announce ? "Announcements on" : "Off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-messages" title="Welcome message & announcements" on={ms.welcome || ms.announce} pill={ms.welcome && ms.announce ? "Both on" : ms.welcome ? "Welcome on" : ms.announce ? "Announcements on" : "Off"} style={FOLD} key={v}>
     <label className="f" style={{ marginTop: 0 }}><span>{"Language of the game chat"}</span>
       <select id="ms_lang" style={{ maxWidth: 260 }} defaultValue={ms.chat_lang} onChange={e => post("/api/messages", { chat_lang: e.target.value }, undefined, again)}>
         <option value="">English</option>
@@ -536,7 +537,7 @@ function ServerRules() {
       text: "• New players can't spawn a car until they type /accept\n• Admins, and players who agreed before, are not affected\n• Players already driving keep their car" }))) return;
     post("/api/rules", { on: chk("ru_on"), strict, lines: typed(), again: !!($("ru_again") && chk("ru_again")) }, 6000, again);
   };
-  return (<Fold id="config-rules" title="Server rules" on={d.on} pill={d.on ? (d.strict ? "On · strict" : "On") : "Off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-rules" title="Server rules" on={d.on} pill={d.on ? (d.strict ? "On · strict" : "On") : "Off"} style={FOLD} key={v}>
     <p className="small muted">{"Show your rules to new players when they join. They agree by typing /accept in the chat, and /rules shows them again at any time. Your text is sent exactly as you write it."}</p>
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     <Toggle id="ru_on" on={d.on} title="Show the rules to new players">{"Players who haven't agreed get a reminder every 2 minutes, 3 times a visit."}</Toggle>
@@ -544,18 +545,18 @@ function ServerRules() {
       onChange={() => setChanged(d.lines.length > 0 && typed().join("\n") !== d.lines.join("\n"))} /></label>
     <Toggle id="ru_strict" on={d.strict} title="No car until they agree">{"New players can't spawn a car until they type /accept. Admins can always spawn, and players who already have a car keep it."}</Toggle>
     {changed && <Toggle id="ru_again" on={false} title="Ask everyone to agree again">{"For real changes to the rules. Leave it off for small fixes like typos."}</Toggle>}
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{`${d.agreed} players agreed to these rules.`}{d.older ? ` ${d.older} agreed to an older version.` : ""}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{plural(d.agreed, "1 player agreed to these rules.", "{} players agreed to these rules.")}{d.older ? <>{" "}{`${d.older} agreed to an older version.`}</> : ""}</p>
     <p className="small muted">{"Guests see the rules too, but nothing is saved for them: they agree again on every visit."}</p>
     <SaveRow onClick={save} />
   </Fold>);
 }
 
 /* ---------------- scheduled events */
-const LASTS = [30, 60, 90, 120, 180, 240, 360], ANNOUNCE = [[0, "Only when it starts"], [10, "10 min before"], [30, "30 min before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
+const LASTS = [30, 60, 90, 120, 180, 240, 360], ANNOUNCE = [[0, "Only when it starts"], [10, "10 minutes before"], [30, "30 minutes before"], [60, "1 hour before"], [120, "2 hours before"], [1440, "1 day before"]];
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const daily = e => !e.date && ALL_DAYS.every(k => (e.days || []).includes(k));
-const dayText = t => new Date(t * 1000).toLocaleDateString([], { day: "numeric", month: "short" });
-const dateText = s => { const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }); };
+const dayText = t => L.fmtDate(t);
+const dateText = s => L.fmtDay(s, { year: false, weekday: true });
 const STEP_KINDS = [["say", "Message in the chat"], ["race", "Race"], ["derby", "Demolition derby"], ["tag", "Infection"], ["hide", "Hide and seek"]];
 function EventSteps({ e, d, setSteps }) {
   const steps = e.steps || [];
@@ -604,7 +605,7 @@ export const patchCounts = (list, evs) => list.map(e => {
 });
 // The line under "Show events in Discord's Events list" (discord_events_view's state).
 export const dcStateText = dc => dc.state === "botoff" ? "Discord events are paused while the bot is off."
-  : dc.state === "perm" ? `The bot can't make Discord events. Give its role "Create Events" (Discord: Server Settings -> Roles), or invite it again from Settings -> Discord bot.`
+  : dc.state === "perm" ? `The bot can't make Discord events. Give its role "Create Events" (Discord: Server Settings → Roles), or invite it again from Settings → Discord bot.`
     : dc.state === "error" ? (dc.err ? `Discord events couldn't be updated: ${dc.err}. Trying again in a few minutes.` : "Your Discord has too many events. Remove some old ones in Discord.")
       : "Up to date.";
 export const badNamesText = n => n === 1 ? "1 sign-up has a name the dashboard can't use." : `${n} sign-ups have names the dashboard can't use.`;
@@ -619,20 +620,20 @@ function EventSignupSettings({ d, su, setSu, dc, setDc, notice }) {
   return (<div className="card tight" style={{ padding: "10px 14px", marginTop: 10 }}>
     <label className="toggle"><input type="checkbox" checked={!!su.on} disabled={!d.has_webhook && !su.on} onChange={x => setSu({ ...su, on: x.target.checked })} />
       <span><b>{"Let players sign up in the game"}</b><small>{"Players type /event in the game to see what's coming and /event join 1 to sign up. When the event starts, everyone who signed up gets a ping in your Discord."}</small></span></label>
-    {!d.has_webhook && !su.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Add your Discord webhook in Settings first."}</p>}
+    {!d.has_webhook && !su.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Add your Discord webhook under Settings → Discord first."}</p>}
     {notice && <div className="issue info"><span className="ic">i</span><span>{`Only players who signed up get a ping now. "Ping @everyone" was turned off on your events - turn it on again if you still want it.`}</span></div>}
     {su.on && <>
       <div className="grid g2" style={{ gap: 10, marginTop: 4 }}>
         <label className="f" style={{ margin: 0 }}><span>{"Remind them before it starts"}</span><select value={su.remind || 0} onChange={x => setSu({ ...su, remind: Number(x.target.value) })}>{SU_REMIND.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
         <label className="f" style={{ margin: 0 }}><span>{"Places per event"}</span><input type="number" min={2} max={200} value={su.max ?? 50} onChange={x => setSu({ ...su, max: x.target.value })} /></label>
       </div>
-      {!d.has_bot && <p className="small muted" style={{ margin: "6px 0 0" }}>{"Players can sign up, but they need the Discord bot to link their account and get a ping. Set it up in Settings -> Discord bot."}</p>}
+      {!d.has_bot && <p className="small muted" style={{ margin: "6px 0 0" }}>{"Players can sign up, but they need the Discord bot to link their account and get a ping. Set it up in Settings → Discord bot."}</p>}
       <p className="small muted" style={{ margin: "6px 0 0" }}>{"Pinged players must be able to see the webhook's channel."}</p>
       {d.signup && d.signup.damaged && <Warn>{"The sign-up list can't be read. Delete signups.tsv in the server's stats folder to start a new one."}</Warn>}
     </>}
     <label className="toggle" style={{ marginTop: 8 }}><input type="checkbox" checked={!!dc.on} disabled={!botReady && !dc.on} onChange={x => setDc({ ...dc, on: x.target.checked })} />
       <span><b>{"Show events in Discord's Events list"}</b></span></label>
-    {!botReady && !dc.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Set up the Discord bot first (Settings -> Discord bot)."}</p>}
+    {!botReady && !dc.on && <p className="small muted" style={{ margin: "0 0 6px" }}>{"Set up the Discord bot first (Settings → Discord bot)."}</p>}
     {dc.on && d.discord && d.discord.on && <DiscordState dc={d.discord} />}
     {su.on && dc.on && <label className="toggle"><input type="checkbox" checked={!!su.interested} onChange={x => setSu({ ...su, interested: x.target.checked })} />
       <span><b>{"Also ping people who clicked Interested in Discord"}</b></span></label>}
@@ -688,8 +689,8 @@ function Events() {
   const save = () => post("/api/events", { events: list.map(({ _k, ...e }) => ({ ...e, map: e.map || d.maps[0] })), signup: signupBody(su), discord: { on: !!dc.on } },
     undefined, () => { setNotice(false); again(); });
   const stop = async () => { try { const r = await L.api("/api/events/stop", { method: "POST" }); L.toast(r.note); setTimeout(again, 4000); } catch (e) { L.toast(e.message); } };
-  return (<Fold id="config-events" title="Events" on={list.some(e => e.on !== false)} pill={list.length ? `${list.length} planned` : "None"} style={FOLD}>
-    <p className="small muted">{`Weekly or one-off events like "Friday 20:00 drift night": announced in Discord${d.has_webhook ? "" : " (add a webhook in Settings)"} and the game chat, then the server switches to the event's map and mods, and back to your normal map when it's over. Players can type `}<Mono>/events</Mono> in Discord to see what's coming.</p>
+  return (<Fold level={3} id="config-events" title="Events" on={list.some(e => e.on !== false)} pill={list.length ? `${list.length} planned` : "None"} style={FOLD}>
+    <p className="small muted">{`Weekly or one-off events like "Friday 20:00 drift night": announced in Discord${d.has_webhook ? "" : " (add a webhook under Settings → Discord)"} and the game chat, then the server switches to the event's map and mods, and back to your normal map when it's over. Players can type `}<Mono>/events</Mono> in Discord to see what's coming.</p>
     {d.last && d.last.results && <div className="small muted" style={{ margin: "6px 0" }}>{`Last event: ${d.last.name} · ${d.last.results.players.length} players`}{d.last.results.laps[0] ? ` · fastest lap ${d.last.results.laps[0].name} ${d.last.results.laps[0].time}` : ""}{d.last.results.drifts[0] ? ` · best drift ${d.last.results.drifts[0].name} ${d.last.results.drifts[0].score}` : ""}</div>}
     {d.tz && <p className="small muted" style={{ margin: "4px 0" }}>{`Times are this computer's time: ${d.tz}.`}</p>}
     <EventSignupSettings d={d} su={su} setSu={setSu} dc={dc} setDc={setDc} notice={notice} />
@@ -703,10 +704,10 @@ function Events() {
           <button className={!e.date && daily(e) ? "on" : ""} onClick={() => set(i, { date: "", days: ALL_DAYS })}>Every day</button>
           <button className={e.date ? "on" : ""} onClick={() => set(i, { date: e.date || d.today })}>One date</button></div>
         {e.date ? <input type="date" value={e.date} min={d.today} onChange={x => set(i, { date: x.target.value })} style={TIME} />
-          : daily(e) ? null : d.days.map((n, k) => <label key={k} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(e.days || []).includes(k)} onChange={x => set(i, { days: flip(e.days, k, x.target.checked).sort() })} /> {n}</label>)}</div>
+          : daily(e) ? null : days().map((n, k) => <label key={k} className="badge" style={{ cursor: "pointer" }}><input type="checkbox" checked={(e.days || []).includes(k)} onChange={x => set(i, { days: flip(e.days, k, x.target.checked).sort() })} /> {n}</label>)}</div>
       <div className="grid g3" style={{ gap: 10 }}>
         <label className="f" style={{ margin: 0 }}><span>Starts at</span><input type="time" value={e.at || "20:00"} onChange={x => set(i, { at: x.target.value })} style={TIME} /></label>
-        <label className="f" style={{ margin: 0 }}><span>Lasts</span><select value={e.minutes || 120} onChange={x => set(i, { minutes: Number(x.target.value) })}>{LASTS.map(m => <option key={m} value={m}>{m < 60 ? m + " min" : m / 60 + " h"}</option>)}</select></label>
+        <label className="f" style={{ margin: 0 }}><span>Lasts</span><select value={e.minutes || 120} onChange={x => set(i, { minutes: Number(x.target.value) })}>{LASTS.map(m => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}</select></label>
         <label className="f" style={{ margin: 0 }}><span>Map</span><select value={e.map || d.maps[0]} onChange={x => set(i, { map: x.target.value })}>{d.maps.map(m => <option key={m}>{m}</option>)}</select></label>
       </div>
       <div className="grid g3" style={{ gap: 10, marginTop: 8 }}>
@@ -753,7 +754,7 @@ function Moderation() {
     admins: commas("md_admins"), words: commas("md_words"), filter: chk("md_filter"), spam: chk("md_spam"), spam_limit: Number(val("md_spamlimit")),
     antibot: chk("md_antibot"), verify: chk("md_verify"), guests: !chk("md_guests"), per_ip: Number(val("md_perip")), join_flood: Number(val("md_flood")),
     kickwords: commas("md_kwords"), kickwords_action: val("md_kact"), report: chk("md_report"), votekick: chk("md_votekick"), votekick_min: Number(val("md_vkmin")), chatlog: chk("md_chatlog") }, 5000, again);
-  return (<Fold id="config-moderation" title="Moderation & anti-bot" on={md.antibot} pill={md.antibot ? "Anti-bot on" : "Anti-bot off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-moderation" title="Moderation & anti-bot" on={md.antibot} pill={md.antibot ? "Anti-bot on" : "Anti-bot off"} style={FOLD} key={v}>
     <p className="small muted">Kick, mute and ban players on the Players page. Everything here works right away, no restart needed.</p>
     <label className="f"><span>Admins (comma-separated BeamMP names)</span><input type="text" id="md_admins" defaultValue={md.admins.join(", ")} placeholder="e.g. Bazsi, Dani" /><small>Admins can use <Mono>/kick name</Mono>, <Mono>/ban name 1d reason</Mono>, <Mono>/mute name 10</Mono>, <Mono>/unmute</Mono> and <Mono>/unban</Mono> in the game chat</small></label>
     {/* one short line under each switch; the details are under "How it works" at the end of the card (B-13) */}
@@ -763,12 +764,12 @@ function Moderation() {
     <label className="f" style={{ maxWidth: 260 }}><span>When someone uses a kick word</span><select id="md_kact" defaultValue={md.kickwords_action}>{KICK_ACTIONS.map(o => <option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>
     <Toggle id="md_spam" on={md.spam} title="Anti-spam">More than the number below of messages in 10 seconds = 2 minute mute. Admins are never muted. Off by default</Toggle>
     <label className="f" style={{ maxWidth: 220 }}><span>Messages per 10 seconds</span><input type="number" id="md_spamlimit" min={2} max={30} defaultValue={md.spam_limit} /></label>
-    <h3 style={{ marginTop: 16 }}>Reports, vote kick &amp; chat history</h3>
+    <h4 style={{ marginTop: 16 }}>Reports, vote kick &amp; chat history</h4>
     <Toggle id="md_report" on={md.report} title="Player reports">Players type <Mono>/report name what happened</Mono>{". On by default"}</Toggle>
     <Toggle id="md_votekick" on={md.votekick} title="Vote kick">{"Players can vote to kick someone while no admin is online. Off by default"}</Toggle>
     <label className="f" style={{ maxWidth: 260 }}><span>Players needed online for a vote kick</span><input type="number" id="md_vkmin" min={3} max={20} defaultValue={md.votekick_min} /><small>So two friends can't kick the third</small></label>
     <Toggle id="md_chatlog" on={md.chatlog} title="Keep a chat history">Saves the game chat on this computer so you can search it on the Players page (about the last few weeks, up to 10 MB). It never leaves this computer. On by default</Toggle>
-    <h3 style={{ marginTop: 16 }}>Anti-bot</h3>
+    <h4 style={{ marginTop: 16 }}>Anti-bot</h4>
     <p className="small muted">{`Stops bots from filling your server. Players who passed the check: ${md.verified}.`}</p>
     <Toggle id="md_antibot" on={md.antibot} title="Turn on anti-bot">Off by default. Turns on the checks below</Toggle>
     <Toggle id="md_verify" on={md.verify} title="Join check">New players must type a code shown in the chat (like <Mono>/verify 4821</Mono>) within 2 minutes, or they're kicked. Each player only does this once</Toggle>
@@ -802,7 +803,7 @@ function AfkKick() {
     post("/api/afk", { on, minutes: m, when: wh, reserved: chk("afk_res"), alert: chk("afk_alert") }, 5000, again);
   };
   const n = d.dropped_7d;
-  return (<Fold id="config-afk" title="AFK kick" on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-afk" title="AFK kick" on={d.on} pill={d.on ? (d.when === "full" ? `On · ${d.minutes} min, when full` : `On · ${d.minutes} min`) : "Off"} style={FOLD} key={v}>
     <p className="small muted">{"Players who don't move their car and don't chat for a while get a warning in the chat, then leave the server, so the places on a full server go to people who want to play. It's not a ban: they can join again right away. Works right away, no restart."}</p>
     {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
     {d.on && d.no_limit && <Warn>{"AFK kick waits for a full server, but this BeamMP-Server doesn't tell the plugin its player limit, so nobody is dropped. Choose \"Always\" or update BeamMP-Server on the Updates page."}</Warn>}
@@ -815,7 +816,7 @@ function AfkKick() {
           : "Also when there are free places. Then away players don't keep the computer awake or hold up a restart that waits for an empty server."}</small></label>
     </div>
     <Toggle id="afk_res" on={d.reserved} title="Keep people with a reserved place">{"Everyone who has a reserved place under Config → Reserved places (friends, your team, a Discord role) is never dropped. In-game admins are never dropped either."}{!d.reserved_on && <><br />{"Reserved places are off right now, so only the in-game admins are kept."}</>}</Toggle>
-    <Toggle id="afk_alert" on={d.alert} title="Send an alert when someone is dropped">{"Uses the \"Moderation\" switch under Settings → Notifications. Every drop is in the activity log either way."}</Toggle>
+    <Toggle id="afk_alert" on={d.alert} title="Send an alert when someone is dropped">{"Uses the \"Moderation\" switch under Settings → Notify me about. Every drop is in the activity log either way."}</Toggle>
     <p className="small muted" style={{ margin: "4px 0 0" }}>{!n ? "Nobody was dropped in the last 7 days." : n === 1 ? "Dropped 1 player in the last 7 days." : `Dropped ${n} players in the last 7 days.`}</p>
     <More><p className="small muted">{"Players in a race, cops and robbers, a party game or a delivery job are never dropped while it runs. A player with no car counts as away too, unless they chat."}</p>
       <p className="small muted">{"Not the same as \"Remove abandoned cars\" under Cars & chat, which only removes the car."}</p>
@@ -832,7 +833,7 @@ function CarsChat() {
   const ev = every ?? ex.every;
   const save = () => post("/api/extras", { clear: chk("ex_clear"), every: Number(val("ex_every")), at: val("ex_at"), warn: Number(val("ex_warn")), afk: chk("ex_afk"), afk_minutes: Number(val("ex_afkmin")),
     countdown: chk("ex_countdown"), tag: chk("ex_tag"), top: chk("ex_top"), tags: commas("ex_tags") }, 6000, () => { setEvery(null); again(); });
-  return (<Fold id="config-carschat" title="Cars & chat" on={ex.clear} pill={ex.clear ? "Cleanup " + (ex.every === 24 ? "daily " + ex.at : "every " + ex.every + " h") : "Cleanup off"} style={FOLD} key={v}>
+  return (<Fold level={3} id="config-carschat" title="Cars & chat" on={ex.clear} pill={ex.clear ? "Cleanup " + (ex.every === 24 ? "daily " + ex.at : "every " + ex.every + " h") : "Cleanup off"} style={FOLD} key={v}>
     <p className="small muted">Keeps the map tidy and adds a few chat commands. Everything here works right away - no restart, and players don't need to install anything.</p>
     {!ex.plugin && <Warn>The EasyServerStats plugin is missing on this server, so these can't work. Run the installer again once.</Warn>}
     <Toggle id="ex_clear" on={ex.clear} title="Remove all cars on a schedule">Clears wrecks and forgotten cars. Players get a countdown in the chat first, then can spawn a fresh car right away. On by default.</Toggle>
@@ -844,7 +845,7 @@ function CarsChat() {
     <p className="small muted">{ex.next_clear ? <>Next cleanup: <b>{clock(ex.next_clear)}</b></> : null}</p>
     <Toggle id="ex_afk" on={ex.afk} title="Remove abandoned cars">A car that hasn't moved for the time below is removed (its owner gets a warning 1 minute before). Covers AFK players and spare cars left at intersections. Cars of players who leave are removed by BeamMP itself.</Toggle>
     <label className="f" style={{ maxWidth: 220 }}><span>After (minutes)</span><input type="number" id="ex_afkmin" min={2} max={120} defaultValue={ex.afk_minutes} /></label>
-    <h3 style={{ marginTop: 16 }}>Chat commands</h3>
+    <h4 style={{ marginTop: 16 }}>Chat commands</h4>
     <Toggle id="ex_countdown" on={ex.countdown} title="/countdown">Anyone can type <Mono>/countdown 5</Mono> for a "3… 2… 1… GO!" in the chat - for drag races and touge runs</Toggle>
     <Toggle id="ex_tag" on={ex.tag} title="/tag">Players pick a tag that shows in front of their chat messages, like <Mono>[DRIFT] Dani: anyone tandem?</Mono>. <Mono>/tag off</Mono> removes it</Toggle>
     <label className="f"><span>Tags players can choose (comma-separated)</span><input type="text" id="ex_tags" defaultValue={ex.tags.join(", ")} maxLength={300} /><small>Letters, numbers and - only, up to 12 characters each</small></label>
@@ -859,9 +860,9 @@ function JoinAlerts() {
   const [ja, again, v, jaErr] = useLoad("/api/joinalerts");
   if (!ja) return <Wait err={jaErr} retry={again} />;
   const save = test => post("/api/joinalerts", { enabled: chk("ja_on"), players: lines("ja_players"), mention: val("ja_mention"), address: chk("ja_addr"), test }, undefined, test ? null : again);
-  return (<Fold id="config-joinalerts" title="Join alerts (Discord)" on={ja.enabled} style={FOLD} key={v}>
-    <p className="small muted">Invite your friends automatically: when one of the players below joins this server, a message goes to your Discord channel ("Dani just joined - 3/8 online, come and play!"). Leave the list empty to announce everyone. When someone who isn't on the allow-list tries to join, you also get a Discord message with a one-click <b>Approve</b> link (turn on "Refused players" under Settings → Notifications).</p>
-    {!ja.discord && <Warn>Add your Discord webhook under Settings → Notifications first.</Warn>}
+  return (<Fold level={3} id="config-joinalerts" title="Join alerts (Discord)" on={ja.enabled} style={FOLD} key={v}>
+    <p className="small muted">Invite your friends automatically: when one of the players below joins this server, a message goes to your Discord channel ("Dani just joined - 3/8 online, come and play!"). Leave the list empty to announce everyone. When someone who isn't on the allow-list tries to join, you also get a Discord message with a one-click <b>Approve</b> link (turn on "Refused players" under Settings → Notify me about).</p>
+    {!ja.discord && <Warn>Add your Discord webhook under Settings → Discord first.</Warn>}
     <Toggle id="ja_on" on={ja.enabled} title="Send join alerts">Uses your Discord webhook from Settings</Toggle>
     <label className="f"><span>Players to announce (one per line, empty = everyone)</span><textarea id="ja_players" rows={4} spellCheck={false} placeholder={"Dani\nZoli"} style={{ minHeight: 90 }} defaultValue={ja.players.join("\n")} /></label>
     <label className="f"><span>Who to ping (optional)</span><input id="ja_mention" type="text" defaultValue={ja.mention} placeholder="@here, <@123456789012345678> or <@&role id>" /><small>In Discord: Settings → Advanced → Developer Mode, then right-click a person or role → Copy ID</small></label>
@@ -892,7 +893,7 @@ export function Config({ reload }) {
       text: `• Server port ${oldPort} → ${newPort}\n• This computer's firewall: port ${newPort} is opened and ${oldPort} is closed\n`
         + `• Your router is NOT changed - forward port ${newPort} there yourself for internet play\n• Players who saved your server must use the new port` });
   };
-  const saved = r => { setIssues(r.issues || []); setSaveErr(null); L.toast(r.note); if (r.network) setTimeout(() => L.toast("🌐 " + r.network, 9000), 2600); };
+  const saved = r => { setIssues(r.issues || []); setSaveErr(null); L.toast(r.note); if (r.network) setTimeout(() => L.toast(r.network, 9000), 2600); };
   const failed = e => {
     const list = (e.data && e.data.issues) || [];
     setIssues(list); setSaveErr({ msg: e.message, list: list.filter(i => i.level === "error") });

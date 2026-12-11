@@ -1798,7 +1798,7 @@ class GateLogic(unittest.TestCase):
 
     def test_normal_install_rules_are_unchanged(self):
         D.CONTAINER = ""
-        off = [(403, "Remote access to this dashboard is turned off.")]
+        off = [(403, "Access from the internet to this dashboard is turned off.")]
         self.assertEqual(self.gate("8.8.8.8", True), (False, off))
         self.assertEqual(self.gate("8.8.8.8", True, remote=True), (False, off))                 # no two-step login
         self.assertEqual(self.gate("8.8.8.8", False, remote=True, totp=True), (False, off))     # no HTTPS

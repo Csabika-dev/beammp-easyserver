@@ -13,7 +13,7 @@ import harness
 import test_tunnel_address as ta
 from harness import D
 
-T_CGNAT = ("Port forwarding can't work on this connection - use a tunnel (Health page → Join without port forwarding) "
+T_CGNAT = ("Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) "
            "or ask your provider for a public IPv4 address.")
 ROLE = "400000000000000001"
 
@@ -124,7 +124,7 @@ class Cgnat(ta.Base):
 
     def test_the_network_check_tip(self):
         src = ta.read_source()
-        self.assertIn("port forwarding won't work. Use a tunnel (Health page → Join \"\n", src)
+        self.assertIn("port forwarding won't work. Use a tunnel (Health → Join \"\n", src)
         self.assertEqual(src.count("or use a relay (Settings → Hide your IP)"), 0)
 
 

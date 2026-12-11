@@ -58,7 +58,7 @@ function Tunnel() {
   if (container) return (<div className="card" id="tunnel-card" style={{ marginTop: 16 }}>
     <div className="row"><h2 style={{ margin: 0 }}>Join without port forwarding <span className="badge">Not available</span></h2></div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>Not available here - see the README (Docker → Join without port forwarding).</p></div>);
-  if (err && !d) return <Oops err={err} retry={load} title="Join without port forwarding couldn't load" style={{ marginTop: 16 }} />;
+  if (err && !d) return <Oops id="tunnel-card" err={err} retry={load} title="Join without port forwarding couldn't load" style={{ marginTop: 16 }} />;
   if (!d) return <SkelCard lines={3} style={{ marginTop: 16 }} />;
   const owner = who === "owner";
   const post = async (path, body, k, done) => {
@@ -169,7 +169,7 @@ function Tunnel() {
       {!s.address ? <Check state="warn"><span className="small">No tunnel address - friends need port forwarding for this server.</span></Check>
         : r && r.address === s.address ? <Check state={r.ok ? "ok" : "bad"}><span className="small">{r.ok ? `Answers (${r.ms} ms). UDP can't be tested from here - join once to be sure.` : `Nothing answers. Is the server running, and does the tunnel on playit.gg point to local port ${s.port}?`}</span></Check> : null}
       {s.address && !s.private && <div className="banner warn" style={{ margin: "6px 0 0" }}><span className="small">{`${s.name} is on the public BeamMP list. The list shows your home address, which players can't reach without port forwarding, and shows your home IP to everyone. Make it private and share the tunnel address instead.`}{" "}
-        <button className="btn sm" onClick={() => { if (s.id !== L.state().SERVER) L.bridge.switchServer(s.id); L.bridge.show("config"); }}>Open Config → Private server</button></span></div>}
+        <button className="btn sm" onClick={() => { if (s.id !== L.state().SERVER) L.bridge.switchServer(s.id); L.bridge.show("config"); }}>Open Config</button></span></div>}
     </div>); })}
     <div className="row" style={{ marginTop: 8, flexWrap: "wrap", gap: 6 }}>
       {owner && <button className="btn primary" disabled={busy === "addr"} onClick={saveAddrs}>Save addresses</button>}
@@ -266,7 +266,7 @@ function PortForward({ onChange }) {
       <p className="small muted" style={{ margin: "8px 0 0" }}>{d.relay ? relayTxt
         : d.on ? (d.mac_upnp === "ok"
           ? <>{`Your Mac asks the router to keep port ${ports} (TCP + UDP) open to `}{ip}{d.mac_upnp_at ? ` while the Mac is on, and checks it every 20 minutes (last time ${L.fmtTime(d.mac_upnp_at)}).` : " while the Mac is on, and checks it every 20 minutes."}</>
-          : <>{d.state && d.state.error ? `Your Mac asked the router to open port ${ports} but it said no (${d.state.error}). Forward port ${ports} TCP + UDP to ` : `Your Mac asked the router to open port ${ports} but it said no. Forward port ${ports} TCP + UDP to `}{ip}{" by hand in your router's settings page, or turn on \"Hide my IP\" (Settings)."}</>)
+          : <>{d.state && d.state.error ? `Your Mac asked the router to open port ${ports} but it said no (${d.state.error}). Forward port ${ports} TCP + UDP to ` : `Your Mac asked the router to open port ${ports} but it said no. Forward port ${ports} TCP + UDP to `}{ip}{" by hand in your router's settings page, or turn on Settings → Hide my IP."}</>)
         : <>{`Forward port ${ports} TCP + UDP to `}{ip}{" in your router's settings page (search \""}<i>your router model</i>{" port forwarding\"). Or run the Mac installer again and pick "}<b>Do it for me</b>{" to have the Mac open it."}</>}</p>
     </div>);
   }
@@ -301,7 +301,7 @@ function PortForward({ onChange }) {
     {rows.length > 0 && <div style={{ marginTop: 6 }}>{rows.map((r, i) => <Check key={i} state={r.ok ? "ok" : "bad"}><b>{`${r.port} ${r.proto}`}</b> <span className="small muted">{r.ok ? (r.lease ? "open (renewed every day)" : "open") : r.error}</span></Check>)}</div>}
     {s.error && <div className="banner warn" style={{ margin: "10px 0 0" }}><span className="small">{s.error}</span></div>}
     {natLine}
-    {!d.relay && (s.error || rows.some(r => !r.ok)) && <p className="small muted" style={{ margin: "8px 0 0" }}>{`No luck? Forward port ${ports} TCP + UDP to `}{s.local_ip ? <Ip>{s.local_ip}</Ip> : "this computer"}{" by hand in your router's settings page (search \""}<i>your router model</i>{" port forwarding\"), or turn on \"Hide my IP\" (Settings) to use a relay instead."}</p>}
+    {!d.relay && (s.error || rows.some(r => !r.ok)) && <p className="small muted" style={{ margin: "8px 0 0" }}>{`No luck? Forward port ${ports} TCP + UDP to `}{s.local_ip ? <Ip>{s.local_ip}</Ip> : "this computer"}{" by hand in your router's settings page (search \""}<i>your router model</i>{" port forwarding\"), or turn on Settings → Hide my IP to use a relay instead."}</p>}
   </div>);
 }
 

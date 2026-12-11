@@ -809,7 +809,7 @@ class Page(unittest.TestCase):
                   "Players with a public page", "Nobody has a public page yet.", "Hide", "Show", "Hidden", "Open page", "Copy link",
                   "Hide public page", "Show public page", "Public page",
                   "Turn on public player pages?", "Anyone with a link can see that player's stats.",
-                  "Only people on your network can open these links until remote access is on. Players get their link in the chat once it is.",
+                  "Only people on your network can open these links until access from the internet is on (Settings → Access from the internet). Players get their link in the chat once it is.",
                   "1 page", "{} pages", "get a public page with your stats and a link to share",
                   "1 credit", "{} credits"):     # the money line of the same dialog (WP7)
             self.assertIn(k, i18n.keys, k)

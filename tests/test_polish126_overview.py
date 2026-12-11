@@ -158,6 +158,11 @@ class PageSource(unittest.TestCase):
         s = src("app.jsx")
         o = s[s.index("function Overview("):]
         self.assertLess(o.index("<h2>Server control</h2>"), o.index("<Checklist />"))
+        # 1.26 wave 3: Start / Stop right under the name, above the notices and the stat tiles (phone: first screen)
+        self.assertLess(o.index("<StatePill "), o.index("<h2>Server control</h2>"))
+        self.assertLess(o.index("<h2>Server control</h2>"), o.index('title="No AuthKey yet."'))
+        self.assertLess(o.index("<h2>Server control</h2>"), o.index("!d.reviewed"))
+        self.assertLess(o.index("<h2>Server control</h2>"), o.index('<div className="grid g4">'))
         self.assertLess(o.index("<Checklist />"), o.index("<News "))
 
     def test_news_is_not_shown_on_an_install_that_began_with_it(self):

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Ip } from "./pages.jsx";
-import { $, S, val, chk, Toggle, useLoad, PageWait, ask, askText, Oops } from "./ui.jsx";
+import { $, S, val, chk, Toggle, useLoad, PageWait, ask, askText, Oops, plural } from "./ui.jsx";
 import { Supporter, Phone, DiscordBot, DiscordRewards, Integrations, StatusPage, Devices, Users, Backups, KeyQR } from "./settings-cards.jsx";
 import { WeeklyReport } from "./settings-cards.jsx";   // 1.24 weekly report
 import { Power } from "./power.jsx";
@@ -21,7 +21,7 @@ const NOTIFY = [["crash", "Crashes", "The server crashed or keeps crashing"], ["
 
 /* ---------------- how much of the page to show: Normal, Advanced or Everything (remembered in this browser) */
 const LEVELS = [["Normal", "The everyday ones: notifications, phone app, password and backups."],
-  ["Advanced", "Adds security alerts, the team, two-step login, internet access, Discord bot, integrations, sleep and moving the server."],
+  ["Advanced", "Adds security alerts, the team, two-step login, access from the internet, Discord bot, integrations, sleep and moving the server."],
   ["Everything", "Every setting, including the public status page and hiding your IP."]];
 // The quick search (Ctrl+K) shows every setting: it sets window.esSettingsAll before opening the page, or sends
 // "es-settings-all" when the page is already open. That doesn't change the choice saved here.
@@ -107,13 +107,13 @@ function Relay({ s, reloadPage }) {
     const el = e.target;
     try { await L.api("/api/settings", { json: { [key]: el.checked } }); L.toast(el.checked ? onMsg : offMsg); setTimeout(after, key === "guard_on" ? 1200 : 1500); } catch (x) { L.toast(x.message); el.checked = !el.checked; }
   };
-  return (<div className="card" style={{ marginTop: 16 }}><h2>Hide your IP (DDoS protection) <span className={"badge " + (s.relay_enabled ? "good" : "")}>{s.relay_enabled ? "On" : "Off"}</span></h2>
+  return (<div className="card" style={{ marginTop: 16 }}><h2>Hide my IP <span className={"badge " + (s.relay_enabled ? "good" : "")}>{s.relay_enabled ? "On" : "Off"}</span></h2>
     <p className="small muted">Normally players connect straight to your home internet address. Everyone who plays on your server can see it, and someone could use it to flood (DDoS) your connection so your whole home loses internet. With this on, players join through a relay instead.</p>
     <div className="grid g2" style={{ margin: "10px 0" }}>
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--good-ink)" }}>✓ Much less chance of DDoS</b><div className="small muted">Your home address stays hidden. Attacks hit the relay, which is built to take them - not your home.</div></div>
       <div className="card tight" style={{ padding: "10px 14px" }}><b style={{ color: "var(--warn-ink)" }}>✕ Higher latency (more lag)</b><div className="small muted">Every packet makes a detour through the relay: usually +10-40 ms with a relay in your country, more if it's far away. Pick one close to you and your players.</div></div>
     </div>
-    {s.tunnel_active && <div className="banner info" style={{ margin: "10px 0" }}><span className="small">The tunnel is on (Health page → Join without port forwarding). For servers with a tunnel address it takes over from the relay settings here.</span></div>}
+    {s.tunnel_active && <div className="banner info" style={{ margin: "10px 0" }}><span className="small">The tunnel is on (Health → Join without port forwarding). For servers with a tunnel address it takes over from the relay settings here.</span></div>}
     <Toggle id="relay_enabled" on={s.relay_enabled} title="Hide my IP - players join through a relay">Off by default. You need a relay first (see below)</Toggle>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>How do I get a relay?</b></summary><ul className="small">
       <li><b>playit.gg</b> - easiest: Health → Join without port forwarding sets it up for you. You don't need a relay here then.</li>
@@ -125,17 +125,17 @@ function Relay({ s, reloadPage }) {
     {s.relay_servers.map(r => <label key={r.id} className="f"><span>{"Port on the relay" + (s.relay_servers.length > 1 ? " for " + r.name : "")}</span><input type="number" min={1} max={65535} data-rp={r.id} defaultValue={r.relay_port ?? ""} placeholder={String(r.port ?? "")} style={{ maxWidth: 220 }} /><small>{`Leave empty if the relay uses the same port as the server (${r.port ?? "?"})`}</small></label>)}
     <div className="small" style={{ margin: "8px 0 12px" }}><b>When it's on:</b><ul style={{ margin: "4px 0" }}>
       <li>Remove the port forward for the game port from your router - otherwise your home address is still reachable.</li>
-      <li>Make the server private (Config → Private server) and share the relay address. The public server list shows the address the server reports from, which is usually your home IP.</li>
+      <li>Make the server private (Config → Options → Private server) and share the relay address. The public server list shows the address the server reports from, which is usually your home IP.</li>
       <li>If your home IP was already shared, restart your router - most providers then give you a new address.</li>
       {s.remote_enabled && <li>"Access from the internet" is on, so the dashboard is still reachable at your home address.</li>}</ul></div>
     <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" disabled={testing} onClick={test}>{testing ? "Testing…" : "Test the relay"}</button></div>
     {res && <div className="card tight" style={{ marginTop: 12 }}>{res.length ? res.map((x, i) => <div key={i} className="check"><span className={"mark " + (x.ok ? "ok" : "bad")}>{x.ok ? "✓" : "✕"}</span><div><b>{x.name + " - "}<Ip>{x.address}</Ip></b>
       <div className="small muted">{x.ok ? `Reachable (about ${x.ms} ms from here to the relay and back). UDP can't be tested from here - join once to be sure.` : "Nothing answers. Is the relay running, and does it forward TCP and UDP to this computer?"}</div></div></div>) : <p className="small muted">No servers to test.</p>}</div>}
     <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "16px 0" }} />
-    {s.platform === "linux" ? <><label className="toggle"><input type="checkbox" id="flood_protect" defaultChecked={!!s.flood_protect} onChange={toggle("flood_protect", "Flood protection is on", "Flood protection is off", floodStatus)} /><span><b>Flood protection</b><small>Off by default. Limits how fast one address can connect to and send to your game server. Stops floods from single computers; it can't stop a big DDoS - only hiding your IP can. Your home network is never limited.</small></span></label><div className="small muted">{flood}</div></>
+    {s.platform === "linux" ? <><label className="toggle"><input type="checkbox" id="flood_protect" defaultChecked={!!s.flood_protect} onChange={toggle("flood_protect", "Flood protection is on", "Flood protection is off", floodStatus)} /><span><b>Flood protection</b><small>Off by default. Limits how fast one address can connect to your game server. It stops floods from one computer, but not a big DDoS: only hiding your IP does that. Your home network is never limited.</small></span></label><div className="small muted">{flood}</div></>
       : <p className="small muted"><b>Flood protection</b> (per-address limits on the game port) is only available on Linux. On Windows, hiding your IP is the protection that matters.</p>}
     <hr style={{ border: 0, borderTop: "1px solid var(--line)", margin: "16px 0" }} />
-    <label className="toggle"><input type="checkbox" id="guard_on" defaultChecked={!!s.guard_on} onChange={toggle("guard_on", "BeamMP-only guard is on", "BeamMP-only guard is off - nothing is blocked while it is off", () => setGuardTick(t => t + 1))} /><span><b>BeamMP-only guard</b><small>Off by default. Port scanners and bots knock on any open port, get nothing and hang up. Real players stay connected. An address that keeps knocking (lots of short connections in 10 minutes) without ever staying to play is blocked by the firewall - for an hour, longer if it comes back. Your home network and anyone who has played here are never blocked.</small></span></label>
+    <label className="toggle"><input type="checkbox" id="guard_on" defaultChecked={!!s.guard_on} onChange={toggle("guard_on", "BeamMP-only guard is on", "BeamMP-only guard is off - nothing is blocked while it is off", () => setGuardTick(t => t + 1))} /><span><b>BeamMP-only guard</b><small>Off by default. Blocks an address for an hour when it keeps connecting to the game port but never stays to play, like port scanners and bots. Your home network and anyone who has played here are never blocked.</small></span></label>
     <Guard key={guardTick} />
   </div>);
 }
@@ -160,7 +160,7 @@ function ExportImport() {
     <label className="toggle"><input type="checkbox" id="imp_alerts" /><span><b>{"Also take the alert and email settings from the file"}</b><small>{"Off: your own notification and email settings stay. Only tick it for a file you made yourself."}</small></span></label>
     <div>{res && (res.busy ? <p className="muted">Importing…</p>
       : res.err ? <><div className="banner bad">{res.err.error || "Import failed"}</div>{(res.err.issues || []).map((i, k) => <div key={k} className={"issue " + i.level}><span className="ic">!</span><span>{i.message}</span></div>)}</>
-        : <div className="banner info"><span>{`✓ Imported. ${res.ok.report.mods_added.length} mod(s) added${res.ok.report.mods_blocked.length ? ", " + res.ok.report.mods_blocked.length + " blocked by the virus check" : ""}. ${res.ok.note}`}</span></div>)}</div>
+        : <div className="banner info"><span>{"✓ Imported."}{" "}{plural(res.ok.report.mods_added.length, "1 mod added.", "{} mods added.")}{res.ok.report.mods_blocked.length ? <>{" "}{plural(res.ok.report.mods_blocked.length, "1 mod was blocked by the virus check.", "{} mods were blocked by the virus check.")}</> : null}{res.ok.note ? <>{" "}{res.ok.note}</> : null}</span></div>)}</div>
   </div>);
 }
 
@@ -199,7 +199,7 @@ export function Settings({ reload }) {
     try {
       L.toast("Applying… (creating a certificate can take a few seconds)", 8000);
       const r = await L.api("/api/remote", { json: { https: chk("https"), remote_enabled: chk("remote_enabled") } });
-      if (r.network) L.toast("🌐 " + r.network, 7000);
+      if (r.network) L.toast(r.network, 7000);
       if (r.restart) { setTimeout(() => L.toast("Restarting the dashboard - you'll be taken to the new address", 6000), r.network ? 1500 : 0); setTimeout(() => location.href = r.url.replace(/\/\/[^:/]+/, "//" + location.hostname), 4500); }
       else { L.toast("Saved"); reloadPage(); }
     } catch (e) { L.toast(e.message); }
@@ -225,7 +225,7 @@ export function Settings({ reload }) {
     <div className="grid g2">
       {lv >= 1 && <div className="card"><h2>Security alerts</h2>
         <p className="small muted" style={{ margin: "0 0 6px" }}>{"These switches save right away."}</p>
-        <label className="toggle"><input type="checkbox" id="security_alerts" defaultChecked={!!s.security_alerts} onChange={security} /><span><b>Alert me about attacks</b><small>Password guessing, websites probing the dashboard, mods with viruses, tampered server files, zip bombs, connection floods. Sent to every channel that is set up (here, Discord, email) - even if its switch below is off</small></span></label>
+        <label className="toggle"><input type="checkbox" id="security_alerts" defaultChecked={!!s.security_alerts} onChange={security} /><span><b>Alert me about attacks</b><small>Password guessing, attacks on the dashboard, mods with viruses, changed server files and connection floods. Sent to every channel you set up, even if its switch below is off.</small></span></label>
         <label className="toggle"><input type="checkbox" id="security_reminders" defaultChecked={!!s.security_reminders} onChange={security} /><span><b>Repeat every 15 minutes</b><small>Until you click "Got it - stop alerts" (or the link/pop-up in the message)</small></span></label>
         <PopupButton />
       </div>}
@@ -270,7 +270,7 @@ export function Settings({ reload }) {
           {s.has_vt && <button className="btn" onClick={saveVtOff}>Remove</button>}</div></div>}
       <div className="card"><h2>Password</h2>
         <label className="f"><span>Current password</span><input type="password" id="pw_cur" autoComplete="current-password" /></label>
-        <label className="f"><span>New password</span><input type="password" id="pw_new" autoComplete="new-password" /><small>{s.remote_enabled ? "At least 12 characters" : "At least 8 characters (12 for internet access)"}</small></label>
+        <label className="f"><span>New password</span><input type="password" id="pw_new" autoComplete="new-password" /><small>{s.remote_enabled ? "At least 12 characters" : "At least 8 characters (12 for access from the internet)"}</small></label>
         <button className="btn" onClick={savePw}>Change password</button></div>
     </div>
 

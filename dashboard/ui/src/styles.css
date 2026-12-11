@@ -199,8 +199,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .card{transition:border-color .2s,box-shadow .2s,transform .2s}
   .card:hover{border-color:var(--line-strong)}
   .card.stat:hover{transform:translateY(-2px)}
-  .card h2{background:linear-gradient(var(--accent),var(--accent)) 0 100%/0 2px no-repeat;transition:background-size .35s cubic-bezier(.2,.7,.2,1);display:inline-block;padding-bottom:2px}
-  .card:hover h2{background-size:100% 2px}
+  .card h2,.card .fold-t h3{background:linear-gradient(var(--accent),var(--accent)) 0 100%/0 2px no-repeat;transition:background-size .35s cubic-bezier(.2,.7,.2,1);display:inline-block;padding-bottom:2px}
+  .card:hover h2,.card:hover .fold-t h3{background-size:100% 2px}
   .pill{transition:transform .15s}.pill:hover{transform:translateY(-1px)}
   .news .item{transition:transform .2s,border-color .2s}.news .item:hover{transform:translateY(-2px);border-color:var(--warning)}
   #toast .tmsg{animation:es-pop .25s cubic-bezier(.2,.7,.2,1)}
@@ -500,7 +500,7 @@ details.fold>summary{list-style:none;display:flex;align-items:center;gap:10px;cu
 details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary:focus-visible{outline-offset:-2px}
 .fold-t{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.fold-t h2{margin:0}
+.fold-t h2,.fold-t h3{margin:0}.fold-t h3{font-size:15px;letter-spacing:-.005em}.fold-body h4{font-size:1.17em;margin:16px 0 8px}
 .fold-chev{flex:none;width:9px;height:9px;margin:0 6px 4px 2px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg)}
 details.fold[open]>summary .fold-chev{transform:rotate(225deg);margin:4px 6px 0 2px}
 details.fold>summary:hover .fold-chev{border-color:var(--text)}

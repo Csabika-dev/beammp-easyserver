@@ -42,7 +42,7 @@ export function Supporter() {
     {d.early && d.early_url && <p className="small"><a href={d.early_url} target="_blank" rel="noopener">{`Download EasyServer ${d.early} (preview)`}</a></p>}
   </> : <>
     <div className="row"><h2 style={{ margin: 0 }}>Support EasyServer</h2><span className="spacer" /><a className="btn sm" href={d.url} target="_blank" rel="noopener">{d.shop_open ? "Become a supporter" : "Coming soon"}</a></div>
-    <p className="small muted" style={{ margin: "8px 0" }}>EasyServer is free and stays free - every feature works without paying. Supporters get early access to new versions and a bigger say in what gets built next.</p>
+    <p className="small muted" style={{ margin: "8px 0" }}>EasyServer is free and stays free - every feature works without paying. Supporters get Experimental versions (new features before everyone else) and a bigger say in what gets built next.</p>
     {d.status && d.status !== "active" && <div className="banner warn"><span className="small">{`Your licence isn't active (${d.status}). Supporter extras are off - everything else keeps working.`}</span></div>}
     {owner && <div className="row"><input type="text" id="sup_key" placeholder="Licence key from your email" maxLength={80} spellCheck={false} autoComplete="off" style={{ flex: 1 }} /><button className="btn primary" disabled={busy} onClick={activate}>Activate</button></div>}
   </>}</div>);
@@ -106,7 +106,7 @@ export function WeeklyReport() {
   if (!d) return <CardWait err={err} retry={again} style={{ margin: "0 0 16px" }} />;
   const sel = id => Number(val(id));
   const nm = names === null ? !!d.names : names;
-  const ch = d.channels || [], last = d.last, hh = h => String(h).padStart(2, "0");
+  const ch = d.channels || [], last = d.last;
   const save = () => post("/api/weeklyreport", { on: chk("wr_on"), day: sel("wr_day"), hour: sel("wr_hour"), names: chk("wr_names") }, 6000, again);
   const test = async () => { if (busy) return; setBusy(true); try { await post("/api/weeklyreport/test", {}, 10000, again); } finally { setBusy(false); } };
   const sent = !last ? "Not sent yet."
@@ -115,14 +115,14 @@ export function WeeklyReport() {
     : !last.t ? "Not sent yet."
     : (last.where || []).length ? `Last sent ${clock(last.t)} to ${wrList(last.where)}.` : `Last sent ${clock(last.t)}.`;
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>
-    <div className="row"><h2 style={{ margin: 0 }}>Weekly report</h2><span className="spacer" /><Pill on={d.on}>{d.on ? `On · ${d.days[d.day]} ${hh(d.hour)}:00` : "Off"}</Pill></div>
+    <div className="row"><h2 style={{ margin: 0 }}>Weekly report</h2><span className="spacer" /><Pill on={d.on}>{d.on ? `On · ${d.days[d.day]} ${L.hourText(d.hour)}` : "Off"}</Pill></div>
     <p className="small muted">Once a week, a short summary of your servers goes to the same places as your notifications: how many people played, the busiest time, player reports, crashes, backups and updates.</p>
     <Toggle id="wr_on" on={d.on} title="Send me a weekly report">Off by default</Toggle>
     <div className="row" style={{ gap: 8, margin: "6px 0", flexWrap: "wrap" }}>
       <label className="small" htmlFor="wr_day">{"Day"}</label>
       <select id="wr_day" defaultValue={d.day} style={{ width: "auto" }}>{d.days.map((x, i) => <option key={x} value={i}>{x}</option>)}</select>
       <label className="small" htmlFor="wr_hour">{"Time"}</label>
-      <select id="wr_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${hh(h)}:00`}</option>)}</select></div>
+      <select id="wr_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{L.hourText(h)}</option>)}</select></div>
     <p className="small muted" style={{ margin: "0 0 8px" }}>{`This computer's clock says ${clock(d.now)} now.`}{d.container && <>{" "}{"In the Docker version this is the container's clock (UTC unless your panel sets TZ)."}</>}</p>
     <label className="toggle"><input type="checkbox" id="wr_names" defaultChecked={!!d.names} onChange={e => setNames(e.target.checked)} /><span><b>{"Show player names"}</b><small>{"Off: only numbers. On: the 3 players who played most and the names of new players. The report never lists who was reported or banned."}</small></span></label>
     {ch.length > 0 && <><p className="small" style={{ margin: "8px 0 2px" }}>{`Goes to: ${wrList(ch)}.`}</p>
@@ -163,7 +163,7 @@ export function DiscordBot() {
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}><div className="row"><h2 style={{ margin: 0 }}>Discord bot</h2><span className="spacer" />{pill}</div>
     <p className="small muted">{"Control your servers from Discord with slash commands."}</p>
     <details style={{ margin: "8px 0" }}><summary className="small"><b>{"Which commands?"}</b></summary>
-    <p className="small muted">{"Anyone in your Discord can use "}<b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most), <b>/events</b>, <b>/player</b>, <b>/leaderboard</b>, <b>/results</b> and <b>/join</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b>, <b>/sleep</b> and <b>/whitelist</b> (add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p></details>
+    <p className="small muted">{"Anyone in your Discord can use "}<b>/status</b> (players, map, CPU, memory), <b>/top</b> (who played most), <b>/events</b>, <b>/player</b>, <b>/leaderboard</b>, <b>/results</b> and <b>/join</b>. <b>/start</b>, <b>/stop</b>, <b>/restart</b>, <b>/sleep</b> and <b>/whitelist</b> (the allow-list: add, remove, list, on, off) only work for people with <b>Manage Server</b> in your Discord, or the people you list below. A server has to be started from the dashboard once (to check its settings) before Discord can start it.</p></details>
     {b.error && b.enabled && <div className="issue error"><span className="ic">✕</span><span>{b.error}</span></div>}
     <details style={{ margin: "8px 0" }} open={!(b.has_token && !keepOpen)}><summary className="small"><b>How to set it up (5 minutes)</b></summary><ol className="small">
       <li>Open <a href="https://discord.com/developers/applications" {...NEW_TAB}>discord.com/developers/applications</a> → <b>New Application</b> → give it a name (for example "BeamMP server").</li>
@@ -180,7 +180,7 @@ export function DiscordBot() {
     {b.guild && !g && b.guilds.length > 0 && <p className="small" style={{ color: "var(--warn-ink)" }}>The bot is no longer in the Discord server it was set up for - pick another one.</p>}
     <label className="f"><span>Also allow these people to start/stop (optional)</span><textarea id="bot_users" rows={2} spellCheck={false} placeholder="123456789012345678" style={{ minHeight: 60 }} defaultValue={b.users.join("\n")} /><small>Discord user IDs, one per line. In Discord: Settings → Advanced → Developer Mode, then right-click a person → Copy User ID. People with Manage Server can always use the commands.</small></label>
     <h3 style={{ margin: "16px 0 4px" }}>In your Discord channel</h3>
-    <p className="small muted">These use the channel of your Discord webhook (Settings → Notifications).{!b.has_webhook && <> <b>Add the webhook first.</b></>}</p>
+    <p className="small muted">These use the channel of your Discord webhook (Settings → Discord).{!b.has_webhook && <> <b>Add the webhook first.</b></>}</p>
     <Toggle id="bot_status" on={b.status_msg} title="Live status message">One message that shows every server, its players, CPU and memory and the next events - updated every minute. Pin it in the channel. Works without the bot</Toggle>
     <Toggle id="bot_bridge" on={b.bridge} title="Chat bridge">The game chat shows up in the channel, and messages written there appear in the game as [Discord] name: text. Needs the bot, and MESSAGE CONTENT INTENT turned on (Developer Portal → Bot). Commands, muted players and filtered words are never sent</Toggle>
     {b.servers.length > 1 && <label className="f"><span>Bridge which server</span><select id="bot_bserver" style={{ maxWidth: 260 }} defaultValue={b.bridge_server}>{b.servers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
@@ -359,7 +359,7 @@ export function StatusPage() {
   };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>
     <div className="row"><h2 style={{ margin: 0 }}>Public status page</h2><span className="spacer" /><Pill on={d.on}>{d.on ? "On" : "Off"}</Pill></div>
-    <p className="small muted">A simple page anyone can open without logging in: is the server up, how many players, the map, how to join and how long the first join takes, the coming events, lap times, drift and championship standings, and the uptime of the last 30 days. No settings or admin buttons, and no address unless you turn it on below. Also as JSON for bots and websites (<Mono>/status.json</Mono>).</p>
+    <p className="small muted">{"A page anyone can open without logging in. It shows if the server is up, the players, the map, how to join, events and standings. It has no settings or admin buttons, and no address unless you turn it on below."}{" "}{"For bots and websites: "}<Mono>/status.json</Mono></p>
     <label className="toggle"><input type="checkbox" id="sp_on" defaultChecked={!!d.on} /><span><b>Turn on the status page</b></span></label>
     <Toggle id="sp_players" on={d.players} title="Show the names of online players">Off = only the number</Toggle>
     <Toggle id="sp_map" on={d.map} title="Show a map with where the cars are">Updates every minute. Only dots, unless player names are on too - anyone with the link can see where people drive</Toggle>
@@ -370,7 +370,7 @@ export function StatusPage() {
     <label className="f"><span>About your server (optional)</span><textarea id="sp_about" rows={3} maxLength={500} defaultValue={d.about} placeholder="Friendly drift and racing server. Race night every Friday at 20:00!" /></label>
     <label className="f"><span>Discord invite link (optional)</span><input type="text" id="sp_discord" maxLength={80} defaultValue={d.discord} placeholder="https://discord.gg/abc123" /><small className="muted">Shows a Join our Discord button. Shared links show the title, players and map as a preview.</small></label>
     {d.on && <p className="small">{d.lan_url && <>On your network: <a href={d.lan_url} target="_blank" rel="noopener">{d.lan_url}</a><br /></>}{d.remote ? <>On the internet: <a href={d.url} target="_blank" rel="noopener">{d.url}</a></>
-      : <span className="muted">Players outside your network can only open it once internet access to the dashboard is on (Network). Or share the Discord status message instead.</span>}</p>}
+      : <span className="muted">Players outside your network can only open it once access from the internet is on (Settings → Access from the internet). Or share the Discord status message instead.</span>}</p>}
     <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>{P.servers.map((x, i) => <span key={i} className="badge">{`${x.name}: ${x.state}` + (x.history.d30 != null ? ` · ${x.history.d30}% (30 d)` : "")}</span>)}</div>
     <div className="row" style={{ marginTop: 10 }}><button className="btn primary" onClick={save}>Save</button></div>
   </div>);
@@ -395,7 +395,7 @@ export function Devices({ tick }) {
 }
 
 /* ---------------- users & roles (owner only) */
-const RL = { admin: "Admin - everything except accounts, passwords, internet access and plugins", moderator: "Moderator - players: kick, mute, ban, allow-list, chat, start/restart", viewer: "Viewer - can look, can't change anything" };
+const RL = { admin: "Admin - everything except accounts, passwords, access from the internet and plugins", moderator: "Moderator - players: kick, mute, ban, allow-list, chat, start/restart", viewer: "Viewer - can look, can't change anything" };
 function UserServers({ u, d, allRoles, rname, onSave, onClose }) {
   const [all, setAll] = useState(u.servers === "all");
   const save = () => {
@@ -480,7 +480,7 @@ export function Users() {
         <button className="btn sm" onClick={() => saveRole(r.id)}>Save</button><button className="btn sm danger" onClick={() => delRole(r.id)}>Delete</button></div>
       <div className="row small" style={{ flexWrap: "wrap", gap: 10, marginTop: 6 }}>{d.perm_groups.map(g => <label key={g.id} title={g.about} style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" data-perm={g.id} defaultChecked={r.perms.includes(g.id)} /> {g.name}</label>)}</div></div>)}
     <div className="row" style={{ marginTop: 8, gap: 8 }}><input type="text" id="cr_name" maxLength={40} placeholder="New role name" style={{ maxWidth: 220 }} /><button className="btn sm" onClick={() => roleCall({ action: "save", name: val("cr_name"), perms: ["map"] })}>Add role</button></div>
-    <p className="small muted">{"Every role can look at everything. Only you can manage accounts, passwords, internet access and server plugins. "}{d.perm_groups.map((g, i) => <span key={g.id}>{i > 0 && " · "}<b>{g.name}</b>{": " + g.about}</span>)}</p>
+    <p className="small muted">{"Every role can look at everything. Only you can manage accounts, passwords, access from the internet and server plugins. "}{d.perm_groups.map((g, i) => <span key={g.id}>{i > 0 && " · "}<b>{g.name}</b>{": " + g.about}</span>)}</p>
     {srvFor && <UserServers u={srvFor} d={d} allRoles={allRoles} rname={rname} onClose={() => setSrvFor(null)} onSave={servers => call({ action: "servers", name: srvFor.name, servers })} />}
   </div>);
 }

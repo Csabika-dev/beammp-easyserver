@@ -47,14 +47,14 @@ function mapTickedLine(n, mb, all) {
 function listDate(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
   if (!m || +m[2] < 1 || +m[2] > 12) return "";
-  try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
+  try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(L.locale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
   catch (e) { return m[0]; }
 }
 // Where the lists come from (the shipped file, or the website's newer copy).
 function listsLine(date, d) {
   if (d.source === "web") return `Lists from ${date}, updated from the EasyServer website.`;
   if (!d.web) return `Lists from ${date}.`;
-  return d.web.on ? `Lists from ${date}. New lists come from the EasyServer website once a day.` : `Lists from ${date}. Getting new lists from the website is off (Settings).`;
+  return d.web.on ? `Lists from ${date}. New lists come from the EasyServer website once a day.` : `Lists from ${date}. Getting new lists from the website is off (Settings → Notify me about).`;
 }
 // GET /api/mods/packs/batch may answer {"batch": {...} | null} or the batch itself.
 // "May be broken" (1.22): one plain sentence per reason code. w is a mod's warning from GET /api/mods

@@ -371,9 +371,50 @@ async function openInvite() {
     if (await copyText($("#inv_t", bg).value)) { toast("Invite copied - paste it in Discord"); } else { $("#inv_t", bg).removeAttribute("readonly"); $("#inv_t", bg).select(); toast("Press Ctrl+C to copy"); } };
 }
 const fmtSize = b => b > 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
-const fmtDur = s => { s = Math.max(0, s | 0); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${hh}h` : hh ? `${hh}h ${m}m` : `${m}m`; };
-const fmtTime = t => t ? new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
-const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
+/* ---------------- dates, times and lengths of time in the chosen language (1.26, A-30 / V-15 / C-27)
+   The dashboard's language decides month and day names and 12- or 24-hour time, not the browser's. English uses
+   the browser's own English (en-US: 12-hour), and British English (24-hour) when the browser isn't English.
+   Every date and time on the pages goes through these, so they all look the same. */
+const locale = () => {
+  if (LANG !== "en") return LANG.replace(/-([a-z]+)$/, (_, r) => "-" + r.toUpperCase());     // "pt-br" -> "pt-BR"
+  return (navigator.languages || [navigator.language || ""]).find(x => /^en(-|$)/i.test(x)) || "en-GB";
+};
+const fmtAt = (ms, o) => { try { return new Date(ms).toLocaleString(locale(), o); } catch (e) { return new Date(ms).toLocaleString([], o); } };
+const HM = { hour: "2-digit", minute: "2-digit" };
+// "9 Dec, 19:08" (date and time)
+const fmtTime = t => t ? fmtAt(t * 1000, { month: "short", day: "numeric", ...HM }) : "-";
+// "9 Dec" or, with year, "9 Dec 2026" (date only)
+const fmtDate = (t, year) => fmtAt(t * 1000, year ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+// a "2026-12-09" date (a calendar day, not a moment): "9 Dec 2026", or with weekday "Wed 9 Dec"
+const fmtDay = (ymd, { year = true, weekday = false } = {}) => {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  if (!y || !m || !d) return String(ymd);
+  return fmtAt(new Date(y, m - 1, d).getTime(), { ...(weekday ? { weekday: "short" } : {}), day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+};
+// "Wed 19:08" (within this week)
+const fmtClock = t => fmtAt(t * 1000, { weekday: "short", ...HM });
+// "19:08" (time only)
+const fmtHour = t => fmtAt(t * 1000, HM);
+// a whole hour of the day, 0-23: "21:00" (or "09 PM" in US English), the same way as the times above
+const hourText = h => fmtAt(new Date(2024, 0, 1, ((h % 24) + 24) % 24, 0).getTime(), HM);
+// short day names Monday first: ["Mon", "Tue", ...] in the chosen language (1 Jan 2024 was a Monday)
+const dayNames = () => [0, 1, 2, 3, 4, 5, 6].map(i => fmtAt(new Date(2024, 0, 1 + i).getTime(), { weekday: "short" }));
+// a length of time, short: "3d 4h", "2h 5m", "7m" (the units in the chosen language)
+const unitFmt = {};
+const unitN = (n, unit) => {
+  try { const k = locale() + unit; return (unitFmt[k] = unitFmt[k] || new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "narrow" })).format(n); }
+  catch (e) { return n + unit[0]; }
+};
+const fmtDur = s => { s = Math.max(0, s | 0); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${unitN(d, "day")} ${unitN(hh, "hour")}` : hh ? `${unitN(hh, "hour")} ${unitN(m, "minute")}` : unitN(m, "minute"); };
+// "just now", "5 minutes ago", "yesterday", "3 days ago" in the chosen language
+const ago = t => {
+  const s = Date.now() / 1000 - t;
+  if (s < 60) return "just now";
+  const [n, unit] = s < 3600 ? [Math.round(s / 60), "minute"] : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  try { return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-n, unit); }
+  catch (e) { return unit === "minute" ? n + " min ago" : unit === "hour" ? n + " h ago" : n + " d ago"; }
+};
 
 /* ------------------------------------------------------------------ theme */
 function applyTheme() {
@@ -412,7 +453,7 @@ const TABS = [["overview","Overview"],["servers","Servers"],["config","Config"],
 async function approveFromLink(name) {
   const srv = SERVERS.find(x => x.id === SERVER) || {};
   history.replaceState(null, "", location.pathname + "#overview");   // 1.26.0: the page that is open (Back works now)
-  if (name && await askYes({ title: "Let " + name + " join " + (srv.name || "this server") + "?", text: "They are added to the allow-list (Config -> Who can join) and can join right away.", ok: "Let them join" })) {
+  if (name && await askYes({ title: "Let " + name + " join " + (srv.name || "this server") + "?", text: "They are added to the allow-list (Config → Who can join) and can join right away.", ok: "Let them join" })) {
     try {
       const al = await api("/api/allowlist");
       if (!al.names.some(n => n.toLowerCase() === name.toLowerCase())) al.names.push(name);
@@ -554,7 +595,7 @@ async function openMyAccount() {
   const bg = modal(`<div class="row"><h2 style="margin:0">My account: ${esc(m.name)}</h2><span class="spacer"></span><button class="btn sm" data-x>Close</button></div>
     <p class="small muted">${roles}</p>
     <h3>Two-step login</h3><div id="ma_2fa">${m.totp ? `<span class="pill good"><span class="dot"></span>On</span>${SESSION && SESSION.container ? "" : ` <button class="btn sm danger" id="ma_off" style="margin-left:8px">Turn off</button>`}` : `<p class="small">${m.remote ? "<b>Set this up to log in from the internet.</b> " : ""}A code from your phone as well as your password.</p><button class="btn" id="ma_on">Set up two-step login</button>`}</div>
-    ${m.remote ? `<p class="small muted">The owner allows your account from the internet${m.remote_enabled ? "" : " (internet access is switched off at the moment)"}${m.totp ? "." : " - once two-step login is on."}</p>` : ""}
+    ${m.remote ? `<p class="small muted">The owner allows your account from the internet${m.remote_enabled ? "" : " (access from the internet is switched off at the moment)"}${m.totp ? "." : " - once two-step login is on."}</p>` : ""}
     ${m.discord_login ? `<h3>Discord</h3><div class="row" style="gap:8px">${m.discord ? `<span class="small">Linked to <b>${esc(m.discord)}</b> - you can press "Sign in with Discord" instead of typing your password.</span><span class="spacer"></span><button class="btn sm" id="ma_dcoff">Unlink</button>` : `<span class="small">Link your Discord account to sign in with one click. Your two-step code (if you have one) is still asked for.</span><span class="spacer"></span><button class="btn sm" id="ma_dc">Link Discord</button>`}</div>` : ""}
     <h3>Change password</h3>
     <label class="f"><span>Current password</span><input type="password" id="ma_cur" autocomplete="current-password"></label>
@@ -593,7 +634,7 @@ export function setServer(id) { SERVER = id; store.set("es-server", id); }
 export function setServers(xs) { SERVERS = xs; }
 export function clearTimer() { clearInterval(TIMER); TIMER = null; }
 export {
-  $, esc, ipb, store, IN_APP, api, toast, undoable, copyText, modal, fmtSize, fmtDur, fmtTime, ago, applyTheme, I, LOGO_SVG, TABS,
+  $, esc, ipb, store, IN_APP, api, toast, undoable, copyText, modal, fmtSize, fmtDur, fmtTime, fmtDate, fmtDay, fmtClock, fmtHour, hourText, dayNames, locale, ago, applyTheme, I, LOGO_SVG, TABS,
   loadLangList, loadLang, pickLang, tr, approveFromLink, stopAlerts, sleepComputer, myRole, myTabs, reviewGate, serverAction, serverActionApi,
   openInvite, openMyAccount, modBrowser, modpackCode, dialogs, holdFocus, backdropClose,
 };

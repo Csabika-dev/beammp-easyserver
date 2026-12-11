@@ -146,7 +146,7 @@ export default {
       ["Chat tools", "Welcome message, timed announcements, a chat filter, anti-spam and /countdown."],
       ["Several servers", "Run more than one server on one PC, each with its own CPU, RAM and download limits."],
       ["Nightly backups", "Restore, or move to a new computer, with one file."],
-      ["Hide your IP", "An optional relay and flood protection against DDoS."],
+      ["Hide my IP", "An optional relay and flood protection against DDoS."],
       ["Log explainer", "Server errors in plain English, with what to do about them."],
       ["Server styles", "Drift night, Race league, Cruise and roleplay or Derby: one click sets up games, credits, chat messages and a weekly event. You see every change first and can undo it for 24 hours."],
       ["Delivery jobs", "Players carry cargo between places you mark and earn credits by distance."],
@@ -231,7 +231,7 @@ export default {
       ["Server styles", ["Pick **Drift night**, **Race league**, **Cruise and roleplay** or **Derby** under **Config → Server styles**. One click sets up games, lap boards, credits, vehicle rules, chat messages and a weekly event.", "You see every change first, untick what you don't want, and can undo it for 24 hours. Nothing is downloaded unless you open a mod pack and tick mods yourself."]],
       ["Delivery jobs", ["Players carry cargo between places you mark and get credits by distance (**Games → Delivery jobs**). Admins mark a place in the game with `/job place`, and players take a job with `/job take`. Off by default.", "Positions come from the players' own games, so a modified game can fake a delivery. The daily credit limit for games keeps that small."]],
       ["Track of the week", ["Every Monday the server picks one of your race tracks (**Games → Track of the week**). The best lap by Sunday night wins credits and a badge, with one winner per car class when car classes are on. Off by default.", "You need lap times on and at least one race track. Lap times come from the players' own games, so a modified game can still fake one."]],
-      ["Bounties", ["Players put credits on another player's head with `/bounty name credits`. A cop who busts that player in cops and robbers gets them; if nobody does in time, the credits go back (**Games → Bounties**). A fee leaves the game, and players can say no with `/bounty off`. Off by default.", "Needs credits (Money and garage) and cops and robbers. Bounties don't make new credits: they only move them from one player to another, and guests never take part."]],
+      ["Bounties", ["Players put credits on another player's head with `/bounty name credits`. A cop who busts that player in cops and robbers gets them; if nobody does in time, the credits go back (**Games → Bounties**). A fee leaves the game, and players can say no with `/bounty off`. Off by default.", "Needs credits (Credits and garage) and cops and robbers. Bounties don't make new credits: they only move them from one player to another, and guests never take part."]],
       ["Roleplay mode", ["Turn on **Roleplay mode** under **Games → Roleplay**. Players on your **Police list**, in-game admins or members of a Discord role you pick go on duty with `/duty`. Police stop a driver with `/pullover` (or `/po`), then give a ticket with `/ticket 50` or let them go with `/release`. A driver who doesn't stop becomes wanted, and a wanted driver who stays slow next to an officer for 3 seconds is arrested. Off by default, and nothing is saved while it is off.",
         "Rules work by themselves: admins make speed zones in the game with `/zone new name kmh`, speeding costs credits, and 3 resets an hour are free before each one costs credits. Fines leave the game; with credits off, every fine is a warning. Speeds come from the players' own games, so a modified game can avoid a fine. Not tried in a real game yet.",
         "Experimental, each off until you turn it on: **AI traffic**, driven by one shared traffic game or by each player's own game, AI police cars, and on Windows a **background traffic game** that EasyServer starts on your PC. The server can't drive cars, so a real game always drives them, and every player's PC still has to show each AI car near it. So AI traffic costs every player frames: start with few cars (6 by default, 12 at most). The background game needs your own Steam copy of BeamNG.drive, a second BeamMP account and a one-time set-up, and it takes one player place."]],
@@ -311,7 +311,7 @@ export default {
 
       ["not-in-server-list", "join", "My server doesn't show up in the BeamMP server list", [
         { ol: ["**Config → AuthKey** must be filled in.",
-          "**Config → Private** must be off. The \"Most secure\" and \"Friends only\" presets hide the server on purpose.",
+          "**Config → Options → Private server** must be off. The \"Most secure\" and \"Friends only\" presets hide the server on purpose.",
           "The port must be reachable from the internet (see the next question).",
           "Give it a minute or two after starting."] },
         "**Health → Check again** checks all of this and says which one is wrong."]],
@@ -320,30 +320,30 @@ export default {
         { ol: ["In your router, give the server computer a fixed address (often called *DHCP reservation* or *static lease*).",
           "**Forward port 30814, TCP and UDP**, to that computer. Search for \"*your router model* port forwarding\" for the exact menu.",
           "In the dashboard: **Health → Full check**. \"Reachable from the internet\" should be green."] },
-        "Still red? Some internet providers share one address between many homes (CGNAT), so port forwarding can't work. The Health page tells you when that's the case: ask your provider for a public IPv4 address, switch on a tunnel (**Health → Join without port forwarding**), or use your own relay (**Settings → Hide your IP**)."], true],
+        "Still red? Some internet providers share one address between many homes (CGNAT), so port forwarding can't work. The Health page tells you when that's the case: ask your provider for a public IPv4 address, switch on a tunnel (**Health → Join without port forwarding**), or use your own relay (**Settings → Hide my IP**)."], true],
       ["port-or-tunnel", "join", "Port forwarding or a tunnel: which should I use?", [
         "Start with **port forwarding** if you can change your router's settings. It's free and direct: **Health → Automatic port forwarding** opens the game port in one click on most routers, and only the game port, never the dashboard. Players connect to your home address and can see it; a public server shows it in the BeamMP list.",
         "Use the **tunnel** (**Health → Join without port forwarding**) when port forwarding can't work, for example when your provider shares one address between many homes (CGNAT). It needs playit Premium, a paid plan from playit.gg, a separate company. They see every player's IP address and all game traffic, and their program runs on your computer. All players arrive from one address, so per-connection limits and the BeamMP-only guard can't tell them apart; bans work by name. Expect a little more lag. You can turn it off at any time and go back to port forwarding."]],
       ["one-player-cant-join", "join", "One specific player can't join", [
-        "**Health → Someone can't join?** → type their BeamMP name → **Check**. It reads their last attempt and says why it failed: banned, not on the invite list, maintenance, guests blocked, anti-bot code, too many players from one connection, server full, and so on, with the fix.",
+        "**Health → Someone can't join?** → type their BeamMP name → **Check**. It reads their last attempt and says why it failed: banned, not on the allow-list, maintenance, guests blocked, anti-bot code, too many players from one connection, server full, and so on, with the fix.",
         "Refused players also show up under **Config → Who can join → Recently refused** with a **+ allow** button."]],
       ["server-full", "join", "My server is full and my admins or friends can't get in", [
         "Turn on **Config → Reserved places**. It keeps a few extra places above Max players for the people you choose: your in-game admins, your dashboard team, chosen friends, and players who linked their BeamMP name in your Discord and have a role you pick. When the server is full, only they can still join. Nobody who is already playing is kicked, and it works right away, no restart.",
-        "While a reserved place is used, the server list shows more players than the maximum (for example 17/16). Reserved places don't get anyone past bans, maintenance, the invite list or Discord members only, and guests never get one. On a rented server, check your host's player limit first."]],
+        "While a reserved place is used, the server list shows more players than the maximum (for example 17/16). Reserved places don't get anyone past bans, maintenance, the allow-list or Discord members only, and guests never get one. On a rented server, check your host's player limit first."]],
       ["afk", "join", "Players who are away (AFK) take up the places on my full server", [
         "Turn on **Config → AFK kick**. A player who doesn't move their car and doesn't chat for the time you set (3 to 60 minutes) gets a warning in the chat 1 minute before, then leaves the server. It's not a ban: they can join again right away. It works right away, no restart.",
         { ul: ["**When:** **Only when the server is full** drops players only while every place is taken. **Always** also drops them when there are free places.",
           "**Never dropped:** in-game admins, players in a race, cops and robbers, a party game or a delivery job while it runs, and, if you leave **Keep people with a reserved place** on, everyone with a reserved place."] },
         "A player with a cheat or a changed game can fake movement and stay."]],
       ["password", "join", "How do I put a password on my server / make it friends-only?", [
-        "BeamMP has no join password, so EasyServer uses an **invite list** instead:",
+        "BeamMP has no join password, so EasyServer uses an **allow-list** instead:",
         { ol: ["**Config → Who can join**: turn on the list and type your friends' BeamMP usernames, one per line.",
           "**Save list**. It works right away, no restart."] },
         "Everyone else gets an \"invite-only\" message. The quickest way is the **Most secure** or **Friends only** preset under **Config → Security presets**. With the Discord bot: `/whitelist add name`."]],
       ["ip-changes", "join", "My home IP address keeps changing", [
         "Set up a free fixed name: **Settings → Fixed address (DuckDNS)**. Friends then connect to `yourname.duckdns.org`, and it keeps working when the address changes. Public servers don't need this: the server list always has the current address."]],
       ["hide-ip", "join", "Can players see my home IP? What about DDoS?", [
-        "Players connect to your server, so yes, they can find the address, like with any self-hosted game server. If that worries you, **Settings → Hide your IP** sends players through a relay, and flood protection is part of the **Most secure** and **Public but safe** presets. See [Protect your IP]({GH}/blob/main/PROTECT-YOUR-IP.md).",
+        "Players connect to your server, so yes, they can find the address, like with any self-hosted game server. If that worries you, **Settings → Hide my IP** sends players through a relay, and flood protection is part of the **Most secure** and **Public but safe** presets. See [Protect your IP]({GH}/blob/main/PROTECT-YOUR-IP.md).",
         "The tunnel (**Health → Join without port forwarding**) also gives players another address. But a public server's entry in the BeamMP list still shows your home address, so make the server private if you use the tunnel to hide it."]],
 
       ["add-mods", "mods", "How do I add mods?", [
@@ -385,7 +385,7 @@ export default {
         "Lost a phone? **Settings → Remembered devices → Forget**."]],
       ["team", "dash", "How do I give friends access to help moderate?", [
         "**Settings → Users & roles**: name, role, password → **Add**.",
-        { ul: ["**Viewer**: look, change nothing", "**Moderator**: kick, mute, ban, invite list, restart, maintenance", "**Admin**: everything except users, passwords and internet access"] },
+        { ul: ["**Viewer**: look, change nothing", "**Moderator**: kick, mute, ban, allow-list, restart, maintenance", "**Admin**: everything except users, passwords and access from the internet"] },
         "For in-game moderation only, add their BeamMP names under **Config → Moderation & anti-bot → Admins**. They can then use `/kick`, `/ban` and `/mute` in the game chat."]],
       ["ban-appeal", "dash", "Can a banned player ask me to lift the ban?", [
         "Yes, if you turn on **Players → Ban appeals → Let banned players appeal**. A player who is banned for more than a day (or forever) then sees a short code when they try to join. Kicks, short bans and the anti-bot checks don't give a code.",
@@ -528,7 +528,7 @@ export default {
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
           "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick), roleplay fines, stops, arrests, wanted levels and who went on police duty, and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
-          "**Credits and cars** (only if the owner turns on Money and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
+          "**Credits and cars** (only if the owner turns on Credits and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
           "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
           "**IP addresses**: players' addresses are kept only in memory while they're online, for the join limit. The BeamMP-only protection blocks scanning addresses for up to a day and remembers them for 30 days after that, and remembers known players' addresses for 30 days. The dashboard's own logs record which address logged in or used it: the activity log is trimmed at 2 MB, and on Windows the access log starts over every 30 days or at 5 MB, keeping one older file.",

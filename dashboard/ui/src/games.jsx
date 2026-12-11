@@ -233,7 +233,7 @@ function Rules({ d, again }) {
   const Who = ({ id, v, label }) => <select id={id} defaultValue={v} aria-label={label} style={{ width: "auto" }}><option value="everyone">Anyone can start one</option><option value="admins">Only admins can start one</option></select>;
   return (<div className="card" id="games-rules">
     <h2>{"Game rules"}</h2>
-    <p className="small muted">{"Players start these games themselves with chat commands. Admins are the ones under Config → Moderation."}{" "}
+    <p className="small muted">{"Players start these games themselves with chat commands. Admins are the ones under Config → Moderation & anti-bot."}{" "}
       {"Credits, challenges, the track of the week, delivery jobs, bounties and roleplay have their own switch in their own card further down."}</p>
     <div className="grid g2" style={{ gap: 4 }}>
       <div><Toggle id="g_race" on={d.race} title="Races">{"/race and a track name starts one. Everyone types /race join, then a countdown starts."}</Toggle>
@@ -501,7 +501,7 @@ export function drawCard(card, server) {
   g.fillStyle = "rgba(255,255,255,0.12)"; g.fillRect(80, H - 140, W - 160, 2);
   g.fillStyle = "#ffffff"; g.font = font(700, 36); g.fillText("BeamMP EasyServer", 80, H - 80);
   g.fillStyle = "#9aa3ae"; g.font = font(500, 30); g.textAlign = "right";
-  g.fillText(new Date(card.t * 1000).toLocaleDateString(), W - 80, H - 80); g.textAlign = "left";
+  g.fillText(L.fmtDate(card.t, true), W - 80, H - 80); g.textAlign = "left";
   return c;
 }
 async function shareCard(card, server) {
@@ -553,7 +553,7 @@ function Spread({ d, again }) {
       <div className="row"><h2 style={{ margin: 0 }}>{"Results cards"}</h2><span className="spacer" /><span className={"pill " + (d.results_post ? "good" : "")}><span className="dot" />{d.results_post ? "On" : "Off"}</span></div>
       <p className="small muted">{"After every race, cops and robbers game and party game, a results card goes to your Discord channel. Every result on this page also has a Share button that makes a picture for Instagram, TikTok or anywhere else."}</p>
       <label className="toggle"><input type="checkbox" checked={d.results_post} onChange={e => act("/api/games", { action: "results_post", on: e.target.checked })} />
-        <span><b>{"Post results cards to Discord"}</b><small>{d.webhook ? "To the channel of your Discord webhook" : "Set up the Discord webhook first (Settings → Notifications)"}</small></span></label>
+        <span><b>{"Post results cards to Discord"}</b><small>{d.webhook ? "To the channel of your Discord webhook" : "Set up the Discord webhook first (Settings → Discord)"}</small></span></label>
       {d.webhook && <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn sm" onClick={() => act("/api/games", { action: "results_test" })}>{"Post the latest one now"}</button></div>}
     </div>
     <div className="card" key={ovV}>
@@ -961,7 +961,7 @@ function Money({ canEdit }) {
   const showLooks = canEdit || titles.some(t => !t.problem) || cSale > 0;
   const selling = d.on && d.cfg.looks;      // off: the game sells and shows nothing, so nothing is "for sale"
   return (<div className="card">
-    <Head title="Money and garage" pill={d.on ? "On" : "Off"} on={d.on} />
+    <Head title="Credits and garage" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept."}</p>
     {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup, or start again from zero."}
       {canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
@@ -1003,8 +1003,8 @@ const TOTW_REMIND = [[0, "Never"], [30, "Every 30 minutes"], [60, "Every hour"],
 const TOTW_PRIZES = [["first", "Prize for 1st place (credits)"], ["second", "Prize for 2nd place (credits)"], ["third", "Prize for 3rd place (credits)"]];
 const driversText = n => n === 1 ? "1 driver" : `${n} drivers`;
 // a week key ("2026-11-30") and a unix time as a short date in the browser's language
-const totwDay = s => { const [y, m, dd] = String(s).split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
-const totwEnds = t => new Date((t - 1) * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const totwDay = s => L.fmtDay(s);
+const totwEnds = t => { const x = new Date((t - 1) * 1000); return L.fmtDay(`${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`, { year: false, weekday: true }); };
 // a board's name: "All cars", a built-in class (translated) or an owner's own class (as written)
 const TotwBoardName = ({ b }) => b.cls === "all" ? <span>{"All cars"}</span> : <ClassName id={b.cls} name={b.name} />;
 
@@ -1035,7 +1035,7 @@ function TotwSettings({ d, again }) {
       <label className="f" style={{ margin: 0 }}><span>{"Remind players in the chat"}</span>
         <select id="tw_remind" defaultValue={d.cfg.remind}>{TOTW_REMIND.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label></div>
     <label className="toggle"><input type="checkbox" id="tw_discord" defaultChecked={!!d.cfg.discord} disabled={!d.webhook} />
-      <span><b>{"Post the start, the halfway standings and the results to Discord"}</b>{!d.webhook && <small>{"Set up the Discord channel in Settings first."}</small>}</span></label>
+      <span><b>{"Post the start, the halfway standings and the results to Discord"}</b>{!d.webhook && <small>{"Set up the Discord webhook first (Settings → Discord)"}</small>}</span></label>
     <Toggle id="tw_public" on={d.cfg.public} title="Show it on the public leaderboard">{"Only players with a public page are named."}</Toggle>
     {d.credits ? <p className="small muted" style={{ margin: "8px 0 0" }}>{"Prizes are paid in credits, outside the daily limits."}{" "}{`At most ${d.week_max.toLocaleString()} credits a week from the track of the week.`}</p>
       : <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so the track of the week pays nothing. Winners still get the badge."}</p>}
@@ -1381,7 +1381,7 @@ function DeliveryJobs({ canEdit }) {
     {mod && unsaved.includes("jobplaces.tsv") && <NoSave text="EasyServer can't save places made in the game right now, so admins can't add or remove places in the game." files={["jobplaces.tsv"]} />}
     {mod && d.game_damaged && <Warn>{"The places file made in the game (jobplaces.tsv) is damaged, so those places aren't used. Places made here still work."}</Warn>}
     {mod && d.on && !d.credits && <Warn>{"Credits are off, so deliveries pay nothing. They still count for challenges and badges."}</Warn>}
-    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Money and garage."}</Warn>}
+    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Credits and garage."}</Warn>}
     {mod && d.on && here < 2 && <Warn>{"Mark at least 2 places on this map before players can take jobs."}</Warn>}
     {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {canEdit && <JobSettings key={cfgKey} d={d} again={again} />}
@@ -1423,7 +1423,7 @@ function BountySettings({ d, again }) {
     <Toggle id="bt_on" on={d.cfg.on} title="Players can place bounties">{"Guests never take part."}</Toggle>
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{BOUNTY_NUMS.map(num)}</div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>{"Bounties don't make credits: they move them from one player to another. A pair of players can do this once a day, and the daily limit caps what one player collects."}</p>
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Credits put into bounties show as spent under Money and garage; collected ones show as earned from games."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Credits put into bounties show as spent under Credits and garage; collected ones show as earned from games."}</p>
     {d.start > 0 && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Starting credits for new players make extra accounts worth more: with bounties on, keep them low."}</p>}
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
   </div>);
@@ -1739,6 +1739,8 @@ function RpTraffic({ d, det, again }) {
 // The settings: on/off, the police, the rules and the experimental parts.
 function RoleplaySettings({ d, det, again }) {
   const [busy, setBusy] = useState(false);
+  // the AI traffic part remembers in this browser whether it was open (1.26), so it stays open after Save or a reload
+  const [aiOpen, setAiOpen] = useState(() => L.store.get("es-fold:games-rp-ai", "") === "1");
   const [names, setNames] = useState(det ? det.cops : []);
   const save = async () => {
     const body = { on: chk("rp_on"), duty: document.getElementById("rp_duty").value, ticket_free: !chk("rp_ticket"), ram: chk("rp_ram"),
@@ -1787,7 +1789,7 @@ function RoleplaySettings({ d, det, again }) {
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{nums(RP_EXP)}</div>
     {/* 1.26: AI traffic folded away in one part, with its warning once. "No collisions with AI cars" isn't built, so its
         switch is not shown (the saved setting is kept as it is: Save never sends it). */}
-    <details style={{ marginTop: 10 }}><summary><b>{"AI traffic"}</b>{" "}<span className="badge warn">{"Experimental"}</span>
+    <details style={{ marginTop: 10 }} open={aiOpen} onToggle={e => { const o = e.currentTarget.open; if (o !== aiOpen) { setAiOpen(o); L.store.set("es-fold:games-rp-ai", o ? "1" : "0"); } }}><summary><b>{"AI traffic"}</b>{" "}<span className="badge warn">{"Experimental"}</span>
       <span className="small muted">{" · "}{d.cfg.ai ? "On" : "Off"}</span></summary>
       <Toggle id="rp_ai" on={d.cfg.ai} title="AI traffic">{d.cfg.ai ? undefined : shared ? "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them."
         : "Each player's own game drives a few AI cars around them. Other players see them as that player's cars."}</Toggle>
@@ -1990,7 +1992,7 @@ function PublicPages() {
       <label className="toggle"><input type="checkbox" id="pp_time" checked={d.time} disabled={busy} onChange={e => set("time", e.target.checked)} />
         <span><b>{"Show time played"}</b></span></label></>}
     {d.ip_hidden ? <Warn>{"While Hide my IP or the tunnel is on, players get no link in the chat and the links here work only at home, because the pages' internet address is your home IP."}</Warn>
-      : !d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
+      : !d.remote && <Warn>{"Only people on your network can open these links until access from the internet is on (Settings → Access from the internet). Players get their link in the chat once it is."}</Warn>}
     {d.on && d.board && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "nowrap" }}>
       <input type="text" id="pp_link" readOnly value={board} onFocus={e => e.target.select()} className="mono" style={{ flex: 1, minWidth: 0 }} aria-label="Public leaderboard page" />
       <button className="btn sm primary" onClick={() => copy(board)}>{"Copy link"}</button>
@@ -2041,7 +2043,7 @@ function Recap() {
       <label className="small" htmlFor="rc_day">{"Day"}</label>
       <select id="rc_day" defaultValue={d.day} style={{ width: "auto" }}>{d.days.map((x, i) => <option key={x} value={i}>{x}</option>)}</select>
       <label className="small" htmlFor="rc_hour">{"Time"}</label>
-      <select id="rc_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>)}</select>
+      <select id="rc_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{L.hourText(h)}</option>)}</select>
       <span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>Save</button></div>
     <h3 className="ph">This week's recap would say</h3>
     {d.preview ? <div className="recap"><b>{d.preview.title}</b>{d.preview.text.split("\n").map((l, i) => <div key={i}>{l.replace(/\\([*_~\x60|>])/g, "$1")}</div>)}</div>
@@ -2081,7 +2083,7 @@ const HOWTO = [
 ];
 
 // The groups of the page and their jump links (1.26). Each group starts with a heading the links go to.
-const GROUPS = [["games-g-play", "Games and results"], ["games-g-credits", "Credits and rewards"], ["games-g-rp", "Roleplay"], ["games-g-share", "Sharing"]];
+const GROUPS = [["games-g-play", "Games and results"], ["games-g-credits", "Credits and rewards"], ["games-g-rp", "Roleplay and police"], ["games-g-share", "Sharing"]];
 const jumpTo = id => {
   const el = document.getElementById(id);
   if (!el) return;
@@ -2133,13 +2135,13 @@ export function Games({ reload }) {
     <Seasons d={d} />
 
     {credits && <GroupHead id="games-g-credits" title="Credits and rewards" />}
-    {show("money") && <Later h={320} places={["Money and garage", "Titles and name colours"]}><Money key={"m" + reload} canEdit={canEdit} /></Later>}
+    {show("money") && <Later h={320} places={["Credits and garage", "Titles and name colours"]}><Money key={"m" + reload} canEdit={canEdit} /></Later>}
     {show("challenges") && <Later h={260} places={["Daily and weekly challenges"]}><Challenges key={"c" + reload} canEdit={canEdit} /></Later>}
     {show("totw") && <Later h={260} places={["Track of the week"]}><TrackOfWeek key={"w" + reload} canEdit={canEdit} /></Later>}
     {show("jobs") && <Later h={260} places={["Delivery jobs"]}><DeliveryJobs key={"j" + reload} canEdit={canEdit} /></Later>}
     {show("bounties") && <Later h={220} places={["Bounties"]}><Bounties key={"b" + reload} canEdit={canEdit} /></Later>}
 
-    {show("roleplay") && <><GroupHead id="games-g-rp" title="Roleplay" />
+    {show("roleplay") && <><GroupHead id="games-g-rp" title="Roleplay and police" />
       <Later h={320} places={["Roleplay"]}><Roleplay key={"r" + reload} canEdit={canEdit} /></Later></>}
 
     {share && <GroupHead id="games-g-share" title="Sharing" />}

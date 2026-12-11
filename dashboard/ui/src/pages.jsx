@@ -36,7 +36,7 @@ const Pill = ({ ok, yes, no, known = true }) => known ? <span className={"pill "
 /* ------------------------------------------------------------------ Updates */
 const isNew = (a, b) => { if (!a || !b) return false; const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; } return false; };
 // EasyServer updating itself. The quiet window is 3 hours long, starting at the hour the owner picked.
-const hh = h => String(((h % 24) + 24) % 24).padStart(2, "0") + ":00";
+const hh = h => L.hourText(h);
 const AUTO_OFF = {
   rolling: "Automatic updates only install Stable versions. Switch to Stable to use them.",
   mac: "Not available on Mac yet. Run the Mac install command again to update.",
@@ -137,7 +137,7 @@ export function Updates({ reload }) {
   const note = !d.paid
     ? (exp ? "You hear about the Rolling release too: the newest features as soon as they're made. They may have bugs - if something breaks, install the newest Stable over it (settings and mods stay)." : "Tested versions only. Pick Rolling to get the newest features as soon as they're made (may have bugs).")
     : exp ? "You hear about every new version first. Experimental versions have the newest features but aren't fully tested - if something breaks, go back to the newest Stable download."
-      : d.supporter ? "Tested versions only. Pick Experimental to try new features before everyone else." : "Tested versions only. Experimental versions (newest features first) are a thank-you for supporters - Settings → Supporter.";
+      : d.supporter ? "Tested versions only. Pick Experimental to try new features before everyone else." : "Tested versions only. Experimental versions (newest features first) are a thank-you for supporters - Settings → Support EasyServer.";
   const box = !S().SESSION.container;
   return (<>
     <div className="row"><div><h1>Updates</h1><p className="sub">{(d.checked_at ? "Last checked " + L.ago(d.checked_at) : "Not checked yet") + ". The dashboard checks every 6 hours and notifies you."}</p></div>
@@ -204,7 +204,7 @@ export function Notifications({ reload }) {
     L.undoable("Notifications cleared.", "/api/notifications/clear", {}, { onUndo: () => setCleared(false), after: () => L.bridge.show("notifications") });
   };
   return (<>
-    <div className="row"><div><h1>Notifications</h1><p className="sub">Crashes, updates, blocked mods and security events. Choose where they're sent under Settings.</p></div><span className="spacer" />
+    <div className="row"><div><h1>Notifications</h1><p className="sub">Crashes, updates, blocked mods and security events. Choose where they're sent under Settings → Notify me about.</p></div><span className="spacer" />
       {!isViewer() && items.length > 0 && <button className="btn danger" onClick={clear}>Clear</button>}</div>
     <div className="card tight">
       {items.length ? items.map((n, i) => (
@@ -418,7 +418,7 @@ function AddServer({ servers, maps, titles }) {
   const set = k => e => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const go = async () => {
     if (!(await ask({ title: `Create "${f.name.trim()}" on port ${f.port}?`, ok: "Create server",
-      text: "Your firewall will allow it. For friends over the internet you must also open the port on your router (see Health)." }))) return;
+      text: "Your firewall will allow it. For friends over the internet you must also open the port on your router (see Health → Automatic port forwarding)." }))) return;
     setBusy(true);
     try { const r = await L.api("/api/servers/create", { json: f }); L.toast(r.note, 9000); await refreshServers(); L.bridge.show("servers"); }
     catch (e) { L.toast(e.message); setBusy(false); }

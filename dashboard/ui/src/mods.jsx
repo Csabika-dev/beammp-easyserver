@@ -25,7 +25,7 @@ function JoinTime({ d }) {
   if (!d.download) return <RealWaits w={d.waits} />;
   const up = (d.upload_mbit || 0) * 1000, lim = d.limit_kbps || 0;
   const kbps = up && lim ? Math.min(up, lim) : up || lim;
-  if (!kbps) return <><div className="small muted" style={{ marginTop: 4 }}>{"Enter your upload speed on the Settings page (Computer load) to see how long joining takes."}</div><RealWaits w={d.waits} /></>;
+  if (!kbps) return <><div className="small muted" style={{ marginTop: 4 }}>{"Enter your upload speed under Settings → Computer load to see how long joining takes."}</div><RealWaits w={d.waits} /></>;
   const secs = d.download * 8 / (kbps * 1000), min = Math.round(secs / 60);
   const t = secs < 90 ? `${Math.max(1, Math.round(secs))} seconds` : min === 1 ? "1 minute" : `${min} minutes`;
   const on = d.mods.filter(m => m.enabled).sort((a, b) => b.size - a.size), top = on.slice(0, 3);
@@ -269,7 +269,7 @@ function ModRow({ x, u, act, useMap, update, warnHidden }) {
     <td className="num"><div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap", gap: 6 }}>
       {u && u.update && <><button className="btn sm primary" disabled={b} onClick={async () => { setB(true); if (!(await update(x.name))) setB(false); }}>Update</button><a className="btn sm" href={u.page} {...NEW_TAB}>Page</a></>}
       {x.maps.length > 0 && (x.enabled || x.parked) && <button className="btn sm" onClick={() => useMap(x.maps[0])}>Use map</button>}
-      {x.builtin ? <span className="small muted">Config → In-game tools</span>
+      {x.builtin ? <span className="small muted">Config → In-game tools: commands, teleport &amp; repair</span>
         : <>{!x.parked && <button className="btn sm" onClick={() => act("toggle", x.name)}>{x.enabled ? "Turn off" : "Turn on"}</button>}<button className="btn sm danger" onClick={() => act("delete", x.name)}>Delete</button></>}
     </div></td></tr>);
 }
@@ -399,7 +399,8 @@ function YourPacks({ sets, anyOn, nameRef, owner, later, onChange, onStarted, st
     e.target.value = "";
     if (!r.ok) return setMpres(j.error || "Import failed");
     if (!j.report.modpack) return setMpres("That was a full server export - it was imported as one.");
-    setMpres(""); L.toast(j.note + (j.report.mods_blocked.length ? " " + j.report.mods_blocked.length + " blocked by the virus check." : ""), 8000); onChange();
+    setMpres(""); L.toast(j.note, 8000);
+    if (j.report.mods_blocked.length) { const n = j.report.mods_blocked.length; setTimeout(() => L.toast(plural(n, "1 mod was blocked by the virus check.", "{} mods were blocked by the virus check."), 8000, "error"), 2600); } onChange();
   };
   const onKey = e => { if (e.key === "Escape" && ask) { e.stopPropagation(); shut(); } };
   const asking = x => ask && ask.name === x.name;

@@ -51,7 +51,7 @@ class ConfigPage(unittest.TestCase):
         groups = re.findall(r'<Group title="([^"]+)" />', self.page)
         self.assertEqual(groups, ["One-click setups", "Joining the server", "Rules and moderation", "Cars",
                                   "Maps and time of day", "Chat and Discord", "Schedules", "History"])
-        ids = re.findall(r'<Fold id="(config-[a-z]+)"', self.s + src("serverstyles.jsx"))
+        ids = re.findall(r'<Fold level=\{3\} id="(config-[a-z]+)"', self.s + src("serverstyles.jsx"))
         self.assertEqual(len(ids), len(set(ids)))
         self.assertEqual(len(ids), 21)
         self.assertNotIn("<Head ", self.s)

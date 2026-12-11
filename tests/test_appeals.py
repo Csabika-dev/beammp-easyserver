@@ -695,7 +695,7 @@ class DiscordAppeal(AppealsBase):
         self.assertEqual(code_lines(self.inst)["Mallory"][1], "open")
         act.assert_called_once_with("mallory_dc", "Sent a ban appeal for Mallory", "discord", server="main")
         self.app.notifier.add.assert_called_once_with("report", "Ban appeal from Mallory",
-                                                      "See Players -> Ban appeals in the dashboard.", "warning")
+                                                      "See Players → Ban appeals in the dashboard.", "warning")
         self.assertNotIn("lagging", json.dumps([list(c) for c in self.app.notifier.add.call_args_list]), "no appeal text")
         # one per ban
         self.assertEqual(self.ask(code, "Another try with more words.", uid="4"),

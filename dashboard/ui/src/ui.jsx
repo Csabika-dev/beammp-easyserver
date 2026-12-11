@@ -11,15 +11,16 @@ export const val = id => $(id).value, chk = id => $(id).checked;
 export const lines = id => val(id).split("\n").map(x => x.trim()).filter(Boolean);
 export const commas = id => val(id).split(",").map(x => x.trim()).filter(Boolean);
 export const TIME = { colorScheme: "light dark", color: "inherit" };
-export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export const clock = t => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+// Short day names, Monday first, in the chosen language (1.26: no fixed English "Mon Tue"). Call it while drawing.
+export const days = () => L.dayNames();
+export const clock = t => L.fmtClock(t);
 export const Pill = ({ on, children }) => <span className={"pill " + (on ? "good" : "")}><span className="dot" />{children}</span>;
 export const Mono = ({ children }) => <span className="mono">{children}</span>;
 export const Toggle = ({ id, on, title, children, style }) => <label className="toggle" style={style}><input type="checkbox" id={id} defaultChecked={!!on} /><span><b>{title}</b>{children !== undefined && <small>{children}</small>}</span></label>;
 export const Warn = ({ children }) => <div className="issue warning"><span className="ic">⚠</span><span>{children}</span></div>;
 export const Head = ({ title, pill, on }) => <div className="row"><h2 style={{ margin: 0 }}>{title}</h2><span className="spacer" /><Pill on={on}>{pill}</Pill></div>;
 export const everyText = n => n === 24 ? "Once a day" : n === 1 ? "Every hour" : `Every ${n} hours`;
-export const warnText = n => n ? `${n} min before` : "No countdown";
+export const warnText = n => n ? (n === 1 ? "1 minute before" : `${n} minutes before`) : "No countdown";
 
 /* ---------------- remembered answers: pages open instantly with what they showed last time,
    then update quietly. Kept per server, only while this tab is open. */
@@ -68,10 +69,10 @@ export const SkelPage = ({ cards = 4 }) => <div aria-busy="true" aria-label="Loa
 
 /* ---------------- when something can't load: say so, and offer to try again.
    inline: inside a card that is already there (no card of its own). title: another heading. */
-export function Oops({ err, retry, page, inline, title, style }) {
+export function Oops({ err, retry, page, inline, title, style, id }) {
   const [busy, setBusy] = useState(false);
   const go = async () => { setBusy(true); try { await retry(); } finally { setBusy(false); } };
-  return <div className={(inline ? "oops inline" : "card oops") + (page ? " page" : "")} role="alert" style={style}>
+  return <div className={(inline ? "oops inline" : "card oops") + (page ? " page" : "")} role="alert" style={style} id={id}>
     {inline ? <b>{title || "This part couldn't load"}</b> : <h2>{title || (page ? "This page couldn't load" : "This part couldn't load")}</h2>}
     <p className="small muted">{err}</p>
     {retry && <button type="button" className="btn sm primary" onClick={go} disabled={busy}>{busy ? "Trying again…" : "Try again"}</button>}
@@ -115,14 +116,15 @@ export function useEveryVisible(fn, ms, deps = []) {
 
 /* ---------------- a card that folds: the title (and an On/Off pill) always shows, the rest opens on a
    click. It remembers open or closed per card (id) in this browser. What is inside stays on the page
-   while it is closed, so Save buttons that read inputs by id still work. */
+   while it is closed, so Save buttons that read inputs by id still work. level: the title's heading level (2, or 3
+   on a page where a group heading (h2) stands above the cards, like Config). */
 const foldKey = id => "es-fold:" + id;
-export function Fold({ id, title, sub, pill, on, open: dflt = false, children, className, style }) {
+export function Fold({ id, title, sub, pill, on, open: dflt = false, level = 2, children, className, style }) {
   const [open, setOpen] = useState(() => { const v = id ? L.store.get(foldKey(id), "") : ""; return v ? v === "1" : !!dflt; });
   const text = pill !== undefined ? pill : on === undefined ? null : on ? "On" : "Off";
   return <details className={"card fold" + (className ? " " + className : "")} style={style} open={open} data-fold={id}
     onToggle={e => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); if (id) L.store.set(foldKey(id), o ? "1" : "0"); } }}>
-    <summary><span className="fold-t"><h2>{title}</h2>{sub && <span className="small muted">{sub}</span>}</span>
+    <summary><span className="fold-t">{level === 3 ? <h3>{title}</h3> : <h2>{title}</h2>}{sub && <span className="small muted">{sub}</span>}</span>
       {text !== null && <Pill on={on}>{text}</Pill>}<span className="fold-chev" aria-hidden="true" /></summary>
     <div className="fold-body">{children}</div>
   </details>;

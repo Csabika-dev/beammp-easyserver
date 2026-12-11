@@ -32,7 +32,7 @@ function JobBox({ job }) {
     {card && job.state === "running" && <div className="bar" style={{ margin: "8px 0 0" }} role="progressbar" aria-valuenow={job.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progress"><i style={{ width: (job.progress || 0) + "%" }} /></div>}
     {job.state === "done" && job.password && <div style={{ marginTop: 6 }}>{"Its dashboard password: "}<b className="mono">{job.password}</b>
       <span className="small muted">{" - write it down (on a Windows PC it's shown only now)."}</span></div>}
-    {job.state === "done" && job.kind === "install" && <div className="small" style={{ marginTop: 6 }}>{"Next: open its dashboard, log in, and paste your AuthKey under Config so players can find the server."}
+    {job.state === "done" && job.kind === "install" && <div className="small" style={{ marginTop: 6 }}>{"Next: open its dashboard, log in, and paste your AuthKey under Config → AuthKey so players can find the server."}
       {job.web && <> <a href={job.web} target="_blank" rel="noopener noreferrer">{"Open it"}</a></>}</div>}
     {job.state === "done" && job.kind === "move" && job.web && <div className="small" style={{ marginTop: 6 }}>
       <a href={job.web} target="_blank" rel="noopener noreferrer">{"Open its dashboard"}</a></div>}

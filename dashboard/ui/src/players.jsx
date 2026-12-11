@@ -9,7 +9,7 @@ const S = () => L.state();
 // 1.21.1: a read-only account (built-in role "viewer") doesn't get buttons the server only refuses
 const isViewer = () => { const r = L.myRole(); return !(r && r.perms) && (r ? r.role : S().SESSION.role) === "viewer"; };
 const pad2 = n => String(n).padStart(2, "0");
-const fmtClock = t => new Date(t * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const fmtClock = t => L.fmtClock(t);
 // One card's data: like useApi, but it also says when the account may not see the card (403), so the card can hide.
 function useCard(path) {
   const [st, setSt] = useState(() => ({ d: cacheGet(path) ?? null, err: "", hide: false }));
@@ -75,9 +75,9 @@ function Returning({ r }) {
       <div className="stat"><div className="label">{"Played again within a week"}</div><div className="value">{r.came_back_pct === null ? "-" : r.came_back_pct + "%"}</div>
         <div className="note">{r.came_back_of ? `${r.came_back} of ${r.came_back_of} new players` : "not enough new players yet"}</div></div>
     </div>
-    <div className="weeks" role="img" aria-label="New and returning players per week">{r.weeks.map(w => <div key={w.week} className="wk" title={`${w.week}: ${w.new} new, ${w.returning} came back`}>
+    <div className="weeks" role="img" aria-label="New and returning players per week">{r.weeks.map(w => <div key={w.week} className="wk" title={`${L.fmtDay(w.week, { year: false })}: ${w.new} new, ${w.returning} came back`}>
       <div className="col"><i style={{ height: `${100 * w.returning / max}%`, background: "var(--good)" }} /><i style={{ height: `${100 * w.new / max}%`, background: "var(--accent)" }} /></div>
-      <span>{w.week.slice(5).replace("-", "/")}</span></div>)}</div>
+      <span>{L.fmtDay(w.week, { year: false })}</span></div>)}</div>
     <ul className="sr">{r.weeks.map(w => <li key={w.week}>{`${w.week}: ${w.new} new, ${w.returning} came back`}</li>)}</ul>
     <div className="legend"><i style={{ background: "var(--accent)" }} />{"new"}<i style={{ background: "var(--good)", marginLeft: 10 }} />{"came back"}</div>
   </div>);
@@ -94,7 +94,7 @@ function Maintenance() {
   const go = async st => { try { const r = await L.api("/api/maintenance", { json: { state: st, ...f } }); L.toast(r.note, 7000); load(); } catch (e) { L.toast(e.message, 6000); } };
   const start = async () => { if (await ask({ title: "Start maintenance?", text: "Only admins and the listed players can join until you end it.", ok: "Start maintenance" })) go("on"); };
   const body = <>
-    <p className="small muted">Close the server while you work on it: only admins (Config → Moderation) and the names below can join. Everyone else sees your message. Works right away, no restart.</p>
+    <p className="small muted">Close the server while you work on it: only admins (Config → Moderation & anti-bot) and the names below can join. Everyone else sees your message. Works right away, no restart.</p>
     <label className="f"><span>Message players see</span><input type="text" maxLength={200} value={f.message} onChange={e => setF({ ...f, message: e.target.value })} /></label>
     <label className="f"><span>May still join (one name per line)</span><textarea rows={2} spellCheck={false} style={{ minHeight: 52 }} value={f.allow} onChange={e => setF({ ...f, allow: e.target.value })} /></label>
     <label className="toggle"><input type="checkbox" checked={f.kick} onChange={e => setF({ ...f, kick: e.target.checked })} /><span><b>Disconnect the other players</b><small>They get a 10-second warning in the chat first</small></span></label>
@@ -130,7 +130,7 @@ function Reports({ onBan }) {
     <div className="row"><h2 style={{ margin: 0 }}>Reports</h2>{d.open > 0 && <span className="badge warn">{`${d.open} open`}</span>}<span className="spacer" />
       <label className="small muted" style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={all} onChange={e => { SHOW_CLOSED = e.target.checked; setAll(e.target.checked); }} /> Show handled</label>
       {d.open > 1 && <button className="btn sm" onClick={() => close("all")}>Mark all handled</button>}</div>
-    {!d.on && <p className="small muted">Reports are turned off (Config → Moderation).</p>}
+    {!d.on && <p className="small muted">Reports are turned off (Config → Moderation & anti-bot).</p>}
     {list.length ? list.map(r => <div key={r.id} className={"report" + (r.open ? "" : " done")}>
       <div className="row"><div><b>{r.by}</b> reported <b>{r.target}</b> <span className="muted small">{"· " + fmtClock(r.t)}</span><div>{r.reason}</div></div><span className="spacer" />
         {r.open ? <><button className="btn sm danger" onClick={() => onBan(r.target)}>Ban…</button><button className="btn sm" onClick={() => close(r.id)}>Handled</button></>
@@ -234,7 +234,7 @@ function Chat() {
   return (<div className="card" style={{ marginBottom: 16 }}>
     <div className="row"><h2 style={{ margin: 0 }}>Chat history</h2><span className="spacer" />
       {(role === "owner" || role === "admin" || !role) && <button className="btn sm ghost" onClick={clear}>Delete history</button>}</div>
-    {!d.on && <p className="small muted">{d.total ? "The chat history is turned off (Config → Moderation). Older messages are still here." : "The chat history is turned off (Config → Moderation)."}</p>}
+    {!d.on && <p className="small muted">{d.total ? "The chat history is turned off (Config → Moderation & anti-bot). Older messages are still here." : "The chat history is turned off (Config → Moderation & anti-bot)."}</p>}
     <div className="row" style={{ gap: 8, margin: "10px 0", flexWrap: "wrap" }}>
       <input type="text" placeholder="Search words or names" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === "Enter") go(); }} />
       <select style={{ maxWidth: 200 }} value={player} onChange={e => setPlayer(e.target.value)}><option value="">Everyone</option>{(opts.player ? [opts.player] : d.players).map(n => <option key={n} value={n}>{n}</option>)}</select>
@@ -276,7 +276,7 @@ function Moderation({ d, bn, ban, setBan, reload }) {
     {bn.bans.length ? <table><thead><tr><th>Player</th><th>Until</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>{bn.bans.map(b => <tr key={b.name}>
       <td><Who name={b.name} /></td><td className="muted">{b.until ? L.fmtTime(b.until) : "Forever"}</td><td>{b.reason || "-"}</td><td className="muted">{b.by || "-"}</td>
       <td className="num"><button className="btn sm" onClick={() => unban(b.name)}>Unban</button></td></tr>)}</tbody></table>
-      : <p className="small muted">Nobody is banned. Admins you set under Config → Moderation can also ban from the game chat.</p>}
+      : <p className="small muted">Nobody is banned. Admins you set under Config → Moderation & anti-bot can also ban from the game chat.</p>}
   </div>);
 }
 
@@ -318,7 +318,6 @@ function Records({ d }) {
 }
 
 /* ---------------- the page */
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function Players({ reload }) {
   const [tick, setTick] = useState(0);
   const [d, err, loadD] = useApi("/api/players", reload, [tick]);
@@ -326,6 +325,7 @@ export function Players({ reload }) {
   const [ban, setBan] = useState({ name: "", len: "1440", reason: "" });     // 1 day: Forever is a choice, never the start
   if (!d || !bn) return <PageWait err={(!d && err) || (!bn && bnErr)} retry={() => Promise.all([loadD(), loadB()])} />;
   const s = d.summary, hm = d.heatmap, hmMax = Math.max(0.0001, ...hm.flat().filter(v => v !== null));
+  const DAYS = L.dayNames(), hr = L.hourText;      // day names and hours in the chosen language (1.26)
   const shade = v => v === null ? "var(--surface-2)" : `var(--heat-${Math.min(6, Math.round(v / hmMax * 6))})`;
   const again = () => { setBan({ name: "", len: "1440", reason: "" }); setTick(t => t + 1); };
   const clear = async () => {
@@ -348,22 +348,22 @@ export function Players({ reload }) {
       <div className="card stat"><div className="label">Time with players</div><div className="value">{s.utilization + "%"}</div><div className="note">{`of the last 30 days · avg ${s.avg_players} players · ${s.hours_30d} h played`}</div></div>
     </div>
     <div className="card" style={{ margin: "16px 0" }}><h2>Players per day</h2>
-      <BarChart title="Players per day" labelsMax={10} whole values={d.days.map(x => x.players)} labels={d.days.map(x => x.date.slice(5).replace("-", "/"))}
-        tip={i => <><b>{d.days[i].date}</b><br />{`${d.days[i].players} players · peak ${d.days[i].peak} · ${d.days[i].hours} h played`}</>}
-        said={i => `${d.days[i].date}: ${d.days[i].players} players · peak ${d.days[i].peak} · ${d.days[i].hours} h played`} /></div></>}
+      <BarChart title="Players per day" labelsMax={10} whole values={d.days.map(x => x.players)} labels={d.days.map(x => L.fmtDay(x.date, { year: false }))}
+        tip={i => <><b>{L.fmtDay(d.days[i].date, { year: false, weekday: true })}</b><br />{`${d.days[i].players} players · peak ${d.days[i].peak} · ${d.days[i].hours} h played`}</>}
+        said={i => `${L.fmtDay(d.days[i].date, { year: false, weekday: true })}: ${d.days[i].players} players · peak ${d.days[i].peak} · ${d.days[i].hours} h played`} /></div></>}
     <Moderation d={d} bn={bn} ban={ban} setBan={setBan} reload={again} />
     {mod && <Reports key={"r" + reload} onBan={onBan} />}
     {mod && <Appeals key={"a" + reload} onChanged={() => setTick(t => t + 1)} />}{/* 1.24.0 rules and ban appeals */}
     {mod && <Chat key={"c" + reload} />}
     {!isViewer() && <Maintenance key={"m" + reload} />}
     {d.has_data && <><div className="grid g2" style={{ marginTop: 16 }}>
-      <div className="card"><h2>Busiest hours</h2><p className="small muted">{s.busiest_hour !== null ? `Average players online by time of day · busiest around ${pad2(s.busiest_hour)}:00` : "Average players online by time of day"}</p>
+      <div className="card"><h2>Busiest hours</h2><p className="small muted">{s.busiest_hour !== null ? `Average players online by time of day · busiest around ${hr(s.busiest_hour)}` : "Average players online by time of day"}</p>
         <BarChart title="Average players by hour" labelsMax={8} h={170} values={d.hourly} labels={d.hourly.map((_, i) => pad2(i))}
-          tip={i => <><b>{pad2(i) + ":00"}</b><br />{`${d.hourly[i]} players on average`}</>} said={i => `${pad2(i)}:00: ${d.hourly[i]} players on average`} /></div>
+          tip={i => <><b>{hr(i)}</b><br />{`${d.hourly[i]} players on average`}</>} said={i => `${hr(i)}: ${d.hourly[i]} players on average`} /></div>
       <div className="card"><h2>Week overview</h2><p className="small muted">Average players by day and hour</p>
-        <div className="heat" role="img" aria-label={s.busiest_hour !== null ? `Average players by day and hour · busiest around ${pad2(s.busiest_hour)}:00` : "Average players by day and hour"}><span />{Array.from({ length: 24 }, (_, i) => <span key={"h" + i} className="lab">{i % 6 === 0 ? i : ""}</span>)}
+        <div className="heat" role="img" aria-label={s.busiest_hour !== null ? `Average players by day and hour · busiest around ${hr(s.busiest_hour)}` : "Average players by day and hour"}><span />{Array.from({ length: 24 }, (_, i) => <span key={"h" + i} className="lab">{i % 6 === 0 ? i : ""}</span>)}
           {hm.map((row, di) => [<span key={"d" + di} className="lab rl">{DAYS[di]}</span>,
-            ...row.map((v, hh) => <span key={di + ":" + hh} className="c" style={{ background: shade(v) }} title={`${DAYS[di]} ${pad2(hh)}:00 · ` + (v === null ? "no data" : `${v} players avg`)} />)])}</div>
+            ...row.map((v, hh) => <span key={di + ":" + hh} className="c" style={{ background: shade(v) }} title={`${DAYS[di]} ${hr(hh)} · ` + (v === null ? "no data" : `${v} players avg`)} />)])}</div>
         <div className="legend">fewer {[0, 2, 4, 6].map(i => <i key={i} style={{ background: `var(--heat-${i})` }} />)} more</div></div>
     </div>
     <div className="grid g2" style={{ marginTop: 16 }}>

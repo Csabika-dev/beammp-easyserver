@@ -316,10 +316,10 @@ class Roles(unittest.TestCase):
         self.assertEqual((D.required_role("POST", "/api/money/op"), D.perm_group("POST", "/api/money/op")), ("admin", "config"))
         for name in ("get_money", "post_money", "get_money_players", "post_money_op"):
             self.assertTrue(callable(getattr(D.Handler, name, None)), name)
-        self.assertEqual(D.describe_action("/api/money", {"on": True}), "Changed money and garage settings")
-        self.assertEqual(D.describe_action("/api/money/op", {"action": "give", "name": "Bob", "amount": 5}), "Money and garage: give Bob")
+        self.assertEqual(D.describe_action("/api/money", {"on": True}), "Changed credits and garage settings")
+        self.assertEqual(D.describe_action("/api/money/op", {"action": "give", "name": "Bob", "amount": 5}), "Credits and garage: give Bob")
         self.assertEqual(D.describe_action("/api/money/op", {"action": "title", "name": "Bob", "item": "drifter"}),
-                         "Money and garage: title Bob")
+                         "Credits and garage: title Bob")
 
 
 class WithThePlugin(unittest.TestCase):
@@ -1190,7 +1190,7 @@ class Page(unittest.TestCase):
         self.assertEqual(len(re.findall(r"canEdit && ", players)), 5, "Manage, its row, the column, the two Give buttons and the resets")
         for cmd in ('["/money", "your credits"]', '["/shop", "cars you can unlock"]', '["/buy pickup", "unlock a car"]', '["/garage", "your cars"]'):
             self.assertIn(cmd, games)
-        self.assertIn('["games", "Money and garage", "credits coins shop buy unlock cars economy"]', self.src("search-places.js"))
+        self.assertIn('["games", "Credits and garage", "money credits coins shop buy unlock cars economy"]', self.src("search-places.js"))
 
     def test_profile(self):
         extras = self.src("extras.jsx")
@@ -1208,7 +1208,7 @@ class Page(unittest.TestCase):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(self.UI), os.pardir, "tools"))
         i18n = importlib.import_module("i18n")
-        for k in ("Money and garage", "Players earn credits and unlock cars",
+        for k in ("Credits and garage", "Players earn credits and unlock cars",
                   "Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept.",
                   "How players earn", "Credits per minute of driving", "Race finished", "Race won (extra)",
                   "2nd or 3rd place (extra, 4 or more drivers)", "Cops and robbers played", "Each bust", "Got away",

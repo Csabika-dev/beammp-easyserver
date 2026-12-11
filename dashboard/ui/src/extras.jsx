@@ -56,8 +56,8 @@ export function LapTimes({ canEdit }) {
       <span className={"pill " + (d.on ? "good" : "")}><span className="dot" />{d.on ? "On" : "Off"}</span></div>
     <p className="small muted">{"Make a track in the game and every lap on it is timed. Players see the best times with /laps, and new records are announced in the chat."}</p>
     {canEdit && <>
-      <Toggle id="lp_on" on={d.on} title="Time laps on this server">Admins (Config → Moderation) make tracks in the game with /track</Toggle>
-      <Toggle id="lp_pub" on={d.public} title="Show the best times on the public status page">{d.status_page ? "The top 10 of each track on this map" : "Turn the status page on under Settings first"}</Toggle>
+      <Toggle id="lp_on" on={d.on} title="Time laps on this server">Admins (Config → Moderation & anti-bot) make tracks in the game with /track</Toggle>
+      <Toggle id="lp_pub" on={d.public} title="Show the best times on the public status page">{d.status_page ? "The top 10 of each track on this map" : "Turn on the public status page first (Settings → Public status page)"}</Toggle>
       <div className="row" style={{ gap: 8, margin: "6px 0 4px" }}>
         <label className="small" htmlFor="lp_rad">How wide the start line and checkpoints are</label>
         <select id="lp_rad" defaultValue={d.radius} style={{ width: "auto" }}>{d.radii.map(r => <option key={r} value={r}>{`${r} m`}</option>)}</select>
@@ -531,7 +531,7 @@ function LineChart({ rows, s, range }) {
     let best = null; for (const r of pts) if (!best || Math.abs(r[0] - tx) < Math.abs(best[0] - tx)) best = r;
     setHover(best);
   };
-  const fmtT = t => new Date(t * 1000).toLocaleString([], range === "day" ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const fmtT = t => range === "day" ? L.fmtHour(t) : L.fmtClock(t);
   return (<div className="perf">
     <div className="row" style={{ alignItems: "baseline" }}><span className="small">{s.title}</span><span className="spacer" />
       <b className="small" style={{ fontVariantNumeric: "tabular-nums" }}>{hover ? s.fmt(hover[s.i]) : last !== null ? s.fmt(last) : "-"}</b></div>

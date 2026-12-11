@@ -122,7 +122,7 @@ function Setup({ onLang, boot }) {
   return (
     <AuthCard onLang={onLang}><h1>Create a password</h1><p className="sub">You'll use it to open the dashboard from any device.</p>
       <form onSubmit={go}>
-        <label className="f"><span>Password</span><input type="password" autoComplete="new-password" autoFocus value={p1} onChange={e => setP1(e.target.value)} /><small>At least 8 characters. 12+ if you want internet access later.</small></label>
+        <label className="f"><span>Password</span><input type="password" autoComplete="new-password" autoFocus value={p1} onChange={e => setP1(e.target.value)} /><small>At least 8 characters. 12+ if you want access from the internet later.</small></label>
         <label className="f"><span>Repeat password</span><input type="password" autoComplete="new-password" value={p2} onChange={e => setP2(e.target.value)} /></label>
         <button className="btn primary" type="submit" disabled={busy}>Create password</button>
         <FormError msg={err} />
@@ -285,7 +285,7 @@ function RequiredBar() {
   // (a required update doesn't wait the two days). The owner can also start it right away.
   const au = S().SESSION.easy_auto, owner = (S().SESSION.role || "owner") === "owner";
   const auto = !!(au && au.on && au.next_window && (!au.last_result || au.last_result === "ok"));
-  const h = auto ? new Date(au.next_window * 1000).getHours() : 0, hh = x => String(x % 24).padStart(2, "0") + ":00";
+  const h = auto ? new Date(au.next_window * 1000).getHours() : 0, hh = x => L.hourText(x);
   const ver = need.version, t0 = hh(h), t1 = hh(h + 3);
   const now = async () => {
     let u = null;
@@ -530,6 +530,13 @@ function Overview({ reload }) {
       <span className="spacer" />
       <button className="btn sm" title="A ready-to-paste message with the address" onClick={() => L.openInvite()}>Copy invite</button><StatePill state={s.state} />
     </div>
+    {/* 1.26: Start / Stop right under the name and status, so on a phone it is on the first screen even with notices */}
+    {(control || canSleep) && <div className="card" style={{ marginTop: 12 }}><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
+      <div className="row">
+        {control}
+        {L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container && <><span className="spacer" />
+          <button className="btn" disabled={sleeping} title="Put the server computer to sleep - wake it with the phone app's Wake up button or its power button" onClick={async () => { if (await L.sleepComputer()) setSleeping(true); }}>{sleeping ? "Going to sleep…" : "Sleep PC"}</button></>}
+      </div></div>}
     {stale && <div className="banner warn" role="status" style={{ marginTop: 12 }}>Can't reach the dashboard right now. The numbers below may be old.</div>}
     {!d.reviewed && !viewer && <div className="banner info" style={{ marginTop: 12 }}>{running ? "Your server is running. Take a quick look at its settings." : "Before this server goes live, look over its settings once."} <a href="#" onClick={async e => { e.preventDefault(); if (await L.reviewGate(undefined, false)) { L.toast("Thanks - this server is ready to start"); L.bridge.show("overview"); } }}>Review settings</a></div>}
     {d.restart_needed && <Banner kind="info" title="Restart needed." note="Your changes apply after a restart." btn={viewer ? "" : "Restart now"} primary onClick={act("restart")} />}
@@ -546,13 +553,7 @@ function Overview({ reload }) {
       <div className="card stat"><div className="label">Mods</div><div className="value">{d.mods}</div><div className="note">{d.quarantined ? d.quarantined + " blocked" : d.mods ? "All virus-checked" : "No mods yet"}</div></div>
       <div className="card stat"><div className="label">BeamMP server</div><div className="value">{d.installed_version || "Unknown"}</div><div className="note">{d.update_available ? "Update available" : d.update_checked === false ? "Not checked yet" : "Up to date"}</div></div>
     </div>
-    <div className="grid g3" style={{ marginTop: 16 }}>
-      {(control || canSleep) && <div className="card"><h2>Server control</h2><p className="muted small">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>
-        <div className="row">
-          {control}
-          {L.myTabs().some(t => t[0] === "settings") && !S().SESSION.container && <><span className="spacer" />
-            <button className="btn" disabled={sleeping} title="Put the server computer to sleep - wake it with the phone app's Wake up button or its power button" onClick={async () => { if (await L.sleepComputer()) setSleeping(true); }}>{sleeping ? "Going to sleep…" : "Sleep PC"}</button></>}
-        </div></div>}
+    <div className="grid g2" style={{ marginTop: 16 }}>
       <div className="card"><h2>Map</h2><p className="muted small">{viewer ? "The map the server plays now." : "Switch the map in one click. The server restarts, so players are disconnected for a moment and reconnect on the new map."}</p>
         <div className="row">
           <select style={{ flex: 1, minWidth: 0 }} value={map} disabled={viewer} aria-label="Map" onChange={e => setMap(e.target.value)}>
