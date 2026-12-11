@@ -25,10 +25,10 @@ S11 = "The port must be a number from 1 to 65535."
 S12 = "%s doesn't point to an internet address. Use the address playit.gg shows."
 S13 = "Unknown server."
 T_N1 = "On - players join at %s through playit.gg instead of your home address"
-T_N2 = ("Nothing answers at %s. Check that the playit.gg program runs (Health page → Join without port forwarding) "
+T_N2 = ("Nothing answers at %s. Check that the playit.gg program runs (Health → Join without port forwarding) "
         "and that the tunnel on playit.gg points to local port %d.")
 T_N3 = ("Your router's internet address (%s) is shared by your provider with other homes (CGNAT). Port forwarding "
-        "can't work on this connection - use a tunnel (Health page → Join without port forwarding) or ask your "
+        "can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your "
         "provider for a public IPv4 address.")
 T_N4 = ("Your router's internet address (%s) is a private address. Either another router sits in front of it "
         "(forward the port there too, or put one of them in bridge mode), or your provider shares addresses (CGNAT, "
@@ -37,7 +37,7 @@ T_N5 = ("Your router says its internet address is %s, but the internet sees %s. 
         "or this computer uses a VPN. Port forwarding may not work - a tunnel does.")
 T_H1 = "Players can reach the server through the tunnel."
 T_H2 = "Nothing answers at the tunnel address."
-T_H2_FIX = ("Check that the playit.gg program runs and that the tunnel points to local port %d - Health page → Join "
+T_H2_FIX = ("Check that the playit.gg program runs and that the tunnel points to local port %d - Health → Join "
             "without port forwarding.")
 T_H3 = "The playit.gg program keeps stopping."
 T_H3_FIX = "Check the secret key and that your playit Premium is active, on playit.gg."

@@ -4,11 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { useApi } from "./pages.jsx";
-import { CardWait, Empty, Head, PageWait, Toggle, Warn, chk, useLoad } from "./ui.jsx";
+import { CardWait, Dialog, DialogButtons, Empty, Head, Oops, PageWait, SkelCard, Toggle, Warn, ask, askChoice, askText, chk, plural, revealIn, useLoad } from "./ui.jsx";
 import { CarClasses, ClassName, LapTimes, ProfileHost, Who, chalTitle, LOOK_NAMES, lookName } from "./extras.jsx";
 import { canModerate } from "./players.jsx";
 import { BMP_COLORS } from "./config.jsx";
-import { Modal } from "./mods.jsx";
 
 const S = () => L.state();
 export function canEditGames() {
@@ -17,6 +16,58 @@ export function canEditGames() {
   return ["owner", "admin"].includes((r ? r.role : S().SESSION.role) || "owner");
 }
 const fmtSecs = s => s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s} s`;
+
+// A number box that is out of range (1.26): say which box and what range, open what folds it away, and put the
+// cursor in it. gap: 0 (off) is allowed too.
+function badNumber(el, label, lo, hi, gap) {
+  if (el) { revealIn(el); el.focus(); }
+  L.toast(gap ? `${label}: pick 0 or a number from ${lo} to ${hi}.` : `${label}: pick a number from ${lo} to ${hi}.`, 8000, "error");
+}
+// A whole number from lo to hi (gap: or 0), as typed in a box
+const inRange = (t, lo, hi, gap) => { t = String(t).trim(); const n = Number(t); return /^\d{1,7}$/.test(t) && n <= hi && (n >= lo || (!!gap && n === 0)); };
+
+// "This can't be undone" questions (1.26): a red OK button and the focus on Cancel
+const askDanger = (title, text, ok) => ask({ title, text, ok, danger: true });
+
+// A card further down the page (1.26): it loads only when it comes near the screen, so opening Games doesn't ask
+// the server for every card at once, and the page doesn't jump while the top is read. A grey card of about the
+// right height keeps its place until then. Once drawn it stays.
+// places: the English card names quick search looks for (data-place), so it can find a card that isn't drawn yet.
+// When quick search went to one of these names, the place is found again once the card has loaded (and its folded
+// part, like "Titles and name colours", is opened), as it is for a card that was drawn already.
+function Later({ h = 220, places = [], children }) {
+  const [near, setNear] = useState(() => typeof IntersectionObserver !== "function");
+  const box = useRef(null), sought = useRef("");
+  useEffect(() => {
+    if (near || !box.current) return;
+    const io = new IntersectionObserver(es => {
+      if (!es.some(e => e.isIntersecting)) return;
+      const hit = box.current && box.current.querySelector("[data-place].found");
+      sought.current = hit ? hit.dataset.place : "";
+      setNear(true); io.disconnect();
+    }, { rootMargin: "600px 0px" });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [near]);
+  useEffect(() => {
+    const want = sought.current;
+    if (!near || !want) return;
+    sought.current = "";
+    const names = [want.toLowerCase(), (L.tr ? L.tr(want) : want).toLowerCase()];
+    let tries = 0, timer;
+    const find = () => {
+      const el = [...document.querySelectorAll("main h2, main h3, main summary")].find(e => names.some(n => e.textContent.trim().toLowerCase().startsWith(n)));
+      if (!el) { if (++tries < 30) timer = setTimeout(find, 150); return; }
+      revealIn(el);
+      const card = el.closest(".card") || el;
+      card.scrollIntoView({ block: "center" });
+      card.classList.add("found"); setTimeout(() => card.classList.remove("found"), 1800);
+    };
+    timer = setTimeout(find, 0);
+    return () => clearTimeout(timer);
+  }, [near]);
+  return near ? children : <div ref={box}>{places.map(p => <span key={p} data-place={p} />)}<SkelCard lines={3} style={{ minHeight: h }} /></div>;
+}
 
 /* ================================================================== live map */
 const ROLE = {
@@ -50,34 +101,54 @@ function LiveMap() {
     measure();
     ro.current = new ResizeObserver(measure); ro.current.observe(el);
   }, []);
+  // 1.26: asks every 2 seconds (the plugin writes the positions every 3), only while the map is on the screen and the
+  // tab is shown, and draws again only when something changed
+  const seen = useRef(true), lastJ = useRef(""), kick = useRef(null), io = useRef(null);
+  const wrap = useCallback(el => {
+    if (io.current) { io.current.disconnect(); io.current = null; }
+    if (!el || typeof IntersectionObserver !== "function") return;
+    io.current = new IntersectionObserver(es => { const was = seen.current; seen.current = es.some(e => e.isIntersecting); if (!was && seen.current && kick.current) kick.current(); });
+    io.current.observe(el);
+  }, []);
   useEffect(() => {
-    let stop = false, timer;
+    let stop = false, timer, busy = false;
     const poll = async () => {
-      if (!document.hidden) {
+      clearTimeout(timer);
+      if (busy || stop) return;                 // the one that is asking now sets the next turn
+      busy = true;
+      if (!document.hidden && seen.current) {
         try {
           const r = await L.api("/api/livemap");
-          if (stop) return;
-          for (const c of r.cars) {
-            const tr = trails.current.get(c.n) || [];
-            const last = tr[tr.length - 1];
-            if (!last || Math.hypot(last[0] - c.x, last[1] - c.y) > 400) tr.length = 0;    // a reset or teleport: start the trail again
-            tr.push([c.x, c.y]);
-            if (tr.length > 24) tr.shift();
-            trails.current.set(c.n, tr);
+          const j = JSON.stringify(r);
+          if (!stop && j !== lastJ.current) {
+            lastJ.current = j;
+            for (const c of r.cars) {
+              const tr = trails.current.get(c.n) || [];
+              const last = tr[tr.length - 1];
+              if (!last || Math.hypot(last[0] - c.x, last[1] - c.y) > 400) tr.length = 0;    // a reset or teleport: start the trail again
+              tr.push([c.x, c.y]);
+              if (tr.length > 24) tr.shift();
+              trails.current.set(c.n, tr);
+            }
+            for (const k of [...trails.current.keys()]) if (!r.cars.some(c => c.n === k)) trails.current.delete(k);
+            setD(r);
           }
-          for (const k of [...trails.current.keys()]) if (!r.cars.some(c => c.n === k)) trails.current.delete(k);
-          setD(r); setErr("");
+          if (!stop) setErr("");
         } catch (e) { if (!stop) setErr(e.message); }
       }
-      if (!stop) timer = setTimeout(poll, 1000);
+      busy = false;
+      if (!stop) timer = setTimeout(poll, 2000);
     };
+    kick.current = () => { if (!stop) poll(); };
     poll();
-    return () => { stop = true; clearTimeout(timer); };
+    const shown = () => { if (!document.hidden && !stop) poll(); };
+    document.addEventListener("visibilitychange", shown);
+    return () => { stop = true; clearTimeout(timer); kick.current = null; document.removeEventListener("visibilitychange", shown); };
   }, []);
   // The view only grows (so it doesn't jump about as cars move) until "Fit" is pressed.
   const view = useRef(null);
   useEffect(() => { view.current = null; }, [fitKey]);
-  if (!d) return <CardWait err={err} lines={6} />;
+  if (!d) return <div ref={wrap}><CardWait err={err} retry={() => kick.current && kick.current()} lines={6} /></div>;
   const pts = [];
   d.tracks.forEach(t => t.pts.forEach(p => pts.push(p)));
   d.traps.forEach(t => pts.push([t.x, t.y]));
@@ -97,13 +168,14 @@ function LiveMap() {
   const g = d.game || {};
   const status = g.cnr ? (g.cnr.state === "join" ? "Cops and robbers is starting" : `Cops and robbers · ${fmtSecs(g.cnr.left)} left`)
     : g.race ? `Race on ${g.race.track} · ${g.race.state === "on" ? "racing" : "about to start"}` : null;
-  return (<div className="card livemap">
+  return (<div className="card livemap" ref={wrap}>
     <div className="row"><h2 style={{ margin: 0 }}>Live map</h2>
       {status && <span className="pill good"><span className="dot" />{status}</span>}
+      {err && <span className="pill warn" role="status" title={err}><span className="dot" />{"Not updating - trying again"}</span>}
       <span className="spacer" />
       <span className="small muted">{d.cars.length === 1 ? "1 car" : `${d.cars.length} cars`}</span>
       {pts.length > 0 && <button className="btn sm ghost" onClick={() => setFit(x => x + 1)} title="Zoom to what's on the map now">Fit</button>}</div>
-    <p className="small muted" style={{ margin: "4px 0 10px" }}>{"Where everyone is right now, with your tracks and speed traps. North is up. It updates every second while this page is open."}</p>
+    <p className="small muted" style={{ margin: "4px 0 10px" }}>{"Where everyone is right now, with your tracks and speed traps. North is up. It updates every 2 seconds while you look at it. Tap or click a car to see its speed."}</p>
     {!v ? <Empty title={d.running ? "Nobody is driving right now" : "The server is stopped"}>{d.running ? "Cars show up here as soon as someone spawns one. Tracks and speed traps you make in the game show up too." : "Start the server to see the cars."}</Empty> : (() => {
       const W = v.x1 - v.x0, H = v.y1 - v.y0, u = W / 800;
       const X = x => x - v.x0, Y = y => v.y1 - y;                 // north up
@@ -114,7 +186,7 @@ function LiveMap() {
       for (let gx = Math.ceil(v.x0 / step) * step; gx <= v.x1; gx += step) lines.push(<line key={"x" + gx} x1={X(gx)} x2={X(gx)} y1={0} y2={H} />);
       for (let gy = Math.ceil(v.y0 / step) * step; gy <= v.y1; gy += step) lines.push(<line key={"y" + gy} y1={Y(gy)} y2={Y(gy)} x1={0} x2={W} />);
       return <div className="mapbox" ref={box}>
-        <svg className="mapsvg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Live map: ${d.cars.map(c => c.n).join(", ") || "no cars"}`} onMouseLeave={() => setHover(null)}>
+        <svg className="mapsvg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`Live map: ${d.cars.map(c => c.n).join(", ") || "no cars"}`} onMouseLeave={() => setHover(null)}>
           <g className="grid" strokeWidth={u}>{lines}</g>
           {d.tracks.map(t => <g key={t.name}>
             <polyline points={(t.kind === "loop" ? [...t.pts, t.pts[0]] : t.pts).map(p => `${X(p[0])},${Y(p[1])}`).join(" ")} fill="none" className="trk" strokeWidth={4 * u} strokeLinejoin="round" />
@@ -128,7 +200,8 @@ function LiveMap() {
             <text {...side(p.x, 8 * u)} y={Y(p.y) - 6 * u} fontSize={10 * u} className="maplabel muted">{p.name}</text></g>)}
           {[...trails.current.entries()].map(([n, tr]) => tr.length > 1 && <polyline key={"t" + n} points={tr.map(p => `${X(p[0])},${Y(p[1])}`).join(" ")}
             fill="none" stroke={(ROLE[(d.cars.find(c => c.n === n) || {}).role] || ROLE[""]).color} strokeOpacity=".35" strokeWidth={2.5 * u} strokeLinecap="round" />)}
-          {d.cars.map(c => <g key={c.n} onMouseEnter={() => setHover(c)} onFocus={() => setHover(c)} tabIndex={0} className="carpin">
+          {d.cars.map(c => <g key={c.n} onMouseEnter={() => setHover(c)} onFocus={() => setHover(c)} onClick={() => setHover(c)} tabIndex={0} className="carpin"
+            role="button" aria-label={`${c.n} · ${c.v} km/h${c.car ? " · " + c.car : ""}`}>
             <circle cx={X(c.x)} cy={Y(c.y)} r={14 * u} fill="transparent" />
             <Marker c={c} u={u} x={X(c.x)} y={Y(c.y)} />
             <text x={X(c.x) + 10 * u} y={Y(c.y) + 4 * u} fontSize={12 * u} className="maplabel">{c.n}</text></g>)}
@@ -147,23 +220,26 @@ function LiveMap() {
 /* ================================================================== rules */
 function Rules({ d, again }) {
   const sel = id => document.getElementById(id).value;
+  const [busy, setBusy] = useState(false);
   const save = async () => {
     const body = { race: chk("g_race"), cnr: chk("g_cnr"), traps: chk("g_traps"), badges: chk("g_badges"), seasons: chk("g_seasons"), drift: chk("g_drift"),
       race_who: sel("g_rwho"), cnr_who: sel("g_cwho"), cnr_minutes: Number(sel("g_min")), cnr_catch: Number(sel("g_catch")),
       cnr_hold: Number(sel("g_hold")), cnr_busted: sel("g_busted"),
       tag: chk("g_tag"), derby: chk("g_derby"), koth: chk("g_koth"), hide: chk("g_hide"), party_who: sel("g_pwho"), party_minutes: Number(sel("g_pmin")) };
-    if (body.seasons && !d.seasons && !confirm("With seasons on, lap times, speed trap records and win counts start from zero on the 1st of every month. The winners are kept and get a badge. Turn seasons on?")) return;
-    try { const r = await L.api("/api/games", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
+    if (body.seasons && !d.seasons && !(await ask({ title: "Turn seasons on?", text: "With seasons on, lap times, speed trap records and win counts start from zero on the 1st of every month. The winners are kept and get a badge.", ok: "Turn seasons on" }))) return;
+    setBusy(true);
+    try { const r = await L.api("/api/games", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
-  const Who = ({ id, v }) => <select id={id} defaultValue={v} style={{ width: "auto" }}><option value="everyone">Anyone can start one</option><option value="admins">Only admins can start one</option></select>;
-  return (<div className="card">
+  const Who = ({ id, v, label }) => <select id={id} defaultValue={v} aria-label={label} style={{ width: "auto" }}><option value="everyone">Anyone can start one</option><option value="admins">Only admins can start one</option></select>;
+  return (<div className="card" id="games-rules">
     <h2>{"Game rules"}</h2>
-    <p className="small muted">{"Players start these games themselves with chat commands. Admins are the ones under Config → Moderation."}</p>
+    <p className="small muted">{"Players start these games themselves with chat commands. Admins are the ones under Config → Moderation & anti-bot."}{" "}
+      {"Credits, challenges, the track of the week, delivery jobs, bounties and roleplay have their own switch in their own card further down."}</p>
     <div className="grid g2" style={{ gap: 4 }}>
-      <div><Toggle id="g_race" on={d.race} title="Races">{"/race and a track name - everyone who types /race join races, with a countdown"}</Toggle>
-        <div style={{ margin: "0 0 8px 46px" }}><Who id="g_rwho" v={d.race_who} /></div></div>
+      <div><Toggle id="g_race" on={d.race} title="Races">{"/race and a track name starts one. Everyone types /race join, then a countdown starts."}</Toggle>
+        <div style={{ margin: "0 0 8px 46px" }}><Who id="g_rwho" v={d.race_who} label="Who can start a race" /></div></div>
       <div><Toggle id="g_cnr" on={d.cnr} title="Cops and robbers">{"/cnr start - cops chase robbers until the time runs out"}</Toggle>
-        <div style={{ margin: "0 0 8px 46px" }}><Who id="g_cwho" v={d.cnr_who} /></div></div>
+        <div style={{ margin: "0 0 8px 46px" }}><Who id="g_cwho" v={d.cnr_who} label="Who can start cops and robbers" /></div></div>
       <Toggle id="g_traps" on={d.traps} title="Speed traps">{"Admins put one up with /trap new; everyone sees the fastest with /trap"}</Toggle>
       <Toggle id="g_badges" on={d.badges} title="Badges">{"Earned for laps, wins, busts, distance and more - announced in the chat"}</Toggle>
       <Toggle id="g_seasons" on={d.seasons} title="Monthly seasons">{"Times and win counts start again every month; the winners are kept"}</Toggle>
@@ -177,7 +253,7 @@ function Rules({ d, again }) {
       <Toggle id="g_hide" on={d.hide} title="Hide and seek">{"/hide start - seekers wait a minute, then find the hiders"}</Toggle>
     </div>
     <div className="row" style={{ gap: 8, margin: "4px 0 8px", flexWrap: "wrap" }}>
-      <Who id="g_pwho" v={d.party_who} />
+      <Who id="g_pwho" v={d.party_who} label="Who can start a party game" />
       <label className="small" htmlFor="g_pmin">{"A game lasts"}</label>
       <select id="g_pmin" defaultValue={d.party_minutes} style={{ width: "auto" }}>{d.party_minutes_list.map(m => <option key={m} value={m}>{`${m} minutes`}</option>)}</select>
       <span className="small muted">{"unless the player types another number, like /derby start 10"}</span>
@@ -195,8 +271,24 @@ function Rules({ d, again }) {
       </div>
       <p className="muted" style={{ margin: "8px 0 0" }}>{"About one player in three is a cop. Robbers get a 30-second head start. A robber is busted when a cop stays this close while the robber is going under 20 km/h. Cops get a hint every 30 seconds where the nearest robber is; robbers are warned when a cop gets close. Nobody in a game can teleport."}</p>
     </details>
-    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" onClick={save}>Save</button></div>
+    <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>Save</button></div>
   </div>);
+}
+
+// The On/Off pill of a game that is switched on in Game rules (1.26): for those who can change it, a button that goes
+// to its switch there, so a click on "Off" does something
+function GamePill({ on, text, sw }) {
+  const t = text || (on ? "On" : "Off");
+  if (!sw || !canEditGames()) return <span className={"pill " + (on ? "good" : "")}><span className="dot" />{t}</span>;
+  const go = () => {
+    const el = document.getElementById(sw);
+    if (!el) return;
+    revealIn(el);
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+  };
+  return <button type="button" className={"pill " + (on ? "good" : "")} style={{ cursor: "pointer", fontFamily: "inherit" }}
+    title="Switch it on or off under Game rules" onClick={go}><span className="dot" />{t}</button>;
 }
 
 /* ================================================================== results */
@@ -207,8 +299,8 @@ const Board = ({ title, rows, unit, empty }) => <div className="card tight">
 
 function Races({ d }) {
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>Races</h2><span className="spacer" /><span className={"pill " + (d.race ? "good" : "")}><span className="dot" />{d.race ? "On" : "Off"}</span></div>
-    <p className="small muted">{"Start one in the game with /race and a track name, like /race Canyon run 3 for three laps. Everyone types /race join within 30 seconds, then a 5-second countdown. Positions come from each car's own clock, so lag doesn't change the result."}</p>
+    <div className="row"><h2 style={{ margin: 0 }}>Races</h2><span className="spacer" /><GamePill on={d.race} sw="g_race" /></div>
+    <details className="small" style={{ margin: "4px 0 10px" }}><summary>{"How it works"}</summary><p className="muted" style={{ margin: "6px 0 0" }}>{"Start one in the game with /race and a track name, like /race Canyon run 3 for three laps. Everyone types /race join within 30 seconds, then a 5-second countdown. Positions come from each car's own clock, so lag doesn't change the result."}</p></details>
     <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
       <div>{d.races.length ? d.races.slice(0, 6).map((r, i) => <div className="card tight laptrack" key={i} style={{ marginBottom: 10 }}>
         <div className="row" style={{ padding: "10px 14px 4px" }}><div><b>{r.track}</b><div className="small muted">{`${r.laps === 1 ? "1 lap" : r.laps + " laps"} · ${L.ago(r.t)}${r.by ? " · started by " + r.by : ""}`}</div></div>
@@ -232,13 +324,13 @@ function ChampStart({ d, act, cancel }) {
   const [f, setF] = useState({ name: "", format: "league", total: 5, games: ["race"], count: "all", min: 3, guests: false });
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const flip = (g, on) => set("games", CHAMP_GAMES.map(x => x[0]).filter(x => x === g ? on : f.games.includes(x)));
-  const begin = () => {
+  const begin = async () => {
     const name = f.name.trim();
     if (!name) { L.toast("Give the championship a name", 5000); return; }
     if (!f.games.length) { L.toast("Pick at least one game", 5000); return; }
-    if (d.champ && d.champ_rounds > 0 && !confirm(`Start ${name}? ${d.champ_name || "The current one"} ends now and its leader is kept as the winner.`)) return;
+    if (d.champ && d.champ_rounds > 0 && !(await askDanger(`Start ${name}?`, `${d.champ_name || "The current one"} ends now and its leader is kept as the winner.`, "Create championship"))) return;
     // no round yet, but players signed up or were added: starting another one drops that list
-    if (d.champ && !d.champ_rounds && d.champ_table.length > 0 && !confirm(`Start ${name}? ${d.champ_name || "The current one"} ends now and the players on its list are removed.`)) return;
+    if (d.champ && !d.champ_rounds && d.champ_table.length > 0 && !(await askDanger(`Start ${name}?`, `${d.champ_name || "The current one"} ends now and the players on its list are removed.`, "Create championship"))) return;
     const body = { action: "champ_new", name, format: f.format, games: f.games, min: f.min, count: f.count, guests: f.guests };
     if (f.format === "cup") body.total = f.total;
     act(body);
@@ -266,7 +358,7 @@ function ChampStart({ d, act, cancel }) {
     <label className="small row" style={{ gap: 6, marginTop: 10, cursor: "pointer" }}>
       <input type="checkbox" id="ch_guests" checked={f.guests} onChange={e => set("guests", e.target.checked)} />{"Guests can score"}</label>
     <div className="row" style={{ gap: 8, marginTop: 10 }}><span className="spacer" />
-      <button className="btn sm ghost" onClick={cancel}>Cancel</button><button className="btn primary sm" onClick={begin}>Start</button></div>
+      <button className="btn sm ghost" onClick={cancel}>Cancel</button><button className="btn primary sm" onClick={begin}>{"Create championship"}</button></div>
   </div>);
 }
 
@@ -283,11 +375,13 @@ function Championship({ d, canEdit, again }) {
   // a removed player is hidden at once; the name is forgotten once the standings no longer have it
   useEffect(() => { setGone(x => x.filter(n => d.champ_table.some(r => r.name === n))); }, [d.champ_table]);
   const rows = d.champ_table.filter(r => !gone.includes(r.name));
-  const add = () => { const n = (prompt("Which player should be added?") || "").trim(); if (n) act({ action: "champ_add", name: n }); };
-  const fix = r => {
-    const v = prompt(`New points for ${r.name}`, String(r.points));
-    if (v === null || !v.trim()) return;
-    act({ action: "champ_fix", name: r.name, points: /^\d+$/.test(v.trim()) ? Number(v.trim()) : -1 });
+  const add = async () => {
+    const n = await askText({ title: "Which player should be added?", label: "Player name", hint: "As it is written in BeamMP, like Alice_42.", maxLength: 64, ok: "Add" });
+    if (n) act({ action: "champ_add", name: n });
+  };
+  const fix = async r => {
+    const v = await askText({ title: `New points for ${r.name}`, label: "Points", type: "number", min: 0, max: 9999, value: String(r.points), ok: "Correct points" });
+    if (v !== null) act({ action: "champ_fix", name: r.name, points: Number(v) });
   };
   const remove = r => {
     setGone(x => [...x, r.name]);
@@ -295,7 +389,8 @@ function Championship({ d, canEdit, again }) {
     L.undoable(`${r.name} removed.`, "/api/games", { action: "champ_remove", name: r.name },
       { onUndo: back, after: res => { if (res && res.note) L.toast(res.note, 4000); again(); } });
   };
-  const forget = h => { if (confirm("Delete this championship from the list? This can't be undone.")) act({ action: "champ_delete", id: h.id }); };
+  const forget = async h => { if (await askDanger("Delete this championship from the list?", "This can't be undone.", "Delete")) act({ action: "champ_delete", id: h.id }); };
+  const end = async () => { if (await askDanger(`End ${d.champ_name || "the championship"}?`, "Its leader is kept as the winner. This can't be undone.", "End the championship")) act({ action: "champ_end" }); };
   const games = (d.champ_games || ["race"]).filter(g => CHAMP_GAME_LABEL[g]);
   return (<div className="card">
     <div className="row"><h2 style={{ margin: 0 }}>{d.champ && d.champ_name ? <span data-notr>{d.champ_name}</span> : "Championship"}</h2><span className="spacer" />
@@ -313,8 +408,8 @@ function Championship({ d, canEdit, again }) {
       {manage && live && <th />}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td>
         <td className="num">{r.races}</td><td className="num">{r.wins}</td><td className="num">{r.podiums}</td><td className="num"><b>{r.points}</b></td>
-        {manage && live && <td className="num" style={{ whiteSpace: "nowrap" }}><button className="btn sm ghost" onClick={() => fix(r)}>{"Correct points"}</button>
-          <button className="btn sm ghost" onClick={() => remove(r)}>{"Remove"}</button></td>}</tr>)}</tbody></table></div>
+        {manage && live && <td className="num" style={{ whiteSpace: "nowrap" }}><button className="btn sm ghost" aria-label={`Correct the points of ${r.name}`} onClick={() => fix(r)}>{"Correct points"}</button>
+          <button className="btn sm ghost" aria-label={`Remove ${r.name}`} onClick={() => remove(r)}>{"Remove"}</button></td>}</tr>)}</tbody></table></div>
       : signup ? <Empty title="Nobody has signed up yet">{"Players sign up in the game with /champ join."}</Empty>
         : <Empty title="No points yet">{`The first round with ${d.champ_min} or more players gives the first points.`}</Empty>)}
     {d.champ && d.champ_round_list.length > 0 && <details className="small" style={{ marginTop: 10 }}><summary>{"Rounds"}</summary>
@@ -327,10 +422,10 @@ function Championship({ d, canEdit, again }) {
     {canEdit && d.champ && <p className="small muted" style={{ margin: "10px 0 0" }}>{"Positions come from each player's game, so a modified game can cheat. Remove a player or correct the points here if that happens."}</p>}
     {canEdit && <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
       {!start && <button className={"btn sm" + (d.champ ? "" : " primary")} onClick={() => setStart(true)}>{d.champ ? "Start a new championship" : "Start a championship"}</button>}
-      {signup && !start && <button className="btn sm primary" onClick={() => act({ action: "champ_state", state: "running" })}>{"Start the tournament"}</button>}
+      {signup && !start && <button className="btn sm primary" onClick={() => act({ action: "champ_state", state: "running" })}>{"Close sign-up and start"}</button>}
       {live && !start && <button className="btn sm ghost" onClick={add}>{"Add a player"}</button>}
       {live && !start && rows.length > 0 && <button className="btn sm ghost" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? "Done" : "Manage"}</button>}
-      {d.champ && !ending && !start && <button className="btn sm ghost" onClick={() => { if (confirm(`End ${d.champ_name || "the championship"}? Its leader is kept as the winner.`)) act({ action: "champ_end" }); }}>End it</button>}
+      {d.champ && !ending && !start && <button className="btn sm danger" onClick={end}>{"End the championship"}</button>}
       <span className="spacer" />
       <label className="small" htmlFor="ch_pts">{"Points"}</label>
       <select id="ch_pts" defaultValue={d.champ_points} onChange={points} style={{ width: "auto" }}>
@@ -340,7 +435,7 @@ function Championship({ d, canEdit, again }) {
       {d.champ_history.map((h, i) => <div key={h.id + ":" + i} style={{ marginTop: 8 }}>
         <div className="row" style={{ gap: 8, alignItems: "start" }}><div><b data-notr>{h.name}</b><div className="muted">{`${roundsText(h.races)} · ended ${L.ago(h.ended)}`}</div></div>
           <span className="spacer" /><span>{"🏆 "}<Who name={h.winner} /></span><span className="num">{`${h.points} pts`}</span>
-          {canEdit && <button className="btn sm ghost" onClick={() => forget(h)}>{"Delete"}</button>}</div>
+          {canEdit && <button className="btn sm danger" aria-label={`Delete ${h.name}`} onClick={() => forget(h)}>{"Delete"}</button>}</div>
         {h.rows.length > 0 && <details style={{ margin: "4px 0 0 12px" }}><summary>{"Final standings"}</summary>
           <div style={{ overflowX: "auto" }}><table style={{ marginTop: 4 }}><thead><tr><th colSpan={2} /><th className="num">{"Rounds"}</th><th className="num">{"Wins"}</th><th className="num">{"Podiums"}</th><th className="num">{"Points"}</th></tr></thead>
             <tbody>{h.rows.map((r, j) => <tr key={j}><td className="num muted" style={{ width: 34 }}>{j + 1}</td><td><Who name={r.name} bold={false} /></td>
@@ -351,8 +446,8 @@ function Championship({ d, canEdit, again }) {
 
 function CopsAndRobbers({ d }) {
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>Cops and robbers</h2><span className="spacer" /><span className={"pill " + (d.cnr ? "good" : "")}><span className="dot" />{d.cnr ? "On" : "Off"}</span></div>
-    <p className="small muted">{`Someone types /cnr start (or /cnr start 15 for 15 minutes) and everyone has 30 seconds to type /cnr join - add cop or robber to ask for a side. Robbers win if anyone is still free when the ${d.cnr_minutes} minutes are up.`}</p>
+    <div className="row"><h2 style={{ margin: 0 }}>Cops and robbers</h2><span className="spacer" /><GamePill on={d.cnr} sw="g_cnr" /></div>
+    <details className="small" style={{ margin: "4px 0 10px" }}><summary>{"How it works"}</summary><p className="muted" style={{ margin: "6px 0 0" }}>{`Someone types /cnr start (or /cnr start 15 for 15 minutes) and everyone has 30 seconds to type /cnr join - add cop or robber to ask for a side. Robbers win if anyone is still free when the ${d.cnr_minutes} minutes are up.`}</p></details>
     <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
       <div>{d.cnr_games.length ? d.cnr_games.slice(0, 5).map((g, i) => <div className="issue info" key={i} style={{ marginBottom: 8 }}>
         <span className="ic">{g.winner === "cops" ? "🚓" : "💨"}</span>
@@ -406,7 +501,7 @@ export function drawCard(card, server) {
   g.fillStyle = "rgba(255,255,255,0.12)"; g.fillRect(80, H - 140, W - 160, 2);
   g.fillStyle = "#ffffff"; g.font = font(700, 36); g.fillText("BeamMP EasyServer", 80, H - 80);
   g.fillStyle = "#9aa3ae"; g.font = font(500, 30); g.textAlign = "right";
-  g.fillText(new Date(card.t * 1000).toLocaleDateString(), W - 80, H - 80); g.textAlign = "left";
+  g.fillText(L.fmtDate(card.t, true), W - 80, H - 80); g.textAlign = "left";
   return c;
 }
 async function shareCard(card, server) {
@@ -423,7 +518,7 @@ async function shareCard(card, server) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   L.toast("Saved the picture - share it anywhere.", 5000);
 }
-const ShareBtn = ({ card, server }) => <button className="btn sm ghost" title="Make a picture of these results to share"
+const ShareBtn = ({ card, server }) => <button className="btn sm ghost" title="Make a picture of these results to share" aria-label={`Share: ${card.title}`}
   onClick={() => shareCard(card, server).catch(e => L.toast(e.message, 6000))}>{"Share"}</button>;
 
 /* ================================================================== party games */
@@ -431,8 +526,8 @@ const PARTY_ICON = { tag: "🦠", derby: "💥", koth: "👑", hide: "🙈" };
 function PartyGames({ d }) {
   const on = d.tag || d.derby || d.koth || d.hide;
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>{"Party games"}</h2><span className="spacer" /><span className={"pill " + (on ? "good" : "")}><span className="dot" />{on ? "On" : "Off"}</span></div>
-    <p className="small muted">{"Infection (/tag), demolition derby (/derby), king of the hill (/koth) and hide and seek (/hide). Someone types start, everyone types join within 30 seconds. One game of any kind runs at a time."}</p>
+    <div className="row"><h2 style={{ margin: 0 }}>{"Party games"}</h2><span className="spacer" /><GamePill on={on} sw="g_tag" /></div>
+    <details className="small" style={{ margin: "4px 0 10px" }}><summary>{"How it works"}</summary><p className="muted" style={{ margin: "6px 0 0" }}>{"Infection (/tag), demolition derby (/derby), king of the hill (/koth) and hide and seek (/hide). Someone types start, everyone types join within 30 seconds. One game of any kind runs at a time."}</p></details>
     <div className="grid g2" style={{ gap: 12, alignItems: "start" }}>
       <div>{d.party_games.length ? d.party_games.slice(0, 6).map((g, i) => <div className="issue info" key={i} style={{ marginBottom: 8 }}>
         <span className="ic">{PARTY_ICON[g.mode]}</span>
@@ -458,7 +553,7 @@ function Spread({ d, again }) {
       <div className="row"><h2 style={{ margin: 0 }}>{"Results cards"}</h2><span className="spacer" /><span className={"pill " + (d.results_post ? "good" : "")}><span className="dot" />{d.results_post ? "On" : "Off"}</span></div>
       <p className="small muted">{"After every race, cops and robbers game and party game, a results card goes to your Discord channel. Every result on this page also has a Share button that makes a picture for Instagram, TikTok or anywhere else."}</p>
       <label className="toggle"><input type="checkbox" checked={d.results_post} onChange={e => act("/api/games", { action: "results_post", on: e.target.checked })} />
-        <span><b>{"Post results cards to Discord"}</b><small>{d.webhook ? "To the channel of your Discord webhook" : "Set up the Discord webhook first (Settings → Notifications)"}</small></span></label>
+        <span><b>{"Post results cards to Discord"}</b><small>{d.webhook ? "To the channel of your Discord webhook" : "Set up the Discord webhook first (Settings → Discord)"}</small></span></label>
       {d.webhook && <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn sm" onClick={() => act("/api/games", { action: "results_test" })}>{"Post the latest one now"}</button></div>}
     </div>
     <div className="card" key={ovV}>
@@ -482,15 +577,15 @@ function Drift({ d, canEdit, again }) {
   const here = d.drift_boards.filter(b => !b.map || b.map === d.map), other = d.drift_boards.filter(b => b.map && b.map !== d.map);
   const Card = ({ b }) => <div className="card tight laptrack">
     <div className="row" style={{ padding: "12px 14px 6px" }}><div><b>{b.map || "This map"}</b><div className="small muted">{b.drivers === 1 ? "1 driver" : `${b.drivers} drivers`}</div></div>
-      <span className="spacer" />{canEdit && <button className="btn sm ghost" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>Manage</button>}</div>
+      <span className="spacer" />{canEdit && <button className="btn sm ghost" aria-expanded={open === b.id} aria-label={`Manage the drift scores on ${b.map || "this map"}`} onClick={() => setOpen(open === b.id ? null : b.id)}>Manage</button>}</div>
     {open === b.id && <div className="row" style={{ padding: "0 14px 10px", gap: 6 }}>
-      <button className="btn sm" onClick={() => { if (confirm(`Clear every drift score on ${b.map || "this map"}?`)) act({ action: "clear_drift", map: b.id }); }}>Clear scores</button></div>}
+      <button className="btn sm danger" onClick={async () => { if (await askDanger(`Clear every drift score on ${b.map || "this map"}?`, "This can't be undone.", "Clear scores")) act({ action: "clear_drift", map: b.id }); }}>Clear scores</button></div>}
     <table><tbody>{b.top.map((r, i) => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td>
       <td className="num mono">{r.score.toLocaleString()}</td><td className="small muted">{r.car}</td>
-      {canEdit && open === b.id && <td className="num"><button className="btn sm ghost" onClick={() => act({ action: "remove_drift", map: b.id, name: r.name })}>Remove</button></td>}</tr>)}</tbody></table></div>;
+      {canEdit && open === b.id && <td className="num"><button className="btn sm ghost" aria-label={`Remove ${r.name}'s score`} onClick={() => act({ action: "remove_drift", map: b.id, name: r.name })}>Remove</button></td>}</tr>)}</tbody></table></div>;
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>{"Drift"}</h2><span className="spacer" /><span className={"pill " + (d.drift ? "good" : "")}><span className="dot" />{d.drift ? "On" : "Off"}</span></div>
-    <p className="small muted">{"Players get points for every second they slide sideways - more for a bigger angle and more speed. The score shows on screen; straighten up and it's banked, hit something and it's lost. A new record for the map is announced to everyone, and /drift shows the best. Nothing counts during a race or cops and robbers."}</p>
+    <div className="row"><h2 style={{ margin: 0 }}>{"Drift"}</h2><span className="spacer" /><GamePill on={d.drift} sw="g_drift" /></div>
+    <details className="small" style={{ margin: "4px 0 10px" }}><summary>{"How it works"}</summary><p className="muted" style={{ margin: "6px 0 0" }}>{"Players get points for every second they slide sideways - more for a bigger angle and more speed. The score shows on screen; straighten up and it's banked, hit something and it's lost. A new record for the map is announced to everyone, and /drift shows the best. Nothing counts during a race or cops and robbers."}</p></details>
     {here.length ? <div className="grid g2" style={{ gap: 12 }}>{here.map(b => <Card key={b.id} b={b} />)}</div>
       : <Empty title="No drift scores on this map">{d.drift ? "Go sideways in the game - scores of 50 points and more count." : "Turn drift scoring on under Game rules."}</Empty>}
     {other.length > 0 && <details className="small" style={{ marginTop: 12 }}><summary>{other.length === 1 ? "Drift scores on 1 other map" : `Drift scores on ${other.length} other maps`}</summary>
@@ -504,17 +599,17 @@ function Traps({ d, canEdit, again }) {
   const here = d.trap_boards.filter(t => !t.map || t.map === d.map), other = d.trap_boards.filter(t => t.map && t.map !== d.map);
   const Card = ({ t }) => <div className="card tight laptrack">
     <div className="row" style={{ padding: "12px 14px 6px" }}><div><b>{t.name}</b><div className="small muted">{`${t.drivers === 1 ? "1 driver" : t.drivers + " drivers"}${t.map ? " · " + t.map : ""}`}</div></div>
-      <span className="spacer" />{canEdit && <button className="btn sm ghost" aria-expanded={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)}>Manage</button>}</div>
+      <span className="spacer" />{canEdit && <button className="btn sm ghost" aria-expanded={open === t.id} aria-label={`Manage ${t.name}`} onClick={() => setOpen(open === t.id ? null : t.id)}>Manage</button>}</div>
     {open === t.id && <div className="row" style={{ padding: "0 14px 10px", gap: 6 }}>
-      <button className="btn sm" onClick={() => { if (confirm(`Clear every speed on ${t.name}?`)) act({ action: "clear_trap", id: t.id }); }}>Clear speeds</button>
+      <button className="btn sm danger" onClick={async () => { if (await askDanger(`Clear every speed on ${t.name}?`, "This can't be undone.", "Clear speeds")) act({ action: "clear_trap", id: t.id }); }}>Clear speeds</button>
       <button className="btn sm danger" onClick={() => L.undoable(`${t.name} deleted.`, "/api/games", { action: "delete_trap", id: t.id }, { onUndo: again, after: again })}>Delete trap</button></div>}
     {t.top.length ? <table><tbody>{t.top.map((r, i) => <tr key={r.name}><td className="num muted" style={{ width: 34 }}>{i + 1}</td><td><Who name={r.name} /></td>
       <td className="num mono">{r.shown}</td><td className="small muted">{r.car}</td>
-      {canEdit && open === t.id && <td className="num"><button className="btn sm ghost" onClick={() => act({ action: "remove_speed", id: t.id, name: r.name })}>Remove</button></td>}</tr>)}</tbody></table>
+      {canEdit && open === t.id && <td className="num"><button className="btn sm ghost" aria-label={`Remove ${r.name}'s speed`} onClick={() => act({ action: "remove_speed", id: t.id, name: r.name })}>Remove</button></td>}</tr>)}</tbody></table>
       : <p className="small muted" style={{ padding: "0 14px 12px", margin: 0 }}>No speeds yet - drive through it.</p>}</div>;
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>Speed traps</h2><span className="spacer" /><span className={"pill " + (d.traps ? "good" : "")}><span className="dot" />{d.traps ? "On" : "Off"}</span></div>
-    <p className="small muted">{"An admin parks where the trap should be and types /trap new followed by a name. Everyone who drives through it sees their speed; a new record is announced to everyone. /trap delete and a name removes one."}</p>
+    <div className="row"><h2 style={{ margin: 0 }}>Speed traps</h2><span className="spacer" /><GamePill on={d.traps} sw="g_traps" /></div>
+    <details className="small" style={{ margin: "4px 0 10px" }}><summary>{"How it works"}</summary><p className="muted" style={{ margin: "6px 0 0" }}>{"An admin parks where the trap should be and types /trap new followed by a name. Everyone who drives through it sees their speed; a new record is announced to everyone. /trap delete and a name removes one."}</p></details>
     {here.length ? <div className="grid g2" style={{ gap: 12 }}>{here.map(t => <Card key={t.id} t={t} />)}</div>
       : <Empty title="No speed traps on this map">{"Put one on a long straight: park there and type /trap new Main straight."}</Empty>}
     {other.length > 0 && <details className="small" style={{ marginTop: 12 }}><summary>{other.length === 1 ? "1 speed trap on other maps" : `${other.length} speed traps on other maps`}</summary>
@@ -529,7 +624,7 @@ const BADGE_ICON = { first_lap: "⏱", laps_25: "🔁", record: "🏁", race_win
 function Badges({ d }) {
   const title = id => (d.badge_list.find(b => b.id === id) || {}).title || id;
   return (<div className="card">
-    <div className="row"><h2 style={{ margin: 0 }}>Badges</h2><span className="spacer" /><span className={"pill " + (d.badges ? "good" : "")}><span className="dot" />{d.badges ? "On" : "Off"}</span></div>
+    <div className="row"><h2 style={{ margin: 0 }}>Badges</h2><span className="spacer" /><GamePill on={d.badges} sw="g_badges" /></div>
     <p className="small muted">{`Players earn these by playing, and everyone sees it in the chat. They check theirs with /badges. ${d.players_with_badges === 1 ? "1 player has" : d.players_with_badges + " players have"} at least one.`}</p>
     <div className="badges">{d.badge_list.map(b => <div key={b.id} className={"badge" + (b.owners ? "" : " none")}>
       <span className="bi" aria-hidden="true">{BADGE_ICON[b.id] || "🏅"}</span>
@@ -550,6 +645,10 @@ const MONEY_EARN = [["minute", "Credits per minute of driving"], ["race_finish",
   ["cnr_escape", "Got away"], ["party_play", "Party game played"], ["party_win", "Party game won"], ["badge", "Badge earned"],
   ["start", "Starting credits for a new player"]];
 const MONEY_CAPS = [["cap_play", "Most credits from driving per day"], ["cap_games", "Most credits from games per day"]];
+// A file the server can't write (1.26): one plain sentence and what to do; the file names only under "Details"
+const NoSave = ({ text, files }) => <Warn>{text}{" "}{"Run the installer again, or ask for help."}
+  <details className="small" style={{ marginTop: 4 }}><summary>{"Details"}</summary>
+    <span>{"Files: "}</span><span className="mono">{files.join(", ")}</span>{". "}<span>{"Check that they aren't read-only and aren't folders."}</span></details></Warn>;
 const waitingText = n => n === 1 ? "1 change is waiting - it applies when the server is running." : `${n} changes are waiting - they apply when the server is running.`;
 const priceText = p => p ? String(p) : "";
 
@@ -563,19 +662,17 @@ function MoneyPrices({ d, again }) {
   // cars first (the base game's and the server's car mods), then trailers, props and other models
   const list = d.catalog.filter(x => !word || x.label.toLowerCase().includes(word) || x.jbm.includes(word))
     .sort((a, b) => (a.kind === "car" ? 0 : 1) - (b.kind === "car" ? 0 : 1));
+  const [busy, setBusy] = useState(false);
   const save = async () => {
     const prices = {};
     for (const x of changed) {
       const t = (draft[x.jbm] || "").trim();
       if (!t || /^0+$/.test(t)) { prices[x.jbm] = null; continue; }        // empty: free again
-      if (!/^\d{1,7}$/.test(t) || Number(t) < 1 || Number(t) > max) {
-        L.toast("The price must be a number from 1 to 1000000", 6000);
-        const el = document.getElementById("mo_p_" + x.jbm); if (el) el.focus();
-        return;
-      }
+      if (!inRange(t, 1, max)) { badNumber(document.getElementById("mo_p_" + x.jbm), `Price of ${x.label}`, 1, max); return; }
       prices[x.jbm] = Number(t);
     }
-    try { const r = await L.api("/api/money", { json: { prices } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
+    setBusy(true);
+    try { const r = await L.api("/api/money", { json: { prices } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
   return (<>
     <p className="small muted" style={{ margin: "8px 0" }}>{"Leave the price empty to keep a car free for everyone."}</p>
@@ -590,7 +687,7 @@ function MoneyPrices({ d, again }) {
       {!list.length && <tr><td className="small muted">{"Nothing found. Try another word."}</td></tr>}</tbody></table></div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>{"A locked car is a game rule, not a security wall - a modified game may get around it."}</p>
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" />
-      <button className="btn primary sm" disabled={!changed.length} onClick={save}>{"Save prices"}</button></div>
+      <button className="btn primary sm" disabled={busy || !changed.length} onClick={save}>{"Save prices"}</button></div>
   </>);
 }
 
@@ -656,9 +753,9 @@ function LookTitles({ d, owned, again }) {
     !== JSON.stringify(saved.map(t => [t.id, t.text, t.price || null]));
   const set = (k, field, v) => setRows(rs => rs.map(r => r.k === k ? { ...r, [field]: v } : r));
   const add = (text = "", price = "") => { seq.current += 1; return { k: "new" + seq.current, text, price: String(price), problem: null }; };
-  const remove = r => {
+  const remove = async r => {
     const n = r.id ? owned("title:" + r.id) : 0;
-    if (n > 0 && !confirm(removeOwnedText(n))) return;
+    if (n > 0 && !(await ask({ title: `Remove [${r.text}]?`, text: removeOwnedText(n), ok: "Remove" }))) return;
     setRows(rs => rs.filter(x => x.k !== r.k));
   };
   const examples = () => setRows(rs => {
@@ -670,11 +767,7 @@ function LookTitles({ d, owned, again }) {
     const titles = [];
     for (const r of rows) {
       const price = lookPrice(r.price, max);
-      if (price === undefined) {
-        L.toast("The price must be a number from 1 to 1000000", 6000);
-        const el = document.getElementById("mo_tp_" + r.k); if (el) el.focus();
-        return;
-      }
+      if (price === undefined) { badNumber(document.getElementById("mo_tp_" + r.k), `Price of ${r.text.trim() || "Title"}`, 1, max); return; }
       titles.push(r.id ? { id: r.id, text: r.text.trim(), price } : { text: r.text.trim(), price });
     }
     saveMoneyPart({ titles }, setBusy, again);
@@ -687,7 +780,7 @@ function LookTitles({ d, owned, again }) {
           {r.problem && r.id && r.text.trim() === (saved.find(t => t.id === r.id) || {}).text && <div className="small" style={{ color: "var(--warn-ink)" }}>{"Hidden: this title has a word from your chat filter."}</div>}</td>
         <td style={{ width: "min(140px, 28vw)", verticalAlign: "top" }}><input type="number" id={"mo_tp_" + r.k} min={1} max={max} inputMode="numeric" placeholder="Not for sale"
           aria-label={`Price of ${r.text || "Title"}`} value={r.price} onChange={e => set(r.k, "price", e.target.value)} /></td>
-        <td style={{ width: 1, verticalAlign: "top" }}><button className="btn sm ghost" onClick={() => remove(r)}>{"Remove"}</button></td></tr>)}
+        <td style={{ width: 1, verticalAlign: "top" }}><button className="btn sm ghost" aria-label={`Remove ${r.text || "Title"}`} onClick={() => remove(r)}>{"Remove"}</button></td></tr>)}
       {!rows.length && <tr><td className="small muted">{"No titles are for sale here."}</td></tr>}</tbody></table></div>
     <p className="small muted" style={{ margin: "6px 0 0" }}>{"Leave the price empty to make a title only admins can give."}</p>
     <div className="row" style={{ marginTop: 8, gap: 6, flexWrap: "wrap" }}>
@@ -706,11 +799,7 @@ function LookColours({ d, owned, again }) {
     const colours = {};
     for (const c of colsChanged) {
       const price = lookPrice(cols[c], max);
-      if (price === undefined) {
-        L.toast("The price must be a number from 1 to 1000000", 6000);
-        const el = document.getElementById("mo_cp_" + c); if (el) el.focus();
-        return;
-      }
+      if (price === undefined) { badNumber(document.getElementById("mo_cp_" + c), `Price of ${LOOK_NAMES[c]}`, 1, max); return; }
       colours[c] = price;
     }
     saveMoneyPart({ colours }, setBusy, again);
@@ -740,21 +829,22 @@ function LookPick({ p, act, titles, close, op }) {
   if (act === "untitle") for (const id of p.old_titles || []) if (!items.some(x => x[0] === id)) items.push([id, `[${id}]`]);
   const [item, setItem] = useState(items.length ? items[0][0] : "");
   const label = { title: "Give a title", untitle: "Remove a title", colour: "Give a colour", uncolour: "Remove a colour" }[act];
-  return (<Modal onClose={close} width="min(420px,100%)">
-    <h3 style={{ marginTop: 0 }}>{label}</h3>
+  return (<Dialog title={label} onClose={close} width="min(420px,100%)">
     <p className="small"><Who name={p.name} /></p>
     <label className="f"><span>{isTitle ? "Which title?" : "Which colour?"}</span>
-      <select id="mo_pick" value={item} onChange={e => setItem(e.target.value)} autoFocus>
+      <select id="mo_pick" value={item} onChange={e => setItem(e.target.value)} data-autofocus="">
         {items.map(([v, t]) => <option key={v} value={v} data-notr={isTitle ? "" : undefined}>{t}</option>)}</select></label>
     {isTitle && !items.length && <p className="small muted">{"No titles are for sale here."}</p>}
-    <div className="row" style={{ marginTop: 10, gap: 6 }}><span className="spacer" />
-      <button className="btn sm ghost" onClick={close}>{"Cancel"}</button>
-      <button className="btn sm primary" disabled={!item} onClick={() => op({ action: act, name: p.name, item })}>{label}</button></div>
-  </Modal>);
+    <DialogButtons>
+      <button type="button" className="btn" onClick={close}>{"Cancel"}</button>
+      <button type="button" className="btn primary" disabled={!item} onClick={() => op({ action: act, name: p.name, item })}>{label}</button></DialogButtons>
+  </Dialog>);
 }
 
 // Who has credits or cars, for moderators; admins also give, take, move and delete from here.
-function MoneyPlayers({ canEdit, changed, looks }) {
+// cars: the car list of Money (the model id and the name shown), for "Give a car" and "Remove a car"
+// amountMax: the most credits one change gives or takes (the server's limit)
+function MoneyPlayers({ canEdit, changed, looks, cars, amountMax = 1000000 }) {
   const [q, setQ] = useState(""), [find, setFind] = useState(""), [open, setOpen] = useState(null), [pick, setPick] = useState(null);
   useEffect(() => { const t = setTimeout(() => setFind(q.trim()), 300); return () => clearTimeout(t); }, [q]);
   const [d, again, , err] = useLoad("/api/money/players?q=" + encodeURIComponent(find), [find]);
@@ -762,52 +852,75 @@ function MoneyPlayers({ canEdit, changed, looks }) {
     try { const r = await L.api("/api/money/op", { json: body }); L.toast(r.note, 6000); setOpen(null); setPick(null); again(); changed(); }
     catch (e) { L.toast(e.message, 6000); }
   };
-  // what the admin typed: a whole number, or -1 so the server answers with its own message
-  const num = s => /^\d{1,7}$/.test(s) ? Number(s) : -1;
-  const ask = (question, then) => { const v = prompt(question); if (v !== null && v.trim()) then(v.trim()); };
-  const give = p => ask(`How many credits should ${p.name} get?`, v => op({ action: "give", name: p.name, amount: num(v) }));
-  const take = p => ask(`How many credits should ${p.name} lose?`, v => op({ action: "take", name: p.name, amount: num(v) }));
-  const car = p => ask(`Which car should ${p.name} get?`, v => op({ action: "car", name: p.name, model: v }));
-  const uncar = p => ask(`Which car should ${p.name} lose?`, v => op({ action: "uncar", name: p.name, model: v }));
-  const move = p => ask(`Move the credits and cars of ${p.name} to which name?`, v => op({ action: "move", name: p.name, to: v }));
-  const forget = p => { if (confirm(`Delete the credits and unlocked cars of ${p.name}? This cannot be undone.`)) op({ action: "forget", name: p.name }); };
-  const reset = (what, question) => { if (confirm(question)) op({ action: "reset", what }); };
+  // 1.26: the dashboard's own dialogs: a number box for credits, a list of cars, a name box with an example
+  const amount = (p, title, ok) => askText({ title, label: "Credits", type: "number", min: 1, max: amountMax, ok });
+  const give = async p => { const v = await amount(p, `How many credits should ${p.name} get?`, "Give credits"); if (v !== null) op({ action: "give", name: p.name, amount: Number(v) }); };
+  const take = async p => { const v = await amount(p, `How many credits should ${p.name} lose?`, "Take credits"); if (v !== null) op({ action: "take", name: p.name, amount: Number(v) }); };
+  // cars first, then trailers and props; the model id after the name when they differ, so two cars with one name can be told apart.
+  // Last: "Another car", to type a model that isn't in the list (a car mod that was removed, still in someone's garage).
+  const OTHER = "*other";            // never a model name (those are letters, digits, _ and -)
+  const carList = () => [...[...cars].sort((a, b) => (a.kind === "car" ? 0 : 1) - (b.kind === "car" ? 0 : 1) || a.label.localeCompare(b.label))
+    .map(x => ({ value: x.jbm, label: x.label !== x.jbm ? `${x.label} (${x.jbm})` : x.label, notr: true })), [OTHER, "Another car - type its model name"]];
+  const whichCar = async (title, ok) => {
+    const v = cars.length ? await askChoice({ title, label: "Car", options: carList(), ok }) : OTHER;
+    if (v !== OTHER) return v;
+    return askText({ title, label: "Car model", hint: "The car's model name in the game, like pickup or etk800.", maxLength: 64, ok });
+  };
+  const car = async p => { const v = await whichCar(`Which car should ${p.name} get?`, "Give car"); if (v !== null) op({ action: "car", name: p.name, model: v }); };
+  const uncar = async p => { const v = await whichCar(`Which car should ${p.name} lose?`, "Remove car"); if (v !== null) op({ action: "uncar", name: p.name, model: v }); };
+  const move = async p => {
+    const v = await askText({ title: `Move the credits and cars of ${p.name} to which name?`, label: "New name", hint: "As it is written in BeamMP, like Alice_42.", maxLength: 64, ok: "Move" });
+    if (v !== null) op({ action: "move", name: p.name, to: v });
+  };
+  const someone = async then => {
+    const n = await askText({ title: "Which player?", label: "Player name", hint: "As it is written in BeamMP, like Alice_42. The player doesn't have to be in the list.", maxLength: 64, ok: "Next" });
+    if (n !== null) then({ name: n });
+  };
+  const forget = async p => { if (await askDanger(`Delete the credits and unlocked cars of ${p.name}?`, "This can't be undone.", "Delete money data")) op({ action: "forget", name: p.name }); };
+  const reset = async (what, title, ok) => { if (await askDanger(title, "This can't be undone.", ok)) op({ action: "reset", what }); };
   // titles and name colours: the four changes only once the server sells them, has a list, or someone owns one
   const lk = looks.on || looks.titles.length > 0 || looks.used || looks.damaged;
+  const gap = { width: 10 };
   return (<>
     <h3 className="ph">{"Players"}</h3>
-    <input type="text" id="mo_q" placeholder="Search by name" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 320 }} />
-    {!d ? <CardWait err={err} retry={again} lines={3} style={{ marginTop: 8 }} /> : <>
+    <input type="text" id="mo_q" placeholder="Search by name" aria-label="Search by name" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 320 }} />
+    {!d ? (err ? <Oops inline err={err} retry={again} style={{ marginTop: 8 }} /> : <SkelCard lines={3} style={{ marginTop: 8 }} />) : <>
       {d.players.length ? <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table>
         <thead><tr><th>{"Name"}</th><th className="num">{"Credits"}</th><th className="num">{"Cars"}</th><th>{"Last seen"}</th>{canEdit && <th />}</tr></thead>
         <tbody>{d.players.map(p => [<tr key={p.name}><td>{p.title && <span className="muted" data-notr>{`[${p.title}] `}</span>}
           {p.colour && <span title={lookName(p.colour)}><Swatch c={p.colour} /></span>}<Who name={p.name} /></td><td className="num">{p.balance.toLocaleString()}</td>
           <td className="num">{p.cars}</td><td className="small muted">{p.last_seen ? L.ago(p.last_seen) : "-"}</td>
-          {canEdit && <td className="num"><button className="btn sm ghost" aria-expanded={open === p.name} onClick={() => setOpen(open === p.name ? null : p.name)}>{"Manage"}</button></td>}</tr>,
+          {canEdit && <td className="num"><button className="btn sm ghost" aria-expanded={open === p.name} aria-label={`Manage ${p.name}`} onClick={() => setOpen(open === p.name ? null : p.name)}>{"Manage"}</button></td>}</tr>,
           canEdit && open === p.name && <tr key={p.name + "/do"}><td colSpan={5}><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-            <button className="btn sm" onClick={() => give(p)}>{"Give"}</button>
-            <button className="btn sm" onClick={() => take(p)}>{"Take"}</button>
+            {/* 1.26: in groups - credits, cars, titles and colours, then the rest */}
+            <button className="btn sm" onClick={() => give(p)}>{"Give credits"}</button>
+            <button className="btn sm" onClick={() => take(p)}>{"Take credits"}</button>
+            <span style={gap} aria-hidden="true" />
             <button className="btn sm" onClick={() => car(p)}>{"Give a car"}</button>
             <button className="btn sm" onClick={() => uncar(p)}>{"Remove a car"}</button>
             {lk && <>
+              <span style={gap} aria-hidden="true" />
               <button className="btn sm" onClick={() => setPick({ p, act: "title" })}>{"Give a title"}</button>
               <button className="btn sm" disabled={!!p.owned_titles && !p.owned_titles.length} onClick={() => setPick({ p, act: "untitle" })}>{"Remove a title"}</button>
               <button className="btn sm" onClick={() => setPick({ p, act: "colour" })}>{"Give a colour"}</button>
               <button className="btn sm" disabled={!!p.owned_colours && !p.owned_colours.length} onClick={() => setPick({ p, act: "uncolour" })}>{"Remove a colour"}</button></>}
-            <button className="btn sm" onClick={() => move(p)}>{"Move to another name"}</button>
+            <span className="spacer" />
+            <button className="btn sm ghost" onClick={() => move(p)}>{"Move to another name"}</button>
             <button className="btn sm danger" onClick={() => forget(p)}>{"Delete money data"}</button></div></td></tr>])}</tbody></table></div>
-        : find ? <p className="small muted">{"Nothing found. Try another word."}</p> : <p className="small muted">{"Nobody has credits yet"}</p>}
+        : find ? <p className="small muted">{"Nothing found. Try another word."}</p> : <p className="small muted">{"Nobody has credits yet."}</p>}
       {d.total > d.players.length && <p className="small muted" style={{ margin: "6px 0 0" }}>{`Showing ${d.players.length} of ${d.total} players. Search by name to find the others.`}</p>}
     </>}
     {canEdit && <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: "wrap" }}>
       {/* a player who isn't in the list yet (nothing earned) can still be given credits or a car */}
-      <button className="btn sm ghost" onClick={() => ask("Which player?", n => give({ name: n }))}>{"Give"}</button>
-      <button className="btn sm ghost" onClick={() => ask("Which player?", n => car({ name: n }))}>{"Give a car"}</button>
-      <span className="spacer" />
-      <button className="btn sm ghost" onClick={() => reset("credits", "Reset the credits of every player to zero? This cannot be undone.")}>{"Reset everyone's credits"}</button>
-      <button className="btn sm ghost" onClick={() => reset("cars", "Remove the unlocked cars of every player? This cannot be undone.")}>{"Remove everyone's unlocked cars"}</button>
-      {lk && <button className="btn sm ghost" onClick={() => reset("looks", "Remove the titles and name colours of every player? This cannot be undone.")}>{"Remove everyone's titles and colours"}</button>}
-      <button className="btn sm danger" onClick={() => reset("all", "Reset the credits, unlocked cars, titles and name colours of every player? This cannot be undone.")}>{"Reset everything"}</button></div>}
+      <button className="btn sm ghost" onClick={() => someone(give)}>{"Give credits"}</button>
+      <button className="btn sm ghost" onClick={() => someone(car)}>{"Give a car"}</button></div>}
+    {/* 1.26: what changes every player is red, asks first, and sits apart in its own closed part */}
+    {canEdit && <details className="small" style={{ marginTop: 10 }}><summary>{"Reset for all players"}</summary>
+      <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+        <button className="btn sm danger" onClick={() => reset("credits", "Reset the credits of every player to zero?", "Reset everyone's credits")}>{"Reset everyone's credits"}</button>
+        <button className="btn sm danger" onClick={() => reset("cars", "Remove the unlocked cars of every player?", "Remove everyone's unlocked cars")}>{"Remove everyone's unlocked cars"}</button>
+        {lk && <button className="btn sm danger" onClick={() => reset("looks", "Remove the titles and name colours of every player?", "Remove everyone's titles and colours")}>{"Remove everyone's titles and colours"}</button>}
+        <button className="btn sm danger" onClick={() => reset("all", "Reset the credits, unlocked cars, titles and name colours of every player?", "Reset everything")}>{"Reset everything"}</button></div></details>}
     {pick && <LookPick p={pick.p} act={pick.act} titles={looks.titles} close={() => setPick(null)} op={op} />}
   </>);
 }
@@ -815,17 +928,24 @@ function MoneyPlayers({ canEdit, changed, looks }) {
 function Money({ canEdit }) {
   const [d, again, , err] = useLoad("/api/money");
   const mod = canModerate();
+  const [busy, setBusy] = useState(false);
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on && !d.top.length) return null;     // a viewer: nothing to see while it was never used
   const keys = [...MONEY_EARN, ...MONEY_CAPS];
   const save = async () => {
     const body = { on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks") };
-    for (const [k] of keys) {
-      const el = document.getElementById("mo_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
-      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
-      body[k] = Number(t);
+    for (const [k, label] of keys) {
+      const el = document.getElementById("mo_" + k), [lo, hi] = d.limits[k];
+      if (!inRange(el.value, lo, hi)) { badNumber(el, label, lo, hi); return; }
+      body[k] = Number(el.value.trim());
     }
-    try { const r = await L.api("/api/money", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
+    setBusy(true);
+    try { const r = await L.api("/api/money", { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
+  // the money file is damaged: start again from zero (the same as "Reset everything")
+  const startAgain = async () => {
+    if (!(await askDanger("Start credits again from zero?", "Every player's credits, unlocked cars, titles and name colours are removed. This can't be undone.", "Start again"))) return;
+    try { const r = await L.api("/api/money/op", { json: { action: "reset", what: "all" } }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
   const num = ([k, label]) => <label key={k} className="f" style={{ margin: 0 }}><span>{label}</span>
     <input type="number" id={"mo_" + k} min={d.limits[k][0]} max={d.limits[k][1]} inputMode="numeric" defaultValue={d.cfg[k]} /></label>;
@@ -841,10 +961,11 @@ function Money({ canEdit }) {
   const showLooks = canEdit || titles.some(t => !t.problem) || cSale > 0;
   const selling = d.on && d.cfg.looks;      // off: the game sells and shows nothing, so nothing is "for sale"
   return (<div className="card">
-    <Head title="Money and garage" pill={d.on ? "On" : "Off"} on={d.on} />
+    <Head title="Credits and garage" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept."}</p>
-    {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup or reset."}</Warn>}
-    {mod && (d.unsaved || []).length > 0 && <Warn>{`The server can't save ${d.unsaved.join(", ")}: what players earn or buy now is lost when it restarts. Check that the file isn't read-only and isn't a folder.`}</Warn>}
+    {mod && d.damaged && <Warn>{"The money file on this server is damaged, so credits are paused. Restore a backup, or start again from zero."}
+      {canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <NoSave text="EasyServer can't save the credits right now: what players earn or buy now is lost when the server restarts." files={d.unsaved} />}
     {mod && d.damaged_looks && <Warn>{"The titles file is damaged, so credits are paused. Remove everyone's titles and colours to start it again."}</Warn>}
     {mod && d.no_free_car && <Warn>{"Every car has a price. Leave at least one free, or new players can't drive."}</Warn>}
     {mod && d.pending > 0 && <p className="small">{waitingText(d.pending)}</p>}
@@ -859,7 +980,7 @@ function Money({ canEdit }) {
       <p className="small muted" style={{ margin: "8px 0 0" }}>{"0 means no limit. A limit is safer - players with a modified game can fake driving."}</p>
       <Toggle id="mo_free" on={d.cfg.admins_free} title="Admins can drive every car" />
       <Toggle id="mo_looks" on={d.cfg.looks} title="Sell titles and name colours">{"Players buy a title shown before their name in the chat, and a colour for their name. Only while credits are on. Guests never get them."}</Toggle>
-      <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" onClick={save}>{"Save"}</button></div>
+      <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save settings"}</button></div>
     </div>}
     {canEdit && <details className="small" style={{ marginTop: 10 }}><summary>{"Car prices"}<span className="muted">{" · "}{priced === 1 ? "1 car has a price" : `${priced} cars have a price`}</span></summary>
       <MoneyPrices key={priceKey} d={d} again={again} /></details>}
@@ -867,8 +988,9 @@ function Money({ canEdit }) {
       : <span className="muted">{" · "}{"Off"}</span>}</summary>
       <MoneyLooks d={d} canEdit={canEdit} again={again} /></details>}
     <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
-      <Board title="Most credits" rows={d.top.map(r => ({ name: r.name, n: r.balance.toLocaleString() }))} unit="Credits" empty="Nobody has credits yet" /></div>
-    {mod && <MoneyPlayers canEdit={canEdit} changed={again} looks={{ on: d.cfg.looks, titles, used, damaged: d.damaged_looks }} />}
+      <Board title="Most credits" rows={d.top.map(r => ({ name: r.name, n: r.balance.toLocaleString() }))} unit="Credits" empty="Nobody has credits yet." /></div>
+    {mod && <MoneyPlayers canEdit={canEdit} changed={again} looks={{ on: d.cfg.looks, titles, used, damaged: d.damaged_looks }} cars={d.catalog || []}
+      amountMax={(d.limits && d.limits.amount && d.limits.amount[1]) || 1000000} />}
   </div>);
 }
 
@@ -878,11 +1000,11 @@ function Money({ canEdit }) {
 const TOTW_MAPS = [["prefer", "The map the server is on (any installed map when it has no track)"], ["current", "Only the map the server is on"],
   ["any", "Any installed map"]];
 const TOTW_REMIND = [[0, "Never"], [30, "Every 30 minutes"], [60, "Every hour"], [120, "Every 2 hours"]];
-const TOTW_PRIZES = [["first", "Prize for 1st place"], ["second", "Prize for 2nd place"], ["third", "Prize for 3rd place"]];
+const TOTW_PRIZES = [["first", "Prize for 1st place (credits)"], ["second", "Prize for 2nd place (credits)"], ["third", "Prize for 3rd place (credits)"]];
 const driversText = n => n === 1 ? "1 driver" : `${n} drivers`;
 // a week key ("2026-11-30") and a unix time as a short date in the browser's language
-const totwDay = s => { const [y, m, dd] = String(s).split("-").map(Number); return new Date(y, m - 1, dd).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }); };
-const totwEnds = t => new Date((t - 1) * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const totwDay = s => L.fmtDay(s);
+const totwEnds = t => { const x = new Date((t - 1) * 1000); return L.fmtDay(`${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`, { year: false, weekday: true }); };
 // a board's name: "All cars", a built-in class (translated) or an owner's own class (as written)
 const TotwBoardName = ({ b }) => b.cls === "all" ? <span>{"All cars"}</span> : <ClassName id={b.cls} name={b.name} />;
 
@@ -892,9 +1014,9 @@ function TotwSettings({ d, again }) {
   const save = async () => {
     const body = { on: chk("tw_on"), discord: chk("tw_discord"), public: chk("tw_public") };
     for (const [k, lo, hi] of [["first", 0, 1000], ["second", 0, 1000], ["third", 0, 1000], ["min", 2, 20]]) {
-      const el = document.getElementById("tw_" + k), t = el.value.trim();
-      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
-      body[k] = Number(t);
+      const el = document.getElementById("tw_" + k), label = (TOTW_PRIZES.find(x => x[0] === k) || [k, "Fewest drivers for prizes"])[1];
+      if (!inRange(el.value, lo, hi)) { badNumber(el, label, lo, hi); return; }
+      body[k] = Number(el.value.trim());
     }
     body.maps = document.getElementById("tw_maps").value;
     body.remind = Number(document.getElementById("tw_remind").value);
@@ -913,7 +1035,7 @@ function TotwSettings({ d, again }) {
       <label className="f" style={{ margin: 0 }}><span>{"Remind players in the chat"}</span>
         <select id="tw_remind" defaultValue={d.cfg.remind}>{TOTW_REMIND.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label></div>
     <label className="toggle"><input type="checkbox" id="tw_discord" defaultChecked={!!d.cfg.discord} disabled={!d.webhook} />
-      <span><b>{"Post the start, the halfway standings and the results to Discord"}</b>{!d.webhook && <small>{"Set up the Discord channel in Settings first."}</small>}</span></label>
+      <span><b>{"Post the start, the halfway standings and the results to Discord"}</b>{!d.webhook && <small>{"Set up the Discord webhook first (Settings → Discord)"}</small>}</span></label>
     <Toggle id="tw_public" on={d.cfg.public} title="Show it on the public leaderboard">{"Only players with a public page are named."}</Toggle>
     {d.credits ? <p className="small muted" style={{ margin: "8px 0 0" }}>{"Prizes are paid in credits, outside the daily limits."}{" "}{`At most ${d.week_max.toLocaleString()} credits a week from the track of the week.`}</p>
       : <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so the track of the week pays nothing. Winners still get the badge."}</p>}
@@ -939,18 +1061,19 @@ function TrackOfWeek({ canEdit }) {
   const [busy, setBusy] = useState(false);
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on && !d.history.length) return null;     // a viewer: nothing to see while it was never used
-  const send = async (url, body, ask) => {
-    if (ask && !confirm(ask)) return;
+  // q: the question to ask first ({ title, text, ok }), red when it can't be undone
+  const send = async (url, body, q) => {
+    if (q && !(await ask({ ...q, danger: true }))) return;
     setBusy(true);
     try { const r = await L.api(url, { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
   const w = d.week, t = w.track;
   const playable = d.tracks.filter(x => x.installed && x.long_enough);
   const pickable = playable.filter(x => !x.never);
-  const startAgain = () => send("/api/totw/reset", {}, "Start the track of the week again from zero? This week's laps on this server are lost.");
-  const remove = name => send("/api/totw/remove", { name }, "Take this player's laps off this week's board? Their new laps this week won't count either.");
-  const switchMap = () => send("/api/map", { map: t.map }, "Switch the map now? The server restarts and everyone has to rejoin.");
-  const pickAgain = () => send("/api/totw/pick", { action: "again" }, "Pick another track for this week? The laps set on this week's track so far are lost.");
+  const startAgain = () => send("/api/totw/reset", {}, { title: "Start the track of the week again from zero?", text: "This week's laps on this server are lost.", ok: "Start again" });
+  const remove = name => send("/api/totw/remove", { name }, { title: `Take ${name}'s laps off this week's board?`, text: "Their new laps this week won't count either.", ok: "Remove" });
+  const switchMap = () => send("/api/map", { map: t.map }, { title: "Switch the map now?", text: "The server restarts and everyone has to rejoin.", ok: "Switch the map" });
+  const pickAgain = () => send("/api/totw/pick", { action: "again" }, { title: "Pick another track for this week?", text: "The laps set on this week's track so far are lost.", ok: "Pick another track" });
   const pinNext = e => { const id = e.target.value; send("/api/totw/pick", id ? { action: "next", id } : { action: "unpin" }); };
   const never = (x, on) => send("/api/totw/pick", { action: on ? "never" : "allow", id: x.id });
   // the settings boxes are drawn again only when the saved settings change, so a reload doesn't throw away typing
@@ -960,8 +1083,8 @@ function TrackOfWeek({ canEdit }) {
     <Head title="Track of the week" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge - one winner per car class when car classes are on. Off: nothing is picked, counted or saved."}</p>
     {mod && d.damaged && <Warn>{"The track of the week file on this server is damaged, so the track of the week is paused."}
-      {canEdit && <>{" "}<button className="btn sm" disabled={busy} onClick={startAgain}>{"Start again"}</button></>}</Warn>}
-    {mod && (d.unsaved || []).length > 0 && <Warn>{"The server can't save totw.tsv: laps set now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+      {canEdit && <>{" "}<button className="btn sm danger" disabled={busy} onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <NoSave text="EasyServer can't save the track of the week right now: laps set now are lost when the server restarts." files={d.unsaved} />}
     {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {mod && (d.on || canEdit) && !d.laps_on && <Warn>{"Lap times are off, so no lap can count. Switch them on in Lap times above."}</Warn>}
     {mod && (d.on || canEdit) && noTracks && <Warn>{"There are no race tracks on this server yet. Admins make one in the game with /track new and a name."}</Warn>}
@@ -1011,7 +1134,7 @@ function TrackOfWeek({ canEdit }) {
             {b.rows.length ? b.rows.map((r, i) => <span key={r.place}>{i > 0 && " · "}{MEDAL[r.place - 1] || r.place}{" "}<Who name={r.name} bold={r.place === 1} />{" "}
               <span className="mono">{r.time}</span>{r.reward > 0 && <span className="muted">{" "}{`${r.reward.toLocaleString()} credits`}</span>}</span>)
               : <span className="muted">{"Too few drivers for prizes."}</span>}</div>)}</div>)}</div>
-        <Board title="Most weekly wins" rows={d.wins_top} unit="" empty="Nobody has won a week yet" /></div></>}
+        <Board title="Most weekly wins" rows={d.wins_top} unit="" empty="Nobody has won a week yet." /></div></>}
   </div>);
 }
 
@@ -1047,17 +1170,16 @@ function ChalSettings({ d, again }) {
   const whole = (t, lo, hi) => /^\d{1,7}$/.test(t.trim()) && Number(t) >= lo && Number(t) <= hi;
   const save = async () => {
     const body = { on: chk("ch_on"), count: chk("ch_admins") ? "admins" : "all", items: {} };
-    for (const k of ["daily", "weekly"]) {
+    for (const [k, label] of [["daily", "Challenges per day"], ["weekly", "Challenges per week"]]) {
       const el = document.getElementById("ch_" + k);
-      if (!whole(el.value, 1, 3)) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
+      if (!whole(el.value, 1, 3)) { badNumber(el, label, 1, 3); return; }
       body[k] = Number(el.value);
     }
     for (const c of d.catalog) {
-      const it = items[c.id];
-      for (const [k, [lo, hi]] of [["target", c.target], ["reward", c.reward]]) {
+      const it = items[c.id], t = Number(it.target);
+      for (const [k, [lo, hi], word] of [["target", c.target, "Target"], ["reward", c.reward, "Reward (credits)"]]) {
         if (!whole(it[k], lo, hi)) {
-          L.toast("Pick a value in the allowed range", 6000);
-          const el = document.getElementById(`ch_${k}_${c.id}`); if (el) el.focus();
+          badNumber(document.getElementById(`ch_${k}_${c.id}`), `${chalTitle(c.kind, Number.isInteger(t) && t > 0 ? t : c.default_target)} - ${word}`, lo, hi);
           return;
         }
       }
@@ -1074,17 +1196,17 @@ function ChalSettings({ d, again }) {
       <td><label htmlFor={"ch_item_" + c.id} className={it.on ? "" : "muted"}>{chalTitle(c.kind, Number.isInteger(t) && t > 0 ? t : c.default_target)}</label></td>
       <td style={{ width: 96 }}><input type="number" id={"ch_target_" + c.id} min={c.target[0]} max={c.target[1]} inputMode="numeric" aria-label="Target"
         value={it.target} onChange={e => set(c.id, "target", e.target.value)} /></td>
-      <td style={{ width: 100 }}><input type="number" id={"ch_reward_" + c.id} min={c.reward[0]} max={c.reward[1]} inputMode="numeric" aria-label="Reward"
+      <td style={{ width: 100 }}><input type="number" id={"ch_reward_" + c.id} min={c.reward[0]} max={c.reward[1]} inputMode="numeric" aria-label="Reward (credits)"
         value={it.reward} onChange={e => set(c.id, "reward", e.target.value)} /></td></tr>;
   });
-  const head = title => <tr><th colSpan={2}>{title}</th><th>{"Target"}</th><th>{"Reward"}</th></tr>;
+  const head = title => <tr><th colSpan={2}>{title}</th><th>{"Target"}</th><th>{"Reward (credits)"}</th></tr>;
   return (<div>
     <Toggle id="ch_on" on={d.cfg.on} title="Players do challenges">{"Guests never take part."}</Toggle>
     <div className="grid g2" style={{ gap: 10, marginTop: 6 }}>
       <label className="f" style={{ margin: 0 }}><span>{"Challenges per day"}</span>
-        <input type="number" id="ch_daily" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.daily} /></label>
+        <select id="ch_daily" defaultValue={String(d.cfg.daily)}>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="f" style={{ margin: 0 }}><span>{"Challenges per week"}</span>
-        <input type="number" id="ch_weekly" min={1} max={3} inputMode="numeric" defaultValue={d.cfg.weekly} /></label></div>
+        <select id="ch_weekly" defaultValue={String(d.cfg.weekly)}>{[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}</select></label></div>
     <Toggle id="ch_admins" on={d.cfg.count === "admins"} title="Only games started by an admin count">{"Distance and deliveries always count."}</Toggle>
     {!d.credits && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Credits are off, so challenges pay nothing. They still count, and give badges."}</p>}
     <div className="card tight" style={{ marginTop: 8, overflowX: "auto" }}><table><tbody>
@@ -1102,7 +1224,7 @@ function Challenges({ canEdit }) {
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on && !d.recent.length) return null;     // a viewer: nothing to see while it was never used
   const startAgain = async () => {
-    if (!confirm("Start challenges again from zero? Everyone's progress and totals on this server are lost.")) return;
+    if (!(await askDanger("Start challenges again from zero?", "Everyone's progress and totals on this server are lost.", "Start again"))) return;
     try { const r = await L.api("/api/challenges/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
   // a period is shown while challenges are on, or while its picks are still the current ones (switched off today)
@@ -1114,8 +1236,8 @@ function Challenges({ canEdit }) {
     <Head title="Daily and weekly challenges" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players get a few challenges each day and each week, like driving a distance or winning races. They are paid in credits when credits are on. Off: nothing is counted or saved."}</p>
     {mod && d.damaged && <Warn>{"The challenges file on this server is damaged, so challenges are paused."}
-      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
-    {mod && (d.unsaved || []).length > 0 && <Warn>{"The server can't save challenges.tsv: progress made now is lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+      {canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && (d.unsaved || []).length > 0 && <NoSave text="EasyServer can't save the challenges right now: progress made now is lost when the server restarts." files={d.unsaved} />}
     {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {canEdit && <ChalSettings key={cfgKey} d={d} again={again} />}
     {(showDay || showWeek) && <div className="grid g2" style={{ gap: 12, marginTop: 12, alignItems: "start" }}>
@@ -1127,7 +1249,7 @@ function Challenges({ canEdit }) {
         {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /></td><td className="small">{chalTitle(r.kind, r.goal)}</td>
           <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
           : <tr><td colSpan={3} className="small muted">{"Nobody has completed a challenge in the last 7 days."}</td></tr>}</tbody></table></div>
-      <Board title="Most challenges completed" rows={d.top} unit="" empty="Nobody has completed a challenge yet" /></div>
+      <Board title="Most challenges completed" rows={d.top} unit="" empty="Nobody has completed a challenge yet." /></div>
   </div>);
 }
 
@@ -1135,8 +1257,8 @@ function Challenges({ canEdit }) {
 // The settings and the places made here are in jobs.txt (the plugin's G.job.readCfg). Places made in the game are in
 // jobplaces.tsv and the delivery counts in jobs.tsv, which only the plugin writes.
 const placesText = n => n === 1 ? "1 place" : `${n} places`;
-const JOB_NUMS = [["rate", "Credits per km", "0 means no pay per km: only the least pay is paid."], ["min_pay", "Least pay per delivery", "0 means no floor."],
-  ["max_pay", "Most pay per delivery", "0 means no ceiling of its own - the daily limit for games still applies."],
+const JOB_NUMS = [["rate", "Credits per km", "0 means no pay per km: only the least pay is paid."], ["min_pay", "Least pay per delivery", "0 means no minimum."],
+  ["max_pay", "Most pay per delivery", "0 means no maximum of its own - the daily limit for games still applies."],
   ["min_m", "Shortest delivery (m)"], ["mins_km", "Minutes allowed per km"]];
 
 // The settings: on/off, the pay, the distances, the time, the arrival radius and the command.
@@ -1144,10 +1266,10 @@ function JobSettings({ d, again }) {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     const body = { on: chk("jb_on"), radius: Number(document.getElementById("jb_radius").value), cmd: chk("jb_cmd") ? "delivery" : "job" };
-    for (const [k] of JOB_NUMS) {
-      const el = document.getElementById("jb_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
-      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
-      body[k] = Number(t);
+    for (const [k, label] of JOB_NUMS) {
+      const el = document.getElementById("jb_" + k), [lo, hi] = d.limits[k];
+      if (!inRange(el.value, lo, hi)) { badNumber(el, label, lo, hi); return; }
+      body[k] = Number(el.value.trim());
     }
     if (body.max_pay > 0 && body.min_pay > body.max_pay) {
       L.toast("The least pay can't be more than the most pay.", 6000); document.getElementById("jb_min_pay").focus(); return;
@@ -1191,7 +1313,7 @@ function JobAddPlace({ online, act, busy }) {
   return (<div className="row" style={{ gap: 8, marginTop: 8, alignItems: "flex-end" }}>
     <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Name"}</span>
       <input type="text" id="jb_pname" maxLength={32} value={name} onChange={e => setName(e.target.value)} /></label>
-    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Where this player's car is"}</span>
+    <label className="f" style={{ margin: 0, flex: 1, minWidth: 140 }}><span>{"Player whose car marks the spot"}</span>
       <select id="jb_player" value={player} onChange={e => setPlayer(e.target.value)}>
         <option value="">{"Pick a player"}</option>{online.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
     <button className="btn primary sm" disabled={busy} onClick={add}>{"Add place"}</button></div>);
@@ -1205,17 +1327,20 @@ function JobPlaces({ d, canEdit, again }) {
     try { const r = await L.api("/api/jobs/place", { json: body }); L.toast(r.note, 6000); again(); return true; }
     catch (e) { L.toast(e.message, 8000); return false; } finally { setBusy(false); }
   };
-  const rename = p => { const n = prompt("New name for the place", p.name); if (n !== null && n.trim() && n.trim() !== p.name) act({ action: "rename", id: p.id, name: n.trim() }); };
-  const del = p => { if (confirm(`Delete the place ${p.name}? Jobs going there are cancelled.`)) act({ action: "delete", id: p.id }); };
+  const rename = async p => {
+    const n = await askText({ title: `Rename ${p.name}`, label: "New name for the place", value: p.name, maxLength: 32, ok: "Rename" });
+    if (n && n !== p.name) act({ action: "rename", id: p.id, name: n });
+  };
+  const del = async p => { if (await askDanger(`Delete the place ${p.name}?`, "Jobs going there are cancelled. This can't be undone.", "Delete")) act({ action: "delete", id: p.id }); };
   const list = [...d.places.filter(p => p.here), ...d.places.filter(p => !p.here)];
   const row = p => <tr key={p.id}>
     <td><span className="mono">{p.name}</span>{!p.on && <>{" "}<span className="pill"><span className="dot" />{"Off"}</span></>}
       {!p.here && <div className="small muted">{p.map_name}{" · "}{"Not used on this map"}</div>}</td>
     <td className="small muted">{p.src === "game" ? `Made in the game by ${p.by}` : "Made on the dashboard"}</td>
     {canEdit && <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
-      <button className="btn sm ghost" disabled={busy} onClick={() => rename(p)}>{"Rename"}</button>
-      <button className="btn sm ghost" disabled={busy} onClick={() => act({ action: p.on ? "off" : "on", id: p.id })}>{p.on ? "Turn off" : "Turn on"}</button>
-      <button className="btn sm danger" disabled={busy} onClick={() => del(p)}>{"Delete"}</button></div></td>}</tr>;
+      <button className="btn sm ghost" disabled={busy} aria-label={`Rename ${p.name}`} onClick={() => rename(p)}>{"Rename"}</button>
+      <button className="btn sm ghost" disabled={busy} aria-label={p.on ? `Turn off ${p.name}` : `Turn on ${p.name}`} onClick={() => act({ action: p.on ? "off" : "on", id: p.id })}>{p.on ? "Turn off" : "Turn on"}</button>
+      <button className="btn sm danger" disabled={busy} aria-label={`Delete ${p.name}`} onClick={() => del(p)}>{"Delete"}</button></div></td>}</tr>;
   return (<details className="small" style={{ marginTop: 10 }} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{"Places"}<span className="muted">{" · "}{placesText(d.places.length)}</span></summary>
     <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins add a place in the game with /job place and a name, where their car is. You can also add one here, where a player's car is now."}</p>
@@ -1240,7 +1365,7 @@ function DeliveryJobs({ canEdit }) {
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on && !d.recent.length) return null;     // a viewer: nothing to see while it was never used
   const startAgain = async () => {
-    if (!confirm("Start delivery jobs again from zero? Everyone's delivery counts on this server are lost.")) return;
+    if (!(await askDanger("Start delivery jobs again from zero?", "Everyone's delivery counts on this server are lost.", "Start again"))) return;
     try { const r = await L.api("/api/jobs/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
   const here = d.places.filter(p => p.here && p.on).length;
@@ -1251,12 +1376,12 @@ function DeliveryJobs({ canEdit }) {
     <Head title="Delivery jobs" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players carry cargo between places you mark and get credits by distance. Off: nothing is counted or saved."}</p>
     {mod && d.damaged && <Warn>{"The delivery jobs file on this server is damaged, so jobs are paused."}
-      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
-    {mod && unsaved.includes("jobs.tsv") && <Warn>{"The server can't save jobs.tsv: deliveries made now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
-    {mod && unsaved.includes("jobplaces.tsv") && <Warn>{"The server can't save jobplaces.tsv, so admins can't add or remove places in the game. Check that the file isn't read-only and isn't a folder."}</Warn>}
+      {canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("jobs.tsv") && <NoSave text="EasyServer can't save the deliveries right now: deliveries made now are lost when the server restarts." files={["jobs.tsv"]} />}
+    {mod && unsaved.includes("jobplaces.tsv") && <NoSave text="EasyServer can't save places made in the game right now, so admins can't add or remove places in the game." files={["jobplaces.tsv"]} />}
     {mod && d.game_damaged && <Warn>{"The places file made in the game (jobplaces.tsv) is damaged, so those places aren't used. Places made here still work."}</Warn>}
     {mod && d.on && !d.credits && <Warn>{"Credits are off, so deliveries pay nothing. They still count for challenges and badges."}</Warn>}
-    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Money and garage."}</Warn>}
+    {mod && d.on && d.credits && d.cap_games === 0 && <Warn>{"There's no daily limit for games, so a modified game can fake deliveries without end. Set one under Credits and garage."}</Warn>}
     {mod && d.on && here < 2 && <Warn>{"Mark at least 2 places on this map before players can take jobs."}</Warn>}
     {canEdit && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {canEdit && <JobSettings key={cfgKey} d={d} again={again} />}
@@ -1268,13 +1393,13 @@ function DeliveryJobs({ canEdit }) {
           <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{r.paid > 0 ? `+${r.paid} credits` : ""}</td>
           <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
           : <tr><td colSpan={4} className="small muted">{"Nobody has made a delivery in the last 7 days."}</td></tr>}</tbody></table></div>
-      <Board title="Most deliveries" rows={d.top} unit="" empty="Nobody has made a delivery yet" /></div>
+      <Board title="Most deliveries" rows={d.top} unit="" empty="Nobody has made a delivery yet." /></div>
     {mod && <JobOdd />}
   </div>);
 }
 
 /* ================================================================== bounties (1.24.0) */
-const BOUNTY_NUMS = [["min", "Least bounty"], ["max", "Most bounty"], ["fee", "Fee (%)", "The fee leaves the game. The rest comes back to the player if nobody collects it."],
+const BOUNTY_NUMS = [["min", "Least bounty (credits)"], ["max", "Most bounty (credits)"], ["fee", "Fee (%)", "The fee leaves the game. The rest comes back to the player if nobody collects it."],
   ["per_placer", "Open bounties per player"], ["per_target", "Open bounties on one player"], ["hours", "Hours before a bounty comes back"],
   ["cap_day", "Most credits one player can collect a day", "0 means no limit."], ["players", "Fewest players in the game (guests don't count)"]];
 
@@ -1283,10 +1408,10 @@ function BountySettings({ d, again }) {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     const body = { on: chk("bt_on") };
-    for (const [k] of BOUNTY_NUMS) {
-      const el = document.getElementById("bt_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
-      if (!/^\d{1,7}$/.test(t) || Number(t) < lo || Number(t) > hi) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
-      body[k] = Number(t);
+    for (const [k, label] of BOUNTY_NUMS) {
+      const el = document.getElementById("bt_" + k), [lo, hi] = d.limits[k];
+      if (!inRange(el.value, lo, hi)) { badNumber(el, label, lo, hi); return; }
+      body[k] = Number(el.value.trim());
     }
     if (body.min > body.max) { L.toast("The least bounty can't be more than the most.", 6000); document.getElementById("bt_min").focus(); return; }
     setBusy(true);
@@ -1298,7 +1423,7 @@ function BountySettings({ d, again }) {
     <Toggle id="bt_on" on={d.cfg.on} title="Players can place bounties">{"Guests never take part."}</Toggle>
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{BOUNTY_NUMS.map(num)}</div>
     <p className="small muted" style={{ margin: "8px 0 0" }}>{"Bounties don't make credits: they move them from one player to another. A pair of players can do this once a day, and the daily limit caps what one player collects."}</p>
-    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Credits put into bounties show as spent under Money and garage; collected ones show as earned from games."}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{"Credits put into bounties show as spent under Credits and garage; collected ones show as earned from games."}</p>
     {d.start > 0 && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"Starting credits for new players make extra accounts worth more: with bounties on, keep them low."}</p>}
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
   </div>);
@@ -1313,8 +1438,8 @@ function BountyList() {
     setBusy(true);
     try { const r = await L.api("/api/bounties/remove", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 8000); } finally { setBusy(false); }
   };
-  const remove = b => { if (confirm(`Remove the bounty on ${b.on}? The credits go back to the player who placed it.`)) act({ action: "remove", id: b.id }); };
-  const clear = name => { if (confirm(`Remove all bounties on ${name}? The credits go back to the players who placed them.`)) act({ action: "clear", player: name }); };
+  const remove = async b => { if (await askDanger(`Remove the bounty on ${b.on}?`, "The credits go back to the player who placed it.", "Remove")) act({ action: "remove", id: b.id }); };
+  const clear = async name => { if (await askDanger(`Remove all bounties on ${name}?`, "The credits go back to the players who placed them.", "Remove all")) act({ action: "clear", player: name }); };
   const many = {};
   for (const b of d.open) if (!b.removing) many[b.on] = (many[b.on] || 0) + 1;
   const targets = Object.keys(many).filter(n => many[n] >= 2);
@@ -1324,16 +1449,16 @@ function BountyList() {
         <td className="num small" style={{ whiteSpace: "nowrap" }}>{`${b.held} credits`}</td>
         <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`ends ${L.fmtTime(b.until)}`}</td>
         <td className="num">{b.removing ? <span className="small muted">{"Removing..."}</span>
-          : <button className="btn sm danger" disabled={busy} onClick={() => remove(b)}>{"Remove"}</button>}</td></tr>)
+          : <button className="btn sm danger" disabled={busy} aria-label={`Remove the bounty on ${b.on}`} onClick={() => remove(b)}>{"Remove"}</button>}</td></tr>)
         : <tr><td colSpan={4} className="small muted">{"No open bounties."}</td></tr>}</tbody></table>
       {targets.length > 0 && <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-        {targets.map(n => <button key={n} className="btn sm" disabled={busy} onClick={() => clear(n)}>{`Remove all on ${n}`}</button>)}</div>}</div>
+        {targets.map(n => <button key={n} className="btn sm danger" disabled={busy} onClick={() => clear(n)}>{`Remove all on ${n}`}</button>)}</div>}</div>
     <div className="card tight" style={{ overflowX: "auto" }}><table><thead><tr><th colSpan={3}>{"Last 7 days"}</th></tr></thead><tbody>
       {d.recent.length ? d.recent.map((r, i) => <tr key={i}><td><Who name={r.name} /><div className="small muted">{`on ${r.target}`}{" · "}{`placed by ${r.by}`}</div></td>
         <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`+${r.paid} credits`}</td>
         <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{L.ago(r.t)}</td></tr>)
         : <tr><td colSpan={3} className="small muted">{"Nobody collected a bounty in the last 7 days."}</td></tr>}</tbody></table></div>
-    {d.out_n > 0 && <p className="small muted" style={{ margin: 0 }}>{`${d.out_n} players turned bounties off for themselves.`}</p>}
+    {d.out_n > 0 && <p className="small muted" style={{ margin: 0 }}>{plural(d.out_n, "{} player turned bounties off for themselves.", "{} players turned bounties off for themselves.")}</p>}
   </div>);
 }
 
@@ -1343,7 +1468,7 @@ function Bounties({ canEdit }) {
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on) return null;           // a viewer: nothing to see while bounties are off
   const startAgain = async () => {
-    if (!confirm("Start bounties again from zero? The credits in open bounties are lost.")) return;
+    if (!(await askDanger("Start bounties again from zero?", "The credits in open bounties are lost.", "Start again"))) return;
     try { const r = await L.api("/api/bounties/reset", { json: {} }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
   const unsaved = d.unsaved || [];
@@ -1353,13 +1478,13 @@ function Bounties({ canEdit }) {
     <Head title="Bounties" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Players put credits on another player's head. A cop who busts that player in cops and robbers gets them. Off: nothing is saved."}</p>
     {mod && d.damaged && <Warn>{"The bounty file on this server is damaged, so bounties are paused."}
-      {canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
-    {mod && unsaved.includes("bounties.tsv") && <Warn>{"The server can't save bounties.tsv: bounties placed now are lost when it restarts. Check that the file isn't read-only and isn't a folder."}</Warn>}
+      {canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("bounties.tsv") && <NoSave text="EasyServer can't save the bounties right now: bounties placed now are lost when the server restarts." files={["bounties.tsv"]} />}
     {mod && d.on && !d.credits && <Warn>{"Credits are off, so bounties are paused."}</Warn>}
     {mod && d.on && !d.cnr && <Warn>{"Cops and robbers is off, so nobody can collect a bounty."}</Warn>}
     {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {canEdit && <BountySettings key={cfgKey} d={d} again={again} />}
-    <p className="small" style={{ margin: "10px 0 0" }}>{`${d.open_n} open`}{" · "}{`${d.held} credits held`}{" · "}{`${d.paid7.n} collected in 7 days (${d.paid7.credits} credits)`}</p>
+    {(d.open_n > 0 || d.held > 0 || d.paid7.n > 0) && <p className="small" style={{ margin: "10px 0 0" }}>{`${d.open_n} open`}{" · "}{`${d.held} credits held`}{" · "}{`${d.paid7.n} collected in 7 days (${d.paid7.credits} credits)`}</p>}
     {mod && <BountyList />}
   </div>);
 }
@@ -1383,7 +1508,7 @@ const RP_AI = [["ai_each", "AI cars per player"], ["ai_total", "AI cars on the w
 const RP_GAPPED = { limit_all: true, resets_block: true };        // 0 (off) or a number in the range
 // AI traffic is built (experimental): the card offers to raise the car limit (the plugin then caps each player's own
 // cars at own_cars). AI patrol (experimental) works only when each player's own game drives the AI cars: in shared
-// mode its switch is shown off and can't be changed. "No collisions with AI cars" is not built: its switch stays off.
+// mode only a line says so (1.26). "No collisions with AI cars" is not built: it isn't shown, its saved setting stays as it is.
 const RP_AI_BUILT = true;
 const RP_HOSTS_MAX = 4;
 // A fine in the list, with its reason as part of the sentence (a single word alone can't be translated)
@@ -1400,6 +1525,10 @@ function RpNum({ d, k, label, hint, disabled }) {
       defaultValue={d.cfg[k]} disabled={disabled} />{hint && <small>{hint}</small>}</label>;
 }
 
+// The small "×" after a name in a list (1.26: a real button, big enough for a finger)
+const XBtn = ({ label, onClick }) => <button type="button" className="linkbtn" aria-label={label} title={label} onClick={onClick}
+  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 28, minHeight: 28, margin: "-6px -6px -6px 0" }}>×</button>;
+
 // The police list: names added and removed here, saved with the settings.
 function RpCops({ names, setNames }) {
   const [add, setAdd] = useState("");
@@ -1411,7 +1540,7 @@ function RpCops({ names, setNames }) {
   };
   return (<div style={{ marginTop: 6 }}><b className="small">{"Police list"}</b>
     <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-      {names.map(n => <span key={n} className="badge">{n}{" "}<a href="#" aria-label={`Remove ${n}`} onClick={e => { e.preventDefault(); setNames(names.filter(x => x !== n)); }}>×</a></span>)}</div>
+      {names.map(n => <span key={n} className="badge">{n}{" "}<XBtn label={`Remove ${n}`} onClick={() => setNames(names.filter(x => x !== n))} /></span>)}</div>
     <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "nowrap" }}>
       <input type="text" id="rp_add" maxLength={32} value={add} placeholder={"Add a name"} aria-label="Add a name" style={{ flex: 1, minWidth: 0 }}
         onChange={e => setAdd(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); put(); } }} />
@@ -1501,8 +1630,8 @@ function RpBgOffered({ d, det, again }) {
   const [busy, setBusy] = useState(false);
   const head = bgHead();
   if (!bg) return <div style={{ marginTop: 10 }}>{head}<CardWait err={err} retry={reload} /></div>;
-  const send = async (body, ask) => {
-    if (ask && !confirm(ask)) return;
+  const send = async (body, q) => {
+    if (q && !(await ask({ text: q }))) return;
     setBusy(true);
     try { const r = await L.api("/api/roleplay/bg", { json: body }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 8000); reload(); } finally { setBusy(false); }
   };
@@ -1515,7 +1644,6 @@ function RpBgOffered({ d, det, again }) {
   const running = ["starting", "joined", "setup"].includes(bg.state);
   return (<div style={{ marginTop: 10 }}>{head}
     <p className="small muted" style={{ margin: 0 }}>{"EasyServer starts a second BeamNG.drive on this PC when the server starts and closes it when the server stops. It joins as a player and drives the shared AI traffic."}</p>
-    <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"AI traffic hasn't been tried in a real game yet: switch it on with a friend first and watch."}</p>
     <label className="toggle"><input type="checkbox" checked={!!bg.on} disabled={!owner || busy || (!bg.on && !all)}
       onChange={e => send({ action: e.target.checked ? "on" : "off" })} />
       <span><b>{"Start a background game for AI traffic with the server"}</b>
@@ -1536,8 +1664,7 @@ function RpBgOffered({ d, det, again }) {
         <li>{"Close your own BeamMP and BeamNG.drive."}</li>
         <li>{"Press 'Open the traffic game for set-up'. BeamNG.drive opens with its own settings folder."}</li>
         <li>{"In that game: answer the first questions. Then Options -> Multiplayer -> Show advanced options -> Launcher port: 4450. Then log in with the second account. Pick low graphics. If the login doesn't show, quit and press the button again."}</li>
-        <li>{"Quit the game, then press 'Check the set-up'."}</li>
-        <li>{"Start your own BeamMP once and check that it still shows your own name."}</li></ol>
+        <li>{"Quit the game, then press 'Check the set-up'."}</li></ol>
       <p className="small" style={{ margin: "6px 0 0", color: "var(--warn-ink)" }}>{"After the set-up, start your own BeamMP once and check that it still shows your own name."}</p>
       {owner && <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
         <button className="btn sm" disabled={busy || running} onClick={() => send({ action: "setup" })}>{"Open the traffic game for set-up"}</button>
@@ -1548,7 +1675,7 @@ function RpBgOffered({ d, det, again }) {
         <span aria-hidden="true" style={{ color: c.ok ? "var(--ok-ink, inherit)" : "var(--warn-ink)" }}>{c.ok ? "✓ " : "✗ "}</span>{bgCheckText(c)}
         {c.warn && <span className="muted">{" · "}{"16 GB is tight for two games."}</span>}
         {c.id === "r10" && !c.ok && c.code !== "r10.restart" && d.cfg.ai && <>{" "}<button className="btn sm" disabled={busy} onClick={async () => {
-          if (!confirm("Raise the car and player limits in the server's settings?")) return;
+          if (!(await ask({ title: "Raise the car and player limits in the server's settings?", ok: "Raise them" }))) return;
           try { const r = await L.api("/api/roleplay/maxcars", { json: { action: "raise" } }); L.toast(r.note, 8000); reload(); again(); } catch (e) { L.toast(e.message, 6000); }
         }}>{"Raise them"}</button></>}</li>)}</ul>
     <p className="small muted" style={{ margin: "6px 0 0" }}>{"The traffic game takes one player place, so the limit goes up by one. That place is kept for the traffic game: other players still see the old limit."}</p>
@@ -1586,13 +1713,13 @@ function RpTraffic({ d, det, again }) {
     <span><b>{title}</b>{hint && <small>{hint}</small>}</span></label>;
   return (<div style={{ marginTop: 8 }}>
     <b className="small">{"Who drives the AI cars"}</b>
-    {radio("rp-aimode", "host", mode, setMode, "One shared traffic game on the hoster's PC", "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them.")}
+    {radio("rp-aimode", "host", mode, setMode, "One shared traffic game on your PC", "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them.")}
     {radio("rp-aimode", "each", mode, setMode, "Each player's own game", "Each player's own game drives a few AI cars around them. Other players see them as that player's cars.")}
     {mode === "host" && <>
       <b className="small">{"Players whose own game may drive the shared traffic"}</b>
       <small className="muted" style={{ display: "block" }}>{"Only these BeamMP accounts. The first one online drives the traffic. Guests never can."}</small>
       {det && <div className="row" style={{ flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-        {hosts.map(n => <span key={n} className="badge">{n}{owner && <>{" "}<a href="#" aria-label={`Remove ${n}`} onClick={e => { e.preventDefault(); setHosts(hosts.filter(x => x !== n)); }}>×</a></>}</span>)}</div>}
+        {hosts.map(n => <span key={n} className="badge">{n}{owner && <>{" "}<XBtn label={`Remove ${n}`} onClick={() => setHosts(hosts.filter(x => x !== n))} /></>}</span>)}</div>}
       {!det && <p className="small muted" style={{ margin: "4px 0 0" }}>{d.hosts === 1 ? "1 name" : `${d.hosts} names`}</p>}
       {owner && det && <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "nowrap" }}>
         <input type="text" id="rp_hadd" maxLength={32} value={add} placeholder={"Add a name"} aria-label="Add a name" style={{ flex: 1, minWidth: 0 }}
@@ -1602,7 +1729,7 @@ function RpTraffic({ d, det, again }) {
       {radio("rp-aifb", "none", fb, setFb, "No AI cars")}
       {radio("rp-aifb", "each", fb, setFb, "Each player's own game drives a few")}
       <p className="small muted" style={{ margin: "4px 0 0" }}>{"The traffic game moves its cars between up to 16 players in turn. With more players than AI cars, each player sees few or none at a time."}</p>
-      <p className="small muted" style={{ margin: "4px 0 0" }}>{"What moves to the hoster's PC: driving the AI cars, spawning them and sending them. What every player's PC still pays: it has to run every AI car near it like a real car. So the number of AI cars is what matters most: start with 6. The background game is a whole second BeamNG.drive on this PC: it needs a graphics card, a lot of memory and upload."}</p>
+      <p className="small muted" style={{ margin: "4px 0 0" }}>{"What moves to your PC: driving the AI cars, spawning them and sending them. What every player's PC still pays: it has to run every AI car near it like a real car. So the number of AI cars is what matters most: start with 6. The background game is a whole second BeamNG.drive on this PC: it needs a graphics card, a lot of memory and upload."}</p>
     </>}
     {owner && <div className="row" style={{ marginTop: 6 }}><span className="spacer" /><button className="btn sm" disabled={busy} onClick={save}>{"Save"}</button></div>}
     {d.cfg.ai_mode !== "each" && d.bg && d.bg.shown && canSeeBg() && <RpBackground d={d} det={det} again={again} />}
@@ -1612,16 +1739,17 @@ function RpTraffic({ d, det, again }) {
 // The settings: on/off, the police, the rules and the experimental parts.
 function RoleplaySettings({ d, det, again }) {
   const [busy, setBusy] = useState(false);
+  // the AI traffic part remembers in this browser whether it was open (1.26), so it stays open after Save or a reload
+  const [aiOpen, setAiOpen] = useState(() => L.store.get("es-fold:games-rp-ai", "") === "1");
   const [names, setNames] = useState(det ? det.cops : []);
   const save = async () => {
     const body = { on: chk("rp_on"), duty: document.getElementById("rp_duty").value, ticket_free: !chk("rp_ticket"), ram: chk("rp_ram"),
       ai: chk("rp_ai") };
     if (d.cfg.ai_mode === "each") body.ai_police = chk("rp_aipol") ? "nocops" : "off";   // (shared mode: kept as it is)
-    for (const [k] of [...RP_POLICE, ...RP_RULES, ...RP_EXP, ...RP_AI]) {
-      const el = document.getElementById("rp_" + k), t = el.value.trim(), [lo, hi] = d.limits[k];
-      const n = Number(t), ok = /^\d{1,7}$/.test(t) && n <= hi && (n >= lo || (RP_GAPPED[k] && n === 0));
-      if (!ok) { L.toast("Pick a value in the allowed range", 6000); el.focus(); return; }
-      body[k] = n;
+    for (const [k, label] of [...RP_POLICE, ...RP_RULES, ...RP_EXP, ...RP_AI]) {
+      const el = document.getElementById("rp_" + k), [lo, hi] = d.limits[k];
+      if (!inRange(el.value, lo, hi, RP_GAPPED[k])) { badNumber(el, label, lo, hi, RP_GAPPED[k]); return; }
+      body[k] = Number(el.value.trim());
     }
     if (det) {
       body.cop = names;
@@ -1632,8 +1760,6 @@ function RoleplaySettings({ d, det, again }) {
     try { const r = await L.api("/api/roleplay", { json: body }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
   const nums = list => list.map(([k, label, hint]) => <RpNum key={k} d={d} k={k} label={label} hint={hint} />);
-  const off = (id, on, title, hint) => <label className="toggle" style={{ opacity: 0.6 }}><input type="checkbox" id={id} checked={!!on} disabled readOnly />
-    <span><b>{title}</b>{hint && <small>{hint}</small>}</span></label>;
   const shared = d.cfg.ai_mode !== "each";
   return (<div>
     <Toggle id="rp_on" on={d.cfg.on} title="Roleplay mode">{"Players on the police list go on duty with /duty, admins make speed zones with /zone new."}</Toggle>
@@ -1661,8 +1787,11 @@ function RoleplaySettings({ d, det, again }) {
     <p className="small muted" style={{ margin: "0 0 6px" }}>{"These parts depend on how the game behaves in multiplayer. Nobody has tested them on every PC: switch on one at a time and watch."}</p>
     <Toggle id="rp_ram" on={d.cfg.ram} title="Ramming fines">{"Both players' games must report the same crash. A warning first, then a fine."}</Toggle>
     <div className="grid g3" style={{ gap: 10, marginTop: 6 }}>{nums(RP_EXP)}</div>
-    <div style={{ marginTop: 10 }}>
-      <Toggle id="rp_ai" on={d.cfg.ai} title="AI traffic">{shared ? "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them."
+    {/* 1.26: AI traffic folded away in one part, with its warning once. "No collisions with AI cars" isn't built, so its
+        switch is not shown (the saved setting is kept as it is: Save never sends it). */}
+    <details style={{ marginTop: 10 }} open={aiOpen} onToggle={e => { const o = e.currentTarget.open; if (o !== aiOpen) { setAiOpen(o); L.store.set("es-fold:games-rp-ai", o ? "1" : "0"); } }}><summary><b>{"AI traffic"}</b>{" "}<span className="badge warn">{"Experimental"}</span>
+      <span className="small muted">{" · "}{d.cfg.ai ? "On" : "Off"}</span></summary>
+      <Toggle id="rp_ai" on={d.cfg.ai} title="AI traffic">{d.cfg.ai ? undefined : shared ? "One BeamNG game drives every AI car and moves the traffic to where the players are. Players' PCs don't drive or send AI cars, but they still have to show every AI car near them."
         : "Each player's own game drives a few AI cars around them. Other players see them as that player's cars."}</Toggle>
       <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"AI traffic hasn't been tried in a real game yet: switch it on with a friend first and watch."}</p>
       {d.cfg.ai && <RpTraffic d={d} det={det} again={again} />}
@@ -1671,15 +1800,13 @@ function RoleplaySettings({ d, det, again }) {
       {d.cfg.ai_total > 8 && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"More than 8 AI cars makes every player's game slower."}</p>}
       {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"AI cars use the players' PCs and upload. Start with 1 per player."}</p>}
       <div style={{ marginTop: 8 }}>
-        {shared ? off("rp_aipol", d.cfg.ai_police === "nocops", "AI police when nobody is on duty", "AI police only works when each player's own game drives the AI cars.")
+        {shared ? <p className="small muted" style={{ margin: 0 }}>{"AI police only works when each player's own game drives the AI cars."}</p>
           : <Toggle id="rp_aipol" on={d.cfg.ai_police === "nocops"} title="AI police when nobody is on duty">{"Each player's own game drives one AI police car that only chases that player."}</Toggle>}
         {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"The AI police car comes on top of the AI cars per player. When it stops a player, the fine is the arrest fine; nobody gets a reward."}</p>}
         {!shared && <p className="small muted" style={{ margin: "4px 0 0" }}>{"When the first player goes on duty (and when the last one goes off), every AI car vanishes and comes back once, without (or with) the police car."}</p>}
         {!shared && <p className="small" style={{ margin: "4px 0 0", color: "var(--warn-ink)" }}>{"AI police hasn't been tried in a real game yet: switch it on with a friend first and watch."}</p>}
       </div>
-      <p className="small" style={{ margin: "8px 0 4px", color: "var(--warn-ink)" }}>{"No collisions with AI cars is not built yet: this setting does nothing in this version."}</p>
-      {off("rp_ghost", d.cfg.ai_ghost, "No collisions with AI cars")}
-    </div>
+    </details>
     <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save"}</button></div>
   </div>);
 }
@@ -1696,6 +1823,7 @@ function RpAddZone({ online, act, busy }) {
     poll();
     return () => { stop = true; clearTimeout(timer); };
   }, []);
+  if (!online.length) return <p className="small muted" style={{ margin: "8px 0 0" }}>{"Nobody is driving right now - a zone goes where a player's car is."}</p>;
   const add = async () => {
     if (!name.trim()) { L.toast("Give the zone a name", 6000); document.getElementById("rp_zname").focus(); return; }
     if (!player) { L.toast("Pick an online player", 6000); document.getElementById("rp_zplayer").focus(); return; }
@@ -1708,7 +1836,7 @@ function RpAddZone({ online, act, busy }) {
       <input type="number" id="rp_zkmh" min={20} max={250} inputMode="numeric" value={kmh} onChange={e => setKmh(e.target.value)} /></label>
     <label className="f" style={{ margin: 0, flex: 1, minWidth: 90 }}><span>{"Radius (m)"}</span>
       <input type="number" id="rp_zr" min={20} max={300} inputMode="numeric" value={r} onChange={e => setR(e.target.value)} /></label>
-    <label className="f" style={{ margin: 0, flex: 2, minWidth: 140 }}><span>{"Pick an online player"}</span>
+    <label className="f" style={{ margin: 0, flex: 2, minWidth: 140 }}><span>{"Player whose car marks the spot"}</span>
       <select id="rp_zplayer" value={player} onChange={e => setPlayer(e.target.value)}>
         <option value="">{"Pick an online player"}</option>{online.map(n => <option key={n} value={n}>{n}</option>)}</select></label>
     <button className="btn primary sm" disabled={busy || !online.length} onClick={add}>{"Add a zone at a player's car"}</button></div>);
@@ -1722,14 +1850,15 @@ function RpZones({ det, canEdit, again }) {
     try { const r = await L.api("/api/roleplay/zone", { json: body }); L.toast(r.note, 6000); again(); return true; }
     catch (e) { L.toast(e.message, 8000); return false; } finally { setBusy(false); }
   };
-  const rename = z => { const n = prompt("New name for the zone", z.name); if (n !== null && n.trim() && n.trim() !== z.name) act({ action: "edit", id: z.id, name: n.trim() }); };
-  const limit = z => {
-    const n = prompt("Limit (km/h)", String(z.kmh));
-    if (n === null) return;
-    if (!/^\d{1,3}$/.test(n.trim()) || Number(n) < 20 || Number(n) > 250) { L.toast("Pick a value in the allowed range", 6000); return; }
-    if (Number(n) !== z.kmh) act({ action: "edit", id: z.id, kmh: Number(n) });
+  const rename = async z => {
+    const n = await askText({ title: `Rename ${z.name}`, label: "New name for the zone", value: z.name, maxLength: 32, ok: "Rename" });
+    if (n && n !== z.name) act({ action: "edit", id: z.id, name: n });
   };
-  const del = z => { if (confirm(`Delete the zone ${z.name}?`)) act({ action: "delete", id: z.id }); };
+  const limit = async z => {
+    const n = await askText({ title: `Speed limit in ${z.name}`, label: "Limit (km/h)", type: "number", min: 20, max: 250, value: String(z.kmh), ok: "Save" });
+    if (n !== null && Number(n) !== z.kmh) act({ action: "edit", id: z.id, kmh: Number(n) });
+  };
+  const del = async z => { if (await askDanger(`Delete the zone ${z.name}?`, "This can't be undone.", "Delete")) act({ action: "delete", id: z.id }); };
   const list = [...det.zones.filter(z => z.here), ...det.zones.filter(z => !z.here)];
   const row = z => <tr key={z.id}>
     <td><span className="mono">{z.name}</span>{!z.on && <>{" "}<span className="pill"><span className="dot" />{"Off"}</span></>}
@@ -1738,10 +1867,10 @@ function RpZones({ det, canEdit, again }) {
     <td className="num small muted" style={{ whiteSpace: "nowrap" }}>{`${z.r} m`}</td>
     <td className="small muted">{z.src === "game" ? <>{"Made in the game"}{z.by ? <>{" · "}<Who name={z.by} bold={false} /></> : null}</> : "Made here"}</td>
     {canEdit && <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
-      <button className="btn sm ghost" disabled={busy} onClick={() => rename(z)}>{"Rename"}</button>
-      <button className="btn sm ghost" disabled={busy} onClick={() => limit(z)}>{"Limit (km/h)"}</button>
-      <button className="btn sm ghost" disabled={busy} onClick={() => act({ action: "edit", id: z.id, on: !z.on })}>{z.on ? "Turn off" : "Turn on"}</button>
-      <button className="btn sm danger" disabled={busy} onClick={() => del(z)}>{"Delete"}</button></div></td>}</tr>;
+      <button className="btn sm ghost" disabled={busy} aria-label={`Rename ${z.name}`} onClick={() => rename(z)}>{"Rename"}</button>
+      <button className="btn sm ghost" disabled={busy} aria-label={`Speed limit in ${z.name}`} onClick={() => limit(z)}>{"Limit (km/h)"}</button>
+      <button className="btn sm ghost" disabled={busy} aria-label={z.on ? `Turn off ${z.name}` : `Turn on ${z.name}`} onClick={() => act({ action: "edit", id: z.id, on: !z.on })}>{z.on ? "Turn off" : "Turn on"}</button>
+      <button className="btn sm danger" disabled={busy} aria-label={`Delete ${z.name}`} onClick={() => del(z)}>{"Delete"}</button></div></td>}</tr>;
   return (<details className="small" style={{ marginTop: 10 }} onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>{"Speed zones"}<span className="muted">{" · "}{det.zones.length === 1 ? "1 zone" : `${det.zones.length} zones`}</span></summary>
     <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make a zone in the game with /zone new name kmh, where their car is. You can also add one here, where a player's car is now."}</p>
@@ -1757,7 +1886,7 @@ function RpZones({ det, canEdit, again }) {
 function RpRecent({ det, canEdit, credits, again }) {
   const [busy, setBusy] = useState(false);
   const back = async x => {
-    if (!confirm(`Give ${x.n} credits back to ${x.name}?`)) return;
+    if (!(await ask({ title: `Give ${x.n} credits back to ${x.name}?`, ok: "Give back" }))) return;
     setBusy(true);
     try { const r = await L.api("/api/roleplay/refund", { json: { event: x.id } }); L.toast(r.note, 8000); again(); } catch (e) { L.toast(e.message, 8000); } finally { setBusy(false); }
   };
@@ -1795,8 +1924,9 @@ function Roleplay({ canEdit }) {
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on) return null;           // a viewer: nothing to see while roleplay is off
   const reload = () => { again(); loadDet(); };
-  const post = async (url, body, ask) => {
-    if (ask && !confirm(ask)) return;
+  // q: the question to ask first ({ title, text, ok, danger })
+  const post = async (url, body, q) => {
+    if (q && !(await ask(q))) return;
     try { const r = await L.api(url, { json: body }); L.toast(r.note, 8000); reload(); } catch (e) { L.toast(e.message, 6000); }
   };
   const unsaved = d.unsaved || [];
@@ -1807,18 +1937,18 @@ function Roleplay({ canEdit }) {
     <Head title="Roleplay" pill={d.on ? "On" : "Off"} on={d.on} />
     <p className="small muted">{"Police, speed zones and rules that apply by themselves. Off: nothing is saved."}</p>
     {mod && d.damaged && <Warn>{"The speed zone file on this server is damaged, so speed zones are paused."}
-      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/reset", {}, "Start speed zones again from zero? Zones made in the game are lost.")}>{"Start again"}</button></>}</Warn>}
-    {mod && unsaved.includes("rpzones.tsv") && <Warn>{"The server can't save rpzones.tsv, so admins can't make or delete speed zones in the game. Check that the file isn't read-only and isn't a folder."}</Warn>}
+      {canEdit && <>{" "}<button className="btn sm danger" onClick={() => post("/api/roleplay/reset", {}, { title: "Start speed zones again from zero?", text: "Zones made in the game are lost.", ok: "Start again", danger: true })}>{"Start again"}</button></>}</Warn>}
+    {mod && unsaved.includes("rpzones.tsv") && <NoSave text="EasyServer can't save speed zones made in the game right now, so admins can't make or delete them in the game." files={["rpzones.tsv"]} />}
     {mod && d.on && !d.credits && <Warn>{"Credits are off, so fines are warnings."}</Warn>}
     {mod && d.on && d.cfg.ai && d.cfg.ai_mode !== "each" && !d.host_on && <Warn>{d.cfg.host_fallback === "each"
       ? "Nobody who may drive the shared traffic is online, so each player's own game drives a few."
       : "Nobody who may drive the shared traffic is online, so there are no AI cars now."}</Warn>}
-    {mod && low && <Warn>{`The car limit (MaxCars) is ${d.maxcars}. AI traffic needs at least ${d.maxcars_need}.`}
-      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/maxcars", { action: "raise" }, "Raise the car limit in the server's settings?")}>{`Raise it to ${d.maxcars_need}`}</button></>}</Warn>}
+    {mod && low && <Warn>{`The car limit is ${d.maxcars}. AI traffic needs at least ${d.maxcars_need}.`}
+      {canEdit && <>{" "}<button className="btn sm" onClick={() => post("/api/roleplay/maxcars", { action: "raise" }, { title: "Raise the car limit in the server's settings?", ok: `Raise it to ${d.maxcars_need}` })}>{`Raise it to ${d.maxcars_need}`}</button></>}</Warn>}
     {canEdit && (d.cfg.maxcars_was > 0 || d.cfg.maxplayers_was > 0) && <div className="row" style={{ marginTop: 6 }}><span className="small muted">{d.cfg.maxplayers_was > 0
       ? "The car and player limits were raised for AI traffic." : "The car limit was raised for AI traffic."}</span>
-      <span className="spacer" /><button className="btn sm" onClick={() => post("/api/roleplay/maxcars/back", {}, d.cfg.maxplayers_was > 0
-        ? "Put the old car and player limits back in the server's settings?" : "Put the old car limit back in the server's settings?")}>{d.cfg.maxplayers_was > 0
+      <span className="spacer" /><button className="btn sm" onClick={() => post("/api/roleplay/maxcars/back", {}, { title: d.cfg.maxplayers_was > 0
+        ? "Put the old car and player limits back in the server's settings?" : "Put the old car limit back in the server's settings?", ok: "Put back" })}>{d.cfg.maxplayers_was > 0
         ? "Put the limits back" : "Put the car limit back"}</button></div>}
     {mod && !d.plugin && <p className="small" style={{ color: "var(--warn-ink)" }}>{"The EasyServer plugin isn't on this server yet - run the installer again."}</p>}
     {d.on && d.zones_here === 0 && <p className="small muted" style={{ margin: "6px 0 0" }}>{"No speed zones on this map."}</p>}
@@ -1844,8 +1974,8 @@ function PublicPages() {
     setBusy(true);
     try { const r = await L.api(url, { json: body }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
   };
-  const set = (key, on) => {
-    if (key === "on" && on && !confirm("Turn on public player pages? Anyone with a link can see that player's stats.")) return;
+  const set = async (key, on) => {
+    if (key === "on" && on && !(await ask({ title: "Turn on public player pages?", text: "Anyone with a link can see that player's stats.", ok: "Turn on" }))) return;
     send("/api/profiles", { [key]: on });
   };
   const hide = (p, hidden) => send("/api/profiles/hide", { name: p.name, state: hidden ? "hidden" : "shown" });
@@ -1862,7 +1992,7 @@ function PublicPages() {
       <label className="toggle"><input type="checkbox" id="pp_time" checked={d.time} disabled={busy} onChange={e => set("time", e.target.checked)} />
         <span><b>{"Show time played"}</b></span></label></>}
     {d.ip_hidden ? <Warn>{"While Hide my IP or the tunnel is on, players get no link in the chat and the links here work only at home, because the pages' internet address is your home IP."}</Warn>
-      : !d.remote && <Warn>{"Only people on your network can open these links until remote access is on. Players get their link in the chat once it is."}</Warn>}
+      : !d.remote && <Warn>{"Only people on your network can open these links until access from the internet is on (Settings → Access from the internet). Players get their link in the chat once it is."}</Warn>}
     {d.on && d.board && <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "nowrap" }}>
       <input type="text" id="pp_link" readOnly value={board} onFocus={e => e.target.select()} className="mono" style={{ flex: 1, minWidth: 0 }} aria-label="Public leaderboard page" />
       <button className="btn sm primary" onClick={() => copy(board)}>{"Copy link"}</button>
@@ -1873,8 +2003,8 @@ function PublicPages() {
       {d.players.map(p => <tr key={p.slug}><td><Who name={p.name} />{p.hidden && <>{" "}<span className="pill bad"><span className="dot" />{"Hidden"}</span></>}</td>
         <td className="num"><div className="row" style={{ gap: 6, justifyContent: "flex-end", flexWrap: "nowrap" }}>
           {p.visible && <a className="btn sm ghost" href={"/player/" + p.slug} target="_blank" rel="noopener noreferrer">{"Open page"}</a>}
-          <button className="btn sm ghost" onClick={() => copy(d.base + "/player/" + p.slug)}>{"Copy link"}</button>
-          <button className="btn sm" disabled={busy} onClick={() => hide(p, !p.hidden)}>{p.hidden ? "Show" : "Hide"}</button></div></td></tr>)}
+          <button className="btn sm ghost" aria-label={`Copy the link to ${p.name}'s page`} onClick={() => copy(d.base + "/player/" + p.slug)}>{"Copy link"}</button>
+          <button className="btn sm" disabled={busy} aria-label={p.hidden ? `Show ${p.name}'s page` : `Hide ${p.name}'s page`} onClick={() => hide(p, !p.hidden)}>{p.hidden ? "Show" : "Hide"}</button></div></td></tr>)}
     </tbody></table></div> : <p className="small muted">{"Nobody has a public page yet."}</p>}
   </div>);
 }
@@ -1882,7 +2012,7 @@ function PublicPages() {
 function Seasons({ d }) {
   return (<div className="card">
     <div className="row"><h2 style={{ margin: 0 }}>Seasons</h2><span className="spacer" />
-      <span className={"pill " + (d.seasons ? "good" : "")}><span className="dot" />{d.seasons ? `Season ${d.season.season} · ${d.season.days_left === 1 ? "1 day" : d.season.days_left + " days"} left` : "Off"}</span></div>
+      <GamePill on={d.seasons} sw="g_seasons" text={d.seasons ? `Season ${d.season.season} · ${d.season.days_left === 1 ? "1 day" : d.season.days_left + " days"} left` : "Off"} /></div>
     <p className="small muted">{d.seasons ? "On the 1st of every month the plugin keeps each leaderboard's winner, gives them the Season champion badge, and starts lap times, speed traps and win counts again from zero. Players see it with /season."
       : "Turn monthly seasons on under Game rules to give everyone a fresh start every month. Until then times are kept forever."}</p>
     {d.seasons && d.season_archive.length === 0 && <p className="small muted">The first season ends on the 1st. Its winners show up here.</p>}
@@ -1894,11 +2024,15 @@ function Seasons({ d }) {
 /* ================================================================== weekly recap */
 function Recap() {
   const [d, again, v, err] = useLoad("/api/recap");
+  const [busy, setBusy] = useState(false);
   if (!d) return <CardWait err={err} retry={again} />;
   const sel = id => Number(document.getElementById(id).value);
-  const save = async () => { try { const r = await L.api("/api/recap", { json: { on: chk("rc_on"), day: sel("rc_day"), hour: sel("rc_hour") } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } };
+  const save = async () => {
+    setBusy(true);
+    try { const r = await L.api("/api/recap", { json: { on: chk("rc_on"), day: sel("rc_day"), hour: sel("rc_hour") } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); } finally { setBusy(false); }
+  };
   const send = async () => {
-    if (!confirm(`Post this week's recap to ${d.channels.join(" and ")} now?`)) return;
+    if (!(await ask({ title: `Post this week's recap to ${d.channels.join(" and ")} now?`, ok: "Post it now" }))) return;
     try { const r = await L.api("/api/recap", { json: { send: true } }); L.toast(r.note, 6000); again(); } catch (e) { L.toast(e.message, 6000); }
   };
   return (<div className="card" key={v}>
@@ -1909,8 +2043,8 @@ function Recap() {
       <label className="small" htmlFor="rc_day">{"Day"}</label>
       <select id="rc_day" defaultValue={d.day} style={{ width: "auto" }}>{d.days.map((x, i) => <option key={x} value={i}>{x}</option>)}</select>
       <label className="small" htmlFor="rc_hour">{"Time"}</label>
-      <select id="rc_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${String(h).padStart(2, "0")}:00`}</option>)}</select>
-      <span className="spacer" /><button className="btn primary sm" onClick={save}>Save</button></div>
+      <select id="rc_hour" defaultValue={d.hour} style={{ width: "auto" }}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{L.hourText(h)}</option>)}</select>
+      <span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>Save</button></div>
     <h3 className="ph">This week's recap would say</h3>
     {d.preview ? <div className="recap"><b>{d.preview.title}</b>{d.preview.text.split("\n").map((l, i) => <div key={i}>{l.replace(/\\([*_~\x60|>])/g, "$1")}</div>)}</div>
       : <p className="small muted">Nobody played in the last 7 days, so there's nothing to post. A week without players is skipped.</p>}
@@ -1920,66 +2054,100 @@ function Recap() {
 }
 
 /* ================================================================== the page */
+// The commands players type, in groups that match the cards (1.26)
 const HOWTO = [
-  ["/race Canyon run 3", "start a race on a track, 3 laps"], ["/race join", "take part in the race that's starting"],
-  ["/cnr start", "start cops and robbers"], ["/cnr join cop", "join, and ask to be a cop (or robber)"],
-  ["/laps", "best lap times"], ["/laps Canyon run street", "best lap times of one class on a track"], ["/class", "which lap class your car is in"],
-  ["/trap", "speed trap records"], ["/badges", "your badges"], ["/season", "this season and last season's winners"],
-  ["/champ", "championship standings"], ["/champ join", "sign up for the tournament that's open"], ["/drift", "best drift scores on this map"],
-  ["/tag start", "start infection"], ["/derby start", "start a demolition derby"], ["/koth start", "start king of the hill where you are"],
-  ["/hide start", "start hide and seek"], ["/derby join", "join the party game that's starting (any of the four)"],
-  ["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
-  ["/profile on", "get a public page with your stats and a link to share"],
-  ["/challenges", "today's and this week's challenges"],
-  ["/totw", "the track of the week and who leads"], ["/totw sport", "the track of the week board of one car class"],
-  ["/shop titles", "titles and name colours you can buy"], ["/buy title Drifter", "buy a title"], ["/title Drifter", "wear a title"],
-  ["/colour orange", "use a name colour"],
-  ["/event", "the events that are coming up"], ["/event join 1", "sign up for an event and get a ping on Discord when it starts"],
-  ["/event link", "link your Discord for event pings"],
-  ["/job", "the nearest delivery place, or your job"], ["/job take", "take a delivery job at a delivery place"],
-  ["/job cancel", "stop your delivery job"],
+  ["Races and lap times", [["/race Canyon run 3", "start a race on a track, 3 laps"], ["/race join", "take part in the race that's starting"],
+    ["/laps", "best lap times"], ["/laps Canyon run street", "best lap times of one class on a track"], ["/class", "which lap class your car is in"],
+    ["/trap", "speed trap records"], ["/drift", "best drift scores on this map"]]],
+  ["Cops and robbers", [["/cnr start", "start cops and robbers"], ["/cnr join cop", "join, and ask to be a cop (or robber)"]]],
+  ["Party games", [["/tag start", "start infection"], ["/derby start", "start a demolition derby"], ["/koth start", "start king of the hill where you are"],
+    ["/hide start", "start hide and seek"], ["/derby join", "join the party game that's starting (any of the four)"]]],
+  ["Championship, badges and seasons", [["/champ", "championship standings"], ["/champ join", "sign up for the tournament that's open"],
+    ["/badges", "your badges"], ["/season", "this season and last season's winners"]]],
+  ["Credits and garage", [["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
+    ["/shop titles", "titles and name colours you can buy"], ["/buy title Drifter", "buy a title"], ["/title Drifter", "wear a title"],
+    ["/colour orange", "use a name colour"]]],
+  ["Challenges and track of the week", [["/challenges", "today's and this week's challenges"],
+    ["/totw", "the track of the week and who leads"], ["/totw sport", "the track of the week board of one car class"]]],
+  ["Delivery jobs", [["/job", "the nearest delivery place, or your job"], ["/job take", "take a delivery job at a delivery place"],
+    ["/job cancel", "stop your delivery job"]]],
   // bounties (1.24.0)
-  ["/bounty name credits", "put credits on a player's head"], ["/bounties", "the open bounties"],
-  ["/bounty off", "nobody can put a bounty on you"],
+  ["Bounties", [["/bounty name credits", "put credits on a player's head"], ["/bounties", "the open bounties"],
+    ["/bounty off", "nobody can put a bounty on you"]]],
   // roleplay (1.25.0)
-  ["/duty", "go on or off police duty"], ["/pullover", "pull over the nearest driver"],
-  ["/ticket 50", "fine a stopped driver"], ["/release", "let a stopped driver go"],
-  ["/rp", "your wanted level and resets left"], ["/zones", "speed zones on this map"],
+  ["Roleplay", [["/duty", "go on or off police duty"], ["/pullover", "pull over the nearest driver"],
+    ["/ticket 50", "fine a stopped driver"], ["/release", "let a stopped driver go"],
+    ["/rp", "your wanted level and resets left"], ["/zones", "speed zones on this map"]]],
+  ["Events and public pages", [["/event", "the events that are coming up"], ["/event join 1", "sign up for an event and get a ping on Discord when it starts"],
+    ["/event link", "link your Discord for event pings"], ["/profile on", "get a public page with your stats and a link to share"]]],
 ];
+
+// The groups of the page and their jump links (1.26). Each group starts with a heading the links go to.
+const GROUPS = [["games-g-play", "Games and results"], ["games-g-credits", "Credits and rewards"], ["games-g-rp", "Roleplay and police"], ["games-g-share", "Sharing"]];
+const jumpTo = id => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  revealIn(el);
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  el.focus({ preventScroll: true });
+  // cards on the way load as they come near and grow: go there once more when they have
+  setTimeout(() => el.scrollIntoView({ block: "start" }), smooth ? 1200 : 500);
+};
+const GroupHead = ({ id, title }) => <h2 id={id} tabIndex={-1} className="muted"
+  style={{ margin: "28px 0 10px", fontSize: 13, textTransform: "uppercase", letterSpacing: ".06em", outline: "none" }}>{title}</h2>;
 
 export function Games({ reload }) {
   const [d, err, retry] = useApi("/api/games", reload);
   const [lapsKey, setLapsKey] = useState(0);        // the Car classes card changed the boards: draw Lap times again
   if (!d) return <PageWait err={err} retry={retry} cards={4} />;
-  const canEdit = canEditGames();
+  const canEdit = canEditGames(), mod = canModerate();
+  // Is a card used at all? (/api/games "used", 1.26.) A viewer doesn't get a card that would stay empty. When the
+  // server doesn't say (an older answer), every card is drawn and decides for itself, as before.
+  const used = d.used || d.cards_used;
+  const show = k => canEdit || mod || !used || typeof used !== "object" || used[k] !== false;
+  const credits = ["money", "challenges", "totw", "jobs", "bounties"].some(show), share = canEdit || mod;
+  const groups = GROUPS.filter(([id]) => id === "games-g-credits" ? credits : id === "games-g-rp" ? show("roleplay") : id === "games-g-share" ? share : true);
   return (<>
     <h1>{"Games"}</h1>
-    <p className="muted" style={{ marginTop: -6 }}>{"Races, cops and robbers, party games, speed traps, drifting and badges - all started by players in the chat. Results show up here."}</p>
+    <p className="muted" style={{ marginTop: -6 }}>{"Games that players start in the chat (races, cops and robbers, party games and more), credits and rewards, roleplay with police, and ways to share the results. The list of chat commands is under Commands for players."}</p>
     {!d.plugin && <div className="issue warning"><span className="ic">⚠</span><span>{"The EasyServer plugin isn't on this server yet - run the installer again."}</span></div>}
+    <nav className="row" aria-label="Parts of this page" style={{ gap: 6, flexWrap: "wrap", margin: "0 0 12px" }}>
+      {groups.map(([id, title]) => <button key={id} type="button" className="btn sm ghost" onClick={() => jumpTo(id)}>{title}</button>)}
+      <button type="button" className="btn sm ghost" onClick={() => jumpTo("games-howto")}>{"Commands for players"}</button></nav>
     <LiveMap />
-    <details className="card howto"><summary><b>{"Commands for players"}</b></summary>
-      <table className="small" style={{ marginTop: 8 }}><tbody>{HOWTO.map(([c, w]) => <tr key={c}><td className="mono" style={{ whiteSpace: "nowrap" }}>{c}</td><td className="muted">{w}</td></tr>)}</tbody></table>
-      <p className="small muted" style={{ margin: "6px 0 0" }}>{"Admins make tracks with /track new, speed traps with /trap new and delivery places with /job place. Everyone sees the list with /help."}</p></details>
+    <details className="card howto" id="games-howto"><summary><b>{"Commands for players"}</b></summary>
+      {HOWTO.map(([group, list]) => <div key={group}><h3 className="ph">{group}</h3>
+        <table className="small"><tbody>{list.map(([c, w]) => <tr key={c}><td className="mono" style={{ whiteSpace: "nowrap" }}>{c}</td><td className="muted">{w}</td></tr>)}</tbody></table></div>)}
+      <p className="small muted" style={{ margin: "10px 0 0" }}>{"Admins make tracks with /track new, speed traps with /trap new and delivery places with /job place. Everyone sees the list with /help."}</p></details>
+
+    <GroupHead id="games-g-play" title="Games and results" />
     {canEdit && <Rules d={d} again={retry} />}
     <Races d={d} />
     {(d.champ || canEdit || d.champ_history.length > 0) && <Championship d={d} canEdit={canEdit} again={retry} />}
     <CopsAndRobbers d={d} />
     <PartyGames d={d} />
-    <LapTimes key={"l" + reload + "." + lapsKey} canEdit={canEdit} />
-    <CarClasses key={"k" + reload} canEdit={canEdit} onChange={() => setLapsKey(x => x + 1)} />
+    <Later places={["Lap times"]}><LapTimes key={"l" + reload + "." + lapsKey} canEdit={canEdit} /></Later>
+    <Later places={["Car classes"]}><CarClasses key={"k" + reload} canEdit={canEdit} onChange={() => setLapsKey(x => x + 1)} /></Later>
     <Traps d={d} canEdit={canEdit} again={retry} />
     {(d.drift || d.drift_boards.length > 0) && <Drift d={d} canEdit={canEdit} again={retry} />}
     <Badges d={d} />
-    <Money key={"m" + reload} canEdit={canEdit} />
-    <Challenges key={"c" + reload} canEdit={canEdit} />
-    <TrackOfWeek key={"w" + reload} canEdit={canEdit} />
-    <DeliveryJobs key={"j" + reload} canEdit={canEdit} />
-    <Bounties key={"b" + reload} canEdit={canEdit} />
-    <Roleplay key={"r" + reload} canEdit={canEdit} />
     <Seasons d={d} />
-    {canEdit && <Spread d={d} again={retry} />}
-    {canModerate() && <PublicPages key={"p" + reload} />}
-    {canEdit && <Recap />}
+
+    {credits && <GroupHead id="games-g-credits" title="Credits and rewards" />}
+    {show("money") && <Later h={320} places={["Credits and garage", "Titles and name colours"]}><Money key={"m" + reload} canEdit={canEdit} /></Later>}
+    {show("challenges") && <Later h={260} places={["Daily and weekly challenges"]}><Challenges key={"c" + reload} canEdit={canEdit} /></Later>}
+    {show("totw") && <Later h={260} places={["Track of the week"]}><TrackOfWeek key={"w" + reload} canEdit={canEdit} /></Later>}
+    {show("jobs") && <Later h={260} places={["Delivery jobs"]}><DeliveryJobs key={"j" + reload} canEdit={canEdit} /></Later>}
+    {show("bounties") && <Later h={220} places={["Bounties"]}><Bounties key={"b" + reload} canEdit={canEdit} /></Later>}
+
+    {show("roleplay") && <><GroupHead id="games-g-rp" title="Roleplay and police" />
+      <Later h={320} places={["Roleplay"]}><Roleplay key={"r" + reload} canEdit={canEdit} /></Later></>}
+
+    {share && <GroupHead id="games-g-share" title="Sharing" />}
+    {canEdit && <Later places={["Results cards", "Stream overlay"]}><Spread d={d} again={retry} /></Later>}
+    {mod && <Later places={["Public player pages"]}><PublicPages key={"p" + reload} /></Later>}
+    {canEdit && <Later places={["Weekly recap"]}><Recap /></Later>}
     <ProfileHost />
   </>);
 }

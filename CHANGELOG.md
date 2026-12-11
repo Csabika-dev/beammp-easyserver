@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.26.0 - Polish: the dashboard's own dialogs, a phone bar, a working Back button, shorter pages, clearer words
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+The dashboard's own dialogs: Every question opens in the dashboard's own box instead of a browser pop-up. Escape cancels, and things that can't be undone have a red button.
+Phone bar: On a phone, the bar at the top now has light or dark, the look, the language, My account and Log out.
+Back button: The browser's Back and Forward buttons now go to the page you were on, and a link with a page name opens that page.
+Much shorter pages: The cards on Config, Mods and Games fold and sit in groups. On a phone, Config is about a fifth as long as before.
+Start server first: The Overview starts with Start, Stop and Restart, so they are on the first screen of a phone.
+Clearer errors: Errors are plain sentences, and a card that can't load says so and has Try again.
+Faster first open: The dashboard page is sent compressed, about 280 KB instead of 980 KB, and the browser keeps the language files.
+Smoother first install: The Windows installer notices when it was opened from inside the zip and keeps the rare fields under More options. A new install doesn't show the license box.
+Safer defaults, one name for each thing: A ban starts at 1 day instead of forever, and Forever asks first. Every card and setting has one name everywhere, like Hide my IP.
+-->
+
+No new features. This version makes the dashboard tidier, clearer and faster: every question opens in the dashboard's own dialog, pages fold and are much shorter, the phone layout is complete, the browser's Back button works, and each thing has one name everywhere.
+
+**What you need to do:** press Update (Docker: pull the new image). The game plugin is updated with it; the helper mod players download is unchanged. Your settings stay as they are. The new Windows installer window and a real Mac install were not tried on a real machine by the makers yet.
+
+- **The dashboard's own dialogs:** every question that used to be a browser pop-up (about 90 of them) now opens in the dashboard's own box. Escape or a click outside cancels, Tab stays inside, and the keyboard focus goes back where it was. Questions about things that affect everyone or can't be undone have a red button, and say what happens. Password questions show dots.
+  - Deleting a server asks you to type its name. Restoring a backup is one question with tick boxes: **Also put back the mods** and **Also put back the alert and email settings** (not ticked).
+  - Messages at the bottom of the screen stay longer for long text and errors (at least 7 seconds), have a close button, stay while the mouse is on them, and a message with **Undo** is never pushed away by the next one.
+- **The frame:**
+  - The browser's **Back** and **Forward** buttons now go to the page you were on. A link that ends in a page name (like `#games`) opens that page, if your account may open it.
+  - **On a phone**, the bar at the top ends with light or dark, the look, the language, **My account** and **Log out**. The open page scrolls into view. Small buttons and tick boxes are bigger on touch screens.
+  - The light or dark button now steps through "follows your device", always light and always dark, and its name says which one is on.
+  - The login page has **Forgot your password?** with the steps for your system (Windows, Linux, Mac or Docker). Log in, Create a password and Join the team show their errors right under the button, and Enter sends the form.
+  - While the page loads you see "Loading…". If the dashboard doesn't answer, it says so in words and has **Try again**.
+  - The browser tab shows the page name, and the server name when you have more than one server.
+  - Errors are plain sentences: "Can't reach the dashboard", "The dashboard didn't answer in time", "Something went wrong on the server". A page waits 25 seconds before it says so (90 seconds for checks that go out to the internet or your router). A card that can't load shows a box with **Try again** instead of staying empty.
+  - Buttons and links show a clear outline when you move to them with the Tab key. Wide tables scroll sideways on a phone instead of being cut off.
+- **Faster:**
+  - The dashboard page is sent compressed when the browser allows it: about 980 KB becomes about 280 KB. Language files too (Hungarian: about 600 KB becomes about 190 KB).
+  - The browser keeps the language files, the app icons and the "New in" list, and only asks whether they changed.
+  - The dashboard no longer reads every language file again each time the language list is asked for.
+  - After login, the dashboard loads 5 pages ahead in the background (26 requests for the owner, 7 for a moderator; it was 41), one at a time, and not on a slow or "save data" connection.
+  - The Overview, Updates, Logs and other pages only refresh while the tab is visible. On Games, the cards further down load when you scroll near them, and the live map updates every 2 seconds (it was every second), only while you look at it.
+- **Overview:**
+  - **Server control** comes first, right under the server name, so **Start server** is on the first screen of a phone. While the server starts, stops or restarts, the button says "Starting…", "Stopping…" or "Restarting…" (on the Servers page too).
+  - Built-in maps show their names ("West Coast, USA" instead of `west_coast_usa`), also in the Map box, on the server cards and in lap times.
+  - Notices have one look: a title, a short note and a button. A notice only offers a button for a page your account may open. Viewers no longer see buttons they can't use.
+  - Empty tiles say "Not running", "Unknown" or "No mods yet" instead of a dash or a question mark. If the dashboard can't refresh twice in a row, a line says the numbers may be old.
+  - A new install no longer shows the "New in" box for the version it was installed with.
+- **Config:** every card folds and remembers whether it was open. The cards are in groups with a small heading: One-click setups, Joining the server, Rules and moderation, Cars, Maps and time of day, Chat and Discord, Schedules, and History. Long help is in a closed **How it works**. Every card's button is **Save**. A failed Save says why right under the button. The switch at the top says **Simple** / **Text file**, and the text file opens right under it. Events show their main fields; the rest is under **More options**.
+- **Mods:** the upload box comes first, then **Your mods** with the virus check buttons, then Mod updates, broken mods, the download size, the packs and the plugins. **Blocked mods** is at the end. Your own pack's button is **Replace** (it was Update). Failed uploads are red, and **Clear finished** removes the done rows. The upload box works with the keyboard. Picking **Always** for mod updates and **Use map** ask first. The mod update choice is one row of buttons. Badges use the same words everywhere: Checked, Needs a look, Not checked yet, Blocked, May be broken.
+- **Games:** links at the top jump to each group (Games and results, Credits and rewards, Roleplay and police, Sharing, Commands for players). Number questions check the range and say it. **Give car** and **Remove car** pick from the server's cars, with "Another car - type its model name" at the end. Resets for every player are in a closed **Reset for all players** part, red, and ask once. The championship buttons say **Create championship**, **Close sign-up and start** and **End the championship**. In Roleplay, AI traffic and the background traffic game are in one folded part that remembers whether it was open, and the "No collisions with AI cars" switch that did nothing is gone. Tap a car on the live map to see its speed.
+- **Players:** a ban starts at **1 day** (it started at Forever before), and **Forever** asks first. **Delete statistics** (it was Clear statistics) is a small red button at the bottom that asks first. On a new server the page shows only what is useful: no empty charts and no zero tiles. Maintenance mode folds while it is off. A tap on a bar of a chart shows its numbers. "Server usage" is now **Time with players**.
+- **Health:** a card that can't load says so with **Try again**. The **Join without port forwarding** card is shorter while it is off: the comparison and the facts about playit.gg are in closed parts, and the three facts that matter most stay visible. When the quick test finds nothing answering at your public address, the network check no longer says friends connect there.
+- **Settings:** **Alert me about attacks** and **Repeat every 15 minutes** save right away and send only their own value. The VirusTotal key has a **Remove** button. **Refresh** is now **Check again**. The Discord bot and role reward cards are shorter, with the details in closed parts. The page says how many of its cards it shows, before **Show everything**.
+- **Updates, Notifications, Logs and Servers:** the update channel and automatic updates are in their own card, **Which versions, and when**. An update error is one plain sentence, with the raw text under **Details**. Notifications show where each alert went ("Sent to: Phone app, Discord"); **Mark all read** is gone, because opening the page already does it. Logs has one switch for **Server log** / **Activity log**. The Activity log is a table you can filter with Enter. The Servers page shows CPU as a part of this computer and the mod download limit in Mbit/s.
+- **One name for each thing:** the same name in the dashboard, the game chat, the README and the website. For example **Hide my IP** (was "Hide your IP (DDoS protection)"), **Credits and garage** (was "Money and garage"), **Access from the internet** (was "internet access" or "remote access"), **allow-list** (was "invite list"), **Moderation & anti-bot**, **Users & roles**, **Banned players**. Texts that point to a place say **Page → Card** with the real card name, and the quick search opens a folded card. Dates, times and day names follow the language you picked in the dashboard. No more "(s)": "1 player", "3 players", also in the game chat.
+- **Installers and the first start:**
+  - **Windows:** if you open `Install-BeamMP-Server.bat` straight from the zip, it says "Unzip the folder first" with three steps, instead of failing. The installer window is shorter: Cars per player, Port, Install folder and the VirusTotal key are under **More options**, and the AuthKey has a **Show** tick box. With no AuthKey saved, the installer asks once before it goes on, and it doesn't start the server at the end.
+  - **Linux, Mac and Windows:** the end of the install says "Friends from outside your home: open the dashboard and press Copy invite." instead of printing your public address. On a Mac, the install no longer stops in the middle with "Press Enter to close".
+  - A new install no longer shows the license box. An updated install that hasn't seen it yet still shows it once, as before.
+  - The README and the website explain the blue "Windows protected your PC" box (**More info** → **Run anyway**), and say that the Linux and Mac installers show your first password once, near the end.
+- **Fixed:** the Notifications page never listed the phone app under where an alert was sent. The phone bar's Search button had no icon in every language but English. 31 kinds of changes in the activity log now have words instead of a raw address. Some texts stayed in English in other languages (parts of the tunnel card, the Wake on LAN help, the anti-flood switches and others). They are translated now. A few texts came out wrong in other languages because they were translated twice; that is fixed. Health check lines, log explanations, and the descriptions of templates, presets and plugins stayed in English; they are translated now.
+
+### Good to know
+
+- Nothing changed in how your servers run: no saved setting and no permission changed.
+- Not tried on a real machine by the makers: the new Windows installer window (and its "Install anyway?" question), and a real Mac install. Which box Windows shows for an unsigned installer can differ from PC to PC.
+- The 980 KB and 280 KB are the size of the dashboard page in this version, measured with gzip; your browser may get a few KB more or less.
+
+### After updating
+
+- Nothing to do. At first the Config cards are closed; each one you open or close is remembered in that browser.
+
 ## 1.25.0 - Roleplay mode: player police, speed zones and fines, wanted levels, reset limits, experimental AI traffic
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

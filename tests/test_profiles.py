@@ -774,7 +774,7 @@ class Page(unittest.TestCase):
         owner = games[games.index("export function isOwnerHere()"):games.index("function PublicPages()")]
         self.assertIn("!L.myRole() && ", owner)
         # turning the pages on asks first
-        self.assertIn('key === "on" && on && !confirm("Turn on public player pages? Anyone with a link can see that player\'s stats.")', card)
+        self.assertIn('key === "on" && on && !(await ask({ title: "Turn on public player pages?", text: "Anyone with a link can see that player\'s stats."', card)
         # hide and show send what post_profiles_hide reads
         self.assertIn('send("/api/profiles/hide", { name: p.name, state: hidden ? "hidden" : "shown" })', card)
         # the links: what get_profiles sends, a slug only in a path
@@ -786,7 +786,9 @@ class Page(unittest.TestCase):
         page = games[games.index("export function Games("):]
         self.assertLess(page.index("<Spread "), page.index("<PublicPages "))
         self.assertLess(page.index("<PublicPages "), page.index("<Recap "))
-        self.assertIn('{canModerate() && <PublicPages key={"p" + reload} />}', page)
+        # (1.26: mod = canModerate(); the card is drawn when it comes near the screen)
+        self.assertIn("mod = canModerate()", page)
+        self.assertIn('{mod && <Later places={["Public player pages"]}><PublicPages key={"p" + reload} /></Later>}', page)
         self.assertIn('["/profile on", "get a public page with your stats and a link to share"]', games)
         self.assertIn('["games", "Public player pages", "profile link share leaderboard"]', self.src("search-places.js"))
 
@@ -806,8 +808,8 @@ class Page(unittest.TestCase):
                   "Public leaderboard page", "One page with the top players and links to their pages.", "Show time played",
                   "Players with a public page", "Nobody has a public page yet.", "Hide", "Show", "Hidden", "Open page", "Copy link",
                   "Hide public page", "Show public page", "Public page",
-                  "Turn on public player pages? Anyone with a link can see that player's stats.",
-                  "Only people on your network can open these links until remote access is on. Players get their link in the chat once it is.",
+                  "Turn on public player pages?", "Anyone with a link can see that player's stats.",
+                  "Only people on your network can open these links until access from the internet is on (Settings → Access from the internet). Players get their link in the chat once it is.",
                   "1 page", "{} pages", "get a public page with your stats and a link to share",
                   "1 credit", "{} credits"):     # the money line of the same dialog (WP7)
             self.assertIn(k, i18n.keys, k)

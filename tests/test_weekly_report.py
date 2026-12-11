@@ -401,7 +401,7 @@ class Server(Base):
         self.assertNotIn("Updates", self.body())
         for n in os.listdir(D.BACKUP_DIR):
             os.remove(os.path.join(D.BACKUP_DIR, n))
-        self.assertIn("Backups: none this week - check Settings → Backups", self.body())
+        self.assertIn("Backups: none this week - check Settings → Automatic backups", self.body())
         D.APP.settings.data["backup_on"] = False
         self.assertNotIn("Backups", self.body())
 
@@ -432,7 +432,7 @@ class Several(Base):
         blocks = body.split("\n\n")
         self.assertEqual(blocks[0], "[%s]\nPlayers: nobody played this week\nServer: online 100%% of the time" % self.main.name)
         self.assertEqual(blocks[1], "[Second]\nPlayers: 1 (1 new), 10 min played in total\nServer: online 100% of the time")
-        self.assertEqual(blocks[2], "[This computer]\nBackups: none this week - check Settings → Backups")
+        self.assertEqual(blocks[2], "[This computer]\nBackups: none this week - check Settings → Automatic backups")
         D.APP.settings.data["backup_on"] = False
         self.assertEqual(len(D.weekly_text(self.t0, self.t1, False)[1].split("\n\n")), 2)    # no empty computer block
 
@@ -1185,9 +1185,9 @@ def ui_src(name):
 
 
 # Every UI string of spec section 6, as the translation tool lists it ({} for each filled-in part; the tool joins
-# "{} {}" into one "{}", so the pill "On · {day} {hour}:00" is "On · {}:00")
+# "{} {}" into one "{}", so the pill "On · {day} {hour}" is "On · {}")
 CARD_TEXTS = [
-    "Weekly report", "On · {}:00", "Off",
+    "Weekly report", "On · {}", "Off",
     "Once a week, a short summary of your servers goes to the same places as your notifications: how many people played, the busiest time, player reports, crashes, backups and updates.",
     "Send me a weekly report", "Off by default", "Day", "Time", "This computer's clock says {} now.",
     "In the Docker version this is the container's clock (UTC unless your panel sets TZ).", "Show player names",

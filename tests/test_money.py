@@ -316,10 +316,10 @@ class Roles(unittest.TestCase):
         self.assertEqual((D.required_role("POST", "/api/money/op"), D.perm_group("POST", "/api/money/op")), ("admin", "config"))
         for name in ("get_money", "post_money", "get_money_players", "post_money_op"):
             self.assertTrue(callable(getattr(D.Handler, name, None)), name)
-        self.assertEqual(D.describe_action("/api/money", {"on": True}), "Changed money and garage settings")
-        self.assertEqual(D.describe_action("/api/money/op", {"action": "give", "name": "Bob", "amount": 5}), "Money and garage: give Bob")
+        self.assertEqual(D.describe_action("/api/money", {"on": True}), "Changed credits and garage settings")
+        self.assertEqual(D.describe_action("/api/money/op", {"action": "give", "name": "Bob", "amount": 5}), "Credits and garage: give Bob")
         self.assertEqual(D.describe_action("/api/money/op", {"action": "title", "name": "Bob", "item": "drifter"}),
-                         "Money and garage: title Bob")
+                         "Credits and garage: title Bob")
 
 
 class WithThePlugin(unittest.TestCase):
@@ -1173,7 +1173,7 @@ class Page(unittest.TestCase):
         self.assertIn('op({ action: "reset", what })', games)
         self.assertIn('L.api("/api/money/op"', games)
         # the bodies use the names post_money_op reads
-        for field in ("amount: num(v)", "model: v", "to: v"):
+        for field in ("amount: Number(v)", "model: v", "to: v"):         # (1.26: a number box, a car list, a name box)
             self.assertIn(field, games)
 
     def test_card_placement_and_roles(self):
@@ -1181,16 +1181,16 @@ class Page(unittest.TestCase):
         games = self.src("games.jsx")
         page = games[games.index("export function Games("):]
         self.assertLess(page.index("<Badges "), page.index("<Money "))
-        self.assertLess(page.index("<Money "), page.index("<Seasons "))
+        self.assertLess(page.index("<Seasons "), page.index("<Money "))          # (1.26: Seasons next to Badges)
         money = games[games.index("function Money({ canEdit })"):games.index("function Seasons(")]
         # the player list only for those who may see players; changes only for those who may change the settings
         self.assertIn("{mod && <MoneyPlayers canEdit={canEdit}", money)
         self.assertIn("{canEdit && <div key={cfgKey}>", money)
         players = games[games.index("function MoneyPlayers("):games.index("function Money({ canEdit })")]
-        self.assertEqual(len(re.findall(r"canEdit && ", players)), 4, "Manage, its row, the column and the resets")
+        self.assertEqual(len(re.findall(r"canEdit && ", players)), 5, "Manage, its row, the column, the two Give buttons and the resets")
         for cmd in ('["/money", "your credits"]', '["/shop", "cars you can unlock"]', '["/buy pickup", "unlock a car"]', '["/garage", "your cars"]'):
             self.assertIn(cmd, games)
-        self.assertIn('["games", "Money and garage", "credits coins shop buy unlock cars economy"]', self.src("search-places.js"))
+        self.assertIn('["games", "Credits and garage", "money credits coins shop buy unlock cars economy"]', self.src("search-places.js"))
 
     def test_profile(self):
         extras = self.src("extras.jsx")
@@ -1208,7 +1208,7 @@ class Page(unittest.TestCase):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(self.UI), os.pardir, "tools"))
         i18n = importlib.import_module("i18n")
-        for k in ("Money and garage", "Players earn credits and unlock cars",
+        for k in ("Credits and garage", "Players earn credits and unlock cars",
                   "Players earn credits for driving and for games, and spend them to unlock the cars you put a price on. Off: nothing is earned and no car is locked. Credits are kept.",
                   "How players earn", "Credits per minute of driving", "Race finished", "Race won (extra)",
                   "2nd or 3rd place (extra, 4 or more drivers)", "Cops and robbers played", "Each bust", "Got away",
@@ -1220,16 +1220,16 @@ class Page(unittest.TestCase):
                   "Leave the price empty to keep a car free for everyone.",
                   "Every car has a price. Leave at least one free, or new players can't drive.", "Blocked by vehicle rules",
                   "Admins can drive every car", "A locked car is a game rule, not a security wall - a modified game may get around it.",
-                  "Most credits", "Nobody has credits yet", "Search by name", "Credits", "Cars", "Last seen", "Give", "Take",
+                  "Most credits", "Nobody has credits yet.", "Search by name", "Credits", "Cars", "Last seen", "Give credits", "Take credits",
                   "Give a car", "Remove a car", "Move to another name", "Delete money data", "How many credits should {} get?",
                   "How many credits should {} lose?", "Which car should {} get?", "Which car should {} lose?",
                   "Move the credits and cars of {} to which name?",
-                  "Delete the credits and unlocked cars of {}? This cannot be undone.", "Reset everyone's credits",
-                  "Remove everyone's unlocked cars", "Reset everything", "Reset the credits of every player to zero? This cannot be undone.",
-                  "Remove the unlocked cars of every player? This cannot be undone.",
+                  "Delete the credits and unlocked cars of {}?", "This can't be undone.", "Reset everyone's credits",
+                  "Remove everyone's unlocked cars", "Reset everything", "Reset the credits of every player to zero?",
+                  "Remove the unlocked cars of every player?", "Reset for all players",
                   "1 change is waiting - it applies when the server is running.",
                   "{} changes are waiting - they apply when the server is running.",
-                  "The money file on this server is damaged, so credits are paused. Restore a backup or reset.",
+                  "The money file on this server is damaged, so credits are paused. Restore a backup, or start again from zero.",
                   "Money", "{} credits", "1 car unlocked", "{} cars unlocked", "Bought {} for {} credits", "{} gave {} credits",
                   "{} took {} credits", "{} unlocked {}", "{} removed {}", "your credits", "cars you can unlock", "unlock a car",
                   "your cars"):
@@ -1369,12 +1369,12 @@ class LooksUi(unittest.TestCase):
         self.assertIn("const shown = saved.filter(t => !t.problem)", looks)
         # the hidden note only for a saved title whose text is unchanged
         self.assertIn("r.problem && r.id && r.text.trim() === (saved.find(t => t.id === r.id) || {}).text", looks)
-        self.assertIn("if (n > 0 && !confirm(removeOwnedText(n))) return;", looks)
+        self.assertIn("if (n > 0 && !(await ask({ title: `Remove [${r.text}]?`, text: removeOwnedText(n), ok: \"Remove\" }))) return;", looks)
         self.assertIn("const tSale = titles.filter(t => t.price > 0 && !t.problem).length", money)
         self.assertIn("{titlesForSale(tSale)}", money)
         # the four changes and the reset only once titles are in use
         self.assertIn("const lk = looks.on || looks.titles.length > 0 || looks.used || looks.damaged;", players)
-        self.assertIn('{lk && <button className="btn sm ghost" onClick={() => reset("looks", ', players)
+        self.assertIn('{lk && <button className="btn sm danger" onClick={() => reset("looks", ', players)
         # separate editors with separate keys
         self.assertIn("<LookTitles key={JSON.stringify(saved)} ", looks)
         self.assertIn("<LookColours key={JSON.stringify(d.cfg.colours)} ", looks)
@@ -1437,8 +1437,8 @@ class LooksUi(unittest.TestCase):
                   "Hidden: this title has a word from your chat filter.",
                   "The titles file is damaged, so credits are paused. Remove everyone's titles and colours to start it again.",
                   "Give a title", "Remove a title", "Give a colour", "Remove a colour", "Which title?", "Which colour?",
-                  "Remove everyone's titles and colours", "Remove the titles and name colours of every player? This cannot be undone.",
-                  "Reset everything", "Reset the credits, unlocked cars, titles and name colours of every player? This cannot be undone.",
+                  "Remove everyone's titles and colours", "Remove the titles and name colours of every player?",
+                  "Reset everything", "Reset the credits, unlocked cars, titles and name colours of every player?",
                   "Title: {}", "Name colour: {}", "Owns 1 title and 1 name colour", "Owns 1 title and {} name colours",
                   "Owns {} titles and 1 name colour", "Owns {} titles and {} name colours",
                   "Owns 1 title", "Owns {} titles", "Owns 1 name colour", "Owns {} name colours",

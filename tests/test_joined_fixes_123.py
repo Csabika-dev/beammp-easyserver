@@ -13,7 +13,7 @@ import harness
 import test_tunnel_address as ta
 from harness import D
 
-T_CGNAT = ("Port forwarding can't work on this connection - use a tunnel (Health page → Join without port forwarding) "
+T_CGNAT = ("Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) "
            "or ask your provider for a public IPv4 address.")
 ROLE = "400000000000000001"
 
@@ -124,7 +124,7 @@ class Cgnat(ta.Base):
 
     def test_the_network_check_tip(self):
         src = ta.read_source()
-        self.assertIn("port forwarding won't work. Use a tunnel (Health page → Join \"\n", src)
+        self.assertIn("port forwarding won't work. Use a tunnel (Health → Join \"\n", src)
         self.assertEqual(src.count("or use a relay (Settings → Hide your IP)"), 0)
 
 
@@ -241,8 +241,9 @@ class NewLinkCode(unittest.TestCase):
     def test_the_unlink_question_on_the_card(self):
         with open(os.path.join(harness.ROOT, "dashboard", "ui", "src", "config.jsx"), encoding="utf-8") as f:
             src = f.read()
-        self.assertIn("confirm(g.on ? `Unlink ${name}? They get a new code the next time they try to join.` : "
-                      "`Unlink ${name}? They need a new code to link again.`)", src)
+        # 1.26: the dashboard's own dialog (title + text) in place of confirm()
+        self.assertIn('ask({ title: `Unlink ${name}?`, text: g.on ? "They get a new code the next time they try to join." : '
+                      '"They need a new code to link again.", ok: "Unlink" })', src)
 
 
 if __name__ == "__main__":

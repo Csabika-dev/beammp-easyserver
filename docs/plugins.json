@@ -50,7 +50,7 @@
       "folder": "CobaltEssentials",
       "about": "The classic admin toolkit: permission groups, commands, RCON.",
       "notes": [
-        "It has its own admins, bans and commands - they overlap with EasyServer's Moderation page. Use one or the other.",
+        "It has its own admins, bans and commands - they overlap with EasyServer's Config → Moderation & anti-bot. Use one or the other.",
         "After installing, type \"ce setgroup YourName owner\" in the server console."
       ],
       "license": "All rights reserved by the author - downloaded from their page, not shipped with EasyServer"
@@ -64,7 +64,7 @@
       "about": "All-in-one sandbox framework with an in-game admin menu, updated for BeamNG.drive 0.39.",
       "notes": [
         "Remove any other BeamJoy version first - they don't mix.",
-        "It has its own admin system - it overlaps with EasyServer's Moderation page."
+        "It has its own admin system - it overlaps with EasyServer's Config → Moderation & anti-bot."
       ],
       "license": "See the author's page"
     }

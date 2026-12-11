@@ -865,7 +865,7 @@ class Page(unittest.TestCase):
         self.assertIn('L.api("/api/jobs", { json: body })', card)
         self.assertIn('radius: Number(document.getElementById("jb_radius").value), cmd: chk("jb_cmd") ? "delivery" : "job"', card)
         self.assertIn('{ action: "add", name: name.trim(), player }', card)
-        self.assertIn('act({ action: "rename", id: p.id, name: n.trim() })', card)
+        self.assertIn('act({ action: "rename", id: p.id, name: n })', card)        # (1.26: askText gives the name trimmed)
         self.assertIn('act({ action: p.on ? "off" : "on", id: p.id })', card)
         self.assertIn('act({ action: "delete", id: p.id })', card)          # (critic) only the id: no name in the activity log
         self.assertIn('L.api("/api/jobs/reset", { json: {} })', card)

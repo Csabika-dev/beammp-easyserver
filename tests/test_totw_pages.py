@@ -64,14 +64,15 @@ class Page(unittest.TestCase):
 
     def test_the_actions_go_to_their_routes(self):
         card = self.card()
-        for t in ('send("/api/totw/reset", {}, "Start the track of the week again from zero? This week\'s laps on this server are lost.")',
-                  'send("/api/totw/remove", { name }, "Take this player\'s laps off this week\'s board? Their new laps this week won\'t count either.")',
-                  'send("/api/map", { map: t.map }, "Switch the map now? The server restarts and everyone has to rejoin.")',
-                  'send("/api/totw/pick", { action: "again" }, "Pick another track for this week? The laps set on this week\'s track so far are lost.")',
+        # 1.26: the questions are the dashboard's own dialog (a title and a text), red: they can't be undone
+        for t in ('send("/api/totw/reset", {}, { title: "Start the track of the week again from zero?", text: "This week\'s laps on this server are lost."',
+                  'send("/api/totw/remove", { name }, { title: `Take ${name}\'s laps off this week\'s board?`, text: "Their new laps this week won\'t count either."',
+                  'send("/api/map", { map: t.map }, { title: "Switch the map now?", text: "The server restarts and everyone has to rejoin."',
+                  'send("/api/totw/pick", { action: "again" }, { title: "Pick another track for this week?", text: "The laps set on this week\'s track so far are lost."',
                   'id ? { action: "next", id } : { action: "unpin" }', '{ action: on ? "never" : "allow", id: x.id }'):
             self.assertIn(t, card)
         # every action asks first, except choosing in the lists (pin, never) which is undone the same way
-        self.assertIn("if (ask && !confirm(ask)) return;", card)
+        self.assertIn("if (q && !(await ask({ ...q, danger: true }))) return;", card)
         # the actions are the ones post_totw_pick takes
         code = inspect.getsource(next(v for v in vars(D).values() if inspect.isclass(v) and hasattr(v, "post_totw_pick")).post_totw_pick)
         self.assertIn('if act not in ("again", "next", "unpin", "never", "allow"):', code)
@@ -82,11 +83,11 @@ class Page(unittest.TestCase):
         self.assertIn("if (!canEdit && !mod && !d.on && !d.history.length) return null;", card)
         self.assertIn("const mod = canModerate();", card)
         # moderators and up: the warnings; admins: Start again, settings, Pick another, Remove, Next week select, Tracks
-        for t in ("{mod && d.damaged && <Warn>", "{mod && (d.unsaved || []).length > 0 && <Warn>", "{mod && !d.plugin && ",
+        for t in ("{mod && d.damaged && <Warn>", "{mod && (d.unsaved || []).length > 0 && <NoSave", "{mod && !d.plugin && ",
                   "{mod && (d.on || canEdit) && !d.laps_on && <Warn>", "{mod && (d.on || canEdit) && noTracks && <Warn>",
                   "{mod && (d.on || canEdit) && !noTracks && !playable.length && <Warn>"):
             self.assertIn(t, card)
-        self.assertIn('{canEdit && <>{" "}<button className="btn sm" disabled={busy} onClick={startAgain}>', card)
+        self.assertIn('{canEdit && <>{" "}<button className="btn sm danger" disabled={busy} onClick={startAgain}>', card)
         self.assertIn("{canEdit && <TotwSettings key={cfgKey} d={d} again={again} />}", card)
         self.assertIn("{canEdit && d.on && w.current && <button", card)
         self.assertIn("remove={canEdit && d.on ? remove : null}", card)
@@ -99,7 +100,8 @@ class Page(unittest.TestCase):
         self.assertIn("const noTracks = d.tracks.length === 0;", card)
         # placement: right after Challenges, redrawn with the page
         page = src("games.jsx")[src("games.jsx").index("export function Games("):]
-        self.assertIn('<Challenges key={"c" + reload} canEdit={canEdit} />\n    <TrackOfWeek key={"w" + reload} canEdit={canEdit} />', page)
+        # (1.26: each card further down is drawn when it comes near the screen, in a Later)
+        self.assertIn('<Challenges key={"c" + reload} canEdit={canEdit} /></Later>}\n    {show("totw") && <Later h={260} places={["Track of the week"]}><TrackOfWeek key={"w" + reload} canEdit={canEdit} />', page)
 
     def test_the_card_uses_what_the_server_sends(self):
         card = self.card()
@@ -147,11 +149,11 @@ class Page(unittest.TestCase):
         for k in [
                 "Track of the week",
                 "Every Monday the server picks one of your race tracks. The best lap by Sunday night wins credits and a badge - one winner per car class when car classes are on. Off: nothing is picked, counted or saved.",
-                "Pick a track of the week", "Guests never take part.", "Prize for 1st place", "Prize for 2nd place",
-                "Prize for 3rd place", "Fewest drivers for prizes", "Which maps",
+                "Pick a track of the week", "Guests never take part.", "Prize for 1st place (credits)", "Prize for 2nd place (credits)",
+                "Prize for 3rd place (credits)", "Fewest drivers for prizes", "Which maps",
                 "The map the server is on (any installed map when it has no track)", "Only the map the server is on",
                 "Any installed map", "Remind players in the chat", "Never", "Every 30 minutes", "Every hour", "Every 2 hours",
-                "Post the start, the halfway standings and the results to Discord", "Set up the Discord channel in Settings first.",
+                "Post the start, the halfway standings and the results to Discord", "Set up the Discord webhook first (Settings → Discord)",
                 "Show it on the public leaderboard", "Only players with a public page are named.",
                 "Prizes are paid in credits, outside the daily limits.",
                 "Credits are off, so the track of the week pays nothing. Winners still get the badge.",
@@ -161,24 +163,24 @@ class Page(unittest.TestCase):
                 "There are no race tracks on this server yet. Admins make one in the game with /track new and a name.",
                 "None of your tracks is on a map this server can play.",
                 "The track of the week file on this server is damaged, so the track of the week is paused.",
-                "The server can't save totw.tsv: laps set now are lost when it restarts. Check that the file isn't read-only and isn't a folder.",
+                "EasyServer can't save the track of the week right now: laps set now are lost when the server restarts.",
                 "This week", "Map: {}", "Ends {}", "Not the map the server is on now.", "Switch to this map",
-                "Switch the map now? The server restarts and everyone has to rejoin.", "Pick another track",
-                "Pick another track for this week? The laps set on this week's track so far are lost.",
+                "Switch the map now?", "The server restarts and everyone has to rejoin.", "Pick another track",
+                "Pick another track for this week?", "The laps set on this week's track so far are lost.",
                 "The game starts this week's board while the server is running.",
                 "No track this week: none of your tracks is on a map this server can play.",
                 "Nothing is picked yet. The track is picked on Monday.", "All cars", "Place", "Driver", "Time", "Car",
                 "No laps yet.", "1 driver", "{} drivers", "Prizes need at least {} drivers.", "Remove",
                 "Remove {}'s laps from this week",
-                "Take this player's laps off this week's board? Their new laps this week won't count either.", "Next week",
+                "Take {}'s laps off this week's board?", "Their new laps this week won't count either.", "Next week",
                 "Use next week", "Picked by the server", "Tracks", "Track", "Map", "Never pick", "Not installed", "Too short",
                 "A track on a map that isn't installed, or shorter than 200 m, is never picked.", "Past weeks", "Week of {}",
                 "Too few drivers for prizes.", "No prizes: the server was off when the week ended.", "Most weekly wins",
-                "Nobody has won a week yet", "{} credits", "Track of the week wins: {}",
+                "Nobody has won a week yet.", "{} credits", "Track of the week wins: {}",
                 "Won the track of the week on {}", "Won the track of the week on {} (+{} credits)",
                 "Place {} in the track of the week on {}", "Place {} in the track of the week on {} (+{} credits)",
                 "the track of the week and who leads", "the track of the week board of one car class", "Start again",
-                "Start the track of the week again from zero? This week's laps on this server are lost.", "Save",
+                "Start the track of the week again from zero?", "This week's laps on this server are lost.", "Save",
                 "The one exception is the track of the week's weekly prizes, when it is on."]:
             self.assertIn(k, keys, k)
 

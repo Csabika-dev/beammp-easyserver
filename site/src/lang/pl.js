@@ -3,13 +3,13 @@ export default {
   meta: {
     home: {
       title: "BeamMP EasyServer - własny serwer multiplayer BeamNG.drive jednym kliknięciem",
-      description: "Darmowy instalator jednym kliknięciem i panel w przeglądarce dla serwerów BeamMP (multiplayer BeamNG.drive) na Windows i Linux. Mody ze skanem antywirusowym, statystyki graczy, moderacja, Discord, aplikacja na telefon.",
+      description: "Darmowy instalator jednym kliknięciem i panel w przeglądarce dla serwerów BeamMP (multiplayer BeamNG.drive) na Windows, Linux i Maca. Mody ze skanem antywirusowym, statystyki graczy, moderacja, Discord, aplikacja na telefon.",
       ogTitle: "BeamMP EasyServer",
       ogDescription: "Postaw własny serwer multiplayer BeamNG.drive jednym kliknięciem i steruj nim z telefonu.",
     },
     features: {
       title: "Funkcje - BeamMP EasyServer",
-      description: "Co potrafi BeamMP EasyServer: prowadzona instalacja, panel, z którego skorzystasz na telefonie, mody sprawdzane antywirusem, zasady pojazdów, pluginy serwera i konta zespołu. Za darmo na Windows i Linux.",
+      description: "Co potrafi BeamMP EasyServer: prowadzona instalacja, panel, z którego skorzystasz na telefonie, mody sprawdzane antywirusem, zasady pojazdów, pluginy serwera i konta zespołu. Za darmo na Windows, Linux i Maca.",
       ogTitle: "BeamMP EasyServer - funkcje",
       ogDescription: "Postaw serwer BeamMP dla znajomych bez edytowania plików konfiguracyjnych.",
     },
@@ -68,7 +68,7 @@ export default {
 
   home: {
     h1: "Twój własny serwer multiplayer BeamNG.drive, ustawiony jednym kliknięciem",
-    lead: "EasyServer instaluje oficjalny serwer BeamMP i daje ci do niego panel na komputerze lub telefonie. Dodawaj mody, sprawdzaj, kto gra, i trzymaj trolli z daleka - bez plików konfiguracyjnych i wiersza poleceń. Za darmo i open source, na Windows i Linux.",
+    lead: "EasyServer instaluje oficjalny serwer BeamMP i daje ci do niego panel na komputerze lub telefonie. Dodawaj mody, sprawdzaj, kto gra, i trzymaj trolli z daleka - bez plików konfiguracyjnych i wiersza poleceń. Za darmo i open source, na Windows, Linux i Maca.",
     how: "Jak to działa",
 
     startTitle: "Pierwsze kroki",
@@ -82,15 +82,18 @@ export default {
       { short: "Instalacja", title: "Instalacja",
         text: ["To instaluje przetestowaną wersję **Stable**. Najnowsze funkcje znajdziesz w wersji [Rolling](#versions)."] },
       { short: "Panel", title: "Otwórz panel",
-        text: ["Na komputerze z serwerem wejdź na **http://localhost:30815** i wybierz hasło. Z telefonu albo innego komputera w domu użyj **http://<ip-serwera>:30815**."] },
+        text: ["Na komputerze z serwerem wejdź na **http://localhost:30815**. Na Windows wybierasz tam hasło. Na Linuksie i Macu instalator sam utworzył hasło i pokazał je jeden raz, pod koniec instalacji. Zaloguj się nim.", "Z telefonu albo innego komputera w domu użyj **http://<ip-serwera>:30815**."] },
       { short: "Znajomi", title: "Wpuść znajomych",
-        text: ["Na stronie **Stan** kliknij **Otwórz port automatycznie**. Większość routerów to przyjmuje. Jeśli twój nie, przekieruj port 30814 (TCP i UDP) samodzielnie, a strona Stan powie ci, kiedy działa. Nie możesz w ogóle przekierować portów? Użyj **Dołącz bez przekierowania portów** na stronie Stan: to tunel przez playit.gg, który wymaga ich płatnego planu.",
-          "Potem kliknij **Kopiuj zaproszenie** i wklej je na Discordzie. [Poradniki krok po kroku]({GH}#-guides) (po angielsku)"] },
+        text: ["Wybrałeś w instalatorze opcję **Do it for me** (instalator jest po angielsku)? Wtedy nie musisz tu nic więcej robić: port otworzy się sam, gdy zaprosisz znajomych. W przeciwnym razie na stronie **Stan** kliknij **Otwórz port automatycznie**. Większość routerów to przyjmuje. Jeśli twój nie, przekieruj port 30814 (TCP i UDP) samodzielnie, a strona Stan powie ci, kiedy działa. Nie możesz w ogóle przekierować portów? Użyj **Dołącz bez przekierowania portów** na stronie Stan: to tunel przez playit.gg, który wymaga ich płatnego planu.",
+          "Potem kliknij **Kopiuj zaproszenie** na stronie Przegląd i wklej je na Discordzie. [Poradniki krok po kroku]({GH}#-guides) (po angielsku)"] },
     ],
     osLabel: "Twój system",
-    windows: "Windows", linux: "Linux",
-    winInstall: "Pobierz **BeamMP-EasyServer-Windows.zip** z [najnowszego wydania]({LATEST}), rozpakuj i kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
+    windows: "Windows", linux: "Linux", macTab: "Mac",
+    winInstall: "Pobierz **BeamMP-EasyServer-Windows.zip** z [najnowszego wydania]({LATEST}). Kliknij go prawym przyciskiem, wybierz **Wyodrębnij wszystkie** (Extract All), a potem w nowym folderze kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
+    winSmartScreen: "Windows może pokazać niebieskie okno: „System Windows ochronił ten komputer”. To dlatego, że EasyServer jest darmowy i nie ma podpisu. Kliknij **Więcej informacji**, a potem **Uruchom mimo to**. Przy następnym pytaniu kliknij **Tak**.",
     linuxInstall: "Wklej to do terminala:",
+    linuxPassword: "Zapyta o hasło do twojego komputera. Podczas pisania nic się nie pojawia. To normalne: po prostu je wpisz i naciśnij Enter.",
+    macInstall: "Wklej to do Terminala, jako zwykły użytkownik. Serwer działa w małej maszynie wirtualnej z Linuksem, która uruchamia się razem z Makiem. Jeśli zapyta o hasło do Maca, podczas pisania nic się nie pojawia. To normalne.",
     videoTitle: "Jak postawić serwer BeamMP w 5 minut - film instalacyjny (po angielsku)",
     videoPlay: "Odtwórz film instalacyjny (po angielsku)",
     videoConsent: "Ładuje się z YouTube, który wtedy widzi Twój adres IP.",
@@ -117,7 +120,7 @@ export default {
       { title: "Zdecyduj, jak bardzo jest otwarty",
         alt: "Presety bezpieczeństwa: Najbezpieczniej, Publiczny, ale bezpieczny, Tylko znajomi, Otwarty dla wszystkich, Słaby komputer",
         text: "Jedno kliknięcie ustawia serwer gdziekolwiek między **Najbezpieczniej** (tylko z zaproszeniem, antybot, ochrona przed zalewaniem) a **Otwarty dla wszystkich**. Każda zmiana konfiguracji jest zapisywana, więc widzisz, co się zmieniło, i możesz to cofnąć.",
-        list: ["**Lista zaproszonych,** bo BeamMP nie ma hasła do dołączania",
+        list: ["**Lista dozwolonych,** bo BeamMP nie ma hasła do dołączania",
           "**Antybot:** kody dołączania, blokowanie gości i limity połączeń"] },
       { title: "Steruj z telefonu",
         alt: "Panel na telefonie",
@@ -141,7 +144,7 @@ export default {
       ["Narzędzia czatu", "Wiadomość powitalna, ogłoszenia o stałych porach, filtr czatu, antyspam i /countdown."],
       ["Kilka serwerów", "Więcej niż jeden serwer na jednym PC, każdy z własnymi limitami CPU, RAM i pobierania."],
       ["Nocne kopie zapasowe", "Przywróć albo przenieś się na nowy komputer jednym plikiem."],
-      ["Ukryj swoje IP", "Opcjonalny przekaźnik i ochrona przed zalewaniem przeciw DDoS."],
+      ["Ukryj moje IP", "Opcjonalny przekaźnik i ochrona przed zalewaniem przeciw DDoS."],
       ["Objaśniacz logów", "Błędy serwera prostym językiem, razem z tym, co z nimi zrobić."],
       ["Style serwera", "Wieczór driftu, Liga wyścigowa, Jazda i roleplay albo Derby: jedno kliknięcie ustawia gry, kredyty, wiadomości na czacie i cotygodniowe wydarzenie. Najpierw widzisz każdą zmianę i możesz ją cofnąć przez 24 godziny."],
       ["Zlecenia dostaw", "Gracze wożą ładunek między miejscami, które oznaczysz, i dostają kredyty za dystans."],
@@ -186,8 +189,8 @@ export default {
     faq: [
       ["Czy to jest darmowe?", "Tak. Jest darmowe i open source (licencja GPL-3.0), ze wszystkimi funkcjami i bez reklam. BeamMP i jego serwer też są darmowe. Do grania potrzebujesz własnej kopii BeamNG.drive."],
       ["Czy to oficjalny serwer BeamMP?", "EasyServer instaluje **oficjalny** serwer BeamMP i dba o jego aktualizacje. Sam EasyServer to projekt społeczności, nie jest tworzony ani wspierany przez zespół BeamMP."],
-      ["Jakiego komputera potrzebuję?", "Dowolnego 64-bitowego PC z Windows 10 lub 11 albo Linuksa (Ubuntu, Linux Mint, Debian i inne, także Raspberry Pi 4 lub 5 z 64-bitowym systemem). Dla grupy znajomych wystarczy stary laptop. Prędkość wysyłania ma większe znaczenie niż procesor."],
-      ["Czy zmienia coś w moim routerze?", "Tylko jeśli klikniesz **Otwórz port automatycznie**, co prosi router o otwarcie portu gry. W przeciwnym razie otwiera port tylko w zaporze samego komputera, i najpierw pyta."],
+      ["Jakiego komputera potrzebuję?", "Dowolnego 64-bitowego PC z Windows 10 lub 11, Linuksa (Ubuntu, Linux Mint, Debian i inne, także Raspberry Pi 4 lub 5 z 64-bitowym systemem) albo Maca z macOS 13 lub nowszym. Dla grupy znajomych wystarczy stary laptop. Prędkość wysyłania ma większe znaczenie niż procesor."],
+      ["Czy zmienia coś w moim routerze?", "Tylko jeśli wybierzesz w instalatorze opcję **Do it for me** (instalator jest po angielsku) albo później klikniesz **Otwórz port automatycznie**. Oba sposoby proszą router o otwarcie portu gry, i tylko tego portu. W przeciwnym razie otwiera port tylko w zaporze samego komputera."],
       ["Czy mogę korzystać z telefonu?", "Tak. Panel działa w każdej przeglądarce na telefonie, jest aplikacja na Androida, a na iPhonie możesz dodać go do ekranu głównego. Zarządzanie spoza domu działa, gdy włączysz HTTPS i logowanie dwuetapowe."],
       ["Znalazłem błąd albo mam pomysł", "[Zgłoś to na GitHubie]({GH}/issues/new/choose). Problemy z bezpieczeństwem zgłaszaj prywatnie."],
     ],
@@ -198,7 +201,7 @@ export default {
 
   features: {
     h1: "Postaw BeamMP dla znajomych, nie dotykając pliku konfiguracyjnego",
-    lead: "EasyServer instaluje oficjalny serwer BeamMP, a potem daje ci jedną stronę do zarządzania nim. Za darmo, open source, działa na Windows i Linux.",
+    lead: "EasyServer instaluje oficjalny serwer BeamMP, a potem daje ci jedną stronę do zarządzania nim. Za darmo, open source, działa na Windows, Linux i Macu.",
     howInstall: "Jak zainstalować",
     onPage: "Na tej stronie",
     online: "Wystawienie do sieci", onlineSub: "Tu utyka większość ludzi.",
@@ -216,7 +219,7 @@ export default {
     phoneCap: "To samo na telefonie",
     runningRows: [
       ["Start, stop, zmiana mapy", ["Zmieniaj mapę z listy zamiast edytować ServerConfig.toml. Działa w każdej przeglądarce, także na telefonie."]],
-      ["Gracze i bany", ["Wyrzucaj, wyciszaj i banuj z panelu, z Discorda albo komendą na czacie. Jest też lista zaproszonych i tryb konserwacji."]],
+      ["Gracze i bany", ["Wyrzucaj, wyciszaj i banuj z panelu, z Discorda albo komendą na czacie. Jest też lista dozwolonych i tryb konserwacji."]],
       ["Zasady serwera", ["Napisz do 8 zasad w **Konfiguracja → Zasady serwera**. Nowi gracze widzą je przy dołączaniu i zgadzają się, wpisując `/accept`; `/rules` pokazuje je ponownie. Możesz też nie pozwalać nowym graczom wystawić auta, dopóki się nie zgodzą. Domyślnie wyłączone."]],
       ["Odwołania od banów", ["Włącz **Gracze → Odwołania od banów**, a gracz zbanowany na ponad dobę widzi krótki kod, gdy próbuje dołączyć. Wysyła go tobie przez `/appeal` na twoim Discordzie (potrzebny jest bot Discord) albo przekazuje inaczej, a ty wpisujesz go w panelu. Odbanowujesz, skracasz bana albo odrzucasz, z krótką odpowiedzią, którą gracz widzi. Nie ma formularza w sieci. Domyślnie wyłączone."]],
       ["Wyrzucanie za AFK", ["Gracze, którzy przez jakiś czas (3 do 60 minut) nie ruszają auta i nie piszą na czacie, dostają ostrzeżenie na czacie, a potem wychodzą z serwera (**Konfiguracja → Wyrzucanie za AFK**). Wybierz: tylko gdy serwer jest pełny albo zawsze. To nie jest ban: mogą od razu dołączyć ponownie. Admini w grze nigdy nie są wyrzucani, a gracze w wyścigu albo innej grze nie są wyrzucani, dopóki ona trwa. Domyślnie wyłączone.", "Gracz z cheatem albo zmienioną grą może udawać ruch i zostać."]],
@@ -261,7 +264,7 @@ export default {
     },
     qa: [
       ["what-do-i-need", "start", "Czego potrzebuję, żeby postawić serwer?", [
-        { ul: ["Komputera, który jest włączony, gdy gracie: dowolnego 64-bitowego PC z Windows 10/11 albo Linuksa (Ubuntu, Linux Mint, Debian, także Raspberry Pi 4/5 z 64-bitowym systemem). Dla grupy znajomych wystarczy stary laptop.",
+        { ul: ["Komputera, który jest włączony, gdy gracie: dowolnego 64-bitowego PC z Windows 10/11, Linuksa (Ubuntu, Linux Mint, Debian, także Raspberry Pi 4/5 z 64-bitowym systemem) albo Maca z macOS 13 lub nowszym. Dla grupy znajomych wystarczy stary laptop.",
           "Darmowego **AuthKey** BeamMP (zobacz następne pytanie).",
           "Własnej kopii BeamNG.drive do grania. Sam serwer jest darmowy."] },
         "Prędkość wysyłania ma większe znaczenie niż procesor: każdy gracz pobiera mody od ciebie."]],
@@ -270,6 +273,9 @@ export default {
           "Kliknij **Keys**, potem **+**, i nadaj mu dowolną nazwę.",
           "Skopiuj klucz i wklej go do instalatora albo później w **Konfiguracja → AuthKey**."] },
         "Bez klucza serwer dalej działa w sieci domowej, tylko nie ma go na publicznej liście. Jeden klucz na jeden publiczny serwer."]],
+      ["windows-protected", "start", "Windows pisze „System Windows ochronił ten komputer”, gdy uruchamiam instalator", [
+        "To niebieskie okno pojawia się, bo EasyServer jest darmowy i nie jest podpisany płatnym certyfikatem. Kliknij **Więcej informacji**, a potem **Uruchom mimo to**. Następnie kliknij **Tak**, gdy Windows poprosi o zgodę.",
+        "Rób tak tylko z plikiem zip z [najnowszego wydania]({LATEST}) na GitHubie. Jeśli okno mignie i się zamknie albo napisze „Unzip the folder first”, kliknij zip prawym przyciskiem, wybierz **Wyodrębnij wszystkie** (Extract All) i uruchom **Install-BeamMP-Server.bat** z nowego folderu."]],
       ["windows-or-linux", "start", "Windows czy Linux?", [
         "**Grasz na tym samym PC, na którym stoi serwer?** Windows jest najprostszy: pobierz zip i kliknij dwukrotnie **Install-BeamMP-Server.bat**.",
         "**Osobny komputer tylko na serwer?** Linux jest lepszy. Serwer działa w tle, sam startuje przy włączeniu komputera, wraca po awarii, a w **trybie laptopa** działa przy zamkniętej klapie. Jedna komenda instaluje wszystko."]],
@@ -302,7 +308,7 @@ export default {
 
       ["not-in-server-list", "join", "Mojego serwera nie ma na liście serwerów BeamMP", [
         { ol: ["**Konfiguracja → AuthKey** musi być wypełnione.",
-          "**Konfiguracja → Prywatny** musi być wyłączone. Presety „Najbezpieczniej” i „Tylko znajomi” celowo ukrywają serwer.",
+          "**Konfiguracja → Opcje → Serwer prywatny** musi być wyłączone. Presety „Najbezpieczniej” i „Tylko znajomi” celowo ukrywają serwer.",
           "Port musi być osiągalny z internetu (zobacz następne pytanie).",
           "Daj mu minutę czy dwie po starcie."] },
         "**Stan → Sprawdź ponownie** sprawdza to wszystko i mówi, co jest nie tak."]],
@@ -311,30 +317,30 @@ export default {
         { ol: ["W routerze nadaj komputerowi z serwerem stały adres (często nazywa się to *rezerwacją DHCP* lub *statycznym IP*).",
           "**Przekieruj port 30814, TCP i UDP**, na ten komputer. Wyszukaj „*model twojego routera* przekierowanie portów”, żeby znaleźć dokładne menu.",
           "W panelu: **Stan → Pełne sprawdzenie**. „Osiągalny z internetu” powinno być zielone."] },
-        "Dalej czerwone? Niektórzy dostawcy dzielą jeden adres między wiele domów (CGNAT) i wtedy przekierowanie portów nie może działać. Strona Stan powie ci, jeśli tak jest: poproś dostawcę o publiczny adres IPv4, włącz tunel (**Stan → Dołącz bez przekierowania portów**) albo użyj własnego przekaźnika (**Ustawienia → Ukryj swoje IP**)."], true],
+        "Dalej czerwone? Niektórzy dostawcy dzielą jeden adres między wiele domów (CGNAT) i wtedy przekierowanie portów nie może działać. Strona Stan powie ci, jeśli tak jest: poproś dostawcę o publiczny adres IPv4, włącz tunel (**Stan → Dołącz bez przekierowania portów**) albo użyj własnego przekaźnika (**Ustawienia → Ukryj moje IP**)."], true],
       ["port-or-tunnel", "join", "Przekierowanie portów czy tunel: czego użyć?", [
         "Zacznij od **przekierowania portów**, jeśli możesz zmienić ustawienia routera. Jest darmowe i bezpośrednie: **Stan → Automatyczne przekierowanie portów** otwiera port gry jednym kliknięciem na większości routerów, i tylko port gry, nigdy panel. Gracze łączą się z twoim domowym adresem i mogą go zobaczyć; serwer publiczny pokazuje go na liście BeamMP.",
         "Użyj **tunelu** (**Stan → Dołącz bez przekierowania portów**), gdy przekierowanie portów nie może działać, na przykład gdy dostawca dzieli jeden adres między wiele domów (CGNAT). Wymaga playit Premium, płatnego planu z playit.gg, osobnej firmy. Widzi ona adres IP każdego gracza i cały ruch gry, a jej program działa na twoim komputerze. Wszyscy gracze przychodzą z jednego adresu, więc limity na połączenie i ochrona tylko-BeamMP nie potrafią ich rozróżnić; bany działają po nazwie. Spodziewaj się trochę większego laga. Możesz go w każdej chwili wyłączyć i wrócić do przekierowania portów."]],
       ["one-player-cant-join", "join", "Jeden konkretny gracz nie może dołączyć", [
-        "**Stan → Ktoś nie może dołączyć?** → wpisz jego nazwę w BeamMP → **Sprawdź**. Odczytuje jego ostatnią próbę i mówi, czemu się nie udała: ban, brak na liście zaproszonych, konserwacja, zablokowani goście, kod antybota, za dużo graczy z jednego połączenia, pełny serwer itd., razem z rozwiązaniem.",
+        "**Stan → Ktoś nie może dołączyć?** → wpisz jego nazwę w BeamMP → **Sprawdź**. Odczytuje jego ostatnią próbę i mówi, czemu się nie udała: ban, brak na liście dozwolonych, konserwacja, zablokowani goście, kod antybota, za dużo graczy z jednego połączenia, pełny serwer itd., razem z rozwiązaniem.",
         "Odrzuceni gracze pojawiają się też w **Konfiguracja → Kto może dołączyć → Ostatnio odrzuceni** z przyciskiem **+ zezwól**."]],
       ["server-full", "join", "Mój serwer jest pełny, a admini albo znajomi nie mogą wejść", [
         "Włącz **Konfiguracja → Zarezerwowane miejsca**. Zostawia kilka dodatkowych miejsc ponad Maks. graczy dla wybranych osób: twoich adminów w grze, twojego zespołu w panelu, wybranych znajomych i graczy, którzy połączyli nazwę BeamMP na twoim Discordzie i mają wybraną przez ciebie rolę. Gdy serwer jest pełny, tylko oni nadal mogą wejść. Nikt, kto już gra, nie jest wyrzucany, a działa to od razu, bez restartu.",
-        "Gdy zarezerwowane miejsce jest zajęte, lista serwerów pokazuje więcej graczy niż maksimum (na przykład 17/16). Zarezerwowane miejsca nie przepuszczają nikogo obok banów, konserwacji, listy zaproszonych ani trybu Discord tylko dla członków, a goście nigdy ich nie dostają. Na wynajętym serwerze najpierw sprawdź limit graczy u hostingodawcy."]],
+        "Gdy zarezerwowane miejsce jest zajęte, lista serwerów pokazuje więcej graczy niż maksimum (na przykład 17/16). Zarezerwowane miejsca nie przepuszczają nikogo obok banów, konserwacji, listy dozwolonych ani trybu Discord tylko dla członków, a goście nigdy ich nie dostają. Na wynajętym serwerze najpierw sprawdź limit graczy u hostingodawcy."]],
       ["afk", "join", "Gracze, którzy są nieobecni (AFK), zajmują miejsca na moim pełnym serwerze", [
         "Włącz **Konfiguracja → Wyrzucanie za AFK**. Gracz, który nie rusza auta i nie pisze na czacie przez ustawiony czas (3 do 60 minut), dostaje ostrzeżenie na czacie minutę wcześniej, a potem wychodzi z serwera. To nie jest ban: może od razu dołączyć ponownie. Działa od razu, bez restartu.",
         { ul: ["**Kiedy:** **Tylko gdy serwer jest pełny** wyrzuca graczy tylko wtedy, gdy wszystkie miejsca są zajęte. **Zawsze** wyrzuca ich też, gdy są wolne miejsca.",
           "**Nigdy nie są wyrzucani:** admini w grze, gracze w wyścigu, w policjantach i złodziejach, w grze imprezowej albo w zleceniu dostawy, dopóki trwa, oraz, jeśli zostawisz włączone **Nie wyrzucaj osób z zarezerwowanym miejscem**, wszyscy z zarezerwowanym miejscem."] },
         "Gracz z cheatem albo zmienioną grą może udawać ruch i zostać."]],
       ["password", "join", "Jak ustawić hasło na serwerze / zrobić go tylko dla znajomych?", [
-        "BeamMP nie ma hasła do dołączania, więc EasyServer używa zamiast niego **listy zaproszonych**:",
+        "BeamMP nie ma hasła do dołączania, więc EasyServer używa zamiast niego **listy dozwolonych**:",
         { ol: ["**Konfiguracja → Kto może dołączyć**: włącz listę i wpisz nazwy znajomych z BeamMP, po jednej w linii.",
           "**Zapisz listę**. Działa od razu, bez restartu."] },
         "Wszyscy inni dostają komunikat „tylko z zaproszeniem”. Najszybciej przez preset **Najbezpieczniej** albo **Tylko znajomi** w **Konfiguracja → Presety bezpieczeństwa**. Z botem Discord: `/whitelist add nazwa`."]],
       ["ip-changes", "join", "Mój domowy adres IP ciągle się zmienia", [
         "Ustaw darmową stałą nazwę: **Ustawienia → Stały adres (DuckDNS)**. Znajomi łączą się wtedy z `twojanazwa.duckdns.org` i działa to dalej, gdy adres się zmieni. Serwery publiczne tego nie potrzebują: lista serwerów zawsze ma aktualny adres."]],
       ["hide-ip", "join", "Czy gracze widzą moje domowe IP? A co z DDoS?", [
-        "Gracze łączą się z twoim serwerem, więc tak, mogą poznać adres, jak przy każdym serwerze gry stawianym w domu. Jeśli cię to martwi, **Ustawienia → Ukryj swoje IP** puszcza graczy przez przekaźnik, a ochrona przed zalewaniem jest częścią presetów **Najbezpieczniej** i **Publiczny, ale bezpieczny**. Zobacz [Chroń swoje IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (po angielsku).",
+        "Gracze łączą się z twoim serwerem, więc tak, mogą poznać adres, jak przy każdym serwerze gry stawianym w domu. Jeśli cię to martwi, **Ustawienia → Ukryj moje IP** puszcza graczy przez przekaźnik, a ochrona przed zalewaniem jest częścią presetów **Najbezpieczniej** i **Publiczny, ale bezpieczny**. Zobacz [Chroń swoje IP]({GH}/blob/main/PROTECT-YOUR-IP.md) (po angielsku).",
         "Tunel (**Stan → Dołącz bez przekierowania portów**) też daje graczom inny adres. Ale wpis publicznego serwera na liście BeamMP nadal pokazuje twój domowy adres, więc jeśli używasz tunelu, żeby go ukryć, ustaw serwer jako prywatny."]],
 
       ["add-mods", "mods", "Jak dodać mody?", [
@@ -360,9 +366,10 @@ export default {
         "Pogody nie ma: gra potrafi robić deszcz i mgłę tylko na niektórych mapach, a serwer nie wie, czy się udało."]],
 
       ["forgot-password", "dash", "Zapomniałem hasła do panelu / zgubiłem telefon do logowania dwuetapowego", [
-        { ul: ["**Windows:** kliknij dwukrotnie **Reset-Dashboard-Login.bat** w folderze EasyServer.",
-          "**Linux:** `sudo beammp reset-login`"] },
-        "Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło. Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie.",
+        { ul: ["**Windows:** kliknij dwukrotnie **Reset-Dashboard-Login.bat** w folderze EasyServer. Potem otwórz panel **na komputerze z serwerem** i wybierz nowe hasło.",
+          "**Linux:** uruchom `sudo beammp reset-login` i wpisz nowe hasło.",
+          "**Mac:** uruchom w Terminalu `limactl shell easyserver -- sudo beammp reset-login` i wpisz nowe hasło."] },
+        "Logowanie dwuetapowe zostaje wyłączone, więc ustaw je ponownie na nowym telefonie.",
         "EasyServer nie może pokazać starego hasła: od wersji 1.24 trzyma tylko jego skrót (hash), którego nie da się zamienić z powrotem na hasło. Jedyna droga to reset."]],
       ["connection-reset", "dash", "Przeglądarka pisze „połączenie zresetowane” albo „niezabezpieczona”", [
         "**„Połączenie zresetowane”:** HTTPS jest włączony, ale otworzyłeś adres `http://`. Użyj `https://` albo zaktualizuj do 1.12.1 lub nowszej, która przekierowuje sama.",
@@ -375,7 +382,7 @@ export default {
         "Zgubiony telefon? **Ustawienia → Zapamiętane urządzenia → Zapomnij**."]],
       ["team", "dash", "Jak dać znajomym dostęp, żeby pomagali moderować?", [
         "**Ustawienia → Użytkownicy i role**: nazwa, rola, hasło → **Dodaj**.",
-        { ul: ["**Widz**: patrzy, niczego nie zmienia", "**Moderator**: wyrzuca, wycisza, banuje, lista zaproszonych, restart, konserwacja", "**Admin**: wszystko oprócz użytkowników, haseł i dostępu z internetu"] },
+        { ul: ["**Widz**: patrzy, niczego nie zmienia", "**Moderator**: wyrzuca, wycisza, banuje, lista dozwolonych, restart, konserwacja", "**Admin**: wszystko oprócz użytkowników, haseł i dostępu z internetu"] },
         "Tylko do moderacji w grze dodaj ich nazwy z BeamMP w **Konfiguracja → Moderacja i antybot → Admini**. Wtedy mogą używać `/kick`, `/ban` i `/mute` na czacie w grze."]],
       ["ban-appeal", "dash", "Czy zbanowany gracz może poprosić mnie o zdjęcie bana?", [
         "Tak, jeśli włączysz **Gracze → Odwołania od banów → Pozwól zbanowanym graczom się odwoływać**. Gracz zbanowany na ponad dobę (albo na zawsze) widzi wtedy krótki kod, gdy próbuje dołączyć. Wyrzucenia, krótkie bany i kontrole antybota nie dają kodu.",
@@ -490,6 +497,17 @@ export default {
   },
 
   whatsNew: {
+    "1.26": [
+      ["Własne okna dialogowe panelu","Każde pytanie otwiera się w oknie panelu zamiast w wyskakującym okienku przeglądarki. Escape anuluje, a rzeczy, których nie da się cofnąć, mają czerwony przycisk."],
+      ["Pasek na telefonie","Na telefonie pasek u góry ma teraz jasny lub ciemny motyw, wygląd, język, Moje konto i Wyloguj."],
+      ["Działający przycisk Wstecz","Przyciski Wstecz i Dalej w przeglądarce wracają do strony, na której byłeś, a link z nazwą strony otwiera tę stronę."],
+      ["Dużo krótsze strony","Karty w Konfiguracji, Modach i Grach składają się i stoją w grupach. Na telefonie Konfiguracja jest mniej więcej pięć razy krótsza niż wcześniej."],
+      ["Najpierw start serwera","Przegląd zaczyna się od przycisków Uruchom, Zatrzymaj i Restart, więc są na pierwszym ekranie telefonu."],
+      ["Jaśniejsze błędy","Błędy to zwykłe zdania, a karta, która nie może się wczytać, mówi o tym i ma przycisk Spróbuj ponownie."],
+      ["Szybsze pierwsze otwarcie","Strona panelu jest wysyłana skompresowana, około 280 KB zamiast 980 KB, a przeglądarka zapamiętuje pliki językowe."],
+      ["Gładsza pierwsza instalacja","Instalator na Windows zauważa, że został otwarty z wnętrza zipa, a rzadkie pola chowa pod Więcej opcji. Nowa instalacja nie pokazuje okna licencji."],
+      ["Bezpieczniejsze ustawienia domyślne, jedna nazwa na rzecz","Ban zaczyna się od 1 dnia zamiast na zawsze, a Na zawsze pyta o potwierdzenie. Każda karta i ustawienie ma wszędzie jedną nazwę, np. Ukryj moje IP."],
+    ],
     "1.25": [
       ["Tryb Roleplay", "Strefy prędkości, poziom poszukiwania, limity resetów i mandaty dla serwerów roleplay. Serwer stosuje zasady sam. Wyłączone, dopóki tego nie włączysz."],
       ["Policja graczy", "Gracze z twojej listy policji albo z roli Discord wchodzą na służbę przez /duty, zatrzymują kierowców, dają mandaty i aresztują poszukiwanych kierowców."],

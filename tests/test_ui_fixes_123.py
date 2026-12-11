@@ -57,8 +57,9 @@ class Fixes(unittest.TestCase):
 
     def test_no_ceiling_hint_only_under_the_most_pay(self):
         s = src("games.jsx")
-        self.assertRegex(s, r'\["max_pay", "Most pay per delivery", "0 means no ceiling of its own')
-        self.assertEqual(s.count("0 means no ceiling of its own"), 1)
+        # (1.26: in plain words, D-13)
+        self.assertRegex(s, r'\["max_pay", "Most pay per delivery", "0 means no maximum of its own')
+        self.assertEqual(s.count("0 means no maximum of its own"), 1)
 
 
 if __name__ == "__main__":

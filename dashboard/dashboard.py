@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.25.0"
+EASY_VERSION = "1.26.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -182,6 +182,18 @@ CTL_OUT = (CONTAINER and os.environ.get("EASY_CTL_OUT")) or CTL_OUT
 BUILTIN_MAPS = ["gridmap_v2", "west_coast_usa", "east_coast_usa", "utah", "italy",
                 "jungle_rock_island", "industrial", "small_island", "automation_test_track",
                 "hirochi_raceway", "johnson_valley", "derby", "driver_training"]
+# 1.26: the names players know the built-in maps by (the game's own map names). Sent with the map lists, so pages
+# show "West Coast, USA" instead of "west_coast_usa". A map mod has no entry: its id is shown as it is.
+MAP_TITLES = {"gridmap_v2": "Grid Map", "west_coast_usa": "West Coast, USA", "east_coast_usa": "East Coast, USA",
+              "utah": "Utah, USA", "italy": "Italy", "jungle_rock_island": "Jungle Rock Island",
+              "industrial": "Industrial Site", "small_island": "Small Island, USA",
+              "automation_test_track": "Automation Test Track", "hirochi_raceway": "Hirochi Raceway",
+              "johnson_valley": "Johnson Valley", "derby": "Derby Arenas", "driver_training": "Driver Training"}
+# 1.26 (V-4): one message about a missing AuthKey, the same on the Overview, Health, Servers and Config. The BeamMP
+# server stops by itself a few seconds after it starts with no key (private or public), the Docker supervisor and
+# the installers don't start it at all, so "can't start" is what happens.
+AUTHKEY_MISSING = "No AuthKey yet. The server can't start without one."
+AUTHKEY_GET = "Get a free key at keymaster.beammp.com and add it under Config → AuthKey."
 
 SECRET_NAMES = ("MODS_PASSWORD", "VT_API_KEY", "DISCORD_WEBHOOK", "SMTP_PASSWORD", "TOTP_SECRET",
                 "BEAMMP_AUTH_KEY", "DISCORD_BOT_TOKEN", "DUCKDNS_TOKEN", "NTFY_TOPIC", "WAKE_TOPIC", "USERS_KEY",
@@ -1614,7 +1626,7 @@ def validate_config(text, dashboard_port, has_authkey):
     if isinstance(ak, str) and ak.strip():
         add("warning", "AuthKey", "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage")
     elif g.get("Private") is False and not has_authkey:
-        add("warning", "Private", "Without an AuthKey the server won't appear in the public list")
+        add("warning", "Private", AUTHKEY_MISSING)
     mp = g.get("MaxPlayers")
     if isinstance(mp, int) and not isinstance(mp, bool) and mp > 24:
         add("info", "MaxPlayers", "More than 24 players needs a strong PC and fast upload speed")
@@ -1862,7 +1874,7 @@ class Notifier:
         if (self.s.get("ntfy_enabled") or everywhere) and self.sec.has("NTFY_TOPIC"):
             try:
                 ntfy_send(item["title"], item["message"], item["level"], dashboard_url(item.get("server"), notify=True))
-                item["delivery"].append("phone")
+                notes.append("phone")           # (1.26: went into item["delivery"], which the end overwrote)
             except Exception as e:
                 sys.stderr.write("ntfy: %s\n" % short_err(e))
         if (self.s.get("discord_enabled") or everywhere) and self.sec.has("DISCORD_WEBHOOK"):
@@ -3984,7 +3996,7 @@ Get-ChildItem $d -Filter '%(p)s*.zip' | Sort-Object Name -Descending | Select-Ob
 
 
 def copy_backups(files):
-    """Copy the backups just made to the place in Settings → Backups. Returns a note; raises RuntimeError."""
+    """Copy the backups just made to the place in Settings → Automatic backups. Returns a note; raises RuntimeError."""
     s = APP.settings
     kind, tag = s.get("backup_copy"), backup_tag()
     if kind == "folder":
@@ -5213,6 +5225,28 @@ def track_shapes(only_map):
     return out
 
 
+def games_used(inst=None):
+    """1.26 (D-16): for each Games card that a viewer never sees while it was never used, whether it is used: on, or
+    something to show. The same rules as the cards' own checks in games.jsx (money: on or someone has credits; track
+    of the week: on or past weeks; challenges and jobs: on or done in the last 7 days; bounties, roleplay: on).
+    A part that can't be read counts as used, so the card shows and says what is wrong."""
+    inst = inst or I()
+    out = {}
+
+    def one(key, fn):
+        try:
+            out[key] = bool(fn())
+        except Exception:                       # noqa: BLE001 - a broken file: let the card show its own warning
+            out[key] = True
+    one("money", lambda: read_money_cfg(inst)["on"] or any(r["balance"] > 0 for r in (read_wallets(inst)[0] or [])))
+    one("totw", lambda: read_totw_cfg(inst)["on"] or bool(read_totw_past(inst)))
+    one("challenges", lambda: read_chal_cfg(inst)["on"] or bool(chal_recent()))
+    one("jobs", lambda: read_jobs_cfg(inst)["on"] or any(r["ok"] for r in jobs_recent()))
+    one("bounties", lambda: read_bounty_cfg(inst)["on"])
+    one("roleplay", lambda: read_rp_cfg(inst)["on"])
+    return out
+
+
 def games_summary():
     cfg = read_games_cfg()
     t_now = now()
@@ -5997,7 +6031,7 @@ def _weekly_computer_lines(c, esc=None):
             out.append("Backups: made on %d of 7 days, newest %s %02d:%02d" % (b["days"], RECAP_DAYS[lt.tm_wday],
                                                                               lt.tm_hour, lt.tm_min))
         else:
-            out.append("Backups: none this week - check Settings → Backups")
+            out.append("Backups: none this week - check Settings → Automatic backups")
     ups = [("BeamMP %s is ready to install" if what == "BeamMP" else "EasyServer %s is out") % _weekly_field(v, esc)
            for what, v in c["updates"]]
     if ups:
@@ -6398,14 +6432,14 @@ def setup_checklist():
     inst = I()
     g = toml_parse(APP.read_config_text())[0].get("General", {})
     name = str(g.get("Name") or "")
-    private = g.get("Private") is True
     s = APP.settings
     played = any(e.get("ev") == "join" for e in read_events(now() - 365 * 86400)[-5000:])
     reach = (APP.state.get("reach_ok") or {}).get(inst.id)
     items = [
         {"id": "name", "done": bool(name.strip()) and not re.search(r"BeamMP Server$|^BeamMP Server|^My Server$", name.strip()),
          "go": "config"},
-        {"id": "authkey", "done": private or inst.has_authkey(), "go": "config"},
+        # 1.26 (V-4): a private server needs a key too - without one the server can't start
+        {"id": "authkey", "done": inst.has_authkey(), "go": "config"},
         {"id": "mods", "done": any(x["enabled"] for x in list_mods() if x["name"] != TOOLS_MOD), "go": "mods"},
         {"id": "reach", "done": bool(reach) or played, "go": "network"},
         {"id": "invite", "done": played or bool(inst.meta.get("invited")), "go": "invite"},
@@ -6593,7 +6627,7 @@ def read_mod(inst=None):
 def write_mod(d):
     onoff = lambda b: "on" if b else "off"
     shared_write(I().MOD_FILE,
-                 "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation).\n"
+                 "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).\n"
                  "admins=%s\nfilter=%s\nwords=%s\nspam=%s\nspam_limit=%d\nantibot=%s\nverify=%s\nper_ip=%d\njoin_flood=%d\nguests=%s\n"
                  "report=%s\nvotekick=%s\nvotekick_min=%d\nchatlog=%s\nkickwords=%s\nkickwords_action=%s\n" % (
                      ",".join(d["admins"]), onoff(d["filter"]), ",".join(d["words"]), onoff(d["spam"]), d["spam_limit"],
@@ -7029,7 +7063,7 @@ def read_messages():
 
 def write_messages(d):
     onoff = lambda b: "on" if b else "off"
-    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Welcome & announcements).",
+    lines = ["# Managed by the BeamMP EasyServer dashboard (Config -> Welcome message & announcements).",
              "welcome=%s" % onoff(d["welcome"]), "announce=%s" % onoff(d["announce"]), "every=%d" % d["every"]]
     lines += ["welcome_text=%s" % clean_msg(t) for t in d["welcome_text"][:5] if clean_msg(t)]
     lines += ["msg=%s" % clean_msg(t) for t in d["messages"][:30] if clean_msg(t)]
@@ -8748,7 +8782,7 @@ def nat_tip(kind, wan, pip=None):
     """T-N3 / T-N4 / T-N5, or "" when there is nothing to say."""
     if kind == "cgnat":
         return ("Your router's internet address (%s) is shared by your provider with other homes (CGNAT). Port "
-                "forwarding can't work on this connection - use a tunnel (Health page → Join without port forwarding) "
+                "forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) "
                 "or ask your provider for a public IPv4 address." % wan)
     if kind == "double":
         return ("Your router's internet address (%s) is a private address. Either another router sits in front of it "
@@ -8862,7 +8896,7 @@ def network_check(cfg, status, deep):
             ok = bool(rip) and tcp_open(rip, rport, timeout=5)
             c("Reachable through the relay (quick test)", "ok" if ok else "bad",
               "The relay forwards to this server" if ok else
-              ("Nothing answers at %s. Check that the playit.gg program runs (Health page → Join without port "
+              ("Nothing answers at %s. Check that the playit.gg program runs (Health → Join without port "
                "forwarding) and that the tunnel on playit.gg points to local port %d." % (fmt_addr(rhost, rport), port))
               if vt else
               "Nothing answers at %s. Check that the relay (playit.gg, VPN or your VPS tunnel) is running "
@@ -8876,7 +8910,7 @@ def network_check(cfg, status, deep):
         if not private:
             c("Public server list", "warn",
               "Your server is on the public list. The list shows the address the server reports from - with "
-              "playit.gg and most relays that's your home IP. Make the server private (Config → Private server) "
+              "playit.gg and most relays that's your home IP. Make the server private (Config → Options → Private server) "
               "and give players the relay address, unless all of this computer's traffic goes through the relay.")
         if deep and pip and not private:
             try:
@@ -8890,9 +8924,12 @@ def network_check(cfg, status, deep):
             except Exception as e:
                 c("Server list leak", "warn", "Couldn't download the server list (%s)" % e.__class__.__name__)
     elif pip:
-        c("Public IP address", "ok", "Friends over the internet connect to %s:%d" % (pip, port))
+        ok = tcp_open(pip, port, timeout=4) if running and tcp else None
+        # 1.26.0 (F-8): the address is only "where friends connect" once something answers there
+        c("Public IP address", "ok", ("Friends over the internet connect to %s:%d" if ok is not False else
+                                      "Your internet address is %s:%d. Friends can join here when the port is open (see the next line).")
+          % (pip, port))
         if running and tcp:
-            ok = tcp_open(pip, port, timeout=4)
             c("Reachable from the internet (quick test)", "ok" if ok else "warn",
               "Your router forwards port %d" % port if ok else
               "Not reachable via your public IP from here. Many routers block this test even when port "
@@ -8925,7 +8962,7 @@ def network_check(cfg, status, deep):
     if pip and not vr and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
         tips.append("Your provider uses CGNAT (shared IP) - port forwarding won't work. Ask them for a public IPv4 address."
                     if CONTAINER else
-                    "Your provider uses CGNAT (shared IP) - port forwarding won't work. Use a tunnel (Health page → Join "
+                    "Your provider uses CGNAT (shared IP) - port forwarding won't work. Use a tunnel (Health → Join "
                     "without port forwarding) or ask them for a public IPv4 address.")
     kind, wan, _ = nat_now(pip=pip)          # the router's own internet address (spec 6; nothing new is asked here)
     ntip = "" if vr else nat_tip(kind, wan, pip)      # through a relay or tunnel the home address stays off this page
@@ -9065,8 +9102,8 @@ def health_report(deep=False):
       ("%d problem%s in the settings: %s" % (len(errs), "" if len(errs) == 1 else "s", "; ".join(i.get("message", "") for i in errs[:3])))
       if errs else "The server settings are valid.", "Open Config - the problems are marked there." if errs else "")
     c("authkey", "AuthKey", "pass" if inst.has_authkey() else "fail",
-      "Set (stored encrypted)." if inst.has_authkey() else "No AuthKey - the server can't start or show up in the list.",
-      "" if inst.has_authkey() else "Get a free key at keymaster.beammp.com and paste it under Config → AuthKey.")
+      "Set (stored encrypted)." if inst.has_authkey() else AUTHKEY_MISSING,
+      "" if inst.has_authkey() else AUTHKEY_GET)
     # 4. our plugin
     plug = os.path.exists(os.path.join(inst.STATS_DIR, "main.lua"))
     online = read_json(os.path.join(inst.STATS_DIR, "online.json"), None)
@@ -9134,11 +9171,11 @@ def health_report(deep=False):
             c("external", "External connectivity", "pass" if ok else "fail",
               "Players can reach the server through the tunnel." if ok else "Nothing answers at the tunnel address.",
               "" if ok else "Check that the playit.gg program runs and that the tunnel points to local port %d - Health "
-                            "page → Join without port forwarding." % port)
+                            "→ Join without port forwarding." % port)
         elif running:
             c("external", "External connectivity", "pass" if ok else "fail",
               "Players can reach the server through the relay." if ok else "Nothing answers at the relay address.",
-              "" if ok else "Check that the relay (playit.gg / VPN / VPS tunnel) is running - Network page has details.")
+              "" if ok else "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details.")
     elif net and running:
         pip = public_ip()
         reach = bool(pip) and tcp_open(pip, port, timeout=4)
@@ -9367,7 +9404,7 @@ def connection_doctor(player):
     g = data.get("General", {})
     port = g.get("Port") if isinstance(g.get("Port"), int) else 30814
     if st.get("state") != "running":
-        f("fail", "The server isn't running", "Nobody can join until it's started (Overview → Start).")
+        f("fail", "The server isn't running", "Nobody can join until it's started (Overview → Server control).")
     maxp = g.get("MaxPlayers") if isinstance(g.get("MaxPlayers"), int) else 8
     online = online_names()
     rcfg = reserved_cfg(inst)
@@ -9387,10 +9424,10 @@ def connection_doctor(player):
         f("fail", "The server is full", "%d of %d players are online. Raise Max players under Config or wait for a free slot." % (len(online), maxp))
     if isinstance(inst.meta.get("maintenance"), dict) and inst.meta["maintenance"].get("on"):
         f("warn", "Maintenance mode is on", "Only admins and the players on the maintenance list can join.")
-    reasons = {"banned": ("They're banned", "Unban them under Players → Ban list."),
+    reasons = {"banned": ("They're banned", "Unban them under Players → Banned players."),
                "name": ("Their name was blocked by the chat filter", "Their name contains a link, @everyone or a blocked word."),
-               "guest": ("Guests aren't allowed", "They have to log in with a BeamMP account (or allow guests under Config → Moderation)."),
-               "per_ip": ("Too many players from the same internet connection", "Raise 'players per address' under Config → Moderation."),
+               "guest": ("Guests aren't allowed", "They have to log in with a BeamMP account (or allow guests under Config → Moderation & anti-bot)."),
+               "per_ip": ("Too many players from the same internet connection", "Raise 'Max players from one internet connection' under Config → Moderation & anti-bot."),
                "maintenance": ("Maintenance mode refused them", "Add them to the maintenance list or end maintenance."),
                "denied": ("They're not on the allow-list", "Add them under Config → Who can join (or turn the list off)."),
                "joinflood": ("Join-flood protection was active", "Lots of new players joined at once; it lifts after 2 minutes."),
@@ -9444,7 +9481,7 @@ def connection_doctor(player):
             if st.get("state") == "running" and pip and not tcp_open(pip, port, timeout=4):
                 f("warn", "Port forwarding not confirmed", CONTAINER_PORT_TIP % port)
         elif kind != "cgnat" and pip and ipaddress.ip_address(pip) in ipaddress.ip_network("100.64.0.0/10"):
-            f("fail", "Your internet uses CGNAT", "Port forwarding can't work on this connection - use a tunnel (Health page → "
+            f("fail", "Your internet uses CGNAT", "Port forwarding can't work on this connection - use a tunnel (Health → "
               "Join without port forwarding) or ask your provider for a public IPv4 address.")
         elif kind == "cgnat":
             pass                      # said above: port forwarding can't work, so no "not confirmed" on top
@@ -11624,7 +11661,7 @@ def import_team(team, report):
     """The team part of an export: custom roles this dashboard doesn't have are added (a role with no account gives
     nobody anything). Who may use this server is never changed by a file (1.22 final pass): a restore must not give
     a removed or demoted account its old access back, and an import file is not trusted with access. Accounts whose
-    access in the file differs from here are listed, so the owner can set them under Settings -> Team."""
+    access in the file differs from here are listed, so the owner can set them under Settings → Users & roles."""
     inst, missing, differ = I(), [], []
     with _TEAM_LOCK:
         roles = load_roles()
@@ -11657,10 +11694,10 @@ def import_team(team, report):
                 differ.append(u["name"])
     report["team"] = {"roles_added": added, "access_back": 0}
     if missing:
-        report["skipped"].append(("team accounts that aren't on this dashboard: %s (invite them again under Settings -> Team)"
+        report["skipped"].append(("team accounts that aren't on this dashboard: %s (invite them again under Settings → Users & roles)"
                                   % ", ".join(missing[:10]))[:300])
     if differ:
-        report["skipped"].append(("team access isn't changed by an import - check these accounts under Settings -> Team: %s"
+        report["skipped"].append(("team access isn't changed by an import - check these accounts under Settings → Users & roles: %s"
                                   % ", ".join(differ[:10]))[:300])
 
 
@@ -14527,7 +14564,7 @@ def read_tools(inst=None):
 
 def write_tools(d, inst=None):
     inst = inst or I()
-    shared_write(inst.TOOLS_FILE, "# Managed by the BeamMP EasyServer dashboard (Config -> In-game tools).\n"
+    shared_write(inst.TOOLS_FILE, "# Managed by the BeamMP EasyServer dashboard (Config -> In-game tools: commands, teleport & repair).\n"
                  "tp=%s\ntp_cd=%d\nrepair=%s\nrepair_cd=%d\nsuggest=%s\n" % ("on" if d["tp"] else "off", d["tp_cd"], d["repair"],
                                                                        d["repair_cd"], "on" if d.get("suggest", True) else "off"))
 
@@ -15014,7 +15051,7 @@ def veh_preset_match(d):
     return None
 
 
-# ----------------------------------------------------------------------------- credits and garage (Games -> Money and garage)
+# ----------------------------------------------------------------------------- credits and garage (Games -> Credits and garage)
 # Players earn credits in the game and spend them on the cars the owner put a price on. The plugin keeps the
 # wallets and the garage (wallet.tsv, garage.tsv) and is the only one that writes them. It reads two files
 # written here: money.txt (on/off, the rewards, the daily limits, the car prices) and walletops.tsv (the owner's
@@ -15186,7 +15223,7 @@ def read_money_cfg(inst=None):
 
 
 def write_money_cfg(d, inst=None):
-    lines = ["# Managed by the dashboard (Games -> Money and garage)", "on=%s" % ("on" if d.get("on") else "off")]
+    lines = ["# Managed by the dashboard (Games -> Credits and garage)", "on=%s" % ("on" if d.get("on") else "off")]
     for k, (dflt, lo, hi) in MONEY_KEYS.items():
         v = _money_int(d.get(k, dflt), lo, hi)
         lines.append("%s=%d" % (k, dflt if v is None else v))
@@ -17502,7 +17539,7 @@ TG_FAILS = {"closed": "It closed by itself.",
             "nogame": "EasyServer couldn't find the game's processes, so it couldn't close the game. Close its "
                       "BeamNG.drive window if it is still open."}
 TG_GAVE_UP_NOGAME = ("EasyServer couldn't find the background traffic game's processes, so it stopped starting it. "
-                     "Close its BeamNG.drive window if it is still open, then open Games -> Roleplay and press Try again.")
+                     "Close its BeamNG.drive window if it is still open, then open Games → Roleplay and press Try again.")
 TG_REQ_GAP = 120                                     # after a run a check ended: the next start waits this long
 
 # The join file (addendum A9.4): a plain Lua file in the traffic game's own user folder (never a mod: BeamMP switches
@@ -18394,7 +18431,7 @@ class TrafficGame:
         self.gave_up, self.state = True, "gave_up"
         self.app.notifier.add("crash", "The traffic game gave up", TG_GAVE_UP_NOGAME if code == "nogame" else
                               "The background traffic game failed 3 times in a row, so EasyServer stopped starting it. "
-                              "Open Games -> Roleplay and press Try again.", "error")
+                              "Open Games → Roleplay and press Try again.", "error")
         return True
 
     def _fail(self, code, t):
@@ -18800,7 +18837,7 @@ PLUGIN_CATALOG = {'format': 'beammp-easyserver-plugins',
               'source': 'branch',
               'folder': 'CobaltEssentials',
               'about': 'The classic admin toolkit: permission groups, commands, RCON.',
-              'notes': ["It has its own admins, bans and commands - they overlap with EasyServer's Moderation page. "
+              'notes': ["It has its own admins, bans and commands - they overlap with EasyServer's Config → Moderation & anti-bot. "
                         'Use one or the other.',
                         'After installing, type "ce setgroup YourName owner" in the server console.'],
               'license': 'All rights reserved by the author - downloaded from their page, not shipped with '
@@ -18812,7 +18849,7 @@ PLUGIN_CATALOG = {'format': 'beammp-easyserver-plugins',
               'source': 'release',
               'about': 'All-in-one sandbox framework with an in-game admin menu, updated for BeamNG.drive 0.39.',
               'notes': ["Remove any other BeamJoy version first - they don't mix.",
-                        "It has its own admin system - it overlaps with EasyServer's Moderation page."],
+                        "It has its own admin system - it overlaps with EasyServer's Config → Moderation & anti-bot."],
               'license': "See the author's page"}]}
 PLUGIN_REPO_RE = re.compile(r"[A-Za-z0-9_.\-]{1,60}/[A-Za-z0-9_.\-]{1,100}")
 PLUGIN_FOLDER_RE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")
@@ -19618,16 +19655,16 @@ def plugin_fetch(job, inst_id, entry):
 LOG_RULES = [
     ("authkey_missing", r"(?i)no authkey|authkey (is )?empty|authkey.{0,80}not (set|specified)|missing authkey", "error", "No AuthKey",
      "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all).",
-     "Get a free key at keymaster.beammp.com (Keys -> +) and paste it under Config -> AuthKey."),
+     "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey."),
     ("authkey_bad", r"(?i)authkey.{0,80}(invalid|wrong|length|not valid)|invalid.{0,80}auth.?key|auth.{0,80}(rejected|denied)", "error", "The AuthKey was refused",
      "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time.",
-     "Make a new key at keymaster.beammp.com and save it under Config -> AuthKey. Every server needs its own key."),
+     "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key."),
     ("port_busy", r"(?i)address already in use|failed to bind|bind\(\) failed|bind failed|only one usage of each socket address", "error", "The port is already in use",
      "Another program - often a second copy of the server - already uses the game port, so this server can't start.",
      "Stop the other copy, or pick another port under Config (and forward the new one on your router)."),
     ("backend_down", r"(?i)backend.{0,80}(fail|error|not respond|timed? ?out|unreachable)|heartbeat.{0,80}fail|failed.{0,80}heartbeat", "warning", "Can't reach the BeamMP backend",
      "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works.",
-     "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health page -> Check again)."),
+     "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again)."),
     ("proxy", r"(?i)curl error|connect tunnel failed|proxy|couldn't connect to server|connection refused", "warning", "Internet connection problem",
      "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list.",
      "Check the internet on this computer and any firewall or proxy. Direct connect on your network still works."),
@@ -19663,7 +19700,7 @@ LOG_RULES = [
      "If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins."),
     ("config", r"(?i)(serverconfig|toml).{0,80}(error|invalid|parse|unexpected)|failed to parse config", "error", "The config file has an error",
      "ServerConfig.toml couldn't be read, so the server may use defaults or not start.",
-     "Open Config - it shows the problem. Or restore an earlier version under Config -> What changed?"),
+     "Open Config - it shows the problem. Or restore an earlier version under Config → What changed?"),
     ("outdated_client", r"(?i)outdated|version mismatch|incompatible (client|version)|wrong version", "info", "A player has an old BeamMP version",
      "Someone tried to join with an outdated BeamMP launcher or game version.",
      "Tell them to update the BeamMP launcher and BeamNG.drive."),
@@ -19672,7 +19709,7 @@ LOG_RULES = [
      "Raise Max players under Config if the computer and upload can handle it."),
     ("timeout", r"(?i)timed? ?out|connection (reset|lost|closed)|disconnected.{0,80}(error|timeout)|broken pipe", "info", "A player lost the connection",
      "A player's connection dropped (slow internet, Wi-Fi or a mod download that took too long).",
-     "Only a problem if it happens to many players: then check your upload speed (Settings -> Computer load) and the mod size."),
+     "Only a problem if it happens to many players: then check your upload speed (Settings → Computer load) and the mod size."),
     ("car_limit", r"(?i)(too many|max(imum)?) (cars|vehicles)|vehicle.{0,80}(limit|denied|rejected)", "info", "Car limit reached",
      "A player tried to spawn more cars than Max cars allows.",
      "Raise Max cars under Config if you want."),
@@ -20970,8 +21007,33 @@ LANG_PATH_RE = re.compile(r"/lang/([a-z]{2}(?:-[a-z]{2})?)\.json")
 LANG_DIR = os.path.join(HERE, "lang")
 
 
+def lang_dir_stamp():
+    """What the language folder holds now: (folder, ((file, change time, size), ...)). Changes when a file is added,
+    removed or changed, so the answers made from it can be kept until then (1.26.0)."""
+    out = []
+    try:
+        with os.scandir(LANG_DIR) as it:
+            for e in it:
+                if LANG_PATH_RE.fullmatch("/lang/" + e.name):
+                    try:
+                        st = e.stat()
+                    except OSError:
+                        continue
+                    out.append((e.name, st.st_mtime_ns, st.st_size))
+    except OSError:
+        return (LANG_DIR, None)
+    return (LANG_DIR, tuple(sorted(out)))
+
+
+_LANG_INDEX = [None, []]       # (stamp, list): every language file is read whole, so only once per change (1.26.0)
+
+
 def lang_index():
     """The translations next to the dashboard (lang/xx.json): [{"code", "name"}]. Adding a language = adding a file."""
+    stamp = lang_dir_stamp()
+    kept = _LANG_INDEX
+    if kept[0] == stamp:
+        return [dict(x) for x in kept[1]]
     out = []
     try:
         names = sorted(os.listdir(LANG_DIR))
@@ -20985,7 +21047,118 @@ def lang_index():
         name = d.get("language") if isinstance(d, dict) else None
         if isinstance(name, str) and name.strip():
             out.append({"code": m.group(1), "name": name.strip()[:40]})
+    _LANG_INDEX[:] = [stamp, [dict(x) for x in out]]
     return out
+
+
+# ---- 1.26.0 speed: the public files that only change with an update (language files, whatsnew.json, the phone-app
+# files) carry an ETag and "no-cache": the browser keeps them and asks again each time, and gets a short "304 not
+# changed" while nothing changed. Big text files go out gzip-compressed when the browser takes it, compressed once
+# and kept. Only public answers with nothing private and nothing a visitor can put in them are compressed: an
+# answer that holds a secret next to text an attacker chooses could leak the secret through its size (BREACH).
+GZIP_MIN = 1400                # smaller answers fit one network packet anyway
+_STATIC = collections.OrderedDict()     # key -> {"stamp", "etag", "gz" or "body"}
+_STATIC_MAX = 40               # about 40 x 200 KB at most (the big files are kept compressed only)
+_STATIC_LOCK = threading.Lock()
+
+
+def accepts_gzip(value):
+    """Does an Accept-Encoding header take gzip ("gzip;q=0" says no)?"""
+    for part in str(value or "").lower().split(","):
+        name, _, params = part.partition(";")
+        if name.strip() not in ("gzip", "x-gzip"):
+            continue
+        q = 1.0
+        for p in params.split(";"):
+            k, _, v = p.partition("=")
+            if k.strip() == "q":
+                try:
+                    q = float(v.strip())
+                except ValueError:
+                    q = 0.0
+        return q > 0
+    return False
+
+
+def gzip_bytes(data, level=6):
+    """gzip (the browser's Content-Encoding) with the standard library: zlib with the gzip wrapper, time stamp 0."""
+    co = zlib.compressobj(level, zlib.DEFLATED, 31)
+    return co.compress(data) + co.flush()
+
+
+def content_etag(data):
+    """A strong ETag made from the content itself."""
+    return '"%s"' % hashlib.sha256(data).hexdigest()[:32]
+
+
+def etag_matches(header, etag):
+    """If-None-Match: "*" or a list of tags (a weak W/ tag counts too, as the standard says for this header)."""
+    for t in str(header or "").split(","):
+        t = t.strip()
+        if t == "*" or (t[2:] if t.startswith("W/") else t) == etag:
+            return True
+    return False
+
+
+def compressible(ctype):
+    return ctype.startswith(("text/", "application/json", "application/manifest+json", "application/javascript"))
+
+
+def static_entry(key, stamp, load, zip_ok):
+    """The kept ETag (and gzip bytes) of one public file; made again when its stamp (change time and size, or the
+    EasyServer version) differs. load() gives the bytes; an OSError from it goes to the caller."""
+    with _STATIC_LOCK:
+        e = _STATIC.get(key)
+        if e is not None and e["stamp"] == stamp:
+            _STATIC.move_to_end(key)
+            return e
+    body = load()
+    e = {"stamp": stamp, "etag": content_etag(body)}
+    if zip_ok and len(body) >= GZIP_MIN:
+        e["gz"] = gzip_bytes(body)           # big text: only the compressed bytes are kept
+    else:
+        e["body"] = body
+    with _STATIC_LOCK:
+        _STATIC[key] = e
+        _STATIC.move_to_end(key)
+        while len(_STATIC) > _STATIC_MAX:
+            _STATIC.popitem(last=False)
+    return e
+
+
+_PAGE_GZ = [None]              # (page text, version, pieces, compressed pieces)
+
+
+def page_gzip(src, version, nonce):
+    """The dashboard page, gzip-compressed, with this answer's nonce in it. The page is the same every time except
+    the nonce, so the parts between the nonces are compressed once and kept (each ends on a full flush, so nothing
+    refers back across a nonce), and only the nonce goes in as a small stored block. About 270 KB instead of 950 KB.
+    Safe to compress: no session token, no password and nothing from the request is in the page."""
+    c = _PAGE_GZ[0]
+    if c is None or c[0] is not src or c[1] != version:
+        pieces = [p.encode("utf-8") for p in src.replace("__VERSION__", version).split("__NONCE__")]
+        packed = []
+        for i, p in enumerate(pieces):
+            co = zlib.compressobj(6, zlib.DEFLATED, -15)
+            packed.append(co.compress(p) + co.flush(zlib.Z_FINISH if i == len(pieces) - 1 else zlib.Z_FULL_FLUSH))
+        c = (src, version, pieces, packed)
+        _PAGE_GZ[0] = c
+    n = nonce.encode("ascii")
+    stored = b"\x00" + struct.pack("<HH", len(n), len(n) ^ 0xFFFF) + n      # a stored (not compressed) block
+    out = [b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"]                    # gzip header, time stamp 0
+    crc = size = 0
+    for i, (p, d) in enumerate(zip(c[2], c[3])):
+        if i:
+            out.append(stored)
+            crc = zlib.crc32(n, crc)
+            size += len(n)
+        out.append(d)
+        crc = zlib.crc32(p, crc)
+        size += len(p)
+    out.append(struct.pack("<II", crc & 0xFFFFFFFF, size & 0xFFFFFFFF))
+    return b"".join(out)
+
+
 APP_FILES = ("/manifest.webmanifest", "/sw.js", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png")
 # Network first, so the dashboard is always live; the cached page only shows
 # when the server can't be reached. API answers are never cached.
@@ -21486,7 +21659,7 @@ def webhook_parts():
 def webhook_call(method, suffix="", body=None, query=""):
     wid, wtok = webhook_parts()
     if not wid:
-        raise ValueError("Add your Discord webhook under Settings -> Notifications first")
+        raise ValueError("Add your Discord webhook under Settings → Discord first")
     return discord_api(method, "/webhooks/%s/%s%s%s" % (wid, wtok, suffix, query), body=body)
 
 
@@ -22635,8 +22808,8 @@ DC_EVENT_SOON = 120                  # Discord refuses a start in the past: no c
 DC_LIST_EVERY = 120                  # seconds between two reads of the guild's event list (Interested counts)
 DC_PERM_RETRY = 1800
 DC_STEP_LABEL = {"derby": "derby", "tag": "infection", "hide": "hide and seek", "say": "message"}
-DC_PERM_NOTE = ("The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings -> Roles), "
-                "or invite it again from Settings -> Discord bot.")
+DC_PERM_NOTE = ("The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings → Roles), "
+                "or invite it again from Settings → Discord bot.")
 DC_FULL_NOTE = "Your Discord has too many events. Remove some old ones in Discord."
 DC_UIDS_FRESH = 300                  # a ping only uses an Interested list the worker looked at this recently
 DC_ORPHAN_KEEP = 7 * 86400           # Discord events of a deleted server: given up after a week
@@ -24236,7 +24409,7 @@ class DiscordBot:
                     self.ap_said[inst.id] = t
             if tell:                           # at most one per server every 15 minutes, never with the appeal text
                 self.app.notifier.add("report", "Ban appeal from %s" % clean_player_name(item["name"]),
-                                      "See Players -> Ban appeals in the dashboard.", "warning")
+                                      "See Players → Ban appeals in the dashboard.", "warning")
             activity(who or "someone", "Sent a ban appeal for %s" % item["name"], "discord", server=inst.id)
             return ("✅ Your appeal for **%s** was sent to the server's team. Try to join again later, or use /appeal "
                     "with your code here to see the answer." % discord_escape(item["name"]))
@@ -25180,6 +25353,20 @@ def license_seen(user):
     return isinstance(seen, dict) and seen.get(str(user or "owner")) == LICENSE_ID
 
 
+def install_first_version():
+    """The EasyServer version this install began with, or "" when it began before 1.26.0 (see App.__init__)."""
+    v = APP.state.get("first_version") if APP else ""
+    return v if isinstance(v, str) else ""
+
+
+def license_mark_seen(who):
+    """Note that this person has the licence note behind them (pressed "I understand", or a new install's owner)."""
+    with LOCK:
+        seen = dict(APP.settings.data.get("license_seen") or {})
+        seen[str(who or "owner")[:64]] = LICENSE_ID
+        APP.settings.update({"license_seen": seen})
+
+
 # The role tables in this section are looked up by the exact path, and the handler is found from the
 # same path. So a path must have exactly ONE spelling: if "/api/plugins_install" or
 # "/api/plugins-install" also reached post_plugins_install, the tables would not know that spelling and
@@ -25988,7 +26175,7 @@ ACTION_LABELS = {
     "/api/mods/upload": "Uploaded a mod", "/api/mods/action": "Mod {action}: {name}", "/api/mods/update": "Started an update of mod {name}",
     "/api/mods/rescan": "Re-checked mods", "/api/bans/add": "Banned {name}", "/api/bans/remove": "Unbanned {name}",
     "/api/players/act": "Player {action}: {name}", "/api/allowlist": "Changed the allow-list", "/api/settings": "Changed settings",
-    "/api/password": "Changed the password", "/api/devices": "Forgot remembered devices", "/api/remote": "Changed internet access / HTTPS", "/api/authkey": "Changed the AuthKey",
+    "/api/password": "Changed the password", "/api/devices": "Forgot remembered devices", "/api/remote": "Changed access from the internet / HTTPS", "/api/authkey": "Changed the AuthKey",
     "/api/import": "Imported a backup", "/api/reports/close": "Marked a player report as handled", "/api/chat/clear": "Deleted the chat history", "/api/backups/restore": "Restored a nightly backup", "/api/mods/sets": "Mod set {action}: {name}", "/api/upnp": "Automatic port forwarding: {on}", "/api/modbrowser/install": "Installed a mod from the mod browser", "/api/supporter": "Changed the supporter licence", "/api/updates/auto": "Changed automatic EasyServer updates", "/api/updates/easyinstall": "Started an EasyServer update", "/api/guard": "Unblocked an address in the BeamMP-only guard", "/api/invite": "Changed the invite message", "/api/map": "Switched the map to {map}", "/api/restarts": "Changed scheduled restarts",
     "/api/moderation": "Changed moderation settings", "/api/extras": "Changed cars & chat settings",
     "/api/messages": "Changed chat messages", "/api/rotation": "Changed map rotation", "/api/template": "Applied a template",
@@ -26003,7 +26190,7 @@ ACTION_LABELS = {
     "/api/laps": "Lap times: {action}", "/api/laps/classes": "Car classes: {action}", "/api/players/note": "Wrote a note about {name}",
     "/api/games": "Games: {action}", "/api/recap": "Changed the weekly recap", "/api/overlay": "Changed the stream overlay link",
     "/api/updates/install": "Installed a BeamMP update", "/api/duckdns": "Changed DuckDNS", "/api/integrations": "Changed notification integrations",
-    "/api/money": "Changed money and garage settings", "/api/money/op": "Money and garage: {action} {name}",
+    "/api/money": "Changed credits and garage settings", "/api/money/op": "Credits and garage: {action} {name}",
     "/api/challenges": "Changed daily and weekly challenges",
     "/api/challenges/reset": "Started daily and weekly challenges again from zero",
     "/api/profiles": "Changed public player pages", "/api/profiles/hide": "Public page of {name}: {state}",
@@ -26057,6 +26244,38 @@ ACTION_LABELS["/api/roleplay/maxcars/back"] = "Put the car limit back"
 ACTION_LABELS["/api/roleplay/refund"] = "Gave back a roleplay fine to {player}"
 ACTION_LABELS["/api/roleplay/traffic"] = "Changed who drives the AI traffic"
 ACTION_LABELS["/api/roleplay/bg"] = "Background traffic game: {action}"
+# 1.26 (V-9): words for the write routes that showed their raw address in the Activity log
+ACTION_LABELS["/api/license/ok"] = "Read the license notice"
+ACTION_LABELS["/api/review/ok"] = "Looked over the server settings"
+ACTION_LABELS["/api/backups"] = "Changed automatic backups"
+ACTION_LABELS["/api/checklist"] = "Changed the setup checklist"
+ACTION_LABELS["/api/config/validate"] = "Checked the server settings"
+ACTION_LABELS["/api/discordgate"] = "Changed Discord members only"
+ACTION_LABELS["/api/discordgate/unlink"] = "Unlinked {name} from Discord"
+ACTION_LABELS["/api/discordlogin"] = "Changed Discord sign-in"
+ACTION_LABELS["/api/gdrive"] = "Google Drive backups: {action}"
+ACTION_LABELS["/api/machines"] = "Other computers: {action}"
+ACTION_LABELS["/api/mapvote"] = "Changed map vote"
+ACTION_LABELS["/api/me/2fa/begin"] = "Started setting up two-step login for their account"
+ACTION_LABELS["/api/me/2fa/confirm"] = "Turned on two-step login for their account"
+ACTION_LABELS["/api/me/2fa/disable"] = "Turned off two-step login for their account"
+ACTION_LABELS["/api/me/discord/link"] = "Linked their Discord account"
+ACTION_LABELS["/api/me/discord/unlink"] = "Unlinked their Discord account"
+ACTION_LABELS["/api/me/password"] = "Changed their own password"
+ACTION_LABELS["/api/mods/desc"] = "Changed the download size in the server description"
+ACTION_LABELS["/api/mods/updates"] = "Changed mod update settings"
+ACTION_LABELS["/api/notifications/clear"] = "Cleared the notifications"
+ACTION_LABELS["/api/players/clear"] = "Cleared the player statistics"
+ACTION_LABELS["/api/plugins/adopt"] = "Let EasyServer manage a server plugin"
+ACTION_LABELS["/api/plugins/fetch"] = "Downloaded a server plugin"
+ACTION_LABELS["/api/plugins/upload"] = "Uploaded a server plugin"
+ACTION_LABELS["/api/power/helper"] = "Wake helper: {action}"
+ACTION_LABELS["/api/resources"] = "Changed the upload speed"
+ACTION_LABELS["/api/roles"] = "Roles: {action} {name}"
+ACTION_LABELS["/api/servers/settings"] = "Changed a server's name or start setting"
+ACTION_LABELS["/api/teaminvite"] = "Team invites: {action}"
+ACTION_LABELS["/api/updates/check"] = "Checked for updates or changed the update channel"
+ACTION_LABELS["/api/logs/explain"] = "Asked to explain the log"
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -26193,6 +26412,7 @@ class App:
         self.sleep_busy_why = ""
         self.last_use = 0              # last click in the dashboard (keeps the computer awake)
         self.sleeping = False
+        fresh_data = not os.path.lexists(STATE_FILE)   # no state.json yet: this is the first start of a new install
         self.state = read_json(STATE_FILE, {}, keep=True)
         try:
             for _ in json.JSONEncoder(indent=1).iterencode(self.state):     # as write_json saves it (1.21.1):
@@ -26201,6 +26421,11 @@ class App:
             self.state = {}
         if not isinstance(self.state, dict):
             self.state = {}
+        # 1.26.0: the EasyServer version this install began with ("" = before 1.26.0, or not known). Only an install
+        # that began at 1.26.0 or later is "new": the "now under the GPL-3.0 license" note is not for its people.
+        # An update from an older version has a state.json already, so it keeps "" and still shows the note once.
+        if not isinstance(self.state.get("first_version"), str):
+            self.state["first_version"] = EASY_VERSION if fresh_data else ""
         for name, kept in DAMAGED_JSON:
             self.notifier.add("server", "%s couldn't be read" % name,
                               "The dashboard started without it, so some settings may be back at their defaults. "
@@ -26694,7 +26919,7 @@ class App:
         self.settings.update_one("supporter", sup)
         if was == "active" and sup["status"] != "active":
             self.notifier.add("update", "Your supporter licence isn't active any more",
-                              "Status: %s. Everything keeps working - only the supporter extras (early access) are off. "
+                              "Status: %s. Everything keeps working - only the supporter extras (Experimental versions) are off. "
                               "Thanks for supporting EasyServer!" % sup["status"], "info")
 
     def upnp_tick(self):
@@ -26717,7 +26942,7 @@ class App:
             if was_ok and not ok:
                 self.notifier.add("network", "Automatic port forwarding stopped working",
                                   "The router no longer accepts the forward (%s). Friends outside your home may not be able to join. "
-                                  "Health page -> Automatic port forwarding shows the details." % (new.get("error") or
+                                  "Health → Automatic port forwarding shows the details." % (new.get("error") or
                                   "; ".join("%s %s: %s" % (r["port"], r["proto"], r["error"]) for r in new["ports"] if not r["ok"])), "warning")
 
     # ---------- BeamMP-only guard
@@ -26759,7 +26984,7 @@ class App:
                     self.state["guard_note"] = now()
                     self.notifier.add("network", "The BeamMP-only guard is blocking port scanners",
                                       "%d addresses kept knocking on your game port without ever playing, so they're blocked for now. "
-                                      "Nothing to do - Settings -> BeamMP-only guard shows them." % len(self.guard.blocked), "info", send=False)
+                                      "Nothing to do - Settings → Hide my IP → BeamMP-only guard shows them." % len(self.guard.blocked), "info", send=False)
                 if now() - saved > 60:
                     saved = now()
                     with self.guard_lock:
@@ -26979,7 +27204,7 @@ class App:
         rot["last_left"] = rot["at"] - t
 
     def backup_tick(self):
-        """Nightly backup of every server's settings (Settings -> Backups)."""
+        """Nightly backup of every server's settings (Settings → Automatic backups)."""
         s = self.settings
         if not s.get("backup_on"):
             return
@@ -27215,7 +27440,7 @@ class App:
         if last(3) and len(low) == 3:
             warn("mem", "This computer is running out of memory",
                  "Only %s MB of %s MB is free. The game server can start lagging or crash. Close programs you don't "
-                 "need, use fewer or smaller mods, or lower the player limit (Config -> Max players)."
+                 "need, use fewer or smaller mods, or lower the player limit (Config → Basics → Max players)."
                  % (sample["mem_free"], sample["mem_total"]))
         laggy = [x for x in last(5) if x.get("players") and x.get("ping") is not None and x["ping"] >= 250]
         if last(5) and len(laggy) == 5:
@@ -27417,7 +27642,7 @@ class App:
                 titles = [x["title"] for x in h["checks"] if x["state"] == "fail"]
                 self.notifier.add("crash", "Health check failed: " + ", ".join(titles),
                                   "; ".join("%s - %s" % (x["title"], x["detail"].replace("\n", " ")) for x in h["checks"] if x["state"] == "fail")[:900] +
-                                  " A diagnostic report was saved (Overview → Health → Reports): " + name, "warning")
+                                  " A diagnostic report was saved (Health → Server health report): " + name, "warning")
             self.state[key] = bad
         use_server("main")
         self.save_state()
@@ -28317,7 +28542,7 @@ class App:
                     lines = "\n".join("%s %s: %s" % (time.strftime("%H:%M", time.localtime(c["t"])), c["name"], chat_text(c["msg"]))
                                       for c in r["chat"][-8:])
                     self.notifier.add("report", "%s reported %s" % (r["by"], r["target"]),
-                                      "Reason: %s%s\nSee Players -> Reports in the dashboard." % (r["reason"], ("\n\nChat before the report:\n" + lines) if lines else ""),
+                                      "Reason: %s%s\nSee Players → Reports in the dashboard." % (r["reason"], ("\n\nChat before the report:\n" + lines) if lines else ""),
                                       "warning")
                 if modmsgs:
                     self.notifier.add("moderation", modmsgs[0] if len(modmsgs) == 1 else "%d moderation actions" % len(modmsgs),
@@ -28340,7 +28565,7 @@ class App:
                     if links and url:
                         msg += "\nApprove: " + " · ".join("[%s](%s)" % (n, url + urllib.parse.quote(n)) for n in links[:10])
                     else:
-                        msg += " Add them under Config -> Who can join."
+                        msg += " Add them under Config → Who can join."
                     self.notifier.add("player_denied",
                                       ("%s was refused" % names[0]) if len(names) == 1 else "%d players were refused" % len(names),
                                       msg, "info")
@@ -28443,7 +28668,7 @@ class App:
                     self.notifier.add("update", "Experimental: EasyServer %s is out" % res["easy_early"],
                                       "The newest features, not fully tested yet. Download it from your supporter order: %s" % res.get("easy_early_url"), "info")
                 else:
-                    self.notifier.add("update", "Early access: EasyServer %s is ready to try" % res["easy_early"],
+                    self.notifier.add("update", "Experimental: EasyServer %s is ready to try" % res["easy_early"],
                                       "Thanks for supporting EasyServer! Download it from your supporter order: %s" % res.get("easy_early_url"), "info")
             res["notified_early"] = res.get("easy_early") or prev.get("notified_early")
             need = res.get("easy_required")
@@ -28780,7 +29005,7 @@ class App:
                 if len(self.global_fails) >= 30:
                     self.alerts.raise_("login-internet", "Password guessing from the internet",
                                        "More than 30 wrong logins from the internet in 10 minutes - logins from the "
-                                       "internet are paused. Consider turning internet access off in Settings.")
+                                       "internet are paused. Consider turning off Settings → Access from the internet.")
                     return True
             else:
                 # many addresses on the network guessing together (or one device
@@ -28931,12 +29156,16 @@ class Handler(BaseHTTPRequestHandler):
     def https(self):
         return isinstance(self.connection, ssl.SSLSocket)
 
-    def headers_common(self, ctype, length, extra=None):
+    def headers_common(self, ctype, length, extra=None, static=False):
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(length))
+        if length is not None:                  # (None: a 304, which has no body)
+            self.send_header("Content-Length", str(length))
         # Only a public player page may be kept by a browser (it says "public, ..." itself, as one header). Every other
         # answer stays "no-store" whatever else it adds, as it always was: two headers, and no-store wins.
-        if not str((extra or {}).get("Cache-Control", "")).startswith("public"):
+        # 1.26.0: also the public files that only change with an update (static=True, see send_static): they say
+        # "no-cache" with an ETag themselves. Never an /api answer or a page with anything private in it.
+        cc = str((extra or {}).get("Cache-Control", ""))
+        if not (cc.startswith("public") or (static and cc)):
             self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
@@ -28949,7 +29178,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(k, one)
         self.end_headers()
 
-    def send(self, code, obj=None, ctype="application/json", extra=None):
+    def send(self, code, obj=None, ctype="application/json", extra=None, static=False):
         # An answer sent before the request body was read (a refusal, an error)
         # must close the connection: otherwise the unread body (which may hold
         # a password) would be taken as the start of the next request.
@@ -28980,9 +29209,31 @@ class Handler(BaseHTTPRequestHandler):
             data = str(obj).encode()
         self.send_response(code)
         self.headers_common(ctype + ("; charset=utf-8" if not ctype.startswith(("application/zip", "application/octet")) else ""),
-                            len(data), extra)
-        if self.command != "HEAD":
+                            None if code == 304 else len(data), extra, static=static)
+        if self.command != "HEAD" and code != 304:
             self.wfile.write(data)
+
+    def send_static(self, key, stamp, load, ctype, extra=None):
+        """A public file that only changes with an update (1.26.0): a strong ETag, "no-cache" (the browser keeps it
+        but asks every time) and "304 not changed" when its copy is still right; gzip when the browser takes it.
+        key names the file, stamp says when it changed, load() gives its bytes (an OSError goes to the caller)."""
+        zip_ok = compressible(ctype)
+        e = static_entry(key, stamp, load, zip_ok)
+        gz = "gz" in e and accepts_gzip(self.headers.get("Accept-Encoding"))
+        if "gz" in e and not gz:
+            body = load()                       # a browser without gzip (rare): the file itself, read again
+            etag = content_etag(body)
+        else:
+            body = e["gz"] if gz else e["body"]
+            etag = e["etag"][:-1] + '-gz"' if gz else e["etag"]     # one tag per form (plain / compressed)
+        extra = dict(extra or {}, **{"Cache-Control": "no-cache", "ETag": etag})
+        if zip_ok:
+            extra["Vary"] = "Accept-Encoding"
+        if etag_matches(self.headers.get("If-None-Match"), etag):
+            return self.send(304, b"", ctype, extra, static=True)
+        if gz:
+            extra["Content-Encoding"] = "gzip"
+        return self.send(200, body, ctype, extra, static=True)
 
     def fail(self, code, msg, **extra):
         self.send(code, dict({"ok": False, "error": msg}, **extra))
@@ -29073,7 +29324,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         elif not ip_is_lan(self.ip):
             if not (app.settings.get("remote_enabled") and self.https and app.secrets.has("TOTP_SECRET")):
-                self.send(403, "Remote access to this dashboard is turned off.", "text/plain")
+                self.send(403, "Access from the internet to this dashboard is turned off.", "text/plain")
                 return False
         # DNS rebinding: a web page on some other site could point its own name
         # at this computer and talk to the dashboard through a friend's browser.
@@ -29150,7 +29401,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and path in APP_FILES:
                 return self.app_file(path)
             if method == "GET" and path == "/lang/index.json":
-                return self.send(200, {"languages": lang_index()}, extra={"Cache-Control": "no-cache"})
+                return self.send_static("/lang/index.json", lang_dir_stamp(),
+                                        lambda: json.dumps({"languages": lang_index()}).encode(), "application/json")
             if method == "GET" and LANG_PATH_RE.fullmatch(path):
                 return self.lang_file(path)
             if method == "GET" and path == "/whatsnew.json":
@@ -29262,46 +29514,65 @@ class Handler(BaseHTTPRequestHandler):
 
     def app_file(self, path):
         """Files that make the dashboard installable as a phone app (no login needed, nothing private)."""
+        # 1.26.0: kept by the browser with an ETag (see send_static); they only change with an EasyServer update
         if path == "/manifest.webmanifest":
-            body = json.dumps({
+            return self.send_static(path, EASY_VERSION, lambda: json.dumps({
                 "name": "BeamMP Dashboard", "short_name": "BeamMP", "id": "/", "start_url": "/", "scope": "/",
                 "display": "standalone", "background_color": "#151514", "theme_color": "#1f5fd6",
                 "description": "Manage your BeamMP servers", "orientation": "any",
                 "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-                          {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}).encode()
-            return self.send(200, body, "application/manifest+json", {"Cache-Control": "max-age=3600"})
+                          {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}).encode(),
+                "application/manifest+json")
         if path == "/sw.js":
-            return self.send(200, SW_JS.encode(), "text/javascript", {"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+            return self.send_static(path, EASY_VERSION, lambda: SW_JS.encode(), "text/javascript", {"Service-Worker-Allowed": "/"})
         size = {"/icon-192.png": 192, "/icon-512.png": 512, "/apple-touch-icon.png": 180}[path]
-        return self.send(200, app_icon_png(size), "image/png", {"Cache-Control": "max-age=86400"})
+        return self.send_static(path, EASY_VERSION, lambda: app_icon_png(size), "image/png")
 
     def lang_file(self, path):
         """A translation of the dashboard (dashboard/lang/xx.json). Public: the login page is translated too."""
         code = LANG_PATH_RE.fullmatch(path).group(1)
+        name = os.path.join(LANG_DIR, code + ".json")
+
+        def load():
+            with open(name, "rb") as f:
+                return f.read(2 * 1024 * 1024)
         try:
-            with open(os.path.join(LANG_DIR, code + ".json"), "rb") as f:
-                body = f.read(2 * 1024 * 1024)
+            st = os.stat(name)
         except OSError:
             return self.fail(404, "not found")
-        return self.send(200, body, "application/json", {"Cache-Control": "no-cache"})
+        if not stat.S_ISREG(st.st_mode):
+            return self.fail(404, "not found")
+        return self.send_static(path, (name, st.st_mtime_ns, st.st_size), load, "application/json")
 
     def whatsnew_file(self):
         """The "New in" cards shown on the Overview after an update (dashboard/whatsnew.json, made from
         CHANGELOG.md when the website is built). Public like the language files: nothing private in it."""
+        name = os.path.join(HERE, "whatsnew.json")
+
+        def load():
+            with open(name, "rb") as f:
+                return f.read(256 * 1024)
         try:
-            with open(os.path.join(HERE, "whatsnew.json"), "rb") as f:
-                body = f.read(256 * 1024)
+            st = os.stat(name)
         except OSError:
+            st = None
+        if st is None or not stat.S_ISREG(st.st_mode):
             return self.send(200, {"version": "", "languages": {}}, extra={"Cache-Control": "no-cache"})
-        return self.send(200, body, "application/json", {"Cache-Control": "no-cache"})
+        return self.send_static("/whatsnew.json", (name, st.st_mtime_ns, st.st_size), load, "application/json")
 
     def page(self):
         nonce = secrets.token_urlsafe(16)
-        html_ = APP.page.replace("__NONCE__", nonce).replace("__VERSION__", EASY_VERSION)
         csp = ("default-src 'none'; script-src 'nonce-%s'; style-src 'unsafe-inline'; img-src 'self' data:; "
                "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; "
                "frame-ancestors 'none'; base-uri 'none'") % nonce
-        self.send(200, html_.encode(), "text/html", {"Content-Security-Policy": csp})
+        # 1.26.0: gzip when the browser takes it (about 270 KB instead of 950 KB). The page itself stays "no-store":
+        # its nonce is new on every answer.
+        extra = {"Content-Security-Policy": csp, "Vary": "Accept-Encoding"}
+        if accepts_gzip(self.headers.get("Accept-Encoding")):
+            extra["Content-Encoding"] = "gzip"
+            return self.send(200, page_gzip(APP.page, EASY_VERSION, nonce), "text/html", extra)
+        html_ = APP.page.replace("__NONCE__", nonce).replace("__VERSION__", EASY_VERSION)
+        self.send(200, html_.encode(), "text/html", extra)
 
     def overlay_page(self, path):
         key = path[len("/overlay/"):]
@@ -29417,8 +29688,12 @@ class Handler(BaseHTTPRequestHandler):
             "totp": app.secrets.has("TOTP_SECRET"),
             "discord_login": dlogin_available() and dlogin_conf() is not None,
             "version": EASY_VERSION, "platform": "windows" if IS_WIN else "linux",
+            "mac": on_mac(),            # 1.26.0: Linux in the small VM on a Mac (the login "Forgot your password?" help)
             "https": self.https,
-            "license_ok": bool(sess) and license_seen(sess.get("user", "owner")),
+            # 1.26.0: an install that began at 1.26.0 or later never shows the licence note (also Linux and Mac,
+            # where the installer makes the first password, and team members)
+            "license_ok": bool(sess) and (license_seen(sess.get("user", "owner")) or bool(install_first_version())),
+            "first_version": (install_first_version() or None) if sess else None,
             "easy_required": (app.updates or {}).get("easy_required") if sess else None,
             "easy_auto": self.session_easy_auto() if sess else None,
             "container": CONTAINER,
@@ -29454,6 +29729,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, owner_pw_unusable(pw))
         if not owner_pw_store(pw, first=True):  # (another setup won meanwhile)
             return self.fail(403, "Setup is only possible once, on the server computer itself")
+        if install_first_version():             # 1.26.0: a new install - "now under the GPL-3.0 license" isn't news
+            license_mark_seen("owner")          # (a login reset on an older install still shows it)
         tok = app.new_session(self.ip)
         self.send(200, {"ok": True}, extra={"Set-Cookie": self.cookie_header(tok)})
 
@@ -29566,8 +29843,8 @@ class Handler(BaseHTTPRequestHandler):
             self.login_pace(t0)
             if CONTAINER:
                 return self.fail(403, CONTAINER_NO_2FA)
-            return self.fail(403, "This account can only log in from the home network. The owner can allow internet "
-                                  "access for it (Settings → Users), and it needs two-step login.")
+            return self.fail(403, "This account can only log in from the home network. The owner can allow access from the "
+                                  "internet for it (Settings → Users & roles), and it needs two-step login.")
         users = load_users()
         for x in users:
             if x["name"].lower() == u["name"].lower():
@@ -29635,7 +29912,9 @@ class Handler(BaseHTTPRequestHandler):
                         "online": len(analytics_online()), "usage": inst.server.usage(),
                         "limits": inst.meta.get("limits") or {}, "autostart": bool(inst.meta.get("autostart", True)),
                         "has_authkey": inst.has_authkey()})
-        self.send(200, {"servers": out, "system": system_info(), "platform": "windows" if IS_WIN else "linux"})
+        # maps: the ones "Add a server" may pick (post_servers_create takes only built-in maps), with their names
+        self.send(200, {"servers": out, "system": system_info(), "platform": "windows" if IS_WIN else "linux",
+                        "maps": BUILTIN_MAPS, "map_titles": MAP_TITLES})
 
     def post_servers_create(self, q):
         b = self.body_json()
@@ -29814,7 +30093,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "Mentions must look like <@123456789> (a person), <@&123456789> (a role), @here or @everyone")
         on = bool(b.get("enabled"))
         if on and not APP.secrets.has("DISCORD_WEBHOOK"):
-            return self.fail(400, "Add your Discord webhook in Settings -> Notifications first")
+            return self.fail(400, "Add your Discord webhook in Settings → Discord first")
         set_server_meta(I().id, join_alerts={"enabled": on, "players": players, "mention": mention,
                                             "address": bool(b.get("address"))})
         if b.get("test"):
@@ -29850,7 +30129,7 @@ class Handler(BaseHTTPRequestHandler):
             "mod_updates": sum(1 for u in ((getattr(app, "mod_updates", {}) or {}).get(I().id) or {}).values() if u.get("update")),
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
-            "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()},
+            "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES,
             "reserved": reserved_cfg(I())["places"] if reserved_cfg(I())["on"] else 0,
         })
 
@@ -29864,7 +30143,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_mapvote(self, q):
         on, maps = read_mapvote()
-        self.send(200, {"enabled": on, "maps": maps, "available": BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS]})
+        self.send(200, {"enabled": on, "maps": maps, "available": BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS],
+                        "map_titles": MAP_TITLES})
 
     def post_mapvote(self, q):
         b = self.body_json()
@@ -30131,11 +30411,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_license_ok(self, q):
         """Pressed "I understand" on the licence screen: once per person."""
         sess = APP.session(self.cookie("es_session"), self.ip) or {}
-        who = str(sess.get("user") or "owner")[:64]
-        with LOCK:
-            seen = dict(APP.settings.data.get("license_seen") or {})
-            seen[who] = LICENSE_ID
-            APP.settings.update({"license_seen": seen})
+        license_mark_seen(str(sess.get("user") or "owner")[:64])
         self.send(200, {"ok": True})
 
     def post_review_ok(self, q):
@@ -30177,7 +30453,7 @@ class Handler(BaseHTTPRequestHandler):
                            "advanced": bool(opt.get("advanced"))})
         self.send(200, {"fields": fields, "raw": text, "issues": issues,
                         "has_authkey": I().has_authkey(),
-                        "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}})
+                        "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES})
 
     def _map_change_ok(self, old_text, new_text):
         """A config text may only switch the map for an account that may switch maps (POST /api/map)."""
@@ -30712,7 +30988,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "bad name")
         on, off = os.path.join(I().CLIENT_DIR, name), os.path.join(I().DISABLED_DIR, name)
         if name == TOOLS_MOD and act in ("toggle", "delete", "off"):
-            return self.fail(400, "This is EasyServer's own tools mod - turn /tp and /repair off under Config -> In-game tools to remove it")
+            return self.fail(400, "This is EasyServer's own tools mod - turn /tp and /repair off under Config → In-game tools: commands, teleport & repair to remove it")
         was_parked = name in parked_maps(I())
         if was_parked:
             set_server_meta(I().id, parked_maps=[n for n in parked_maps(I()) if n != name])
@@ -30813,7 +31089,7 @@ class Handler(BaseHTTPRequestHandler):
         g = toml_parse(APP.read_config_text())[0].get("General", {})
         ccfg = read_classes_cfg()
         self.send(200, dict(cfg, radii=list(LAP_RADII), tracks=laps_summary(25, classes=True), map=map_name(g.get("Map")) or "",
-                            plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
+                            map_titles=MAP_TITLES, plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
                             status_page=bool(APP.settings.get("statuspage_on")),
                             classes={"on": ccfg["on"], "list": [{"id": c["id"], "name": c["name"]} for c in ccfg["classes"]
                                                                 if c["on"]] if ccfg["on"] else []}))
@@ -31024,7 +31300,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- games: races, cops and robbers, speed traps, badges, seasons, live map, weekly recap
     def get_games(self, q):
-        self.send(200, games_summary())
+        # 1.26 (D-16): "used" says which cards a read-only account would see, so the page draws no placeholder for
+        # a card that turns out empty
+        self.send(200, dict(games_summary(), used=games_used()))
 
     def post_games(self, q):
         b = self.body_json()
@@ -31183,7 +31461,7 @@ class Handler(BaseHTTPRequestHandler):
             on = bool(b.get("on"))
             set_server_meta(I().id, results_post={"on": on}, results_seen=now())
             if on and not webhook_parts()[0]:
-                return self.send(200, {"ok": True, "note": "Saved - add the Discord webhook under Settings -> Notifications so the cards have somewhere to go."})
+                return self.send(200, {"ok": True, "note": "Saved - add the Discord webhook under Settings → Discord so the cards have somewhere to go."})
             return self.send(200, {"ok": True, "note": "Saved - every race, chase and party game now gets a results card in Discord." if on
                                    else "Saved - no more results cards in Discord."})
         if act == "results_test":
@@ -31226,7 +31504,7 @@ class Handler(BaseHTTPRequestHandler):
         write_trap_speeds(speeds)
         self.send(200, {"ok": True, "note": note})
 
-    # ---------- credits and garage (Games -> Money and garage)
+    # ---------- credits and garage (Games -> Credits and garage)
     def get_money(self, q):
         """Every dashboard account: the settings, the prices, the 10 richest players and the state of the files."""
         cfg = read_money_cfg()
@@ -32544,7 +32822,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "Nobody played this week, so there's nothing to post")
             where = broadcast(r[0], r[1])
             if not where:
-                return self.fail(400, "There's no channel to post to - set up the Discord webhook, Telegram or a custom webhook in Settings first")
+                return self.fail(400, "There's no channel to post to - set up the Discord webhook (Settings → Discord), Telegram or a custom webhook first")
             set_server_meta(I().id, recap_last=now())
             return self.send(200, {"ok": True, "note": "Posted to " + " and ".join(where) + "."})
         cfg = recap_cfg()
@@ -32964,7 +33242,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"base": "\n".join(lines), "footer": foot, "credit": credit, "credit_line": "Server hosted with BeamMP EasyServer (free): " + SITE_URL,
                         "text": "\n".join(lines + (["", note] if note else []) + ["", foot]), "host": host, "port": port, "lan": "%s:%s" % (lan, port),
                         "internet": internet, "relay": via_relay, "public": public, "note": note,
-                        "lan_text": "Join **%s** on our Wi-Fi: BeamMP -> Direct Connect -> IP `%s` port `%s`" % (name, lan, port)})
+                        "lan_text": "Join **%s** on our Wi-Fi: BeamMP → Direct Connect → IP `%s` port `%s`" % (name, lan, port)})
 
     def post_invite(self, q):
         b = self.body_json()
@@ -33132,7 +33410,7 @@ class Handler(BaseHTTPRequestHandler):
             if b["channel"] not in ("stable", "experimental"):
                 return self.fail(400, "channel must be stable or experimental")
             if PAID_FEATURES and b["channel"] == "experimental" and not supporter_active():
-                return self.fail(403, "Experimental versions are for supporters - Settings -> Supporter")
+                return self.fail(403, "Experimental versions are for supporters - Settings → Support EasyServer")
             APP.settings.update_one("early_access" if PAID_FEATURES else "rolling", b["channel"] == "experimental")
             if b["channel"] == "stable":
                 with LOCK:
@@ -33508,7 +33786,7 @@ class Handler(BaseHTTPRequestHandler):
                 admins = read_mod()["admins"]
                 names = admins[:]
                 if not names:
-                    notes.append("The invite list is still empty, so it stays off - add your friends in Players → Who can join, then turn it on.")
+                    notes.append("The allow-list is still empty, so it stays off - add your friends under Config → Who can join, then turn it on.")
             write_allowlist(bool(p["allowlist"] and names), names)
         if p.get("flood") is not None and may_flood and not IS_WIN and not CONTAINER \
                 and bool(APP.settings.get("flood_protect")) != p["flood"]:
@@ -33560,7 +33838,7 @@ class Handler(BaseHTTPRequestHandler):
             APP.notifier.add("server", "Maintenance mode on", "%s Only admins%s can join." % (
                 inst.name, " and %d listed players" % len(cfg["allow"]) if cfg["allow"] else ""), "info")
             note = "Maintenance mode is on - only admins%s can join.%s" % (
-                " and the players you listed" if cfg["allow"] else "", " %d player(s) will be disconnected in 10 seconds." % len(out) if out else "")
+                " and the players you listed" if cfg["allow"] else "", (" 1 player will be disconnected in 10 seconds." if len(out) == 1 else " %d players will be disconnected in 10 seconds." % len(out)) if out else "")
         elif was and not cfg["on"]:
             if online_names():
                 chat_say("Maintenance is over - everyone can join again!")
@@ -34083,7 +34361,7 @@ class Handler(BaseHTTPRequestHandler):
                     z.write(pth, "mods/" + m["name"])
                     man["mods"].append({"name": m["name"], "size": m["size"], "sha256": h.hexdigest(), "maps": m["maps"]})
                 z.writestr("modpack.json", json.dumps(man, indent=1))
-                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer -> Mods -> Your mod packs -> Import a .zip.\r\n"
+                z.writestr("README.txt", "Modpack from %s (%d mods).\r\n\r\nServer owners: BeamMP EasyServer → Mods → Your mod packs → Import a .zip.\r\n"
                            "Players: you don't need this - BeamMP downloads the mods when you join. To save time on slow internet,\r\n"
                            "copy the files from the mods folder into  Documents\\BeamNG.drive\\mods\\multiplayer  before joining.\r\n"
                            "modpack.json lists every file with its SHA-256 checksum.\r\n" % (I().name, len(mods)))
@@ -35094,7 +35372,7 @@ class Handler(BaseHTTPRequestHandler):
             note = ("Saved. %s can log in from the internet once two-step login is set up on their account%s." %
                     (name, "" if u.get("totp") else " (they do that under My account, at home)"))
             if not APP.settings.get("remote_enabled"):
-                note += " Internet access to the dashboard is off - turn it on under Settings first."
+                note += " Access from the internet is off - turn it on under Settings → Access from the internet first."
         self.send(200, {"ok": True, "note": note})
 
     # ---------- custom roles
@@ -35667,7 +35945,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "bad setting")
             on = su.get("on") is True
             if on and not webhook_parts()[0]:
-                return self.fail(400, "Add your Discord webhook under Settings -> Notifications first")
+                return self.fail(400, "Add your Discord webhook under Settings → Discord first")
             if on or isinstance(I().meta.get("event_signup"), dict):
                 meta["event_signup"] = {"on": on, "remind": remind, "max": max(2, min(200, mx)),
                                         "interested": su.get("interested") is True}
@@ -35874,7 +36152,7 @@ class Handler(BaseHTTPRequestHandler):
         for k, sk in (("status_msg", "discord_status_msg"), ("bridge", "discord_bridge")):
             if k in b:
                 if b[k] and not webhook_parts()[0]:
-                    return self.fail(400, "Add your Discord webhook under Settings -> Notifications first - "
+                    return self.fail(400, "Add your Discord webhook under Settings → Discord first - "
                                           "the status message and the game chat go to its channel")
                 upd[sk] = bool(b[k])
         if "bridge_server" in b:
@@ -36228,7 +36506,7 @@ class Handler(BaseHTTPRequestHandler):
         if CONTAINER:
             return self.fail(400, "Two-step login can't be turned off in the Docker version.")
         if app.settings.get("remote_enabled"):
-            return self.fail(400, "Turn off internet access first")
+            return self.fail(400, "Turn off access from the internet first")
         # asks for the owner's password, so it gets the same brake as the login page: otherwise it
         # could be used to try passwords as fast as the computer answers
         if app.is_locked(self.ip):
@@ -36250,7 +36528,7 @@ class Handler(BaseHTTPRequestHandler):
         if want_remote:
             if on_mac():
                 # every visitor looks like 127.0.0.1 there, so "home network only" rules can't be enforced
-                return self.fail(400, "Internet access to the dashboard isn't available on a Mac yet. "
+                return self.fail(400, "Access from the internet isn't available on a Mac yet. "
                                       "Don't forward the dashboard port on your router either.")
             want_https = True
             if not app.secrets.has("TOTP_SECRET"):
@@ -36270,7 +36548,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 network = control("firewall-remote", state="on" if want_remote else "off",
                                   port=app.settings.get("port"), timeout=30).get("msg", "")
-            app.notifier.add("network", "Internet access turned " + ("on" if want_remote else "off"), network)
+            app.notifier.add("network", "Access from the internet turned " + ("on" if want_remote else "off"), network)
         self.send(200, {"ok": True, "restart": https_changed, "network": network,
                         "url": "%s://%s:%d" % ("https" if want_https else "http", lan_ip(), app.settings.get("port"))})
         if https_changed:
@@ -38339,7 +38617,7 @@ class Server(ThreadingHTTPServer):
             if APP:
                 APP.alerts.seen("flood", 20, 60, "The dashboard is being flooded with connections",
                                 "Hundreds of connections at once (last from %s). Extra ones are being dropped so the "
-                                "dashboard keeps working. If it keeps happening, turn internet access off; if your whole "
+                                "dashboard keeps working. If it keeps happening, turn off access from the internet; if your whole "
                                 "internet drops, restart your router to get a new IP address." % client_address[0])
             return
         super().process_request(request, client_address)

@@ -6,21 +6,21 @@ export const PLACES = [
   ["servers", "Import a BeamMP server", "import existing old server move migrate folder bring in"],
   ["config", "Config", "server name description max players cars private public"],
   ["config", "AuthKey", "auth key server list keymaster find"],
-  ["config", "Who can join (allow-list)", "allowlist whitelist invite only"],
+  ["config", "Who can join", "allow-list allowlist whitelist invite only"],
   ["config", "Map vote", "vote /vote maps"],
   ["config", "Day and night", "time of day night day vote /sky sun dark"],   // 1.24.0
-  ["config", "Scheduled restarts", "restart schedule daily"],
+  ["config", "Restarts & updates", "scheduled restarts restart schedule daily"],
   ["config", "Vehicle rules", "block props trailers cars spawn spam heavy props per player long trailers"],
-  ["config", "In-game tools (/tp, /repair)", "teleport repair tools"],
+  ["config", "In-game tools: commands, teleport & repair", "in-game tools /tp /repair teleport repair tools"],
   ["config", "Reserved places", "reserved slots places full vip priority admins friends"],
   ["config", "Server styles", "style drift night race league cruise roleplay derby one click setup weekly event"],
-  ["config", "Presets", "preset racing drift roleplay"],
-  ["config", "Config history", "undo older version restore"],
+  ["config", "Security presets", "presets preset racing drift roleplay"],
+  ["config", "What changed?", "config history undo older version restore"],
   ["config", "Map rotation", "rotation change map automatically"],
-  ["config", "Chat messages & announcements", "welcome message announce timed"],
+  ["config", "Welcome message & announcements", "chat messages welcome message announce timed"],
   ["config", "Server rules", "rules accept"],   // 1.24.0 rules and ban appeals
   ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
-  ["config", "Moderation", "admins chat filter spam kick words vote kick reports"],
+  ["config", "Moderation & anti-bot", "moderation admins chat filter spam kick words vote kick reports anti-bot bots"],
   ["config", "AFK kick", "afk away idle drop kick full server"],   // 1.24.0
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
   ["config", "Join alerts", "discord announce joined"],
@@ -34,7 +34,7 @@ export const PLACES = [
   ["mods", "Share or move", "share code & .zip modpack share code es1 export import zip"],
   ["mods", "Server plugins", "plugin careermp beamjoy lua"],
   ["players", "Players", "statistics online who played"],
-  ["players", "Ban a player", "ban unban kick mute"],
+  ["players", "Online now & moderation", "ban a player unban kick mute"],
   ["players", "Reports", "/report complaints"],
   ["players", "Ban appeals", "appeal code unban"],   // 1.24.0 rules and ban appeals
   ["players", "Chat history", "chat log search messages"],
@@ -47,7 +47,7 @@ export const PLACES = [
   ["games", "Car classes", "class classes lap board car"],
   ["games", "Speed traps", "speed trap camera /trap km/h"],
   ["games", "Badges", "badges achievements awards /badges"],
-  ["games", "Money and garage", "credits coins shop buy unlock cars economy"],
+  ["games", "Credits and garage", "money credits coins shop buy unlock cars economy"],
   ["games", "Titles and name colours", "title tag name colour color chat cosmetic"],
   ["games", "Daily and weekly challenges", "challenges daily weekly tasks goals quests missions /challenges"],
   ["games", "Delivery jobs", "delivery job jobs cargo trucking /job /delivery courier"],
@@ -64,11 +64,12 @@ export const PLACES = [
   ["logs", "Logs", "server log errors activity"],
   ["notifications", "Notifications", "alerts messages"],
   ["settings", "Settings", "dashboard settings"],
-  ["settings", "Notifications on Discord, email, phone", "discord webhook email ntfy telegram"],
+  ["settings", "Notify me about", "notifications on discord email phone webhook ntfy telegram"],
+  ["settings", "Discord", "discord webhook channel post alerts"],   // 1.26: the webhook card
   ["settings", "Weekly report", "weekly summary report email discord players week"],   // 1.24 weekly report
   ["settings", "Security alerts", "attacks password guessing"],
   ["settings", "Access from the internet", "remote https phone outside"],
-  ["settings", "Hide your IP (DDoS protection)", "relay ip ddos hide my ip guard"],
+  ["settings", "Hide my IP", "hide your ip relay ddos protection guard"],
   ["settings", "Automatic backups", "backup restore nightly copy usb drive another computer"],
   ["settings", "Google Drive", "google drive cloud backup copy restore rescue storage"],
   ["settings", "Users & roles", "team accounts invite friend moderator"],
@@ -91,6 +92,6 @@ export const PLACES = [
 
 // Not in the Docker version (the host or the hosting panel does these, or they need the computer itself): left out of
 // the search there. By name, so the list above stays as it is.
-const NOT_IN_CONTAINER = new Set(["Hide your IP (DDoS protection)", "Sleep & wake-up", "Fixed address (DuckDNS)",
+const NOT_IN_CONTAINER = new Set(["Hide my IP", "Sleep & wake-up", "Fixed address (DuckDNS)",
   "All your computers", "Other computers at home"]);
 export const placeShown = (p, container) => !container || !NOT_IN_CONTAINER.has(p[1]);

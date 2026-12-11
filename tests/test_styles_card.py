@@ -46,12 +46,12 @@ U = [
     "There's already an event with this name.", "Already full (at most {}).", "Your role can't add events.",
     "A championship is already on, so it stays as it is.", 'It overlaps your event "{}", so it is added switched off.',
     "There's no race track on {} yet, so the race steps are left out. Make one with /track in the game, then add race steps under Events.",
-    "Players will earn credits, but no car has a price yet. Set prices under Games -> Money and garage.",
+    "Players will earn credits, but no car has a price yet. Set prices under Games → Credits and garage.",
     "These chat lines are in English. Your game chat is set to another language: you can edit them after applying.",
     "Suggested packs (nothing is downloaded now)", "You have {} of {}",
     "Applying this replaces the undo of {}: only the newest style can be undone.", "Open this pack",
     "Apply {} changes", "Apply 1 change",
-    "Undo {}? Settings it changed go back, and the event, messages and tags it added are removed. Things you changed since stay as they are. Mods you added from packs stay on the server, and credits players earned are kept.",
+    "Undo {}?", "Settings it changed go back, and the event, messages and tags it added are removed. Things you changed since stay as they are. Mods you added from packs stay on the server, and credits players earned are kept.",
     "Cancel",
     "For a whole server with games, credits and a weekly event, use Server styles at the top of this page.",
     "Done. Want the cars and maps too? Open a pack, tick the mods you want, and your server downloads them from beamng.com.",
@@ -137,7 +137,9 @@ class Page(unittest.TestCase):
     def test_card_is_first_on_the_config_page(self):
         cfg = src("config.jsx")
         self.assertIn('import { ServerStyles } from "./serverstyles.jsx";', cfg)
-        self.assertIn("<ServerStyles reloadPage={reloadPage} />\n      <WhoCanJoin />", cfg)
+        # 1.26: the first card of the first group ("One-click setups"), before templates and presets
+        self.assertIn('<Group title="One-click setups" />\n      <ServerStyles reloadPage={reloadPage} />\n      <Templates reloadPage={reloadPage} />', cfg)
+        self.assertLess(cfg.index("<ServerStyles reloadPage"), cfg.index("<WhoCanJoin />"))
         tpl = cfg[cfg.index("function Templates("):cfg.index("function Rotation(")]
         self.assertIn("For a whole server with games, credits and a weekly event, use Server styles at the top of this page.", tpl)
 

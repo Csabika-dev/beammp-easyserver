@@ -796,7 +796,7 @@ function esExtraChat(id, name, message, cmd, arg)
 end
 
 -- ---------------------------------------------------------------------------
--- Moderation + anti-bot (Config -> Moderation and Players in the dashboard).
+-- Moderation + anti-bot (Config -> Moderation & anti-bot and Players in the dashboard).
 -- Bans are stored by the dashboard (bans.txt). Bans made in game take effect
 -- right away and are sent to the dashboard as events, which saves them.
 local mod = { admins = {}, filter = false, words = {}, spam = false, spam_limit = 5,
@@ -871,9 +871,9 @@ end
 local function fmtUntil(u)
   if u == 0 then return "forever" end
   local left = u - now_()
-  if left >= 86400 then return "for " .. math.ceil(left / 86400) .. " more day(s)" end
-  if left >= 3600 then return "for " .. math.ceil(left / 3600) .. " more hour(s)" end
-  return "for " .. math.max(1, math.ceil(left / 60)) .. " more minute(s)"
+  local n = left >= 86400 and math.ceil(left / 86400) or left >= 3600 and math.ceil(left / 3600) or math.max(1, math.ceil(left / 60))
+  local unit = left >= 86400 and "day" or left >= 3600 and "hour" or "minute"
+  return "for " .. n .. " more " .. unit .. (n == 1 and "" or "s")
 end
 
 local verified = nil
@@ -1115,7 +1115,8 @@ function esModGate(id, name, message)
   end
   local m = muted[lname]
   if m and m > t then
-    say(id, "You are muted for " .. math.ceil((m - t) / 60) .. " more minute(s).")
+    local n = math.ceil((m - t) / 60)
+    say(id, n == 1 and "You are muted for 1 more minute." or "You are muted for " .. n .. " more minutes.")
     return true
   end
   -- every line counts, commands too: a command that tells everyone something ("/cnr start") is chat like any other
@@ -1823,7 +1824,7 @@ function esMsgLeft(id)
 end
 
 -- ---------------------------------------------------------------------------
--- Reports, vote kick and chat history (Config -> Moderation in the dashboard).
+-- Reports, vote kick and chat history (Config -> Moderation & anti-bot in the dashboard).
 --   /report <player> <what happened>   tells the admins (dashboard, Discord, phone) and admins in game
 --   /votekick <player> <reason>        when no admin is online: more than half the players agree -> out for 10 minutes
 --   chat.log                           every chat message, for the dashboard's chat history (off with chatlog=off)
@@ -2616,7 +2617,7 @@ local function trackCmd(id, name, arg)
     say(id, #names > 0 and ("Tracks on this map: " .. table.concat(names, ", ")) or "There are no tracks on this map yet.")
     return 1
   end
-  if not isAdmin(name:lower()) then say(id, "Only the server's admins can make tracks (dashboard: Config -> Moderation -> Admins).") return 1 end
+  if not isAdmin(name:lower()) then say(id, "Only the server's admins can make tracks (dashboard: Config -> Moderation & anti-bot -> Admins).") return 1 end
   if not lap.on then say(id, "Lap times are turned off on this server (dashboard: Games -> Lap times).") return 1 end
   local d = lapDraft[id]
   if sub == "new" then
@@ -5516,7 +5517,7 @@ function esOnAuth(name, role, isGuest, identifiers)
 end
 
 -- ------------------------------------------------------------------ credits and garage
--- Off until the owner switches it on (dashboard: Games -> Money and garage). Players earn credits for
+-- Off until the owner switches it on (dashboard: Games -> Credits and garage). Players earn credits for
 -- driving and for games, and spend them on the cars the owner put a price on; a car without a price
 -- stays free. Everything is kept by the player's name, like every other stat here. Positions and race
 -- times come from the players' games, so this is a game rule, not a security wall: the daily limits
@@ -9786,7 +9787,7 @@ G.bounty.load()
 
 -- ------------------------------------------------------------------ titles and name colours
 -- Something more to spend credits on: a title shown before the name in the chat ("[Drifter] Bob: hi") and
--- a colour for the name (BeamMP's ^ codes). Off until the owner switches it on (dashboard: Games -> Money
+-- a colour for the name (BeamMP's ^ codes). Off until the owner switches it on (dashboard: Games -> Credits
 -- and garage -> Titles and name colours), and only while credits are on. Guests get nothing.
 --   money.txt      looks=on|off, title=<id><TAB><text><TAB><price>, colour=<code><TAB><price> (price 0 or
 --                  none: not for sale, only an admin gives it)

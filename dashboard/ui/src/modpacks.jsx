@@ -4,6 +4,7 @@
 // descriptions and themes are ours (modpacks.json) and are translated like the rest of the page (1.21.1).
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
+import { Fold, Oops, SkelLines, plural } from "./ui.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 // The page link is always built from the id here, never taken from a response.
@@ -27,14 +28,14 @@ function tickedLine(n, mb, all) {
   if (all) return n === 1 ? `1 mod ticked, about ${s} to download.` : `${n} mods ticked, about ${s} to download.`;
   return n === 1 ? `1 mod ticked, at least ${s} to download.` : `${n} mods ticked, at least ${s} to download.`;
 }
-// Map packs (1.22): maps are big, so the size comes first.
+// Map packs (1.22). The count comes first, as on the car packs, so the rows line up (V-20).
 const MAP_BIG_MB = 5120;
 const isMaps = p => !!p && p.kind === "maps";          // a pack without kind (an older server) is cars
 function mapPackLine(n, mb, all) {
   if (!okMb(mb)) return n === 1 ? "1 map" : `${n} maps`;
   const s = mbText(mb);
-  if (all) return n === 1 ? `about ${s} · 1 map` : `about ${s} · ${n} maps`;
-  return n === 1 ? `at least ${s} · 1 map` : `at least ${s} · ${n} maps`;
+  if (all) return n === 1 ? `1 map · about ${s}` : `${n} maps · about ${s}`;
+  return n === 1 ? `1 map · at least ${s}` : `${n} maps · at least ${s}`;
 }
 function mapTickedLine(n, mb, all) {
   if (n === 0) return "Nothing ticked.";
@@ -46,14 +47,14 @@ function mapTickedLine(n, mb, all) {
 function listDate(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
   if (!m || +m[2] < 1 || +m[2] > 12) return "";
-  try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
+  try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(L.locale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); }
   catch (e) { return m[0]; }
 }
 // Where the lists come from (the shipped file, or the website's newer copy).
 function listsLine(date, d) {
   if (d.source === "web") return `Lists from ${date}, updated from the EasyServer website.`;
   if (!d.web) return `Lists from ${date}.`;
-  return d.web.on ? `Lists from ${date}. New lists come from the EasyServer website once a day.` : `Lists from ${date}. Getting new lists from the website is off (Settings).`;
+  return d.web.on ? `Lists from ${date}. New lists come from the EasyServer website once a day.` : `Lists from ${date}. Getting new lists from the website is off (Settings → Notify me about).`;
 }
 // GET /api/mods/packs/batch may answer {"batch": {...} | null} or the batch itself.
 // "May be broken" (1.22): one plain sentence per reason code. w is a mod's warning from GET /api/mods
@@ -81,7 +82,7 @@ function Car({ m, ticked, onTick, locked, map }) {
     <span className="mp-side">
       {on ? <span className="badge good">{m.parked ? "On the server, waits for its map" : "On the server"}</span>
         : <>{off && <span className="badge">On the server, turned off</span>}<a className="small" href={pageOf(m.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></>}
-      {warnCodes(m).length > 0 && <span className="badge warn" title={warnReason(warnCodes(m)[0])}>{"May be broken here"}</span>}
+      {warnCodes(m).length > 0 && <span className="badge warn" title={warnReason(warnCodes(m)[0])}>{"May be broken"}</span>}
     </span>
     {(m.author || m.note) && <span className="mp-by small muted">{m.author ? `by ${m.author}` : ""}{m.author && m.note ? " · " : ""}{m.note ? <span data-notr>{m.note}</span> : null}</span>}
   </li>);
@@ -92,7 +93,7 @@ function Car({ m, ticked, onTick, locked, map }) {
 // then cleared. Only the pack opens; nothing in it is ticked.
 let PACK_LATER = null;
 export function openPackLater(id) { PACK_LATER = typeof id === "string" && id ? id : null; }
-export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
+export function ReadyPacks({ tick, busyHere, onStarted, onInfo, startOpen }) {
   const [d, setD] = useState(null), [err, setErr] = useState("");
   const [open, setOpen] = useState(null), [pk, setPk] = useState(null), [pkErr, setPkErr] = useState("");
   const [pkTry, setPkTry] = useState(0), [ticked, setTicked] = useState(() => new Set()), [addErr, setAddErr] = useState(""), [note, setNote] = useState(""), [posting, setPosting] = useState(false);
@@ -106,6 +107,8 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   useEffect(() => { const id = PACK_LATER; PACK_LATER = null; if (id) { jump.current = id; setKind("all"); setOpen(id); } }, []);
   useEffect(() => {
     if (!jump.current || !d) return;
+    const fold = document.querySelector('details[data-fold="mods-ready"]');
+    if (fold) fold.open = true;                       // the card folds (1.26): open it for "Open this pack"
     const el = document.getElementById("mp-pack-" + jump.current);
     jump.current = null;
     const row = el && el.parentElement && el.parentElement.querySelector(".mp-row");
@@ -133,15 +136,15 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
   const pickKind = k => { setKind(k); setOpen(null); setTicked(new Set()); setAddErr(""); setNote(""); setPkErr(""); };
   const onTick = (id, on) => setTicked(t => { const n = new Set(t); on ? n.add(id) : n.delete(id); return n; });
   const head = <>
-    <h2 style={{ margin: 0 }}>Ready-made mod packs</h2>
     <p className="small muted" style={{ margin: "4px 0 0" }}>{"Lists of cars, car add-ons and maps from the official BeamNG repository, picked by rating and how recently they were updated."}{" "}
       {"Open a pack, tick the mods you want, and your server downloads them from beamng.com and virus-checks each one."}{" "}
       {"We haven't driven any of these mods, so untick anything you don't want."}</p>
   </>;
-  if (!d) return (<div className="card" style={{ marginBottom: 16 }}>{head}
-    {err ? <div className="row" style={{ marginTop: 10 }}><span className="small" role="alert" style={{ color: "var(--crit-ink)" }}>{err}</span><button className="btn sm" onClick={load}>Try again</button></div>
-      : <p className="small muted" style={{ margin: "10px 0 0" }}>{"Loading the packs…"}</p>}</div>);
-  if (d.error) return (<div className="card" style={{ marginBottom: 16 }}>{head}<div className="banner warn" style={{ marginTop: 10 }}>{d.error}</div></div>);
+  // a folding card (1.26), closed once the server has mods; loading and errors look like the rest of the page (B-31)
+  // (a function, not a component: the card must stay the same element between draws)
+  const card = (children, pill) => <Fold id="mods-ready" title="Ready-made mod packs" pill={pill} open={!!startOpen} style={{ marginBottom: 16 }}>{head}{children}</Fold>;
+  if (!d) return card(err ? <Oops inline err={err} retry={load} style={{ marginTop: 10 }} /> : <SkelLines lines={4} style={{ marginTop: 12 }} />);
+  if (d.error) return card(<div className="banner warn" style={{ marginTop: 10 }}>{d.error}</div>);
 
   const canAdd = !!d.can_add, here = busyHere || isRunning(d.batch), elsewhere = !!d.busy_elsewhere && !here;
   const locked = !canAdd;
@@ -165,7 +168,7 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
     setPosting(false);
   };
   const date = listDate(d.updated);
-  return (<div className="card" style={{ marginBottom: 16 }}>{head}
+  return card(<>
     {locked && <p className="small" style={{ margin: "8px 0 0" }}>{"Your account can look at the packs but can't add mods."}</p>}
     {elsewhere && <p className="small" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}>{"Another server on this dashboard is adding mods right now. Only one server can add mods at a time: wait for it to finish."}</p>}
     {both && <div className="seg mp-filter" role="group" aria-label="Show packs">
@@ -182,8 +185,8 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
           <span className="mp-arrow" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
         </button>
         {isOpen && <div id={box} className="mp-open">
-          {pkErr ? <div className="row"><span className="small" role="alert" style={{ color: "var(--crit-ink)" }}>{pkErr}</span><button className="btn sm" onClick={() => { setPkErr(""); setPkTry(t => t + 1); }}>Try again</button></div>
-            : !pmods ? <p className="small muted">{"Loading the packs…"}</p>
+          {pkErr ? <Oops inline err={pkErr} title="This pack couldn't load" retry={async () => { setPkErr(""); setPkTry(t => t + 1); }} />
+            : !pmods ? <SkelLines lines={3} style={{ margin: "4px 0 8px" }} />
               : <>
                 <div className="row mp-tools">
                   <button type="button" className="btn sm" disabled={locked} onClick={() => setTicked(new Set(pmods.filter(m => m.state !== "on" && !warnedOff.has(m.id)).map(m => m.id)))}>Tick all</button>
@@ -214,7 +217,7 @@ export function ReadyPacks({ tick, busyHere, onStarted, onInfo }) {
     })}</div>
     <p className="small muted" style={{ margin: "10px 0 0" }}>{date ? <>{listsLine(date, d)}{" "}{"The mods belong to their authors."}{" "}{`Sizes are from ${date} and can change.`}</>
       : "Sizes are from the day the lists were made and can change."}</p>
-  </div>);
+  </>, (d.packs || []).length ? plural(d.packs.length, "1 pack", "{} packs") : undefined);
 }
 
 /* ---------------- progress of a batch (a pack or a code), with Stop and "Save as a mod pack" */

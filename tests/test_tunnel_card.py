@@ -74,17 +74,17 @@ UI_TEXTS = [
     "No tunnel address - friends need port forwarding for this server.",
     " is on the public BeamMP list. The list shows your home address, which players can't reach without port "
     "forwarding, and shows your home IP to everyone. Make it private and share the tunnel address instead.",
-    "Open Config → Private server",
+    "Open Config",
     "Turn off", "Remove the playit.gg program", "Download again",
-    "Turn off the tunnel? Friends then need your home address and port forwarding again (if Automatic port forwarding "
+    "Turn off the tunnel?", "Friends then need your home address and port forwarding again (if Automatic port forwarding "
     "is on, it opens the port by itself). Your playit.gg account and tunnels stay - delete them on playit.gg if you don't need them.",
-    "Remove the playit.gg program and its key from this computer? To use the tunnel again you'll need a new secret key "
+    "Remove the playit.gg program and its key from this computer?", "To use the tunnel again you'll need a new secret key "
     "from playit.gg.",
     " on your router, so your home address can still be reached. To stop that, run the Mac installer again and don't "
     "let it open the port.",
     "Not available on this computer: playit.gg has no program for it.",
     "Not available here - see the README (Docker → Join without port forwarding).",
-    "The tunnel is on (Health page → Join without port forwarding). For servers with a tunnel address it takes over "
+    "The tunnel is on (Health → Join without port forwarding). For servers with a tunnel address it takes over "
     "from the relay settings here.",
     "Friends can't reach you and you can't open ports? You can run playit.gg's own container next to this one - see "
     "the README (Docker → Join without port forwarding).",
@@ -358,7 +358,7 @@ class PortOrTunnel(unittest.TestCase):
         self.assertIn('["port-or-tunnel", "join", "Port forwarding or a tunnel: which should I use?", [', site)
         self.assertLess(site.index('["friends-cant-join"'), site.index('["port-or-tunnel"'))
         self.assertIn("switch on a tunnel (**Health → Join without port forwarding**), or use your own relay "
-                      "(**Settings → Hide your IP**).", site)
+                      "(**Settings → Hide my IP**).", site)
 
 
 class PortOrTunnelRoutes(Base):

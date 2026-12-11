@@ -386,9 +386,9 @@ class Complete(unittest.TestCase):
         self.assertEqual(r["users"], [{"name": "helper1", "role": "viewer", "servers": {"other": "viewer"}}])
         rep = r["body"]["report"]
         self.assertEqual(rep["team"], {"roles_added": 1, "access_back": 0})
-        self.assertIn("team access isn't changed by an import - check these accounts under Settings -> Team: helper1",
+        self.assertIn("team access isn't changed by an import - check these accounts under Settings → Users & roles: helper1",
                       rep["skipped"])
-        self.assertIn("team accounts that aren't on this dashboard: mod2 (invite them again under Settings -> Team)",
+        self.assertIn("team accounts that aren't on this dashboard: mod2 (invite them again under Settings → Users & roles)",
                       rep["skipped"])
         self.assertEqual(sorted(rep["data"]), sorted(self.meta))
         self.assertEqual(sorted(rep["games"]), sorted(GAMES))
@@ -467,7 +467,7 @@ class Complete(unittest.TestCase):
         self.assertEqual(users, {"helper1": {SRC: "viewer"}, "other3": {"main": "viewer"}})     # demoted stays demoted
         rep = cap.result[1]["report"]
         self.assertEqual(rep["team"]["access_back"], 0)
-        self.assertIn("team access isn't changed by an import - check these accounts under Settings -> Team: helper1",
+        self.assertIn("team access isn't changed by an import - check these accounts under Settings → Users & roles: helper1",
                       rep["skipped"])
 
     def crafted(self, data, raw=None):

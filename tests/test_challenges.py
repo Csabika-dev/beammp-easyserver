@@ -634,9 +634,9 @@ class Page(unittest.TestCase):
         card = self.card()
         self.assertIn('useLoad("/api/challenges")', card)
         self.assertIn('{ on: chk("ch_on"), count: chk("ch_admins") ? "admins" : "all", items: {} }', card)
-        self.assertIn('for (const k of ["daily", "weekly"])', card)
+        self.assertIn('for (const [k, label] of [["daily", "Challenges per day"], ["weekly", "Challenges per week"]])', card)
         self.assertIn("whole(el.value, 1, 3)", card)
-        self.assertIn('["target", c.target], ["reward", c.reward]', card)          # the ranges get_challenges sends
+        self.assertIn('["target", c.target, "Target"], ["reward", c.reward, "Reward (credits)"]', card)   # the ranges get_challenges sends
         self.assertIn("body.items[c.id] = { on: it.on, target: Number(it.target), reward: Number(it.reward) };", card)
         self.assertIn('L.api("/api/challenges", { json: body })', card)
         for t in ('id="ch_on"', 'id="ch_admins"', 'id="ch_daily"', 'id="ch_weekly"', 'id={"ch_item_" + c.id}',
@@ -645,7 +645,7 @@ class Page(unittest.TestCase):
         # the ids the save builds are the ones its error path looks up
         self.assertIn("document.getElementById(`ch_${k}_${c.id}`)", card)
         # "Start again" asks first and posts to its own route
-        self.assertIn('if (!confirm("Start challenges again from zero? Everyone\'s progress and totals on this server are lost.")) return;', card)
+        self.assertIn('if (!(await askDanger("Start challenges again from zero?", "Everyone\'s progress and totals on this server are lost.", "Start again"))) return;', card)
         self.assertIn('L.api("/api/challenges/reset", { json: {} })', card)
         self.assertNotIn("dangerouslySetInnerHTML", card)
 
@@ -655,17 +655,17 @@ class Page(unittest.TestCase):
         self.assertIn("if (!canEdit && !mod && !d.on && !d.recent.length) return null;", card)
         # the damaged warning for those who may see players, its button and the settings only for admins
         self.assertIn("{mod && d.damaged && <Warn>", card)
-        self.assertIn('{canEdit && <>{" "}<button className="btn sm" onClick={startAgain}>', card)
+        self.assertIn('{canEdit && <>{" "}<button className="btn sm danger" onClick={startAgain}>', card)
         self.assertIn("{canEdit && <ChalSettings key={cfgKey} d={d} again={again} />}", card)
         self.assertEqual(card.count("<ChalSettings "), 1)
         # the weekly maximum and the "outside the limits" line only while credits are on
         self.assertIn("{d.credits && <p", card)
         self.assertIn("d.week_max.toLocaleString()", card)
-        # placement: after Money and before Seasons, redrawn with the page
+        # placement: after Money, redrawn with the page (1.26: Seasons sits next to Badges, before the credits group)
         games = self.src("games.jsx")
         page = games[games.index("export function Games("):]
         self.assertLess(page.index("<Money "), page.index("<Challenges "))
-        self.assertLess(page.index("<Challenges "), page.index("<Seasons "))
+        self.assertLess(page.index("<Seasons "), page.index("<Challenges "))
         self.assertIn('<Challenges key={"c" + reload} canEdit={canEdit} />', page)
         self.assertIn('["/challenges", "today\'s and this week\'s challenges"]', games)
         self.assertIn('["games", "Daily and weekly challenges", ', self.src("search-places.js"))
@@ -725,7 +725,7 @@ class Page(unittest.TestCase):
                 "Daily and weekly challenges",
                 "Players get a few challenges each day and each week, like driving a distance or winning races. They are paid in credits when credits are on. Off: nothing is counted or saved.",
                 "Players do challenges", "Guests never take part.", "Challenges per day", "Challenges per week",
-                "Only games started by an admin count", "Distance and deliveries always count.", "Target", "Reward", "Daily", "Weekly",
+                "Only games started by an admin count", "Distance and deliveries always count.", "Target", "Reward (credits)", "Daily", "Weekly",
                 "Credits are off, so challenges pay nothing. They still count, and give badges.",
                 "New targets and rewards apply from the next day or week.",
                 "At most {} credits a week per player from challenges.", "Challenge rewards don't count toward the daily limits.",
@@ -733,9 +733,9 @@ class Page(unittest.TestCase):
                 "No challenges today - the games they need are turned off.",
                 "No challenges this week - the games they need are turned off.", "1 player finished", "{} players finished",
                 "Nobody has finished it yet.", "+{} more", "Last 7 days", "Nobody has completed a challenge in the last 7 days.",
-                "Most challenges completed", "Nobody has completed a challenge yet",
+                "Most challenges completed", "Nobody has completed a challenge yet.",
                 "The challenges file on this server is damaged, so challenges are paused.", "Start again",
-                "Start challenges again from zero? Everyone's progress and totals on this server are lost.",
+                "Start challenges again from zero?", "Everyone's progress and totals on this server are lost.",
                 "Challenges: {} completed", "Today: {} of {} done · This week: {} of {} done",
                 "Today: {} of {} done", "This week: {} of {} done",
                 "Completed a daily challenge: {}", "Completed a weekly challenge: {}",

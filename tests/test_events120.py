@@ -1088,7 +1088,7 @@ class SignupRoutes(SignupBase):
         self.assertNotIn("event_signup", self.inst.meta, "nothing stored while off")
         self.assertEqual(post(on=False, remind=0, max=50)[0], 200)
         self.assertNotIn("event_signup", self.inst.meta)
-        self.assertEqual(post(on=True, remind=0, max=50), (400, {"error": "Add your Discord webhook under Settings -> Notifications first"}))
+        self.assertEqual(post(on=True, remind=0, max=50), (400, {"error": "Add your Discord webhook under Settings → Discord first"}))
         with mock.patch.object(D, "webhook_parts", lambda: ("https://example.invalid/hook", "")), \
                 mock.patch.object(D.APP.secrets, "has", lambda n: False):
             self.assertEqual(post(on=True, remind=7, max=50), (400, {"error": "bad reminder time"}))
@@ -1155,7 +1155,12 @@ class SignupHttp(unittest.TestCase):
         self.assertEqual((st, d.get("note")), (200, "Removed Bob from Derby night."), d)
         with open(os.path.join(D.INSTANCES["main"].STATS_DIR, "signup.txt"), encoding="utf-8") as f:
             self.assertIn("removed=dn@%d\tbob" % self.st, f.read())
-        acts = [a for a in D.read_activity(20) if a.get("who") == "sumod"]
+        # the dashboard writes the activity line right AFTER it has sent the answer, so give it a moment
+        for _ in range(40):
+            acts = [a for a in D.read_activity(20) if a.get("who") == "sumod"]
+            if acts and acts[0]["action"] != "Logged in":
+                break
+            time.sleep(0.05)
         self.assertEqual(acts[0]["action"], "Took a player off an event's sign-up list")
 
     def test_events_page(self):
@@ -2296,7 +2301,7 @@ out(["botoff", "perm", "error", "full", "ok"].map(s => dcStateText(s === "full" 
         self.assertEqual(res[1], [{"id": "dn", "name": "edited", "signed": 4, "interested": 0, "bad_names": 0},
                                   {"name": "new one"}, {"id": "x", "signed": 1}])
         self.assertEqual(res[2], ["Discord events are paused while the bot is off.",
-                                  "The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings -> Roles), or invite it again from Settings -> Discord bot.",
+                                  "The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings → Roles), or invite it again from Settings → Discord bot.",
                                   "Discord events couldn't be updated: HTTP 500. Trying again in a few minutes.",
                                   "Your Discord has too many events. Remove some old ones in Discord.", "Up to date."])
         card = self.card()
@@ -2420,13 +2425,13 @@ out(["botoff", "perm", "error", "full", "ok"].map(s => dcStateText(s === "full" 
         keys = {x.strip() for x in i18n.keys}
         for k in ["Let players sign up in the game",
                   "Players type /event in the game to see what's coming and /event join 1 to sign up. When the event starts, everyone who signed up gets a ping in your Discord.",
-                  "Add your Discord webhook in Settings first.",
-                  "Players can sign up, but they need the Discord bot to link their account and get a ping. Set it up in Settings -> Discord bot.",
+                  "Add your Discord webhook under Settings → Discord first.",
+                  "Players can sign up, but they need the Discord bot to link their account and get a ping. Set it up in Settings → Discord bot.",
                   "Pinged players must be able to see the webhook's channel.", "Remind them before it starts", "Don't remind",
                   "10 minutes before", "15 minutes before", "30 minutes before", "1 hour before", "Places per event",
                   "Also ping people who clicked Interested in Discord", "Show events in Discord's Events list",
-                  "Set up the Discord bot first (Settings -> Discord bot).",
-                  "The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings -> Roles), or invite it again from Settings -> Discord bot.",
+                  "Set up the Discord bot first (Settings → Discord bot).",
+                  "The bot can't make Discord events. Give its role \"Create Events\" (Discord: Server Settings → Roles), or invite it again from Settings → Discord bot.",
                   "Discord events couldn't be updated: {}. Trying again in a few minutes.",
                   "Discord events are paused while the bot is off.",
                   "Your Discord has too many events. Remove some old ones in Discord.", "Up to date.",

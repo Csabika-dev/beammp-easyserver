@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
-import { chk, val, TIME, Mono, Toggle, Warn, useLoad, SkelCard } from "./ui.jsx";
+import { chk, val, TIME, Mono, Toggle, Warn, useLoad, SkelCard, Oops, ask } from "./ui.jsx";
 
 const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" };
 const Guide = ({ children }) => <div className="card tight" style={{ padding: "10px 14px" }}>{children}</div>;
@@ -54,7 +54,7 @@ export function Power() {
   }, []);
   const reload = full => { fresh.current = !!full; setChecking(!!full); again(); };
   if (asleep) return <div className="card" style={{ margin: "0 0 16px" }}><h2>Sleep &amp; wake-up</h2><p>💤 Going to sleep in a few seconds…</p></div>;
-  if (err && !p) return <div className="card" style={{ margin: "0 0 16px" }}><h2>Sleep &amp; wake-up</h2><p className="small muted">{err}</p><button className="btn sm primary" onClick={() => reload(false)}>Try again</button></div>;
+  if (err && !p) return <div className="card" style={{ margin: "0 0 16px" }}><h2>Sleep &amp; wake-up</h2><Oops inline err={err} retry={() => reload(false)} /></div>;
   if (!p) return <SkelCard lines={6} style={{ margin: "0 0 16px" }} />;
   const St = p.settings, wired = p.adapters.filter(a => !a.wifi), main = p.adapters.find(a => a.name === p.main);
   const wolOk = main && main.wol === "on";
@@ -71,21 +71,22 @@ export function Power() {
   const helper = body => L.api("/api/power/helper", { json: body });
   const showCode = async neu => { try { setCode((await helper({ action: "pair", new: !!neu })).code); } catch (e) { L.toast(e.message, 6000); } };
   const pair = async () => { try { await helper({ action: "pair" }); } catch (e) { return L.toast(e.message, 6000); } await again(); showCode(false); };
-  const forget = async () => { if (!confirm("Remove the wake helper? It stops answering right away.")) return; try { await helper({ action: "forget" }); setCode(null); again(); } catch (e) { L.toast(e.message); } };
+  const forget = async () => { if (!(await ask({ title: "Remove the wake helper?", text: "It stops answering right away.", ok: "Remove", danger: true }))) return; try { await helper({ action: "forget" }); setCode(null); again(); } catch (e) { L.toast(e.message); } };
   const test = async () => {
     setBusy("test");
     try { const r = await helper({ action: "test" }); L.toast(r.found ? "The helper answered (version " + r.version + ") - it's ready." : "No answer. Is the helper running and connected to the internet?", 7000); if (r.found) again(); } catch (e) { L.toast(e.message, 6000); }
     setBusy("");
   };
+  const newCode = async () => { if (await ask({ title: "Make a new pairing code?", text: "The helper (and phones) set up with the old one stop working until you set them up again.", ok: "Make a new code", danger: true })) showCode(true); };
   const pickRouter = e => { setRouter(e.target.value); L.store.set("es-router", e.target.value); };
   return (<div className="card" style={{ margin: "0 0 16px" }} key={v}>
-    <h2>Sleep &amp; wake-up <span className={"badge " + (St.sleep_on ? "good" : "")}>{St.sleep_on ? "Auto-sleep on" : "Auto-sleep off"}</span>{checking && <> <span className="small muted">checking…</span></>}</h2>
+    <div className="row"><h2 style={{ margin: 0 }}>Sleep &amp; wake-up</h2>{checking && <span className="small muted">checking…</span>}<span className="spacer" /><span className={"badge " + (St.sleep_on ? "good" : "")}>{St.sleep_on ? "Auto-sleep on" : "Auto-sleep off"}</span></div>
     <p className="small muted">Don't run the computer 24/7: it can go to sleep when nobody plays and wake up again when someone wants to play - from your router, your phone, Discord, or by itself before an event. Sleeping uses about as little power as switched off.</p>
     {p.error && <Warn>{p.error}</Warn>}
     <h3 style={{ margin: "14px 0 4px" }}>1. Wake-on-LAN {wolOk ? <span className="badge good">Ready</span> : <span className="badge warn">Not ready</span>}</h3>
     <p className="small muted">Lets another device wake this computer with a "magic packet". Needs a <b>network cable</b> - it doesn't work over Wi-Fi - and laptops must stay plugged in.</p>
     {p.wol_score && <Score W={p.wol_score} />}
-    {p.on_wifi && <Warn>This computer is on <b>Wi-Fi</b>. Connect it to the router with a network cable, then press Refresh.</Warn>}
+    {p.on_wifi && <Warn>This computer is on <b>Wi-Fi</b>. Connect it to the router with a network cable, then press Check again.</Warn>}
     {!wired.length && <Warn>No network cable adapter found. Wake-on-LAN needs one (a USB network adapter usually can't wake a computer).</Warn>}
     <div style={{ margin: "6px 0" }}>{p.adapters.length ? p.adapters.map(a => { const w = WB[a.wol] || WB.unknown; return <div key={a.name} className="row small" style={{ padding: "4px 0", gap: 8, flexWrap: "wrap" }}>
       <b>{a.name}</b>{a.desc && <span className="muted">{a.desc}</span>}<span className="mono">{a.mac}</span>{a.ip && <span className="mono"><Blur text={a.ip} /></span>}
@@ -111,7 +112,7 @@ export function Power() {
     {status && <p className="small" style={{ margin: "4px 0" }}>{status}</p>}
     {p.next_wake ? <p className="small muted" style={{ margin: "4px 0" }}>{`Next wake-up by itself: ${L.fmtTime(p.next_wake)}.`}</p> : null}
     {p.woke_at ? <p className="small muted" style={{ margin: "4px 0" }}>{`Last woke up: ${L.ago(p.woke_at)}.`}</p> : null}
-    <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" disabled={!p.can_sleep} onClick={sleep}>Sleep now</button><button className="btn" onClick={() => reload(true)}>Refresh</button></div>
+    <div className="row"><button className="btn primary" onClick={save}>Save</button><button className="btn" disabled={!p.can_sleep} onClick={sleep}>Sleep now</button><button className="btn" onClick={() => reload(true)}>Check again</button></div>
 
     <h3 style={{ margin: "16px 0 4px" }}>3. How to wake it up</h3>
     <p className="small muted">The address to wake: MAC <Mono>{m}</Mono>{p.brd && p.brd.length > 0 && <>, network <span className="mono"><Blur text={p.brd[0]} /></span></>}. Pick what you have:</p>
@@ -129,7 +130,7 @@ export function Power() {
           <p><b>Windows</b> - download <b>BeamMP-EasyServer-WakeHelper.zip</b> from the <a href="https://github.com/Csabika-dev/beammp-easyserver/releases/latest" {...NEW_TAB}>latest release</a>, unzip it and double-click <b>Install-Wake-Helper.bat</b>.</p>
           <p>Paste the pairing code when it asks. For <b>/start</b> in Discord it also asks for your bot token (Developer Portal → Bot → Reset Token - then paste the new token here in Settings → Discord bot too). The device must stay on and be in your home network, ideally with a cable.</p></div></details>
         <div className="row"><button className="btn" onClick={() => showCode(false)}>Show pairing code</button><button className="btn" disabled={busy === "test"} onClick={test}>{busy === "test" ? "Asking…" : "Test the helper"}</button>
-          <button className="btn" onClick={() => { if (confirm("Make a new pairing code? The helper (and phones) set up with the old one stop working until you set them up again.")) showCode(true); }}>New code</button>
+          <button className="btn" onClick={newCode}>New code</button>
           <button className="btn danger" onClick={forget}>Remove</button></div></>
         : <button className="btn" disabled={!p.mac} onClick={pair}>Set up a wake helper</button>}
     </div>

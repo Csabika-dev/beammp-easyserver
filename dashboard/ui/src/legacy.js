@@ -27,6 +27,11 @@ async function loadLangList() {
   } catch (e) {}
 }
 let LANG = "en", DICT = null, PATS = [];
+// A text on the page is translated once. Our own change fires the MutationObserver again, and a
+// translation can look like an English pattern ("Port megnyitása a routeren" fits "Port {}"), so
+// WROTE keeps what we last wrote per text node / per element attribute (skip it while it is still there),
+// and VALS holds every translation, so text app code has already translated is left alone too.
+let VALS = new Set(), WROTE = new WeakMap();
 const escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function pickLang() {
   const saved = store.get("es-lang", "");
@@ -40,7 +45,7 @@ function pickLang() {
   return "en";
 }
 async function loadLang(code) {
-  LANG = "en"; DICT = null; PATS = [];
+  LANG = "en"; DICT = null; PATS = []; VALS = new Set(); WROTE = new WeakMap();
   if (code !== "en") {
     try {
       const r = await fetch("/lang/" + code + ".json", { cache: "no-cache" });
@@ -49,7 +54,7 @@ async function loadLang(code) {
       DICT = Object.create(null);
       for (const [k, v] of Object.entries(S)) {
         if (typeof v !== "string" || !v) continue;
-        DICT[k] = v;
+        DICT[k] = v; VALS.add(v);
         if (!k.includes("{}") || !/[A-Za-z]{2}/.test(k.replace(/\{\}/g, ""))) continue;
         const parts = k.split("{}");
         PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre: parts[0], post: parts[parts.length - 1], len: k.length, lit: k.length - 2 * (parts.length - 1) });
@@ -85,16 +90,37 @@ function tr(text, depth = 0) {
 }
 const trLines = t => typeof t === "string" ? t.split("\n").map(tr).join("\n") : t;
 const NO_TR = "script,style,textarea,code,pre,.mono,.log,.chatbox,[data-notr]";
+function trDom(v) {                              // tr() for text that is already on the page
+  const core = v.trim().replace(/\s+/g, " ");
+  return VALS.has(core) && DICT[core] === undefined ? v : tr(v);
+}
+function trText(n) {
+  const v = n.nodeValue;
+  if (!v || WROTE.get(n) === v) return;
+  const t = trDom(v);
+  if (t !== v) { WROTE.set(n, t); n.nodeValue = t; }
+}
+function trAttr(x, a) {                           // a: "placeholder", "title", "aria-label" or "value"
+  const v = a === "value" ? x.value : x.getAttribute(a);
+  if (!v) return;
+  let w = WROTE.get(x);
+  if (w && w[a] === v) return;
+  const t = trDom(v);
+  if (t === v) return;
+  if (!w) WROTE.set(x, w = {});
+  w[a] = t;
+  if (a === "value") x.value = t; else x.setAttribute(a, t);
+}
 function trNode(n) {
   if (!DICT || !n) return;
-  if (n.nodeType === 3) { const v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return; }
+  if (n.nodeType === 3) { const p = n.parentElement; if (!p || !p.closest(NO_TR)) trText(n); return; }  // not inside a log or code box
   if (n.nodeType !== 1 || n.closest(NO_TR)) return;
   const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: x => x.nodeType === 1 && x.matches(NO_TR) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
   for (let x = n; x; x = w.nextNode()) {
-    if (x.nodeType === 3) { const v = tr(x.nodeValue); if (v !== x.nodeValue) x.nodeValue = v; continue; }
-    for (const a of ["placeholder", "title", "aria-label"]) { const v = x.getAttribute(a); if (v) { const t = tr(v); if (t !== v) x.setAttribute(a, t); } }
-    if (x.tagName === "INPUT" && (x.type === "button" || x.type === "submit") && x.value) x.value = tr(x.value);
+    if (x.nodeType === 3) { trText(x); continue; }
+    for (const a of ["placeholder", "title", "aria-label"]) trAttr(x, a);
+    if (x.tagName === "INPUT" && (x.type === "button" || x.type === "submit")) trAttr(x, "value");
   }
 }
 // React changes text in place (not only by adding nodes), so changed text and labels are translated too
@@ -103,50 +129,176 @@ new MutationObserver(ms => {
   for (const m of ms) {
     if (m.type === "childList") m.addedNodes.forEach(trNode);
     else if (m.type === "characterData") { const p = m.target.parentElement; if (!p || !p.closest(NO_TR)) trNode(m.target); }
-    else if (m.type === "attributes") { const x = m.target, v = x.getAttribute(m.attributeName); if (v && !x.closest(NO_TR)) { const t = tr(v); if (t !== v) x.setAttribute(m.attributeName, t); } }
+    else if (m.type === "attributes") { if (!m.target.closest(NO_TR)) trAttr(m.target, m.attributeName); }
   }
 }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
+// The browser's own boxes still get their text translated (each line on its own). The dashboard's own
+// dialogs (ask, askText ... in ui.jsx) are preferred: they look like the rest, and show passwords as dots.
+// confirm() answers at once and those wait for a click, so the old calls stay until each one is moved.
 {
   const c0 = window.confirm.bind(window), p0 = window.prompt.bind(window), a0 = window.alert.bind(window);
   window.confirm = m => c0(trLines(m));
   window.prompt = (m, d) => p0(trLines(m), d);
   window.alert = m => a0(trLines(m));
 }
+// ui.jsx puts its dialog helpers here (ask, askText), so the pop-ups in this file can use them too.
+// Until it has, the browser's box is used.
+const dialogs = { ask: null, askText: null };
+const askYes = o => dialogs.ask ? dialogs.ask(o) : Promise.resolve(confirm([o.title, o.text].filter(Boolean).join("\n\n")));
 
-function toast(msg, ms = 3500) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), ms); }
+/* ------------------------------------------------------------------ dialogs: keyboard and focus
+   Every dialog (modal() below, the review box, Dialog in ui.jsx) is registered here while it is open:
+   Escape closes the top one (unless it must be answered), Tab stays inside it, and when it closes the
+   focus goes back to the button that opened it. */
+const OPEN_DIALOGS = [];
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+const focusables = box => [...box.querySelectorAll(FOCUSABLE)].filter(x => x.getClientRects().length && !x.closest("[inert]"));
+function holdFocus(box, { close, mustAnswer = () => false, back } = {}) {
+  const entry = { box, close, mustAnswer, back: back || document.activeElement };
+  OPEN_DIALOGS.push(entry);
+  if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
+  if (!box.contains(document.activeElement)) {
+    const first = box.querySelector("[data-autofocus]") || box;
+    try { first.focus({ preventScroll: first === box }); } catch (e) {}
+  }
+  let done = false;
+  return () => {
+    if (done) return; done = true;
+    const i = OPEN_DIALOGS.indexOf(entry); if (i >= 0) OPEN_DIALOGS.splice(i, 1);
+    const b = entry.back;
+    // only when the focus was inside the dialog (or nowhere): never steal it from something else
+    const a = document.activeElement;
+    if (b && b !== document.body && b.isConnected && typeof b.focus === "function" && (!a || a === document.body || box.contains(a))) {
+      try { b.focus({ preventScroll: true }); } catch (e) {}
+    }
+  };
+}
+document.addEventListener("keydown", e => {
+  for (let i = OPEN_DIALOGS.length - 1; i >= 0; i--) if (!OPEN_DIALOGS[i].box.isConnected) OPEN_DIALOGS.splice(i, 1);   // removed without closing
+  const top = OPEN_DIALOGS[OPEN_DIALOGS.length - 1];
+  if (!top || e.defaultPrevented) return;
+  if (e.key === "Escape") {
+    e.preventDefault(); e.stopPropagation();
+    if (!top.mustAnswer() && top.close) top.close();
+  } else if (/^Tab$/.test(e.key)) {
+    const xs = focusables(top.box);
+    if (!xs.length) { e.preventDefault(); top.box.focus(); return; }
+    const a = document.activeElement, first = xs[0], last = xs[xs.length - 1];
+    if (!top.box.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && (a === first || a === top.box)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+  }
+}, true);
+// A click on the dark area around a dialog closes it, but not when a drag (selecting text) only ends there.
+function backdropClose(bg, close) {
+  let down = false;
+  bg.addEventListener("mousedown", e => { down = e.target === bg; });
+  bg.addEventListener("click", e => { if (e.target === bg && down) close(); down = false; });
+}
+let dlgN = 0;
+function labelDialog(box) {
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+  const h = box.querySelector("h1,h2,h3");
+  if (h) { if (!h.id) h.id = "dlg-t" + (++dlgN); box.setAttribute("aria-labelledby", h.id); }
+}
+
+/* ------------------------------------------------------------------ toasts
+   A short message at the bottom. Longer text stays longer, errors stay at least 7 seconds and are read
+   out at once by screen readers, every toast has a close button and stays while the mouse is on it.
+   A new message replaces the last plain one, but never a toast that still offers "Undo": they stack. */
+const LAST_ERR = { msg: "", t: 0 };      // api() notes its last error, so toast(e.message) knows it is one
+const toastMs = (msg, ms, bad) => Math.min(20000, Math.max(ms || 0, String(msg).length * 60, bad ? 7000 : 3500));
+function toastItem(msg, ms, { bad = false, undo = null } = {}) {
+  const box = $("#toast");
+  if (!box) return null;
+  if (!undo) box.querySelectorAll(".tmsg:not(.withundo)").forEach(x => x.remove());
+  const el = document.createElement("div");
+  el.className = "tmsg" + (bad ? " bad" : "") + (undo ? " withundo" : "");
+  if (bad) el.setAttribute("role", "alert");
+  const txt = document.createElement("span"); txt.className = "ttext"; txt.textContent = String(msg ?? "");
+  el.appendChild(txt);
+  if (undo) el.appendChild(undo);
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "tclose"; x.setAttribute("aria-label", "Close"); x.title = "Close"; x.textContent = "×";
+  el.appendChild(x);
+  const gone = () => { clearTimeout(el._t); el.remove(); if (!box.querySelector(".tmsg")) box.classList.add("hidden"); };
+  x.onclick = gone; el._gone = gone;
+  const arm = t => { clearTimeout(el._t); el._t = setTimeout(gone, t); };
+  if (!undo) {           // an Undo toast keeps its time: it ends when the change is really made
+    el.addEventListener("mouseenter", () => clearTimeout(el._t));
+    el.addEventListener("mouseleave", () => arm(2500));
+    el.addEventListener("focusin", () => clearTimeout(el._t));
+    el.addEventListener("focusout", () => arm(2500));
+  }
+  box.appendChild(el); box.classList.remove("hidden");
+  arm(undo ? ms : toastMs(msg, ms, bad));
+  return el;
+}
+// toast(text, ms, kind): kind "error" or "ok"; without it, a text that api() just threw counts as an error.
+function toast(msg, ms = 3500, kind) {
+  if (msg === undefined || msg === null || msg === "") return;
+  const bad = kind === "error" || (kind !== "ok" && msg && msg === LAST_ERR.msg && Date.now() - LAST_ERR.t < 5000);
+  toastItem(msg, ms, { bad });
+}
 // Deleting something: it disappears at once and the toast offers "Undo" for a few seconds; only
 // then is it really deleted. Closing the page sends it straight away (keepalive), so nothing is
 // left half done. The request goes to the server that was open when you clicked.
 const PENDING = new Set();
 function undoable(msg, path, json, { onUndo, after, ms = 6000 } = {}) {
-  const srv = SERVER, t = $("#toast");
+  const srv = SERVER;
   const job = { done: false };
   const finish = () => { job.done = true; PENDING.delete(job); clearTimeout(job.timer); };
   job.go = () => {
     if (job.done) return; finish();
     api(path, { json, keepalive: true, headers: { "X-ES-Server": srv } })
-      .then(r => after && after(r), e => { toast(e.message, 7000); onUndo && onUndo(); });
+      .then(r => after && after(r), e => { toast(e.message, 7000, "error"); onUndo && onUndo(); });
   };
-  t.textContent = msg + " ";
   const b = document.createElement("button");
   b.type = "button"; b.className = "undo"; b.textContent = "Undo";
-  b.onclick = () => { if (job.done) return; finish(); t.classList.add("hidden"); onUndo && onUndo(); };
-  t.appendChild(b); t.classList.remove("hidden"); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add("hidden"), ms);
+  const el = toastItem(msg, ms, { undo: b });
+  b.onclick = () => { if (job.done) return; finish(); if (el) el._gone(); onUndo && onUndo(); };
   job.timer = setTimeout(job.go, ms); PENDING.add(job);
   return job;
 }
 addEventListener("pagehide", () => PENDING.forEach(j => j.go()));
 let SERVER = new URLSearchParams(location.search).get("srv") || store.get("es-server", "main"), SERVERS = [];
+// Talk to the dashboard. Errors arrive as an Error with a plain sentence in .message (plus .status and
+// .data, as before). The dashboard not answering at all (.network) or not in time (.timeout) has status 0.
+// A reading call (GET) gives up after 25 seconds; opts.timeout sets another time in ms (0 = wait for ever).
+const NET_ERR = "Can't reach the dashboard. Check your connection and try again.";
+const SLOW_ERR = "The dashboard didn't answer in time. Is the computer awake? Try again.";
+const SERVER_ERR = "Something went wrong on the server. Try again, or look at the Logs page.";
+// Reading calls that ask the internet, the router or every server in turn (on the server side each step can
+// wait 20-30 s, some one after another): they get 90 seconds, like the deep checks (deep=1).
+const SLOW_GET = /^\/api\/(modbrowser\?|health\/join|relay-check|tunnel\/test|upnp|mods\/packs|discordroles\/preview|gdrive|players\/profile|power\?refresh)|[?&]deep=1/;
+function apiError(msg, status, data, extra) {
+  const e = Object.assign(new Error(msg), { status, data: data || {} }, extra);
+  LAST_ERR.msg = msg; LAST_ERR.t = Date.now();
+  return e;
+}
 async function api(path, opts = {}) {
   const o = Object.assign({ headers: {} }, opts);
   o.headers = Object.assign({}, o.headers); if (!o.headers["X-ES-Server"]) o.headers["X-ES-Server"] = SERVER;
   if (o.json !== undefined) { o.method = o.method || "POST"; o.body = JSON.stringify(o.json); o.headers["Content-Type"] = "application/json"; }
   if (o.method && o.method !== "GET" && CSRF) o.headers["X-ES-CSRF"] = CSRF;
-  const r = await fetch(path, o);
-  let data = {};
-  try { data = await r.json(); } catch (e) {}
+  const reading = !o.method || o.method === "GET";
+  const wait = o.timeout !== undefined ? o.timeout : reading && !o.signal && !o.keepalive ? (SLOW_GET.test(path) ? 90000 : 25000) : 0;
+  delete o.timeout;
+  let ctl = null, timer = null, late = false;
+  if (wait > 0) { ctl = new AbortController(); o.signal = ctl.signal; timer = setTimeout(() => { late = true; ctl.abort(); }, wait); }
+  let r, data = {};
+  try {
+    try { r = await fetch(path, o); }
+    catch (e) {
+      if (late) throw apiError(SLOW_ERR, 0, {}, { timeout: true });
+      if (e && e.name === "AbortError") throw e;             // the caller stopped it on purpose
+      throw apiError(NET_ERR, 0, {}, { network: true });
+    }
+    try { data = await r.json(); } catch (e) { if (late) throw apiError(SLOW_ERR, 0, {}, { timeout: true }); }
+  } finally { clearTimeout(timer); }
+  if (!data || typeof data !== "object") data = {};
   if (r.status === 401 && !path.endsWith("/login") && !path.endsWith("/discord/finish")) { boot(); throw new Error("Please log in"); }
-  if (!r.ok) { const e = new Error(data.error || ("Error " + r.status)); e.data = data; e.status = r.status; throw e; }
+  if (!r.ok) throw apiError(data.error || (r.status >= 500 ? SERVER_ERR : `Something went wrong (error ${r.status}). Try again.`), r.status, data);
   return data;
 }
 async function copyText(t) {
@@ -155,10 +307,21 @@ async function copyText(t) {
   let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
   ta.remove(); return ok;
 }
+// A dialog from HTML text. Escape or a click outside does what its Close button ([data-x]) does;
+// bg.remove() closes it and gives the focus back to the button that opened it.
 function modal(inner) {
+  const back = document.activeElement;
   const bg = document.createElement("div"); bg.className = "modalbg"; bg.innerHTML = `<div class="card">${inner}</div>`;
-  bg.onclick = e => { if (e.target === bg) bg.remove(); };
-  document.body.appendChild(bg); return bg;
+  const box = bg.firstElementChild;
+  labelDialog(box);
+  const remove = bg.remove.bind(bg);
+  let release = () => {};
+  bg.remove = () => { remove(); release(); };
+  const close = () => { const x = bg.querySelector("[data-x]"); if (x) x.click(); else bg.remove(); };
+  backdropClose(bg, close);
+  document.body.appendChild(bg);
+  release = holdFocus(box, { close, back });
+  return bg;
 }
 /* ---------------- mod browser (BeamNG repository) */
 async function modBrowser(query) {
@@ -234,9 +397,50 @@ async function openInvite() {
     if (await copyText($("#inv_t", bg).value)) { toast("Invite copied - paste it in Discord"); } else { $("#inv_t", bg).removeAttribute("readonly"); $("#inv_t", bg).select(); toast("Press Ctrl+C to copy"); } };
 }
 const fmtSize = b => b > 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
-const fmtDur = s => { s = Math.max(0, s | 0); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${hh}h` : hh ? `${hh}h ${m}m` : `${m}m`; };
-const fmtTime = t => t ? new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
-const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
+/* ---------------- dates, times and lengths of time in the chosen language (1.26, A-30 / V-15 / C-27)
+   The dashboard's language decides month and day names and 12- or 24-hour time, not the browser's. English uses
+   the browser's own English (en-US: 12-hour), and British English (24-hour) when the browser isn't English.
+   Every date and time on the pages goes through these, so they all look the same. */
+const locale = () => {
+  if (LANG !== "en") return LANG.replace(/-([a-z]+)$/, (_, r) => "-" + r.toUpperCase());     // "pt-br" -> "pt-BR"
+  return (navigator.languages || [navigator.language || ""]).find(x => /^en(-|$)/i.test(x)) || "en-GB";
+};
+const fmtAt = (ms, o) => { try { return new Date(ms).toLocaleString(locale(), o); } catch (e) { return new Date(ms).toLocaleString([], o); } };
+const HM = { hour: "2-digit", minute: "2-digit" };
+// "9 Dec, 19:08" (date and time)
+const fmtTime = t => t ? fmtAt(t * 1000, { month: "short", day: "numeric", ...HM }) : "-";
+// "9 Dec" or, with year, "9 Dec 2026" (date only)
+const fmtDate = (t, year) => fmtAt(t * 1000, year ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+// a "2026-12-09" date (a calendar day, not a moment): "9 Dec 2026", or with weekday "Wed 9 Dec"
+const fmtDay = (ymd, { year = true, weekday = false } = {}) => {
+  const [y, m, d] = String(ymd).split("-").map(Number);
+  if (!y || !m || !d) return String(ymd);
+  return fmtAt(new Date(y, m - 1, d).getTime(), { ...(weekday ? { weekday: "short" } : {}), day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+};
+// "Wed 19:08" (within this week)
+const fmtClock = t => fmtAt(t * 1000, { weekday: "short", ...HM });
+// "19:08" (time only)
+const fmtHour = t => fmtAt(t * 1000, HM);
+// a whole hour of the day, 0-23: "21:00" (or "09 PM" in US English), the same way as the times above
+const hourText = h => fmtAt(new Date(2024, 0, 1, ((h % 24) + 24) % 24, 0).getTime(), HM);
+// short day names Monday first: ["Mon", "Tue", ...] in the chosen language (1 Jan 2024 was a Monday)
+const dayNames = () => [0, 1, 2, 3, 4, 5, 6].map(i => fmtAt(new Date(2024, 0, 1 + i).getTime(), { weekday: "short" }));
+// a length of time, short: "3d 4h", "2h 5m", "7m" (the units in the chosen language)
+const unitFmt = {};
+const unitN = (n, unit) => {
+  try { const k = locale() + unit; return (unitFmt[k] = unitFmt[k] || new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "narrow" })).format(n); }
+  catch (e) { return n + unit[0]; }
+};
+const fmtDur = s => { s = Math.max(0, s | 0); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${unitN(d, "day")} ${unitN(hh, "hour")}` : hh ? `${unitN(hh, "hour")} ${unitN(m, "minute")}` : unitN(m, "minute"); };
+// "just now", "5 minutes ago", "yesterday", "3 days ago" in the chosen language
+const ago = t => {
+  const s = Date.now() / 1000 - t;
+  if (s < 60) return "just now";
+  const [n, unit] = s < 3600 ? [Math.round(s / 60), "minute"] : s < 86400 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  try { return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-n, unit); }
+  catch (e) { return unit === "minute" ? n + " min ago" : unit === "hour" ? n + " h ago" : n + " d ago"; }
+};
 
 /* ------------------------------------------------------------------ theme */
 function applyTheme() {
@@ -274,8 +478,8 @@ const TABS = [["overview","Overview"],["servers","Servers"],["config","Config"],
 /* ------------------------------------------------------------------ boot / auth */
 async function approveFromLink(name) {
   const srv = SERVERS.find(x => x.id === SERVER) || {};
-  history.replaceState(null, "", location.pathname + "#config");
-  if (name && confirm("Let " + name + " join " + (srv.name || "this server") + "?\n\nThey are added to the allow-list (Config -> Who can join) and can join right away.")) {
+  history.replaceState(null, "", location.pathname + "#overview");   // 1.26.0: the page that is open (Back works now)
+  if (name && await askYes({ title: "Let " + name + " join " + (srv.name || "this server") + "?", text: "They are added to the allow-list (Config → Who can join) and can join right away.", ok: "Let them join" })) {
     try {
       const al = await api("/api/allowlist");
       if (!al.names.some(n => n.toLowerCase() === name.toLowerCase())) al.names.push(name);
@@ -288,9 +492,10 @@ async function approveFromLink(name) {
 
 // Put the server computer to sleep (Overview "Sleep PC" and Settings -> Sleep & wake-up). True once it's on its way.
 async function sleepComputer(note) {
-  if (!confirm((note ? note + "\n\n" : "") + "Put the server computer to sleep now? The game servers pause and players are disconnected.\n\nWake it with the phone app's Wake up button (if Wake-on-LAN is set up) or its power button.")) return false;
+  if (!(await askYes({ title: "Put the server computer to sleep now?", text: [note, "The game servers pause and players are disconnected.\n\nWake it with the phone app's Wake up button (if Wake-on-LAN is set up) or its power button."].filter(Boolean).join("\n\n"), ok: "Sleep now", danger: true }))) return false;
   try { await api("/api/power/sleep", { json: {} }); } catch (e) {
-    if (e.status !== 409 || !confirm(e.message + "\n\nSleep anyway?")) { toast(e.message, 6000); return false; }
+    if (e.status !== 409) { toast(e.message, 6000); return false; }
+    if (!(await askYes({ title: "Sleep anyway?", text: e.message, ok: "Sleep anyway", danger: true }))) return false;
     try { await api("/api/power/sleep", { json: { force: true } }); } catch (e2) { toast(e2.message, 6000); return false; }
   }
   toast("💤 Going to sleep in a few seconds", 6000);
@@ -326,10 +531,12 @@ async function reviewGate(id, starting = true) {
   const hdr = id ? { headers: { "X-ES-Server": id } } : {};
   const r = await api("/api/review", hdr);
   if (r.reviewed) return true;
-  const yes = (b, good = true) => `<span class="pill ${b === good ? "good" : "warn"}"><span class="dot"></span>${b ? "On" : "Off"}</span>`;
+  // optional extras that are off are grey, not yellow: yellow and red are for real problems
+  const yes = (b, good = true) => `<span class="pill ${b === good ? "good" : good ? "" : "warn"}"><span class="dot"></span>${b ? "On" : "Off"}</span>`;
   const g = r.game, sc = r.security, p = r.protection, c = r.cars, rs = r.restarts;
   const every = (on, n, at) => on ? (n === 24 ? "Daily at " + esc(at) : "Every " + n + " h from " + esc(at)) : "Off";
   return new Promise(resolve => {
+    const opener = document.activeElement;
     const back = document.createElement("div");
     back.className = "rv-back";
     back.innerHTML = `<div class="rv"><h2 style="margin-top:0">Check the settings before starting "${esc(r.server)}"</h2>
@@ -341,8 +548,9 @@ async function reviewGate(id, starting = true) {
         <tr><td>Server list</td><td>${g.private ? "Private (hidden from the list)" : "Public (anyone can find it)"}</td></tr>
         <tr><td>Who can join</td><td>${g.allowlist ? "Only players on your allow-list" : "Everyone"}</td></tr>
         <tr><td>AuthKey</td><td>${g.authkey ? yes(true) : `<span class="pill bad"><span class="dot"></span>Missing - the server can't start</span>`}</td></tr>
-        <tr><td>Two-step login for the dashboard</td><td>${yes(sc.totp)}</td></tr>
         <tr><td>Dashboard reachable from the internet</td><td>${yes(sc.remote, false)}${sc.remote && !sc.https ? " (without HTTPS!)" : ""}</td></tr>
+        <tr><th colspan="2" style="text-align:left;padding-top:12px">Extras (optional)</th></tr>
+        <tr><td>Two-step login for the dashboard</td><td>${yes(sc.totp)}</td></tr>
         <tr><td>Security alerts / Discord</td><td>${yes(sc.alerts)} ${yes(sc.discord)}</td></tr>
         <tr><td>Anti-bot / chat filter</td><td>${yes(p.antibot)} ${yes(p.filter)}</td></tr>
         <tr><td>Admins in game</td><td>${p.admins.length ? esc(p.admins.join(", ")) : "None"}</td></tr>
@@ -354,24 +562,27 @@ async function reviewGate(id, starting = true) {
         <button class="btn" id="rv_settings">Open Settings</button><button class="btn" id="rv_config">Open Config</button>
         <button class="btn primary" id="rv_ok" ${g.authkey || !starting ? "" : "disabled"}>${starting ? "Looks good - start" : "Looks good"}</button></div></div>`;
     document.body.appendChild(back);
-    const done = (v, view) => { back.remove(); if (view) { if (id && id !== SERVER) switchServer(id); show(view); } resolve(v); };
+    const box = back.querySelector(".rv");
+    labelDialog(box);
+    const release = holdFocus(box, { close: () => done(false), back: opener });
+    const done = (v, view) => { back.remove(); release(); if (view) { if (id && id !== SERVER) switchServer(id); show(view); } resolve(v); };
     back.querySelector("#rv_settings").onclick = () => done(false, "settings");
     back.querySelector("#rv_config").onclick = () => done(false, "config");
     back.querySelector("#rv_ok").onclick = async () => { try { await api("/api/review/ok", Object.assign({ json: {} }, hdr)); done(true); } catch (e) { toast(e.message); } };
-    back.addEventListener("click", e => { if (e.target === back) done(false); });
+    backdropClose(back, () => done(false));
   });
 }
 // Start / stop / restart. A server that was moved to another computer asks first before it starts here too.
 async function serverActionApi(action, headers) {
   try { return await api("/api/server/action", { json: { action }, headers }); }
   catch (e) {
-    if (!(e.data && e.data.moved) || !confirm(e.message)) throw e;
+    if (!(e.data && e.data.moved) || !(await askYes({ title: "Start it here too?", text: e.message, ok: "Start here" }))) throw e;
     return api("/api/server/action", { json: { action, anyway: true }, headers });
   }
 }
 async function serverAction(action, btn) {
   if (action === "start" && !(await reviewGate())) return;
-  if (action !== "start" && !confirm(action === "stop" ? "Stop the server? Players will be disconnected." : "Restart the server? Players will be disconnected.")) return;
+  if (action !== "start" && !(await askYes(action === "stop" ? { title: "Stop the server?", text: "Players will be disconnected.", ok: "Stop", danger: true } : { title: "Restart the server?", text: "Players will be disconnected.", ok: "Restart", danger: true }))) return;
   if (btn) btn.disabled = true;
   try { await serverActionApi(action); toast(action === "stop" ? "Server stopped" : action === "start" ? "Server starting…" : "Server restarting…"); }
   catch (e) { toast(e.message); }
@@ -410,7 +621,7 @@ async function openMyAccount() {
   const bg = modal(`<div class="row"><h2 style="margin:0">My account: ${esc(m.name)}</h2><span class="spacer"></span><button class="btn sm" data-x>Close</button></div>
     <p class="small muted">${roles}</p>
     <h3>Two-step login</h3><div id="ma_2fa">${m.totp ? `<span class="pill good"><span class="dot"></span>On</span>${SESSION && SESSION.container ? "" : ` <button class="btn sm danger" id="ma_off" style="margin-left:8px">Turn off</button>`}` : `<p class="small">${m.remote ? "<b>Set this up to log in from the internet.</b> " : ""}A code from your phone as well as your password.</p><button class="btn" id="ma_on">Set up two-step login</button>`}</div>
-    ${m.remote ? `<p class="small muted">The owner allows your account from the internet${m.remote_enabled ? "" : " (internet access is switched off at the moment)"}${m.totp ? "." : " - once two-step login is on."}</p>` : ""}
+    ${m.remote ? `<p class="small muted">The owner allows your account from the internet${m.remote_enabled ? "" : " (access from the internet is switched off at the moment)"}${m.totp ? "." : " - once two-step login is on."}</p>` : ""}
     ${m.discord_login ? `<h3>Discord</h3><div class="row" style="gap:8px">${m.discord ? `<span class="small">Linked to <b>${esc(m.discord)}</b> - you can press "Sign in with Discord" instead of typing your password.</span><span class="spacer"></span><button class="btn sm" id="ma_dcoff">Unlink</button>` : `<span class="small">Link your Discord account to sign in with one click. Your two-step code (if you have one) is still asked for.</span><span class="spacer"></span><button class="btn sm" id="ma_dc">Link Discord</button>`}</div>` : ""}
     <h3>Change password</h3>
     <label class="f"><span>Current password</span><input type="password" id="ma_cur" autocomplete="current-password"></label>
@@ -420,7 +631,7 @@ async function openMyAccount() {
   $("#ma_pw", bg).onclick = async () => { try { await api("/api/me/password", { json: { current: $("#ma_cur", bg).value, new: $("#ma_new", bg).value } }); toast("Password changed"); bg.remove(); } catch (e) { toast(e.message); } };
   if ($("#ma_dc", bg)) $("#ma_dc", bg).onclick = async () => { try { location.href = (await api("/api/me/discord/link", { method: "POST" })).url; } catch (e) { toast(e.message, 7000); } };
   if ($("#ma_dcoff", bg)) $("#ma_dcoff", bg).onclick = async () => { try { await api("/api/me/discord/unlink", { method: "POST" }); toast("Discord unlinked"); bg.remove(); } catch (e) { toast(e.message); } };
-  if ($("#ma_off", bg)) $("#ma_off", bg).onclick = async () => { const pw = prompt("Your password, to turn off two-step login:"); if (!pw) return; try { await api("/api/me/2fa/disable", { json: { password: pw } }); toast("Two-step login is off"); bg.remove(); } catch (e) { toast(e.message, 7000); } };
+  if ($("#ma_off", bg)) $("#ma_off", bg).onclick = async () => { const pw = dialogs.askText ? await dialogs.askText({ title: "Turn off two-step login", label: "Your password", type: "password", autocomplete: "current-password", ok: "Turn off", danger: true }) : prompt("Your password, to turn off two-step login:"); if (!pw) return; try { await api("/api/me/2fa/disable", { json: { password: pw } }); toast("Two-step login is off"); bg.remove(); } catch (e) { toast(e.message, 7000); } };
   if ($("#ma_on", bg)) $("#ma_on", bg).onclick = async () => {
     let r; try { r = await api("/api/me/2fa/begin", { method: "POST" }); } catch (e) { return toast(e.message); }
     const n = Number(r.qr_size) || 0, qp = /^[MhvzZ0-9 -]*$/.test(r.qr_path || "") ? r.qr_path : "";
@@ -449,7 +660,7 @@ export function setServer(id) { SERVER = id; store.set("es-server", id); }
 export function setServers(xs) { SERVERS = xs; }
 export function clearTimer() { clearInterval(TIMER); TIMER = null; }
 export {
-  $, esc, ipb, store, IN_APP, api, toast, undoable, copyText, modal, fmtSize, fmtDur, fmtTime, ago, applyTheme, I, LOGO_SVG, TABS,
+  $, esc, ipb, store, IN_APP, api, toast, undoable, copyText, modal, fmtSize, fmtDur, fmtTime, fmtDate, fmtDay, fmtClock, fmtHour, hourText, dayNames, locale, ago, applyTheme, I, LOGO_SVG, TABS,
   loadLangList, loadLang, pickLang, tr, approveFromLink, stopAlerts, sleepComputer, myRole, myTabs, reviewGate, serverAction, serverActionApi,
-  openInvite, openMyAccount, modBrowser, modpackCode,
+  openInvite, openMyAccount, modBrowser, modpackCode, dialogs, holdFocus, backdropClose,
 };

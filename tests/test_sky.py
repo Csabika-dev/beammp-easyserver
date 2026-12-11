@@ -301,7 +301,8 @@ class Card(unittest.TestCase):
 
     def test_card_comes_right_after_the_map_vote(self):
         src = self.src()
-        self.assertIn("<MapVote />\n      <DayNight />", src)
+        # 1.26: in the group "Maps and time of day": map vote, map rotation, then day and night
+        self.assertIn("<MapVote />\n      <Rotation />\n      <DayNight />", src)
         self.assertEqual(src.count('useLoad("/api/sky")'), 1)
 
     def test_source_and_build_have_every_text(self):
@@ -316,12 +317,14 @@ class Card(unittest.TestCase):
     def test_save_posts_every_field_and_confirms_only_when_turning_on(self):
         src = self.src()
         body = src[src.index("function DayNight"):src.index("/* ---------------- restarts")]
-        body = body[body.index("const save = () =>"):body.index("return (<div")]
+        body = body[body.index("const save = async () =>"):body.index("return (<Fold")]
         for k in ("votes", "admin", "day", "night", "fixed", "minutes", "cooldown", "min"):
             self.assertRegex(body, r"\b%s:" % k)
         self.assertIn("{ on,", body)
-        self.assertIn("if (on && !d.on && !confirm(", body)
-        self.assertEqual(body.count("confirm("), 1)
+        # 1.26: the dashboard's own dialog in place of confirm()
+        self.assertIn('if (on && !d.on && !(await ask({ title: "Turn on day and night?"', body)
+        self.assertEqual(body.count("ask("), 1)
+        self.assertNotIn("confirm(", body)
 
 
 if __name__ == "__main__":

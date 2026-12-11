@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Md, useSite } from "./i18n.jsx";
 import { useNews } from "./news.jsx";
-import { Command, DownloadButton, Fold, Footer, GH, LATEST, Nav, Words, useLatestVersion, useOpenSet, useReducedMotion } from "./shared.jsx";
+import { Command, DownloadButton, Fold, Footer, GH, LATEST, Nav, Words, useLatestVersion, useOpenSet, useOs, useReducedMotion } from "./shared.jsx";
 
 const LINUX_STABLE = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/linux/install.sh | sudo bash";
 const LINUX_ROLLING = "curl -fsSL https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/main/linux/install.sh | sudo bash";
@@ -91,23 +91,32 @@ function Hero() {
 
 /* ---------- Get started: four stops on a road ---------- */
 
+// 1.26.0: a Mac tab too, picked by itself on a Mac (the website used to show a Mac the Windows steps).
 function OsSwitch() {
   const { t } = useSite();
+  const found = useOs();
   const [os, setOs] = useState("win");
-  useEffect(() => { if (/Linux/.test(navigator.platform) && !/Android/.test(navigator.userAgent)) setOs("linux"); }, []);
+  useEffect(() => { if (found === "linux" || found === "mac") setOs(found); }, [found]);
   return (
     <>
       <div className={"os js-only os-" + os} role="tablist" aria-label={t.home.osLabel}>
         <span className="os-pill" aria-hidden="true" />
         <button type="button" role="tab" aria-selected={os === "win"} onClick={() => setOs("win")}>{t.home.windows}</button>
         <button type="button" role="tab" aria-selected={os === "linux"} onClick={() => setOs("linux")}>{t.home.linux}</button>
+        <button type="button" role="tab" aria-selected={os === "mac"} onClick={() => setOs("mac")}>{t.home.macTab}</button>
       </div>
       <div className="tabpanel" hidden={os !== "win"}>
         <p><span className="nojs-label">{t.home.windows}: </span><Md s={t.home.winInstall} /></p>
+        <p><Md s={t.home.winSmartScreen} /></p>
       </div>
       <div className="tabpanel" hidden={os !== "linux"}>
         <p><span className="nojs-label">{t.home.linux}: </span>{t.home.linuxInstall}</p>
         <Command>{LINUX_STABLE}</Command>
+        <p>{t.home.linuxPassword}</p>
+      </div>
+      <div className="tabpanel" hidden={os !== "mac"}>
+        <p><span className="nojs-label">{t.home.macTab}: </span>{t.home.macInstall}</p>
+        <Command>{MAC_STABLE}</Command>
       </div>
     </>
   );
