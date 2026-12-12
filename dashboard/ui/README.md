@@ -16,7 +16,8 @@
 
 Translations stay in `dashboard/lang/*.json` (English text -> translation) and are applied to
 whatever is drawn. Keep each sentence in one piece of text (a template string like
-`` `Port ${port} open` `` rather than `"Port " + port + " open"`) so it matches one entry. `python3 tools/i18n.py missing de` lists what isn't translated.
+`` `Port ${port} open` `` rather than `"Port " + port + " open"`) so it matches one entry. `python3 tools/i18n.py missing de` lists what isn't translated, the texts the server
+sends included. A message the server sends should be one whole sentence too, with `%s` for each value.
 
 Build (Node.js 20 or newer):
 

@@ -9,6 +9,8 @@
 
 **▶ [Watch the setup video on YouTube](https://youtu.be/DWD9HcW1OIc)** - from download to a running server in about 2 minutes.
 
+**🖱️ Try the [live demo](https://csabika-dev.github.io/beammp-easyserver/demo/)** - click through the real dashboard with made-up data. Nothing to install, and nothing you do there reaches a game server.
+
 **Host your own BeamNG.drive multiplayer (BeamMP) server in one click, on Windows, Linux or a Mac - and run it from a web dashboard on your PC or phone.**
 
 No config files and no command line needed. The installer downloads the newest official BeamMP server, asks a few simple questions (name, map, player count), sets everything up and starts it. After that you do everything in the dashboard: mods, maps, players, moderation, Discord, backups, health checks and more.
@@ -24,10 +26,10 @@ No config files and no command line needed. The installer downloads the newest o
 - **🖥️ Several servers on one computer** - each with its own port, mods and CPU / RAM / download limits. Move everything to another computer with one export file.
 - **🧩 Mods made easy** - drag & drop, every mod virus-checked, browse the BeamNG mod repository, one-click or automatic updates, warnings for mods that may be broken. Ten ready-made car packs and five map packs from the official BeamNG repository, and your own mod packs to switch in one click.
 - **🔌 Friends can join** - a health check tells you what's wrong (AuthKey, port, firewall) and can open the port on your router in one click. Router can't forward ports (CGNAT)? Switch on **Join without port forwarding**, a tunnel through playit.gg (off by default; needs their paid plan).
-- **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands, player reports, vote kick and a chat history you can search. Off by default: reserved places for your people, AFK kick, server rules and ban appeals.
+- **🛡️ Moderation** - kick, mute, ban, friends-only or invite-only, anti-bot and chat filter presets, in-game admin commands, player reports, vote kick and a chat history you can search. Off by default: reserved places for your people, AFK kick, high-ping kick, server rules and ban appeals.
 - **💬 Chat, maps and cars on their own** - a welcome message, announcements every few minutes or at set times, map votes, map rotation, scheduled car cleanup and restarts, and day and night votes.
 - **🎮 Games for players** - races, cops and robbers, infection, demolition derby, king of the hill, hide and seek, speed traps, drifting and badges, all started in the chat; tournaments with `/champ join`; `/tp` and `/repair`; results cards for Discord and a stream overlay for OBS.
-- **💰 Credits and rewards** (off by default) - players earn credits and unlock the cars you put a price on; daily and weekly challenges, titles and name colours, lap boards per car class, delivery jobs, track of the week, bounties and public player pages.
+- **💰 Credits and rewards** (off by default) - players earn credits and unlock the cars you put a price on; a daily reward for coming back; daily and weekly challenges, titles and name colours, lap boards per car class, delivery jobs, track of the week, bounties and public player pages.
 - **🚓 Roleplay mode** (off by default) - player police with `/duty`, pull-overs, tickets and arrests; speed zones with fines, a wanted level, and a limit on free resets. Experimental and off: AI traffic, a background traffic game on Windows, and AI police.
 - **🎨 Server styles** - one click sets up a drift, race, cruise and roleplay, or derby server. You see every change first and can undo it for 24 hours.
 - **🚗 Vehicle rules** - block props, big physics props, trailers or any car; limit props and trailers per player; heavy mod cars are found automatically; stop spawn spam.
@@ -61,7 +63,7 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 - [The dashboard at a glance](#️-the-dashboard-at-a-glance)
 - [Installing](#installing) - [Windows](#windows) · [Linux](#linux-recommended-for-a-dedicated-server) · [Mac](#mac) · [Docker and Pterodactyl](#docker-and-pterodactyl)
 - [📖 Guides](#-guides) - step by step for every feature
-- [Feature reference](#feature-reference) - cars & chat, day and night, moderation, anti-bot, AFK kick, server rules, ban appeals, reserved places, vehicle rules, events, tournaments, credits, challenges, delivery jobs, track of the week, bounties, roleplay, privacy
+- [Feature reference](#feature-reference) - cars & chat, day and night, moderation, anti-bot, AFK kick, high-ping kick, server rules, ban appeals, reserved places, vehicle rules, events, tournaments, credits, challenges, delivery jobs, track of the week, bounties, roleplay, privacy
 - [Mod virus check](#️-mod-virus-check) · [Encrypted keys](#-your-keys-are-encrypted) · [Security](#how-its-built-security)
 - [Roadmap](#️-roadmap) · [Credits](#-credits) · [Support](#️-support-the-project)
 
@@ -73,10 +75,10 @@ Then work through the [guides](#-guides) below - start with [Let friends join ov
 |---|---|
 | **Overview** | Status, who's online, uptime, start / stop / restart, switch the map in one click, **Copy invite** (a ready-to-paste Discord message with the address) |
 | **Servers** | Run several servers on one computer, copy a server, CPU / RAM / download limits per server, **import a BeamMP server you already run** |
-| **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, **day and night votes**, **server rules**, **AFK kick**, **prop and trailer limits**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
+| **Config** | **Server styles** (a whole server set up in one click, with undo), every server setting in a simple form (or as text) with plain-English checks; who can join, **reserved places**, map vote, **events with sign-up** and Discord pings, map rotation, templates, **security presets**, **teleport & repair**, **day and night votes**, **server rules**, **AFK kick**, **high-ping kick**, **prop and trailer limits**, announcements, restarts, moderation & anti-bot, and **"What changed?"** with one-click undo |
 | **Mods** | Drag & drop mods (each one virus-checked), **browse and install mods from the BeamNG repository**, turn them on/off, **ready-made mod packs**, **your own mod packs** (switch between saved groups of mods), disk space, **light mode** for map mods, **mod updates** (by hand, while nobody plays, or always), **"may be broken" warnings**, share codes and .zip modpacks |
-| **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, kick / mute / ban, **ban appeals**, **maintenance mode** |
-| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **bounties**, **roleplay mode** (police, speed zones, reset limits; experimental AI traffic), **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
+| **Players** | Players per day, busiest hours, top players, **who comes back** week by week, server records, **per-map statistics**, each online player's ping, kick / mute / ban, **ban appeals**, **maintenance mode** |
+| **Games** | Live map, races, championships and **tournaments**, cops and robbers, **party games** (infection, demolition derby, king of the hill, hide and seek), speed traps, drifting and badges, **credits and garage** (players unlock cars, a **daily reward** with a streak), **daily and weekly challenges**, **titles and name colours**, **lap times per car class**, **delivery jobs**, **track of the week**, **bounties**, **roleplay mode** (police, speed zones, reset limits; experimental AI traffic), **public player pages** - with **Share** pictures, **results cards** for Discord and a **stream overlay** for OBS |
 | **Health** | **Health report** (internet, BeamMP backend, server, port, config, AuthKey, plugin, mods, reachability, disk, memory), **diagnostic reports**, the **"someone can't join?"** doctor, the port checker, **automatic port forwarding (UPnP)** and **Join without port forwarding** (a tunnel through playit.gg, off by default) |
 | **Updates** | New BeamMP server and EasyServer versions, one-click server update. The owner can turn on **automatic EasyServer updates** (off by default): new Stable versions then install by themselves at night when nobody is playing, with a backup and an automatic step back if the new version doesn't start. An update everyone must install (security or license) shows a red banner on every page until you update |
 | **Logs** | Live server log with a **log explainer**, plus the **activity log** (who changed what) |
@@ -610,6 +612,23 @@ Never dropped: in-game admins (not guests using an admin's name), players in a r
 </details>
 
 <details>
+<summary id="high-ping-kick"><b>High-ping kick (players with a very bad connection)</b></summary>
+
+**Config → High-ping kick** (off by default; works right away, no restart):
+1. Turn on **Drop players whose ping stays too high** and set the **Ping limit (ms)**: 300 by default, 150 to 700.
+2. **For how long (seconds)**: how long the ping must stay over the limit while the car drives (60 by default, 30 to 300). **Warnings before the kick**: 1 to 3 (2 by default).
+3. **Keep people with a reserved place** (on by default) keeps everyone who has a [reserved place](#reserved-places). **Send an alert when someone is dropped** uses the **Moderation** switch under Settings → Notify me about. Press **Save**.
+
+The ping is the one players see in BeamMP's own player list, and the **Players** page now shows it next to each online player. Only moving cars are judged: a player who stands still, has tabbed out or has no car is never warned or dropped. A player whose ping stays over the limit gets a warning in the chat each time, then leaves the server. It's not a ban: they can join again right away. Every drop is in the activity log.
+
+Good to know:
+- Nothing is measured in the first 2 minutes after joining. Players in a race, cops and robbers, a party game, a delivery job or a police stop are not dropped while it runs. In-game admins are never dropped.
+- If many players have high ping at the same time, nobody is dropped: that is your server's internet, not theirs. With only 1 or 2 players online this can't be told apart.
+- BeamMP reports no ping above 800 ms. A player with a line that bad looks fine to this check while it lasts.
+- Someone with a changed game can fake a low ping and stay. Nobody can use this to drop another player. Not tried on a live server yet.
+</details>
+
+<details>
 <summary><b>Scheduled restarts and automatic updates</b></summary>
 
 **Config → Restarts & updates**: restart once a day at a set time or every 1-12 hours, with a countdown in the game chat - or only when nobody is online. Tick **install BeamMP updates** to update at that restart. EasyServer updates itself from the **Updates** page.
@@ -638,7 +657,8 @@ Just want points all season? Pick **League** instead: everyone can score, and it
 1. **Games → Credits and garage** → turn on **Players earn credits and unlock cars**.
 2. Under **How players earn**, choose how many credits driving, races, cops and robbers, party games and badges give. Keep the **daily limits** (240 for driving, 500 for games): players with a modified game can fake driving. Press **Save**.
 3. Open **Car prices**, type a price next to each car players should unlock, and press **Save prices**. A car without a price stays free. Keep at least one car free, or new players can't drive.
-4. In the game, players type `/money` (their credits), `/shop` (cars for sale), `/buy pickup` (type it again within 30 seconds to buy) and `/garage` (their cars). Only they see the answers.
+4. Optional: under **Daily reward**, turn on **Give a daily reward** and press **Save settings**. Players get it once a day after 5 minutes of driving: 50 credits on day 1 and 10 more for each day in a row, up to day 7 (you can change all three numbers). Guests never get it. A new day starts at midnight on the game server's clock (in Docker that is UTC unless you set `TZ`), and missing a day starts the streak again.
+5. In the game, players type `/money` (their credits), `/shop` (cars for sale), `/buy pickup` (type it again within 30 seconds to buy), `/garage` (their cars) and `/streak` (their daily reward streak). Only they see the answers.
 
 On the same card you can **Give credits** or **Take credits**, give or remove a car, move a player's credits to another name and delete one player's money data. Resetting everyone is in the closed part **Reset for all players**, and asks first. Changes made while the server is off apply when it starts.
 
@@ -918,7 +938,7 @@ At home it works right away. Players outside your network can only open it when 
 1. **Health → Someone can't join?** → type their BeamMP name → **Check**. It reads what happened to their last join attempt (banned, not on the allow-list, maintenance, guest blocked, anti-bot, too many from one connection, server full ...) and tells you the fix.
 2. Nobody can join? **Health → Check again** (or **Full check** for the outside view). Red items say what to do - usually the port isn't forwarded, the AuthKey is missing, or the server isn't running.
 3. **Logs → Explain the whole log** lists every error and warning in plain English. Click any red or yellow line to explain just that line.
-4. Still stuck? **Health → Download diagnostic report** and share it when asking for help (BeamMP Discord, or an issue here). Keys, passwords and addresses are removed from it.
+4. Still stuck? **Health → Send feedback** opens a filled-in GitHub issue (see [Feedback](#feedback) below). For a forum or Discord: **Health → Download diagnostic report**. Keys, tokens, passwords and public IPv4 addresses are taken out of it. Home network addresses, IPv6 addresses, player names and your server's name stay in it, so read it before you share it.
 </details>
 
 <details>
@@ -981,7 +1001,7 @@ Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Mac: `
 <details>
 <summary><b>Backups and moving to a new computer</b></summary>
 
-- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, allow-list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups, mod packs, reserved places, delivery jobs, track of the week, bounties, day and night, AFK kick, server rules (and who agreed) and the ban appeal settings, at 03:30, optionally with mods. Not in them: keys and passwords, the tunnel's key and addresses, Discord role rewards, a server style's undo, and the ban appeals themselves. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone; tick boxes in the question choose whether the backup's mods and its alert and email settings come back too).
+- **Nightly backups** (on by default, Settings → Automatic backups): every server's settings, allow-list, bans, moderation, messages and rotation, its events, credits, garages, championships, challenges, classes, sign-ups, mod packs, reserved places, delivery jobs, track of the week, bounties, day and night, AFK kick, high-ping kick, server rules (and who agreed) and the ban appeal settings, at 03:30, optionally with mods. Not in them: keys and passwords, the tunnel's key and addresses, Discord role rewards, a server style's undo, and the ban appeals themselves. The last 7 are kept - download one any time, or click **Restore** to put it back (the owner; how things are right now is saved first, so it can be undone; tick boxes in the question choose whether the backup's mods and its alert and email settings come back too).
 - **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **+ mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again. Your own alert and email settings stay, unless you tick **Also take the alert and email settings from the file** (only for a file you made yourself).
 - **A plain BeamMP server** (not EasyServer): see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
 </details>
@@ -1020,6 +1040,7 @@ All of this runs in the small EasyServerStats plugin on the server, so players d
   - **Max new players per minute:** above it, new joins pause for 2 minutes and you get a security alert
 - **Reserved places** (off by default; Config → Reserved places): 1 to 5 places on top of Max players for your in-game admins, your dashboard team, friends you list and, with the Discord bot, a Discord role. Used only when the server is full; nobody is kicked, and the checks above still come first. See [Keep places free for your people](#reserved-places).
 - **AFK kick** (off by default; Config → AFK kick): players with no car movement and no chat for 10 minutes (3 to 60) leave the server, with a warning in the chat 1 minute before. Only while the server is full, unless you choose Always. Admins, people with a reserved place and players in a game or delivery job are never dropped. Not a ban. See [AFK kick](#afk-kick).
+- **High-ping kick** (off by default; Config → High-ping kick): players whose ping stays over a limit (300 ms by default, 150 to 700) while their car drives get warnings in the chat, then leave the server. Standing or tabbed-out players are never judged. Not a ban. The Players page shows each online player's ping. See [High-ping kick](#high-ping-kick).
 - **Server rules** (off by default; Config → Server rules): up to 8 rules shown to new players, who agree with `/accept`; `/rules` shows them again. Optionally no car until they agree. Nobody is kicked for not agreeing.
 - **Ban appeals** (off by default; Players → Ban appeals): bans with more than a day left get a code. Players appeal with `/appeal` in your Discord (needs the bot) or give you the code another way; moderators unban, shorten or refuse. See [Server rules and ban appeals](#server-rules-and-ban-appeals).
 
@@ -1135,6 +1156,8 @@ Suggestions are welcome; open an issue.
 - On your home network the dashboard uses plain HTTP unless you turn on HTTPS in Settings - turn it on if other people share your Wi-Fi.
 
 **Worried about DDoS / your home IP?** Turn on **Settings → Hide my IP** and see [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md).
+
+<a id="feedback"></a>**Feedback, bugs and ideas:** in the dashboard, **Health → Send feedback** (also in the quick search, and **Report a problem** on every error box). Write what happened or what you miss; for a problem it can add a short report, which you see and can change first. Keys, passwords, addresses, player names and your computer's user name are taken out of it, but read it anyway. **Open on GitHub** then opens a filled-in issue in your own browser, and you press send there. GitHub issues are public. **Copy text** copies it all for a forum or Discord. The dashboard itself sends nothing.
 
 **Found a security bug?** Please don't open a public issue - report it privately with the **Report a vulnerability** button on the [Security tab](https://github.com/Csabika-dev/beammp-easyserver/security) or email **beammp.easyserver.security@gmail.com**. See [SECURITY.md](SECURITY.md).
 

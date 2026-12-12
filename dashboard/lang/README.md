@@ -21,6 +21,8 @@ folder in its language menu (login screen and the bottom of the sidebar), so **a
   order, number them: `"{} free of {}": "{2} von {1} frei"`.
 - Anything missing from the file, or left empty, stays in English - nothing breaks.
 - Product names (BeamMP, Discord, AuthKey, Wake-on-LAN …) and commands like `/kick` stay as they are.
+- `python3 tools/i18n.py missing de` also lists the texts the server sends (errors, notifications, health checks);
+  `python3 tools/i18n.py server de` lists only those, with their file and line.
 
 ## In the game
 

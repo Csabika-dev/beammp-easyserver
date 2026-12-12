@@ -71,8 +71,12 @@ export function Tour() {
   );
 }
 
+// 1.27: the live demo of the dashboard lives in docs/demo/ (built by dashboard/ui/build.mjs). From a language page
+// (root "../") it opens in that language: ../demo/?lang=de.
+export const demoHref = (root, lang) => root + "demo/" + (lang && lang !== "en" ? "?lang=" + lang : "");
+
 function Hero() {
-  const { t } = useSite();
+  const { t, root, lang } = useSite();
   return (
     <div className="hero">
       <div className="hero-words">
@@ -81,6 +85,7 @@ function Hero() {
         <p>{t.home.lead}</p>
         <div className="btns">
           <DownloadButton />
+          <a className="btn" href={demoHref(root, lang)} data-goatcounter-click="demo-open">{t.home.demoButton}</a>
           <a className="btn" href="#start">{t.home.how}</a>
         </div>
       </div>

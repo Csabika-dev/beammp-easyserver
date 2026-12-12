@@ -14,7 +14,7 @@ import unittest
 
 # (1.27) The strict check below is switched on in the 1.27 translation step (wave T), after the new texts of
 # all 1.27 features are translated. Until then other builders add server texts that have no translation yet.
-STRICT_ON = False
+STRICT_ON = True
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LANG = ROOT / "dashboard" / "lang"
