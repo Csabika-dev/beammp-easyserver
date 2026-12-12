@@ -525,3 +525,18 @@ details.fold[open]>summary{margin-bottom:0;padding-bottom:14px;border-radius:var
   label:not(.toggle)>input[type=checkbox],label:not(.toggle)>input[type=radio]{width:20px;height:20px}
   .row>.btn.danger:not(:first-child){margin-left:10px}
 }
+
+/* 1.27 feedback: the Send feedback dialog (feedback.jsx) */
+.fb-text{font-family:var(--mono);font-size:12.5px;width:100%;max-height:22em;overflow:auto;white-space:pre}
+.fb-parts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 4px}
+.fb-send{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:flex-end;width:100%}
+.fb-way{display:flex;flex-direction:column;gap:4px;max-width:240px}
+.fb-way small{font-size:12px}
+.fb-close{order:-1;margin-right:auto}
+@media (max-width:600px){
+  .fb-send{flex-direction:column;align-items:stretch}
+  .fb-way{max-width:none}
+  .fb-way .btn{width:100%;justify-content:center}
+  .fb-close{order:0;margin-right:0}
+  .fb-text{height:13em}
+}

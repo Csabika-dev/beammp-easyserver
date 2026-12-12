@@ -381,6 +381,7 @@ const evText = h => {
     case "totwwin": return totwHist(h);
     case "job": return jobHist(h);
     case "afkkick": return `Left the server after ${h.mins} minutes away (AFK kick)`; // AFK kick (1.24): plain info, not red
+    case "daily": return h.streak >= 2 ? `Daily reward: +${h.n} credits, day ${h.streak} in a row` : `Daily reward: +${h.n} credits`; // 1.27
     case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
       : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;
     case "moneyop": {
@@ -482,6 +483,8 @@ function Profile({ name, close, onBan }) {
             {p.money.cars === 1 ? "1 car unlocked" : `${p.money.cars} cars unlocked`}</div>
             {/* starting credits count as given by the owner, as in the plugin's wallet */}
             <div className="muted">{`Earned ${p.money.from_play.toLocaleString()} from driving and ${p.money.from_games.toLocaleString()} from games, got ${p.money.from_owner.toLocaleString()} from admins and starting credits, spent ${p.money.spent.toLocaleString()}.`}</div>
+            {/* the daily reward (1.27): the server sends the streak only while it is still going */}
+            {p.money.streak > 0 && <div className="muted">{p.money.streak === 1 ? "Daily reward streak: 1 day" : `Daily reward streak: ${p.money.streak} days in a row`}</div>}
             {p.money.looks && (p.money.looks.title || p.money.looks.colour) && <WornLooks lk={p.money.looks} />}
             {p.money.looks && (p.money.looks.titles > 0 || p.money.looks.colours > 0) && <div className="muted">{ownsLooks(p.money.looks.titles, p.money.looks.colours)}</div>}</div></>}
         <h3 className="ph">Notes <span className="small muted" style={{ fontWeight: 400 }}>only your team sees these</span></h3>
@@ -602,6 +605,7 @@ export function Checklist() {
           <button className="btn sm ghost" disabled={busy} onClick={() => post({ skip: it.id })}>Skip</button></>}
         {it.skipped && !it.done && !viewer && <button className="btn sm ghost" disabled={busy} onClick={() => post({ skip: it.id, on: false })}>Undo</button>}
       </li>); })}</ol>
+    {L.dialogs.feedback && <p className="small muted" style={{ margin: "8px 0 0" }}>{"Stuck on a step? "}<button type="button" className="linkbtn" onClick={() => L.dialogs.feedback({})}>Send feedback</button></p>}
   </div>);
 }
 

@@ -5548,11 +5548,14 @@ G.eco = {
   -- { t =, price =, how = }, ["colour:<code>"] = {...} }, wt = worn title id, wc = colour code, ws = when chosen }.
   -- cdirty: cosmetics.tsv needs writing (every change sets dirty too, or save() never runs)
   k = {}, cdirty = false,
+  -- the daily reward (1.27): lower-case name -> minutes of real driving today (memory only), and how many it takes
+  dmin = {}, DAILY_MIN = 5,
   -- key = { default, lowest, highest }
   KEYS = { minute = { 1, 0, 20 }, race_finish = { 10, 0, 1000 }, race_win = { 25, 0, 1000 }, race_podium = { 10, 0, 1000 },
            cnr_play = { 10, 0, 1000 }, cnr_bust = { 15, 0, 1000 }, cnr_escape = { 25, 0, 1000 }, party_play = { 5, 0, 1000 },
            party_win = { 20, 0, 1000 }, badge = { 20, 0, 1000 }, start = { 0, 0, 10000 }, cap_play = { 240, 0, 100000 },
-           cap_games = { 500, 0, 100000 } },
+           cap_games = { 500, 0, 100000 },
+           daily_amount = { 50, 1, 1000 }, streak_bonus = { 10, 0, 200 }, streak_days = { 7, 1, 30 } },
   MAX = { bal = 1000000000, wallets = 5000, cars = 200, prices = 300, price = 1000000, bytes = 4 * 1024 * 1024, ops = 262144 },
 }
 
@@ -5587,7 +5590,7 @@ function G.eco.readCfg(now)
   local e = G.eco
   if math.abs(now - e.cfgAt) < 10 then return end
   e.cfgAt = now
-  local c = { on = false, admins_free = true, price = {}, nprice = 0, looks = false, titles = {}, tlist = {}, colours = {} }
+  local c = { on = false, admins_free = true, price = {}, nprice = 0, looks = false, titles = {}, tlist = {}, colours = {}, daily = false }
   for k, d in pairs(e.KEYS) do c[k] = d[1] end
   -- titles counted against the 40 (also one hidden by the chat filter), and the ids, texts and colours seen
   local ntitle, ids, texts, codes = 0, {}, {}, {}
@@ -5600,6 +5603,7 @@ function G.eco.readCfg(now)
       local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
       if k == "on" then c.on = v:lower() == "on"
       elseif k == "admins_free" then c.admins_free = v:lower() ~= "off"
+      elseif k == "daily" then c.daily = v:lower() == "on"          -- the daily reward (1.27)
       elseif k == "price" then
         local m, n = v:match("^([^\t]+)\t%s*(%S+)$")
         m, n = m and G.eco.model(m), tonumber(n)
@@ -5711,8 +5715,10 @@ function G.eco.load()
       local name = G.eco.name(p[1])
       if name and not w[name:lower()] and nw < e.MAX.wallets then
         local function n(i) return G.eco.int(p[i], 0, e.MAX.bal) or 0 end
+        -- columns 10 and 11 (1.27): the day of the last daily reward and its streak; a 1.26 file has neither
         w[name:lower()] = { name = name, bal = n(2), play = n(3), games = n(4), owner = n(5), spent = n(6), dplay = n(7),
-                            dgames = n(8), seen = G.eco.int(p[9], 0, 1e11) or 0 }
+                            dgames = n(8), seen = G.eco.int(p[9], 0, 1e11) or 0,
+                            dday = (p[10] or ""):match("^%d%d%d%d%-%d%d%-%d%d$") or "", streak = G.eco.int(p[11], 0, 100000) or 0 }
         nw = nw + 1
       end
     end
@@ -5745,7 +5751,8 @@ function G.eco.walletText()
   table.sort(keys)
   for _, k in ipairs(keys) do
     local r = e.w[k]
-    out[#out + 1] = string.format("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d", r.name, r.bal, r.play, r.games, r.owner, r.spent, r.dplay, r.dgames, r.seen)
+    out[#out + 1] = string.format("%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%d", r.name, r.bal, r.play, r.games, r.owner, r.spent, r.dplay,
+      r.dgames, r.seen, r.dday or "", r.streak or 0)
   end
   out[#out + 1] = "#end"
   return table.concat(out, "\n") .. "\n"
@@ -5801,7 +5808,7 @@ function G.eco.day()
     for _, r in pairs(e.w) do r.dplay, r.dgames = 0, 0 end
     e.dirty = true
   end
-  e.dayStr, e.capSaid = d, {}
+  e.dayStr, e.capSaid, e.dmin = d, {}, {}
 end
 
 function G.eco.wallet(name, create)
@@ -5815,7 +5822,8 @@ function G.eco.wallet(name, create)
     if not e.full then e.full = true event("moneyfull") end
     return nil
   end
-  local r = { name = name, bal = e.c.start, play = 0, games = 0, owner = e.c.start, spent = 0, dplay = 0, dgames = 0, seen = os.time() }
+  local r = { name = name, bal = e.c.start, play = 0, games = 0, owner = e.c.start, spent = 0, dplay = 0, dgames = 0, seen = os.time(),
+              dday = "", streak = 0 }
   e.w[l], e.nw, e.dirty = r, e.nw + 1, true
   return r
 end
@@ -5838,7 +5846,7 @@ function G.eco.addCar(name, m, price, how)
 end
 
 -- Credits for a connected player who isn't a guest, up to today's limit. kind: "play" (driving),
--- "games", "chal" (a challenge: counted with games, but outside the daily limits) or "bounty" (a bounty collected:
+-- "games", "chal" (a challenge: counted with games, but outside the daily limits), "daily" (the daily reward, 1.27: the same) or "bounty" (a bounty collected:
 -- the same; it moves credits a player paid in, and bounties have their own daily limit). what: said to the player as "+20 credits (race)"; driving is paid without a word.
 -- Returns what was paid.
 function G.eco.pay(name, amount, kind, what)
@@ -5855,7 +5863,7 @@ function G.eco.pay(name, amount, kind, what)
   r.name, r.seen, e.dirty = G.pname(pid), os.time(), true
   local cap, key = e.c.cap_games, "dgames"
   if kind == "play" then cap, key = e.c.cap_play, "dplay"
-  elseif kind == "chal" or kind == "bounty" then cap, key = 0, nil end   -- a challenge pays once per day or week, a bounty is a transfer: no daily limit
+  elseif kind == "chal" or kind == "bounty" or kind == "daily" then cap, key = 0, nil end   -- a challenge pays once per day or week, a bounty is a transfer, the daily reward (1.27) has its own most: no daily limit
   local give = amount
   if cap > 0 then give = math.max(0, math.min(give, cap - r[key])) end
   give = math.max(0, math.min(give, e.MAX.bal - r.bal))
@@ -5968,11 +5976,61 @@ function G.eco.drive()
     w.n = w.n + 1
     if moved[pid] then w.m = w.m + 1 end
     if w.n >= 12 then
-      if w.m >= 6 then G.eco.pay(G.pname(pid), e.c.minute, "play") end
+      if w.m >= 6 then
+        G.eco.pay(G.pname(pid), e.c.minute, "play")
+        -- the daily reward (1.27): this minute counts toward the 5; the day is taken in first, so a minute driven
+        -- yesterday never counts for today. "at least": a player who drove before the reward was turned on gets it too
+        local l = G.pname(pid):lower()
+        G.eco.day()
+        if l ~= "" then
+          e.dmin[l] = (e.dmin[l] or 0) + 1
+          if e.dmin[l] >= e.DAILY_MIN then G.eco.daily(pid) end
+        end
+      end
       w = { n = 0, m = 0 }
     end
     e.win[pid] = w
   end
+end
+
+-- The daily reward (1.27): once a day for each wallet, after DAILY_MIN minutes of real driving today. Each day in a
+-- row pays streak_bonus more, up to streak_days; a missed day starts the streak again. Outside the daily limits,
+-- counted with games. dday (YYYY-MM-DD) is kept in wallet.tsv with the credits, so leaving and joining never pays twice.
+function G.eco.daily(pid)
+  local e = G.eco
+  if not G.eco.on() or not e.c.daily or G.isGuest(pid) then return end
+  local name = G.pname(pid)
+  if name == "" or (G.rp and G.rp.isBgName and G.rp.isBgName(name)) then return end
+  G.eco.day()
+  local today = e.dayStr
+  if not today:match("^%d%d%d%d%-%d%d%-%d%d$") then return end
+  local r = e.w[name:lower()]
+  if r and (r.dday or "") >= today then return end     -- paid today already (also when the clock went back)
+  r = r or G.eco.wallet(name, true)
+  if not r then return end
+  local streak, amount = G.eco.dailyNext(r)
+  local give = G.eco.pay(name, amount, "daily")
+  -- also when nothing could be paid (the balance is at its most): not tried again every minute
+  r.dday, r.streak, e.dirty = today, streak, true
+  if give > 0 then
+    event("daily", string.format(',"name":"%s","n":%d,"streak":%d', jsonEscape(r.name), give, streak))
+    if streak == 1 then say(pid, string.format("+%d credits: daily reward.", give))
+    else say(pid, string.format("+%d credits: daily reward, day %d in a row.", give, streak)) end
+  end
+  G.eco.save(false)
+end
+
+-- A daily reward today for this wallet (or nil: none yet): the streak it would have, and what it pays (also /streak)
+function G.eco.dailyNext(r)
+  local e = G.eco
+  local y, m, d = e.dayStr:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+  local streak = 1
+  if y and r and r.dday and r.dday ~= "" then
+    -- yesterday from noon of today, so a summer-time change never skips or repeats a day
+    local yesterday = os.date("%Y-%m-%d", os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d) - 1, hour = 12 }))
+    if r.dday == yesterday then streak = math.min((r.streak or 0) + 1, 100000) end
+  end
+  return streak, e.c.daily_amount + e.c.streak_bonus * (math.min(streak, e.c.streak_days) - 1)
 end
 
 -- the owner's changes (walletops.tsv), in order
@@ -6042,6 +6100,10 @@ function G.eco.apply(o)
     if from and into then
       for _, k in ipairs({ "bal", "play", "games", "owner", "spent", "dplay", "dgames" }) do into[k] = math.min(e.MAX.bal, into[k] + from[k]) end
       into.seen = math.max(into.seen, from.seen)
+      -- the daily reward (1.27): the later day and its streak, never the two added up (no second reward that day)
+      local fd, td = from.dday or "", into.dday or ""
+      if fd > td then into.dday, into.streak = fd, from.streak or 0
+      elseif fd == td then into.streak = math.max(into.streak or 0, from.streak or 0) end
       e.w[l], e.nw = nil, e.nw - 1
     elseif from then
       from.name, e.w[tl], e.w[l] = to, from, nil
@@ -6193,9 +6255,9 @@ end
 function G.eco.cmd(id, cmd, arg)
   local e = G.eco
   local money = cmd == "money" or cmd == "balance"
-  if not (money or cmd == "shop" or cmd == "buy" or cmd == "garage") then return nil end
+  if not (money or cmd == "shop" or cmd == "buy" or cmd == "garage" or cmd == "streak") then return nil end
   if not G.eco.on() then
-    if money then say(id, "Credits are turned off on this server.") return 1 end
+    if money or cmd == "streak" then say(id, "Credits are turned off on this server.") return 1 end
     return nil                       -- another plugin may have its own /shop, /buy or /garage
   end
   local now = os.time()
@@ -6220,6 +6282,23 @@ function G.eco.cmd(id, cmd, arg)
     return G.looks.buy(id, name, kind, oq:match("^%S+%s*(.-)$") or lq, now)
   end
   local function noGuests() say(id, "Guests can't earn credits or buy cars - log in with your BeamMP account.") return 1 end
+  -- /streak (1.27): the daily reward, and how much more driving it takes today
+  if cmd == "streak" then
+    if not e.c.daily then say(id, "There is no daily reward on this server.") return 1 end
+    if guest then return noGuests() end
+    G.eco.day()
+    local r = e.w[l]
+    if r and (r.dday or "") >= e.dayStr then
+      if (r.streak or 0) >= 2 then say(id, string.format("You got today's daily reward. Your streak: %d days in a row.", r.streak))
+      else say(id, "You got today's daily reward. Come back tomorrow to start a streak.") end
+      return 1
+    end
+    local _, amount = G.eco.dailyNext(r)
+    local left = math.max(1, e.DAILY_MIN - (e.dmin[l] or 0))
+    if left == 1 then say(id, string.format("Drive for 1 more minute today to get your daily reward of %d credits.", amount))
+    else say(id, string.format("Drive for %d more minutes today to get your daily reward of %d credits.", left, amount)) end
+    return 1
+  end
   if money then
     if q == "top" then
       local list = {}
@@ -6335,6 +6414,7 @@ function sug.list(id)
     add("shop", "", "Cars you can unlock")
     add("buy", "car", "Unlock a car")
     add("garage", "", "Your cars")
+    if G.eco.c.daily then add("streak", "", "Your daily reward streak") end
   end
   return out
 end
@@ -6368,7 +6448,7 @@ G.prev.ecoTick = esGameTick
 function esGameTick(fromPlayer)
   if fromPlayer ~= nil then return end
   local e, now = G.eco, os.time()
-  local look = G.eco.on() and e.c.minute > 0 and math.abs(now - e.sampT) >= 5
+  local look = G.eco.on() and (e.c.minute > 0 or e.c.daily) and math.abs(now - e.sampT) >= 5   -- 1.27: also for the daily reward
   if look then e.sampT, G.needCars = now, true end
   G.prev.ecoTick(fromPlayer)
   if look then G.eco.drive() end

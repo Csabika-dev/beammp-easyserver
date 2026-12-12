@@ -1,0 +1,61 @@
+# Server texts that stay English on purpose.
+# Read by tools/i18n.py (server_texts minus this file) and tests/test_server_texts_i18n.py.
+# Format: one entry per line. Lines starting with # are comments. Empty lines are ignored.
+#   A plain line is one text, written exactly as `python3 tools/i18n.py server de` prints it (with {} holes).
+#   A line "@function_name" skips every text inside that function (any file).
+# Put a # comment above each group saying why it stays English.
+# Add or change only your own lines; do not rewrite the whole file.
+
+# --- (1.27, i18n tool) Technical answers to a broken or hand-made request: a normal user never sees them ---
+bad name
+bad port
+bad id
+bad mod id
+bad tags
+bad list
+bad option
+bad duration
+bad message
+bad kick word action
+bad MAC address
+bad relay ports
+bad SMTP security
+bad JSON
+bad Content-Length
+chunked uploads are not supported
+request too large
+unsafe path
+unknown action
+unknown category
+no such download
+not found
+over 4 MB
+
+# --- (1.27, i18n tool) Replaced by a friendly message before it reaches the page (post_modpack_code) ---
+not a code
+too big
+
+# --- (1.27, i18n tool) Discord only: embeds, slash command answers, the "asleep" status message ---
+@result_embed
+@discord_leaderboard_embed
+@on_interaction
+@status_msg_asleep
+BeamMP servers
+Upcoming events
+
+# --- (1.27, i18n tool) Drawn on a picture or shown on the stream overlay page, not translated there ---
+@result_card
+@overlay_data
+
+# --- (1.27, i18n tool) Chat commands as typed in the game (Activity log), and a game text (game_i18n.py owns it) ---
+/whitelist {}
+/votekick {} ({})
+The server is in maintenance - back soon!
+
+# --- (1.27, i18n tool) Product names ---
+ClamAV
+Microsoft Defender
+
+# --- Feedback report (1.27, builder 1C): the report body is English on purpose ---
+@feedback_report
+@feedback_scrub

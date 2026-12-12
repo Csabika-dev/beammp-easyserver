@@ -719,7 +719,7 @@ eq(E.w['al"ice\\'].bal, 5, "an odd name")
 eq(E.g.alice, nil, "a model with a quote in it")
 local wallet = read("wallet.tsv")
 for line in wallet:gmatch("[^\n]*\n") do
-  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 8, "a broken row in wallet.tsv: " .. line)
+  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 10, "a broken row in wallet.tsv: " .. line)   -- 1.27: 11 columns
 end
 assert(wallet:find('\nAl"ice\\\t5\t', 1, true), "the name as given: " .. wallet)
 
@@ -727,11 +727,13 @@ assert(wallet:find('\nAl"ice\\\t5\t', 1, true), "the name as given: " .. wallet)
 local prices = {}
 for i = 1, 400 do prices[#prices + 1] = "price=car" .. i .. "\t" .. i end
 money("on=on\nminute=99999999999999999999\nrace_win=-1e999\nbadge=nan\nstart=inf\ncap_play=1e999\ncap_games=-0\nrace_finish=0x7fffffff\n" ..
+      "daily=ON\ndaily_amount=0\nstreak_bonus=1e999\nstreak_days=nan\n" ..
       "party_win=7.9\nprice=pickup\t1e999\nprice=x y\t5\nprice=" .. string.rep("a", 81) .. "\t5\nprice=pickup2\t0.5\n" ..
       "price=" .. string.rep("b", 80) .. "\tnan\n" .. table.concat(prices, "\n") .. "\n")
 eq(E.on(), true)
 eq(E.c.minute, 20) eq(E.c.race_win, 0) eq(E.c.badge, 20) eq(E.c.start, 0) eq(E.c.cap_play, 100000) eq(E.c.cap_games, 0)
 eq(E.c.race_finish, 1000) eq(E.c.party_win, 7)
+eq(E.c.daily, true) eq(E.c.daily_amount, 1) eq(E.c.streak_bonus, 200) eq(E.c.streak_days, 7)   -- the daily reward (1.27)
 eq(E.c.price.pickup, 1000000) eq(E.c.price["x y"], nil) eq(E.c.price[string.rep("a", 81)], nil) eq(E.c.price.pickup2, nil)
 eq(E.c.price[string.rep("b", 80)], nil)
 eq(E.c.nprice, 300, "the most prices")

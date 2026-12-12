@@ -124,6 +124,115 @@ class Extractor(unittest.TestCase):
         self.assertEqual([k for k in i18n.keys if "plural(" in k or "=>" in k], [])
 
 
+def server_texts(src):
+    """What tools/i18n.py lists as server texts for this bit of made-up Python source."""
+    return set(i18n.server_texts(src=src))
+
+
+class ServerExtractor(unittest.TestCase):
+    """(1.27) tools/i18n.py also lists the texts the server sends to the page, written the way tr() matches them."""
+
+    def test_holes(self):
+        got = server_texts(
+            'def h(self, n, name, e):\n'
+            '    self.fail(400, "Only %d of %s are free" % (n, name))\n'
+            '    self.fail(400, f"Saved {name} with {n:.1f} MB")\n'
+            '    self.fail(400, "Pick {} for {x}".format(n, x=name))\n'
+            '    self.fail(400, "Couldn\'t reach " + name + " right now")\n'
+            '    self.fail(400, "Disk is 90%% full on %(host)s" % {"host": name})\n'
+            '    self.fail(400, "{{Braces}} stay for {}".format(n))\n'
+            '    self.fail(400, f"{{literal}} and {name}")\n')
+        self.assertLessEqual({"Only {} of {} are free", "Saved {} with {} MB", "Pick {} for {}",
+                              "Couldn't reach {} right now", "Disk is 90% full on {}", "{Braces} stay for {}",
+                              "{literal} and {}"}, got)
+
+    def test_both_sides_of_a_choice(self):
+        got = server_texts(
+            'def h(self, ok, w, msg):\n'
+            '    self.fail(400, "It worked" if ok else "It did not work")\n'
+            '    raise ValueError(msg or "Something went wrong")\n'
+            '    APP.notifier.add("x", "Access from the internet turned " + ("on" if w else "off"), "Done.")\n')
+        self.assertLessEqual({"It worked", "It did not work", "Something went wrong", "Access from the internet turned on",
+                              "Access from the internet turned off", "Done."}, got)
+        self.assertNotIn("Access from the internet turned {}", got)
+
+    def test_helpers_and_names(self):
+        """A local function whose parameter goes straight into a sink is followed; a name gives the strings
+        assigned to it in the same function or at the top of the file."""
+        got = server_texts(
+            'TOP_MSG = "Set the key first."\n'
+            'def report():\n'
+            '    out = []\n'
+            '    def f(state, title, text):\n'
+            '        out.append({"title": title, "text": text})\n'
+            '    f("fail", "The server is off", "Start it on the Overview page.")\n'
+            '    f("ok", "Key", TOP_MSG)\n'
+            '    st = {}\n'
+            '    st["error"] = st.get("error") or "The router did not answer."\n'
+            '    gw, st["note"] = None, "Nothing found on the network."\n'
+            '    msg = "That name is taken"\n'
+            '    activity("me", msg)\n'
+            '    return out\n')
+        self.assertLessEqual({"The server is off", "Start it on the Overview page.", "Set the key first.", "Key",
+                              "The router did not answer.", "Nothing found on the network.", "That name is taken"}, got)
+        self.assertNotIn("fail", got)
+
+    def test_not_taken(self):
+        """A docstring, a log line, a game text ("welcome") and plain code strings are not server texts."""
+        got = server_texts(
+            'def h(self):\n'
+            '    """Checks the server and says what is wrong."""\n'
+            '    log("Starting the check now")\n'
+            '    sys.stderr.write("Something broke here\\n")\n'
+            '    cfg = {"welcome": "Welcome to the server!", "mode": "fast", "messages": ["Have fun driving"]}\n'
+            '    x = {"error": "bad_value_id"}\n'
+            '    return cfg\n')
+        self.assertEqual(got, set())
+
+    def test_tables_and_skip(self):
+        got = server_texts(
+            'PERM_GROUPS = [("players", "Players", "Kick and ban people")]\n'
+            'def discord_card():\n'
+            '    return {"title": "Only in Discord"}\n')
+        self.assertLessEqual({"Players", "Kick and ban people", "Only in Discord"}, got)
+        self.assertNotIn("players", got)
+        skipped = set(i18n.server_texts(src='def discord_card():\n    return {"title": "Only in Discord"}\n'
+                                            'def page():\n    return {"title": "On the page", "note": "Kept English"}\n',
+                                        skip=({"Kept English"}, {"discord_card"})))
+        self.assertEqual(skipped, {"On the page"})
+
+    def test_choice_that_can_be_empty_is_written_out(self):
+        """(1.27 review) tr() on the page can not match an empty {} hole, so "%s" filled with "" or a phrase gives
+        each full text; a plural ending and an `x or ""` fallback stay a hole."""
+        got = server_texts(
+            'def h(self, win, n, err, name):\n'
+            '    self.fail(400, "Press Turn on next to the adapter%s." % (" and click Yes" if win else ""))\n'
+            '    self.fail(400, "%d problem%s found" % (n, "" if n == 1 else "s"))\n'
+            '    self.fail(400, "Removed %s from %s." % (name, err or ""))\n')
+        self.assertLessEqual({"Press Turn on next to the adapter and click Yes.", "Press Turn on next to the adapter.",
+                              "{} problem{} found", "Removed {} from {}."}, got)
+        self.assertNotIn("Press Turn on next to the adapter{}.", got)
+        self.assertNotIn("Removed {} from .", got)
+
+    def test_holes_side_by_side_are_kept(self):
+        """(1.27 review) "%s %s" stays "{} {}" (as the 1.26 keys are written), not merged into one hole."""
+        got = server_texts('def h(self, a, b):\n    self.fail(400, "Lua script %s %s" % (a, b))\n'
+                           '    self.fail(400, "\\\\%s%s is not a character" % (a, b))\n')
+        self.assertLessEqual({"Lua script {} {}", "\\{}{} is not a character"}, got)
+
+    def test_skip_file_with_bom(self):
+        """(1.27 review) A skip file saved with a BOM (Windows Notepad) still reads its first line."""
+        import tempfile
+        d = tempfile.mkdtemp(prefix="es-i18n-skip-")
+        p = os.path.join(d, "skip.txt")
+        with open(p, "w", encoding="utf-8-sig") as f:
+            f.write("bad id\r\n# a comment\r\n@discord_card\r\n  Lua script {} {}  \r\n")
+        try:
+            self.assertEqual(i18n.read_skip(p), ({"bad id", "Lua script {} {}"}, {"discord_card"}))
+        finally:
+            os.remove(p); os.rmdir(d)
+
+
 @unittest.skipIf(D.IS_WIN, "live tests run on Linux")
 class Served(unittest.TestCase):
     @classmethod

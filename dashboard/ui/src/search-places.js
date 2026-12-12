@@ -60,6 +60,7 @@ export const PLACES = [
   ["network", "Health", "port forwarding router reachable friends can't join network upnp"],
   ["network", "Join without port forwarding", "tunnel playit.gg playit cgnat no port forwarding shared ip double router"],
   ["network", "Performance", "cpu memory lag ping upload graph"],
+  ["network", "Send feedback", "feedback bug problem report issue contact help email mail github idea suggestion stuck broken"],   // 1.27
   ["updates", "Updates", "update beammp version easyserver"],
   ["logs", "Logs", "server log errors activity"],
   ["notifications", "Notifications", "alerts messages"],

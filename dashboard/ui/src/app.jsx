@@ -12,6 +12,7 @@ import { Settings, TwoStep } from "./settings.jsx";
 import { cacheGet, cachedApi, cacheClear, PageWait, Skel, SkelCard, ask, plural, everyVisible, useEveryVisible } from "./ui.jsx";
 import { Checklist, QuickSearch } from "./extras.jsx";
 import { Games } from "./games.jsx";
+import "./feedback.jsx";           // 1.27: registers L.dialogs.feedback (Send feedback, "Report a problem" on error cards)
 
 // What the most used pages ask for first: fetched quietly in the background after logging in, so they open
 // without waiting. [page, path]: only the pages this account can open, and only when the browser is idle (1.26).
@@ -79,7 +80,8 @@ function AuthCard({ onLang, children }) {
 // until the next try. The line keeps its space, so the card doesn't jump when an error appears.
 const FormError = ({ msg }) => <p className="small" role="alert" style={{ color: "var(--critical)", minHeight: "1.5em", margin: "8px 0 0" }}>{msg}</p>;
 
-// "Forgot your password?" on the login screen: what to do on this kind of server.
+// "Forgot your password?" on the login screen: what to do on this kind of server. Under it (1.27) "Report a problem":
+// no session here, so no report, only a plain link to GitHub's issue forms.
 function ForgotHelp() {
   const [open, setOpen] = useState(false);
   const ses = S().SESSION || {};
@@ -93,6 +95,7 @@ function ForgotHelp() {
           : ses.mac ? <p>{"Owner on a Mac: in Terminal, run "}<span className="mono">limactl shell easyserver -- sudo beammp reset-login</span></p>
           : <p>{"Owner on Linux: on the server computer, run "}<span className="mono">sudo beammp reset-login</span></p>}
       </div>}
+      <p className="small" style={{ margin: "8px 0 0" }}><a href="https://github.com/Csabika-dev/beammp-easyserver/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a problem</a></p>
     </div>
   );
 }

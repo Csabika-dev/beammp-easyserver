@@ -68,14 +68,19 @@ export const SkelPage = ({ cards = 4 }) => <div aria-busy="true" aria-label="Loa
   <div className="grid g2">{Array.from({ length: cards }, (_, i) => <SkelCard key={i} lines={i % 2 ? 4 : 3} />)}</div></div>;
 
 /* ---------------- when something can't load: say so, and offer to try again.
-   inline: inside a card that is already there (no card of its own). title: another heading. */
-export function Oops({ err, retry, page, inline, title, style, id }) {
+   inline: inside a card that is already there (no card of its own). title: another heading.
+   1.27: "Report a problem" opens the feedback dialog (feedback.jsx registers L.dialogs.feedback) with the heading and
+   the error filled in; noReport leaves it out (the dialog's own error box, so it never offers to report itself). */
+export function Oops({ err, retry, page, inline, title, style, id, noReport }) {
   const [busy, setBusy] = useState(false);
   const go = async () => { setBusy(true); try { await retry(); } finally { setBusy(false); } };
+  const head = inline ? (title || "This part couldn't load") : (title || (page ? "This page couldn't load" : "This part couldn't load"));
+  const report = !noReport && L.dialogs.feedback;
   return <div className={(inline ? "oops inline" : "card oops") + (page ? " page" : "")} role="alert" style={style} id={id}>
-    {inline ? <b>{title || "This part couldn't load"}</b> : <h2>{title || (page ? "This page couldn't load" : "This part couldn't load")}</h2>}
+    {inline ? <b>{head}</b> : <h2>{head}</h2>}
     <p className="small muted">{err}</p>
     {retry && <button type="button" className="btn sm primary" onClick={go} disabled={busy}>{busy ? "Trying again…" : "Try again"}</button>}
+    {report && <>{" "}<button type="button" className="btn sm ghost" onClick={() => L.dialogs.feedback({ kind: "bug", message: head + ": " + (err ?? "") })}>Report a problem</button></>}
   </div>;
 }
 // Grey lines that shimmer, inside a card that is already there (while one part of it loads).
@@ -161,7 +166,7 @@ export const DialogText = ({ text }) => typeof text !== "string" ? (text ?? null
 
 // Draw a dialog outside the page's React tree and wait for its answer.
 let dlgRoots = 0;
-function openDialog(draw) {
+export function openDialog(draw) {
   const back = document.activeElement;
   return new Promise(resolve => {
     const host = document.createElement("div");

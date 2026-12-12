@@ -34,6 +34,8 @@ body:
         - Debian
         - Raspberry Pi OS
         - Other Linux
+        - macOS
+        - Docker / Pterodactyl
     validations:
       required: true
   - type: textarea
@@ -41,7 +43,8 @@ body:
     attributes:
       label: Diagnostic report (recommended)
       description: |
-        Dashboard → **Health** → **Download diagnostic report**, then drag the file here.
+        Dashboard → **Health** → **Send feedback** fills this in for you.
+        Or: Dashboard → **Health** → **Download diagnostic report**, then drag the file here.
         Keys, passwords and addresses are removed from it automatically, but have a quick look before posting.
   - type: textarea
     id: log

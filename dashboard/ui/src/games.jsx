@@ -645,6 +645,15 @@ const MONEY_EARN = [["minute", "Credits per minute of driving"], ["race_finish",
   ["cnr_escape", "Got away"], ["party_play", "Party game played"], ["party_win", "Party game won"], ["badge", "Badge earned"],
   ["start", "Starting credits for a new player"]];
 const MONEY_CAPS = [["cap_play", "Most credits from driving per day"], ["cap_games", "Most credits from games per day"]];
+// the daily reward (1.27): once a day after 5 minutes of driving, a little more for each day in a row
+const MONEY_DAILY = [["daily_amount", "Daily reward (credits)"], ["streak_bonus", "Extra for each day in a row"],
+  ["streak_days", "Days in a row that count"]];
+// what the saved values pay: day 1, and the most once the streak is long enough
+const dailyText = c => {
+  const top = c.daily_amount + c.streak_bonus * (c.streak_days - 1);
+  if (!c.streak_bonus || c.streak_days <= 1) return `Every player gets ${c.daily_amount} credits a day.`;
+  return `Day 1 pays ${c.daily_amount} credits. Day ${c.streak_days} in a row and after pays ${top} credits.`;
+};
 // A file the server can't write (1.26): one plain sentence and what to do; the file names only under "Details"
 const NoSave = ({ text, files }) => <Warn>{text}{" "}{"Run the installer again, or ask for help."}
   <details className="small" style={{ marginTop: 4 }}><summary>{"Details"}</summary>
@@ -931,9 +940,9 @@ function Money({ canEdit }) {
   const [busy, setBusy] = useState(false);
   if (!d) return <CardWait err={err} retry={again} />;
   if (!canEdit && !mod && !d.on && !d.top.length) return null;     // a viewer: nothing to see while it was never used
-  const keys = [...MONEY_EARN, ...MONEY_CAPS];
+  const keys = [...MONEY_EARN, ...MONEY_CAPS, ...MONEY_DAILY];
   const save = async () => {
-    const body = { on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks") };
+    const body = { on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks"), daily: chk("mo_daily") };
     for (const [k, label] of keys) {
       const el = document.getElementById("mo_" + k), [lo, hi] = d.limits[k];
       if (!inRange(el.value, lo, hi)) { badNumber(el, label, lo, hi); return; }
@@ -978,6 +987,11 @@ function Money({ canEdit }) {
       <h3 className="ph">{"Daily limits"}</h3>
       <div className="grid g2" style={{ gap: 10 }}>{MONEY_CAPS.map(num)}</div>
       <p className="small muted" style={{ margin: "8px 0 0" }}>{"0 means no limit. A limit is safer - players with a modified game can fake driving."}</p>
+      <h3 className="ph">{"Daily reward"}</h3>
+      <Toggle id="mo_daily" on={d.cfg.daily} title="Give a daily reward">{"Players get credits once a day, after 5 minutes of driving. Guests never get it."}</Toggle>
+      <div className="grid g3" style={{ gap: 10 }}>{MONEY_DAILY.map(num)}</div>
+      <p className="small muted" style={{ margin: "8px 0 0" }}>{dailyText(d.cfg)}</p>
+      <p className="small muted" style={{ margin: "4px 0 0" }}>{"A new day starts at midnight on the game server's clock. Missing a day starts the streak again."}</p>
       <Toggle id="mo_free" on={d.cfg.admins_free} title="Admins can drive every car" />
       <Toggle id="mo_looks" on={d.cfg.looks} title="Sell titles and name colours">{"Players buy a title shown before their name in the chat, and a colour for their name. Only while credits are on. Guests never get them."}</Toggle>
       <div className="row" style={{ marginTop: 8 }}><span className="spacer" /><button className="btn primary sm" disabled={busy} onClick={save}>{"Save settings"}</button></div>
@@ -2065,6 +2079,7 @@ const HOWTO = [
   ["Championship, badges and seasons", [["/champ", "championship standings"], ["/champ join", "sign up for the tournament that's open"],
     ["/badges", "your badges"], ["/season", "this season and last season's winners"]]],
   ["Credits and garage", [["/money", "your credits"], ["/shop", "cars you can unlock"], ["/buy pickup", "unlock a car"], ["/garage", "your cars"],
+    ["/streak", "your daily reward streak (when the daily reward is on)"],
     ["/shop titles", "titles and name colours you can buy"], ["/buy title Drifter", "buy a title"], ["/title Drifter", "wear a title"],
     ["/colour orange", "use a name colour"]]],
   ["Challenges and track of the week", [["/challenges", "today's and this week's challenges"],

@@ -850,9 +850,11 @@ class UpdateCheck(Base):
         with open(os.path.join(os.path.dirname(D.__file__), "dashboard.py"), encoding="utf-8") as f:
             src = f.read()
         report = src[src.index("def diagnostic_report():"):]
-        keep = report[report.index("keep = ("):report.index("== Dashboard settings ==")]
-        self.assertIn('"easy_auto_update"', keep)
-        self.assertIn('"easy_auto_hour"', keep)
+        # 1.27: the list moved into DIAG_SETTING_KEYS (shared with the feedback report)
+        keep = report[report.index("keep = "):report.index("== Dashboard settings ==")]
+        self.assertIn("DIAG_SETTING_KEYS", keep)
+        self.assertIn("easy_auto_update", D.DIAG_SETTING_KEYS)
+        self.assertIn("easy_auto_hour", D.DIAG_SETTING_KEYS)
 
 
 class Review(Base):
