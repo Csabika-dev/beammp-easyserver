@@ -3,8 +3,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEMO_MSG, NOT_IN_DEMO, OPEN_MSG, SAFE_POSTS, T0, VERSION_AT, VERSION_TOKEN, answer, cleanHash, cleanQuery, fillVersion, fixtures,
-  inPage, keepKey, linkKind, linkStop, lookup, makeTable, merge, setFixtures, setVersion, times } from "../dashboard/ui/demo/mock-core.js";
+import { DEMO_MSG, HIDDEN_HREF, NOT_IN_DEMO, OPEN_MSG, SAFE_POSTS, T0, VERSION_AT, VERSION_TOKEN, answer, cleanHash, cleanQuery, fillVersion, fixtures,
+  hideLink, inPage, keepKey, linkKind, linkStop, lookup, makeTable, merge, setFixtures, setVersion, times } from "../dashboard/ui/demo/mock-core.js";
 import { along, live } from "../dashboard/ui/demo/live.js";
 import base from "../dashboard/ui/demo/fixtures.base.json" with { type: "json" };
 import demo from "../dashboard/ui/demo/fixtures.demo.json" with { type: "json" };
@@ -206,6 +206,24 @@ if (existsSync(idx)) {
   ok(tags.every(t => /^<link rel="icon" href="data:/.test(t) || /src="https:\/\/gc\.zgo\.at\/count\.v5\.js"/.test(t)), "docs/demo: outside the script only the data: icon and GoatCounter's script (" + tags.length + " tags)");
 }
 
+// 10b. (security fix demo-1) hideLink: a GitHub issue or mail link keeps no real address in the demo page
+{
+  const el = (h, tag = "A") => { const at = new Map(h === null ? [] : [["href", h]]);
+    return { tagName: tag, getAttribute: k => at.has(k) ? at.get(k) : null, setAttribute: (k, v) => { at.set(k, String(v)); } }; };
+  const gh = el(GH), adv = el("https://github.com/Csabika-dev/beammp-easyserver/security/advisories/new"), mail = el("mailto:a@example.com?subject=x");
+  ok(hideLink(gh, HERE, SITE) && gh.getAttribute("href") === HIDDEN_HREF && hideLink(adv, HERE, SITE) && hideLink(mail, HERE, SITE)
+    && adv.getAttribute("href") === HIDDEN_HREF && mail.getAttribute("href") === HIDDEN_HREF, "hideLink: GitHub issue, security advisory and mail links lose their address");
+  ok(!hideLink(gh, HERE, SITE) && gh.getAttribute("href") === HIDDEN_HREF, "hideLink: a hidden link is left as it is");
+  const keep = ["https://www.beamng.com/resources/", "../#start", "#logs", "/api/export?srv=main", "https://github.com/Csabika-dev/beammp-easyserver/blob/main/CHANGELOG.md"];
+  ok(keep.every(h => { const a = el(h); return !hideLink(a, HERE, SITE) && a.getAttribute("href") === h; }), "hideLink: every other link keeps its address");
+  ok(!hideLink(el(GH, "LINK"), HERE, SITE) && !hideLink(el(null), HERE, SITE) && !hideLink(null, HERE, SITE), "hideLink: only <a> elements with an address");
+  const opened = new URL(HIDDEN_HREF, HERE), here = new URL(HERE);
+  ok(opened.origin === here.origin && opened.pathname === here.pathname, "the hidden address is the demo page itself (a long press can open nothing else)");
+  ok(linkKind(HIDDEN_HREF, HERE, SITE) === "change" && linkStop(L("click", 0), HIDDEN_HREF, HERE, SITE).kind === "change"
+    && linkStop(L("click", 0), HIDDEN_HREF, HERE, SITE).toast === true, "a click on a hidden link is stopped with the demo message");
+  ok(linkKind("#logs", HERE, SITE) === "" && linkKind("#demo-linkx", HERE, SITE) === "", "other #page links still open");
+}
+
 // 11. mock.js itself, in a small fake browser: nothing but GETs of files reaches the network, links are stopped,
 // only display choices are stored, action hashes and ?srv= are gone before the app starts
 {
@@ -222,7 +240,8 @@ if (existsSync(idx)) {
   g.addEventListener = (t, f) => { (listeners[t] = listeners[t] || []).push(f); };
   g.fetch = async (input, init = {}) => { net.push([String((init && init.method) || "GET").toUpperCase(), String(input && input.url || input)]); return new Response("{}"); };
   g.XMLHttpRequest = class { open(m, u) { xhrs.push([m, u]); } send() {} setRequestHeader() {} };
-  g.MutationObserver = class { observe() {} };
+  const observers = [];
+  g.MutationObserver = class { constructor(f) { this.f = f; observers.push(this); } observe(target, opts) { this.opts = opts || {}; } };
   let cached = 0;
   g.caches = { open: async () => ({ put: async () => { cached++; } }) };
   g.Notification = function () {};
@@ -259,6 +278,31 @@ if (existsSync(idx)) {
     "mock.js: a GitHub issue or mail link is stopped on click, middle click, right-click menu and drag");
   ok(fire("click", "/api/backups/download?file=a.zip", 0) && !fire("click", "https://www.beamng.com/", 0) && !fire("auxclick", "#logs", 1),
     "mock.js: server links are stopped, other links work");
+  // (security fix demo-1) the GitHub link of the feedback dialog keeps no real address: nothing to long-press or copy
+  const linkObs = observers.find(o => o.opts && o.opts.childList && (o.opts.attributeFilter || []).includes("href"));
+  ok(!!linkObs && linkObs.opts.subtree === true && linkObs.opts.attributes === true, "mock.js: one observer watches every new link and every href change");
+  const fakeA = h => {
+    const at = new Map([["href", h], ["target", "_blank"]]);
+    const a = { nodeType: 1, tagName: "A", at, getAttribute: k => at.has(k) ? at.get(k) : null, setAttribute: (k, v) => { at.set(k, String(v)); },
+      querySelectorAll: () => [], get href() { return new URL(at.get("href"), href).href; } };
+    a.closest = s => s === "a[href]" ? a : null;
+    return a;
+  };
+  const ghA = fakeA(GH + "&labels=bug"), siteA = fakeA("https://www.beamng.com/"), mailA = fakeA("mailto:team@example.com?body=x");
+  const dialog = { nodeType: 1, tagName: "DIV", getAttribute: () => null, querySelectorAll: s => s === "a[href]" ? [ghA, siteA, mailA] : [] };
+  linkObs.f([{ type: "childList", addedNodes: [{ nodeType: 3 }, dialog] }]);
+  const noAddress = a => [...a.at.values()].every(v => !/github\.com|mailto:|example\.com/i.test(v));
+  ok(ghA.getAttribute("href") === HIDDEN_HREF && noAddress(ghA) && mailA.getAttribute("href") === HIDDEN_HREF && noAddress(mailA),
+    "mock.js: a drawn GitHub issue link and a mail link get \"" + HIDDEN_HREF + "\" instead of their address");
+  ok(siteA.getAttribute("href") === "https://www.beamng.com/", "mock.js: other links keep their address");
+  ghA.setAttribute("href", GH + "&body=typed"); linkObs.f([{ type: "attributes", target: ghA, attributeName: "href" }]);
+  ok(ghA.getAttribute("href") === HIDDEN_HREF && noAddress(ghA), "mock.js: when the page writes the address again (each key press), it is taken away again");
+  const fireOn = (type, a, button) => { let stopped = false; const e = { type, button, target: a, preventDefault: () => { stopped = true; }, stopPropagation() {} };
+    for (const f of listeners[type] || []) f(e); return stopped; };
+  ok(fireOn("click", ghA, 0) && fireOn("auxclick", ghA, 1) && fireOn("contextmenu", ghA, 2) && fireOn("dragstart", ghA),
+    "mock.js: the hidden link is still stopped on click, middle click, right-click menu and drag");
+  ok(linkStop(L("click", 0), ghA.href, href, SITE).kind === "change" && linkStop(L("click", 0), ghA.href, href, SITE).toast === true,
+    "mock.js: a click on the hidden link still shows the demo message");
   for (const [h, want] of [["#team=zzz", "#overview"], ["#approve=Demo_Lena", "#overview"], ["#logs", "#logs"]]) {
     href = new URL(h, href).href; for (const f of listeners.hashchange || []) f({});
     ok(new URL(href).hash === want, "mock.js: a later " + h + " becomes " + want);

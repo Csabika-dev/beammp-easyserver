@@ -7,6 +7,7 @@ F-9  Windows: no AuthKey -> the server is not started, and the user is told wher
 F-10 Windows: the rarely changed boxes sit under "More options"; the AuthKey can be shown
 F-2, F-3, F-14, F-15, F-18, F-19  the README and the website say what the installers really do
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import shutil

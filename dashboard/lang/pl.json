@@ -62,7 +62,7 @@
   "- pick your router -": "– wybierz swój router –",
   "- the dashboard keeps it pointing at your home.": "– panel dba o to, żeby zawsze wskazywała twój dom.",
   "- you can press \"Sign in with Discord\" instead of typing your password.": "– zamiast wpisywać hasło możesz nacisnąć „Zaloguj przez Discord”.",
-  "- {} files, {} Lua script{}": "– pliki: {}, skrypty Lua: {}{}",
+  "- {} files, {} Lua script{}": "– pliki: {1}, skrypty Lua: {2}",
   "0 = no limit. This computer has {} CPU cores{}. {}": "0 = bez limitu. Ten komputer ma rdzeni CPU: {}{}. {}",
   "0 = no limit. Your home network is never limited": "0 = bez limitu. Twoja sieć domowa nigdy nie jest ograniczana",
   "0 = no wait": "0 = bez czekania",
@@ -6449,9 +6449,9 @@
   "Maintenance mode off": "Tryb konserwacji wyłączony",
   "Maintenance mode on": "Tryb konserwacji włączony",
   "Max players must be between 1 and 100": "Maks. liczba graczy musi być między 1 a 100",
-  "Mod update{} available": "Dostępne aktualizacje modów{1}",
-  "Mod update{} installed": "Zainstalowano aktualizacje modów{1}",
-  "Mod{} updated by itself": "Mody zaktualizowały się same{1}",
+  "Mod update{} available": "Dostępne aktualizacje modów",
+  "Mod update{} installed": "Zainstalowano aktualizacje modów",
+  "Mod{} updated by itself": "Mody zaktualizowały się same",
   "Moved: the settings, {} mod{} and {} file{} of stats and games - {} mod{} blocked by the virus check.": "Przeniesiono: ustawienia, mody: {1}, pliki ze statystykami i grami: {3} – zablokowane przez skan antywirusowy: {5}.",
   "Moved: the settings, {} mod{} and {} file{} of stats and games.": "Przeniesiono: ustawienia, mody: {1}, pliki ze statystykami i grami: {3}.",
   "Note deleted.": "Notatka usunięta.",
@@ -6571,7 +6571,10 @@
   "{} won {}.": "{1} wygrał(a): {2}.",
   "{}'s page is visible again.": "Strona gracza {} jest znowu widoczna.",
   "{}, {} stopped.": "{1}, zatrzymane: {2}.",
-  "{}. Friends at your home use {}:{} instead.": "{}. Znajomi u ciebie w domu używają zamiast tego {}:{}."
+  "{}. Friends at your home use {}:{} instead.": "{}. Znajomi u ciebie w domu używają zamiast tego {}:{}.",
+  "EasyServer itself sends nothing. Your browser opens the page, and GitHub gets the text then. It becomes public only when you press send there.": "EasyServer sam niczego nie wysyła. Twoja przeglądarka otwiera stronę, a GitHub dostaje tekst już w tym momencie. Publiczny staje się dopiero wtedy, gdy klikniesz tam wyślij.",
+  "Only moving cars are judged, and the seconds you pick count only while the car drives. A player whose car stands still is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check while it lasts.": "Oceniane są tylko jadące auta, a wybrane sekundy liczą się tylko wtedy, gdy auto jedzie. Gracz, którego auto stoi w miejscu, nigdy nie jest wyrzucany. BeamMP nie pokazuje pingu powyżej 800 ms, więc gracz z tak słabym łączem wygląda dla tego sprawdzenia dobrze, dopóki to trwa.",
+  "Someone with a changed game can fake a low ping and stay. The number comes from the player's own game and connection, so a very slow game also looks like high ping.": "Ktoś ze zmodyfikowaną grą może podrobić niski ping i zostać. Liczba pochodzi z gry i połączenia samego gracza, więc bardzo wolno działająca gra też wygląda jak wysoki ping."
  },
  "game": {
   "Map voting is turned off on this server.": "Głosowanie na mapę jest wyłączone na tym serwerze.",

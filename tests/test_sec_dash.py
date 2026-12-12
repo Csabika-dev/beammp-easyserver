@@ -640,9 +640,10 @@ class HomeNetworkProbe(unittest.TestCase):
         D.APP.settings.update({"relay_host": "rebind.example.com", "relay_enabled": True, "relay_lan": ""})
         with mock.patch.object(D, "tcp_open", lambda host, port, timeout=3.0: opened.append(host) or True), \
                 mock.patch.object(D, "public_ip", lambda *a, **k: ""), mock.patch.object(D, "lan_ip", lambda: "192.168.1.20"), \
+                mock.patch.object(D, "beammp_backend_ok", lambda: True), \
                 mock.patch.object(D.ServerManager, "status", lambda self: {"state": "running", "pid": 1, "uptime": 1, "restarts": 0}):
             D.use_server("main")
-            try:
+            try:                                    # (no internet in tests: tests/testguard.py fails a real request)
                 D.health_report()
             except Exception:
                 pass                                # other parts of the report need a real server; only the connections matter

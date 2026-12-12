@@ -672,7 +672,10 @@ class Http(unittest.TestCase):
         self.made = []
         self.addCleanup(self.clean)
         for p in (mock.patch.object(D.APP, "config_changed", lambda *a, **k: None),
-                  mock.patch.object(D, "refresh_mod_desc", lambda *a, **k: None)):
+                  mock.patch.object(D, "refresh_mod_desc", lambda *a, **k: None),
+                  # Health asks the internet (1.1.1.1, backend.beammp.com): no network in tests (tests/testguard.py)
+                  mock.patch.object(D, "internet_ok", lambda: False),
+                  mock.patch.object(D, "beammp_backend_ok", lambda: False)):
             p.start()
             self.addCleanup(p.stop)
 

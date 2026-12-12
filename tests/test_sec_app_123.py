@@ -6,6 +6,7 @@ The app can't be built or run here (no Android tools), so these tests read MainA
   - the settings are written only in the "Connect" button of a dialog that names the host,
   - the manual setup screen still saves straight away (the user typed the address).
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

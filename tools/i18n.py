@@ -593,8 +593,9 @@ class _Sweep:
 
     def _may_be_empty(self, node, depth):
         """A %-value that is a choice between "" and a phrase ("" if win else " and click Yes ..."): its texts.
-        The page's tr() can not match an empty {} hole, so such a text is written out in full, once per choice
-        (as 1.26 stored them). A plural ending ("" if n == 1 else "s") stays a hole, as 1.26 stored it.
+        Such a text is written out in full, once per choice (as 1.26 stored them). A plural ending ("" if n == 1
+        else "s") stays a hole, as 1.26 stored it: since 1.27 the page's tr() lets a hole right after a lower-case
+        letter be empty, so the singular is translated through the same key (see loadLang in legacy.js).
         None: a normal hole. (x or "" is a fallback, not a choice: it stays a hole.)"""
         ast = self.ast
         if not isinstance(node, ast.IfExp):

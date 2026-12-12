@@ -1,6 +1,7 @@
 """The Linux root side: the helper (linux/control.py) must refuse bad requests before it runs any command
 as root, and "install.sh --self-update" must renew EasyServer's own files and nothing else.
 Runs without root: every command that would be run is caught by a fake."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import json
 import os
 import re

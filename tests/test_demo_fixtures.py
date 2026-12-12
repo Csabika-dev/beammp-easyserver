@@ -323,6 +323,144 @@ class NothingReal(unittest.TestCase):
         self.assertTrue(all(n.startswith("Demo_") for n in self.names_ok))
 
 
+# (1.27 security fix demo-2) The made-up computer of the demo, as a fixed list. The public page holds the whole base
+# file, so none of the recording PC's own facts may be in it.
+FAKE_ABOUT = "System: Windows 11 (AMD64)\nPython 3.12.7\n"
+FAKE_DISK = "240.0 GB free."
+FAKE_MEMORY = "53% free (8.5 GB of 16.0 GB)."
+FAKE_DRIVES = [{"path": "E:\\", "usb": True}]
+FAKE_SCANNERS = ["built-in checks"]
+FAKE_CPUS = 8
+FAKE_SYSTEM = {"cpu_cores": 8, "ram_mb": 16384}
+FAKE_RP = {"steam": "BeamNG.drive from Steam: found", "r1": "Windows, with the dashboard running as you",
+           "r2": "BeamNG.drive found", "r3": "BeamMP launcher found", "r4": "A graphics card", "r5": "Memory: 16 GB",
+           "r7": "Launcher ports 4450 and 4451 free"}
+MACHINE_ROUTES = ("/api/feedback/report", "/api/health", "/api/servers", "/api/resources", "/api/mods", "/api/backups",
+                  "/api/roleplay/bg")
+
+
+def this_pc_facts():
+    """Texts that only this PC's own facts would put into an answer (read without asking anything outside)."""
+    import platform
+    import shutil
+    out = {"Defender", platform.version()}
+    py = platform.python_version()
+    if py != "3.12.7":
+        out.add("Python " + py)
+    tot, _ = D.sys_mem()
+    if tot and D.fmt_bytes(tot * 1048576) != "16.0 GB":
+        out.add(" of %s)" % D.fmt_bytes(tot * 1048576))
+        out.add("Memory: %d GB" % round(tot / 1024.0))
+    try:
+        free = D.fmt_bytes(shutil.disk_usage(harness.TMP).free) + " free."
+        if free != FAKE_DISK:
+            out.add(free)
+    except OSError:
+        pass
+    return {t for t in out if t and len(t) >= 4}
+
+
+def numbers_at(x, keys, path=""):
+    """(path, value) of every value under one of these keys."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k in keys:
+                yield path + "." + k, v
+            yield from numbers_at(v, keys, path + "." + k)
+    elif isinstance(x, list):
+        for v in x:
+            yield from numbers_at(v, keys, path + "[]")
+
+
+class MadeUpComputer(unittest.TestCase):
+    """The recorded base file shows the made-up computer, never the recording PC (system, Python, memory, disk,
+    cores, drives, virus checker, games found)."""
+
+    def check(self, base, where):
+        about = [s["text"] for s in base["/api/feedback/report"]["sections"] if s["id"] == "about"][0]
+        self.assertIn(FAKE_ABOUT, about, where)
+        checks = {c["id"]: c for c in base["/api/health"]["checks"]}
+        if "disk" in checks:
+            self.assertEqual(checks["disk"]["detail"], FAKE_DISK, where)
+        if "memory" in checks:
+            self.assertEqual(checks["memory"]["detail"], FAKE_MEMORY, where)
+        if "drives" in base["/api/backups"]:
+            self.assertEqual(base["/api/backups"]["drives"], FAKE_DRIVES, where)
+        if base["/api/mods"].get("checks"):
+            self.assertEqual(base["/api/mods"]["checks"], FAKE_SCANNERS, where)
+        for k, v in base.items():
+            for p, n in numbers_at(v, {"cpus"}):
+                self.assertEqual(n, FAKE_CPUS, "%s %s%s" % (where, k, p))
+        self.assertEqual(base["/api/servers"]["system"], FAKE_SYSTEM, where)
+        for c in base["/api/roleplay/bg"].get("checks") or []:
+            if c["id"] in FAKE_RP:
+                self.assertEqual((c["ok"], c["text"]), (True, FAKE_RP[c["id"]]), where)
+                if c["id"] == "r5":
+                    self.assertEqual(c["arg"], 16, where)
+
+    def test_the_base_file_shows_the_made_up_computer(self):
+        self.check(load(R.BASE_FILE), "fixtures.base.json")
+
+    def test_no_fact_of_this_pc_in_the_base_file(self):
+        with open(R.BASE_FILE, encoding="utf-8") as f:
+            text = f.read()
+        for t in this_pc_facts() | {"Microsoft Defender", "31.1 GB", "Python 3.13.17", "\"D:\\\\\""}:
+            self.assertFalse(t in text, "a fact of the recording PC is in fixtures.base.json: %r" % t)
+
+    def test_the_recorder_writes_the_made_up_computer(self):
+        # made-up answers of a different PC, as the dashboard would give them
+        t0 = D.now()
+        real = {
+            "/api/feedback/report": {"sections": [{"id": "about", "text": "EasyServer @version\nSystem: Windows 10 (ARM64)\n"
+                                                                          "Python 3.11.4\nBeamMP-Server 3.9.0"}]},
+            "/api/health": {"checks": [{"id": "disk", "detail": "66.9 GB free."}, {"id": "memory", "detail": "51% free (15.9 GB of 31.1 GB)."}]},
+            "/api/backups": {"drives": [{"path": "D:\\", "usb": True}, {"path": "F:\\", "usb": False}]},
+            "/api/mods": {"checks": ["built-in checks", "Microsoft Defender"]},
+            "/api/resources": {"cpus": 12},
+            "/api/servers": {"system": {"cpu_cores": 12, "ram_mb": 31897}, "servers": [{"usage": {"cpu_cores": 0.3}}]},
+            "/api/roleplay/bg": {"checks": [
+                {"id": "steam", "ok": False, "text": "BeamNG.drive from Steam was not found on this PC.", "warn": "", "hide": False, "code": "steam.no", "arg": ""},
+                {"id": "r5", "ok": True, "text": "Memory: 31 GB", "warn": "", "hide": False, "code": "r5.ok", "arg": 31},
+                {"id": "r8", "ok": False, "text": "Type the name of the traffic game's BeamMP account.", "warn": "", "hide": False, "code": "r8.no", "arg": ""}]},
+        }
+        out = {k: R.made_up_computer(R.clean(v, t0)) for k, v in real.items()}
+        self.check(out, "the recorder")
+        self.assertEqual(out["/api/servers"]["servers"][0]["usage"]["cpu_cores"], 0.3, "the server's own use stays")
+        self.assertEqual(out["/api/roleplay/bg"]["checks"][2]["text"], "Type the name of the traffic game's BeamMP account.")
+        self.assertEqual({k: R.made_up_computer(v) for k, v in out.items()}, out, "running it twice changes nothing")
+        self.assertEqual(R.made_up_computer({"checks": []}), {"checks": []})
+        self.assertEqual(R.made_up_computer({"checks": [{"id": "disk", "detail": "x"}]}), {"checks": [{"id": "disk", "detail": "x"}]})
+        # the recorder's values are the fixed list above
+        self.assertEqual((R.FAKE_DISK_TEXT, R.FAKE_MEMORY_TEXT, R.FAKE_DRIVES, R.FAKE_SCANNERS, R.FAKE_CPUS),
+                         (FAKE_DISK, FAKE_MEMORY, FAKE_DRIVES, FAKE_SCANNERS, FAKE_CPUS))
+
+    def test_this_pcs_own_answers_lose_their_facts(self):
+        """The test dashboard on this PC: its answers, cleaned as the recorder does, hold none of this PC's facts."""
+        unblock = R.block_internet()
+        try:
+            c = harness.owner()
+            unfake = R.machine_fakes()
+            try:
+                t0 = D.now()
+                got = {}
+                for p in MACHINE_ROUTES:
+                    st, body, _ = c.call(p)
+                    self.assertEqual(st, 200, p)
+                    got[p] = R.made_up_computer(R.clean(body, t0))
+            finally:
+                unfake()
+        finally:
+            unblock()
+        text = json.dumps(got, ensure_ascii=False)
+        for t in this_pc_facts():
+            self.assertFalse(json.dumps(t, ensure_ascii=False)[1:-1] in text, "a fact of this PC is left: %r" % t)
+        for k, v in got.items():
+            for p, n in numbers_at(v, {"cpus"}):
+                self.assertEqual(n, FAKE_CPUS, k + p)
+        if "system" in got["/api/servers"]:
+            self.assertEqual(got["/api/servers"]["system"], FAKE_SYSTEM)
+
+
 class Pages(unittest.TestCase):
     """4. The real page has no demo code; 5. the built demo page is the safe one."""
 

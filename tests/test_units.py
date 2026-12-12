@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import harness  # noqa: F401  (sets up a throw-away server folder first)
+import testguard
 from harness import D
 
 
@@ -116,8 +117,11 @@ class Webhook(unittest.TestCase):
 
     def test_internal_targets_refused(self):
         for h in ("127.0.0.1", "localhost", "169.254.169.254", "192.168.1.1", "10.0.0.1", "::1",
-                  "0x7f000001", "100.64.0.1", "::ffff:127.0.0.1", "0.0.0.0"):
+                  "100.64.0.1", "::ffff:127.0.0.1", "0.0.0.0"):
             self.assertFalse(D.public_host(h), h)
+        # a number written in hex is this computer too (what the C library makes of it; no DNS in tests)
+        with self._resolve({"0x7f000001": ["127.0.0.1"]}):
+            self.assertFalse(D.public_host("0x7f000001"))
 
     def test_public_targets_allowed(self):
         with self._resolve({"hooks.example": ["34.236.124.18"], "v6.example": ["2606:4700::1111"]}):
@@ -227,14 +231,16 @@ class WindowsSleep(unittest.TestCase):
             def __init__(self, result):
                 self.SetSuspendState = FakeFn(result)
 
+        # the guard's win_sleep refuses; the real one runs only while ctypes.WinDLL is replaced (tests/testguard.py)
+        win_sleep = testguard.real("dashboard.win_sleep")
         for result, ok in ((1, True), (0, False)):
             asked.clear()
             with mock.patch.object(ctypes, "WinDLL", lambda name, **kw: FakePowrprof(result) if name == "powrprof" else real(name, **kw)):
                 if ok:
-                    D.win_sleep()
+                    win_sleep()
                 else:
                     with self.assertRaises(OSError):
-                        D.win_sleep()
+                        win_sleep()
             self.assertEqual(asked, [(False, False, False)])
 
 
@@ -248,6 +254,13 @@ class WindowsStartOnce(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "BeamMP-EasyServer"))
         self.procs = []                     # (pid, name, command line) that Windows "has" right now
         self.started = []
+        # the real look-up and start (the guard's refuse, or answer only made-up rows): every call below goes
+        # through run_patched, which replaces subprocess.run and Popen with made-up ones (tests/testguard.py)
+        for obj, name, real in ((D, "win_server_pids", "dashboard.win_server_pids"),
+                                (D.ServerManager, "_win_start", "dashboard.ServerManager._win_start")):
+            p = mock.patch.object(obj, name, testguard.real(real))
+            p.start()
+            self.addCleanup(p.stop)
         self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp))
 
     def cim(self, *a, **k):

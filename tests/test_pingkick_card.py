@@ -16,9 +16,19 @@ def read(*p):
 
 
 # (wave 2b) the two honest limits: only moving cars are judged, and BeamMP gives no ping above 800 ms
-LIMITS = ("Only moving cars are judged, and the seconds you pick count only while the car drives. A player who stands "
-          "still or has tabbed out is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that "
+# (1.27 security fix N1, the check of the fixes) the card said "A player who stands still or has tabbed out is never
+# dropped". The plugin judges every moving car (G.ping.look: car.moving), also the car of a player who has tabbed
+# out: pushed by someone, rolling downhill. Only a car that stands still is safe, so only that is promised.
+LIMITS = ("Only moving cars are judged, and the seconds you pick count only while the car drives. A player whose car "
+          "stands still is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that "
           "bad looks fine to this check while it lasts.")
+TABBED_OUT_PROMISE = "tabbed out is never dropped"
+
+# (1.27 security fix N1) another player can slow a victim's game, and the number holds one frame time of the
+# player's own game (wave2b-ping-facts.md): the card must not promise that nobody can use this against another player
+HONEST = ("Someone with a changed game can fake a low ping and stay. The number comes from the player's own game and "
+          "connection, so a very slow game also looks like high ping.")
+OVER_PROMISE = "Nobody can use this to drop another player."
 
 CARD_TEXTS = [
     "High-ping kick", "On · ${d.limit} ms",
@@ -51,7 +61,7 @@ CARD_TEXTS = [
     "Their ping is measured again after it.",
     "If many players have high ping at the same time, nobody is dropped: that is the server's internet, not theirs. "
     "With only 1 or 2 players online this can't be told apart.",
-    "Someone with a changed game can fake a low ping and stay. Nobody can use this to drop another player.",
+    HONEST,
     "Drop players whose ping stays over ${limit} ms?",
     "• They get 1 warning in the chat first\\n• In-game admins are never dropped\\n• It's not a ban - they can join again right away",
     "• They get ${wn} warnings in the chat first\\n• In-game admins are never dropped\\n• It's not a ban - they can join again right away",
@@ -107,6 +117,27 @@ class PingCardSource(unittest.TestCase):
         more = body[body.index("<More>"):body.index("</More>")]
         self.assertEqual(more.count(LIMITS), 1)
         self.assertEqual(body.count(LIMITS), 1)
+
+    def test_the_card_does_not_promise_that_a_tabbed_out_player_stays(self):
+        # N1: true only for a car that stands still. The plugin has no other test than "the car moves".
+        self.assertNotIn(TABBED_OUT_PROMISE, card())
+        self.assertNotIn("tabbed", card().lower())
+        lua = read("dashboard", "EasyServerStats", "main.lua")
+        look = lua[lua.index("function G.ping.look(now)"):lua.index("G.prev.pingTick = esGameTick")]
+        self.assertIn("if car.moving and (mlow[car.pid] == nil or car.ping < mlow[car.pid]) then mlow[car.pid] = car.ping end", look)
+        self.assertIn("elseif now - p.join >= P.GRACE and mlow[pid] then judge[#judge + 1] = pid", look)
+        self.assertIn("win[#win + 1] = { t = now, ms = mlow[pid] }", look)      # the only place a sample goes in
+        self.assertEqual(look.count("win[#win + 1] = {"), 1)
+
+    def test_the_card_does_not_promise_that_nobody_can_drop_another_player(self):
+        body = card()
+        more = body[body.index("<More>"):body.index("</More>")]
+        self.assertEqual(more.count(HONEST), 1)
+        self.assertNotIn(OVER_PROMISE, body)
+        for f in ("README.md", "CHANGELOG.md", os.path.join("site", "src", "lang", "en.js")):
+            text = read(f)
+            self.assertNotIn(OVER_PROMISE, text, f)
+            self.assertNotIn("nobody can use it to drop another player", text, f)
 
     def test_players_page_shows_the_ping(self):
         src = read("dashboard", "ui", "src", "players.jsx")

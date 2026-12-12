@@ -6,6 +6,7 @@ uid or kill: the functions take euid / kill / proc_dir parameters, or the os cal
 Runs on Windows and Linux. POSIX-only tests (file modes) are skipped on Windows. GitHub's runner user may be uid
 1001 (= DASH_UID): every test that compares owners patches the uids, never relies on the runner's own.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ast
 import importlib.util
 import io

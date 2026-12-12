@@ -18,6 +18,21 @@ def files():
     return {f[:-5]: os.path.join(LANG_DIR, f) for f in sorted(os.listdir(LANG_DIR)) if f.endswith(".json")}
 
 
+def holes_ok(k, v):
+    """The {} rule for "strings" (the same rule is in the wave T helper merge_lang.py). Numbered holes ({1} {2})
+    may skip any hole. No hole at all is fine when every hole of the English stands right after a letter: those
+    are plural endings ("mod{}" = "mod" or "mods"), which a language that does not build plurals with an ending
+    leaves out. Otherwise the translation has as many {} as the English."""
+    n = k.count("{}")
+    nums = [int(x) for x in re.findall(r"\{(\d+)\}", v)]
+    if nums:
+        return all(1 <= x <= n for x in nums) and "{}" not in v
+    m = len(re.findall(r"\{\}", v))
+    if m == 0 and n and all(i > 0 and k[i - 1].isalpha() for i in (x.start() for x in re.finditer(r"\{\}", k))):
+        return True
+    return m == n
+
+
 class Files(unittest.TestCase):
     def test_well_formed(self):
         self.assertGreaterEqual(set(files()), {"de", "es", "hu", "pl"})
@@ -37,15 +52,26 @@ class Files(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 strings = json.load(f)["strings"]
             for k, v in strings.items():
-                n = k.count("{}")
-                nums = [int(x) for x in re.findall(r"\{(\d+)\}", v)]
-                if nums:
-                    ok = all(1 <= x <= n for x in nums) and "{}" not in v
-                else:
-                    ok = len(re.findall(r"\{\}", v)) == n
-                if not ok:
+                if not holes_ok(k, v):
                     bad.append("%s: %r -> %r" % (code, k, v))
         self.assertEqual(bad, [])
+
+    def test_holes_rule(self):
+        """(1.27) The rule itself: a plural ending ("mod{}") may be left out, nothing else gets looser."""
+        self.assertTrue(holes_ok("Backed up {} server{}.", "{} Server{} gesichert."))       # same number of {}
+        self.assertTrue(holes_ok("Backed up {} server{}.", "{1} Server gesichert."))        # numbered: may skip any
+        self.assertTrue(holes_ok("Mod update{} available", "Mod-Updates verfügbar"))        # only hole is the ending
+        self.assertTrue(holes_ok("Mod update{} available", "Dostępne aktualizacje modów{1}"))
+        self.assertTrue(holes_ok("Mod{} updated by{} itself", "Mods aktualisiert"))         # every hole after a letter
+        self.assertFalse(holes_ok("Backed up {} server{}.", "Server gesichert."))           # the number is lost
+        self.assertFalse(holes_ok("Backed up {} server{}.", "{} Server gesichert."))        # unnumbered: same count
+        self.assertFalse(holes_ok("Server {}", "Server"))                                   # not after a letter
+        self.assertFalse(holes_ok("Mod update{} available", "{} {}"))
+        self.assertFalse(holes_ok("Port {}", "{1} {2}"))
+        self.assertFalse(holes_ok("Port {}", "{0} port"))
+        self.assertFalse(holes_ok("Port {}", "{1} {} port"))
+        self.assertTrue(holes_ok("Players", "Spieler"))
+        self.assertFalse(holes_ok("Players", "Spieler {}"))
 
     def test_mostly_translated(self):
         """The rest is commands, product names and examples that stay English on purpose."""

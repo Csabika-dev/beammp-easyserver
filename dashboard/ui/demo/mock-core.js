@@ -204,11 +204,25 @@ export function linkKind(href, here, siteRoot) {
   if (["blob:", "data:", "about:", "javascript:"].includes(u.protocol)) return "";
   if (u.protocol !== "http:" && u.protocol !== "https:") return "open";
   if (u.origin === h.origin) {
-    if (u.pathname === h.pathname) return "";                 // a #page link inside the demo
+    if (u.pathname === h.pathname) return u.hash === HIDDEN_HREF ? "change" : "";   // a #page link inside the demo
     if (SERVER_PATH.test(u.pathname)) return "open";
     return u.pathname.startsWith(siteRoot) ? "" : "open";
   }
   return LOCAL_HOST.test(u.hostname) ? "open" : "";          // a made-up address of "your" server
+}
+
+// (1.27 security fix demo-1) A "change" link (a GitHub issue filled in with the demo's report, a mail) keeps no
+// real address in the page: mock.js puts HIDDEN_HREF in its place as soon as the page draws it. So a long press on
+// an iPhone, "Copy link" or a menu that mock.js can't catch only finds the demo page itself. A click still shows
+// DEMO_MSG (linkKind gives "change" for HIDDEN_HREF), and the link stays a link for the Tab key.
+// a: the link element (getAttribute/setAttribute). Returns true when it changed the link.
+export const HIDDEN_HREF = "#demo-link";
+export function hideLink(a, here, siteRoot) {
+  if (!a || a.tagName !== "A" || typeof a.getAttribute !== "function") return false;
+  const raw = a.getAttribute("href");
+  if (!raw || raw === HIDDEN_HREF || linkKind(raw, here, siteRoot) !== "change") return false;
+  a.setAttribute("href", HIDDEN_HREF);
+  return true;
 }
 
 // What mock.js does with a mouse or keyboard event on a link: "" (let it go) or the link's kind (stop it).

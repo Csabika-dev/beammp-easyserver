@@ -2,6 +2,7 @@
 events the server's own handlers must not take from a player, very long chat text, position packets that
 aren't numbers, and drift scores / speed-trap speeds nobody drove. Runs with whichever Lua 5.3+ is installed,
 with a fake BeamMP server, like tests/plugin_test.lua."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import shutil

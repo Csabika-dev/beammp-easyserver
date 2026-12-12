@@ -4,6 +4,7 @@ ZIP checks, the Windows file swap with rollback, and the Linux root side.
 Nothing here touches the network, a scheduled task, systemd or a running dashboard: GitHub is a
 fake urlopen, and every update runs in a throw-away folder with a pretend dashboard and a pretend clock.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import hashlib
 import io
 import errno

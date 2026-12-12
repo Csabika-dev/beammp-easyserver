@@ -1,5 +1,6 @@
 """1.26 shared parts (ui.jsx, legacy.js, styles.css): one dialog, one toast, plain errors, phone CSS.
 Read from the source, like test_ui_fixes_123.py: the browser behaviour itself was checked by hand."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

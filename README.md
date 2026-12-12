@@ -619,13 +619,13 @@ Never dropped: in-game admins (not guests using an admin's name), players in a r
 2. **For how long (seconds)**: how long the ping must stay over the limit while the car drives (60 by default, 30 to 300). **Warnings before the kick**: 1 to 3 (2 by default).
 3. **Keep people with a reserved place** (on by default) keeps everyone who has a [reserved place](#reserved-places). **Send an alert when someone is dropped** uses the **Moderation** switch under Settings → Notify me about. Press **Save**.
 
-The ping is the one players see in BeamMP's own player list, and the **Players** page now shows it next to each online player. Only moving cars are judged: a player who stands still, has tabbed out or has no car is never warned or dropped. A player whose ping stays over the limit gets a warning in the chat each time, then leaves the server. It's not a ban: they can join again right away. Every drop is in the activity log.
+The ping is the one players see in BeamMP's own player list, and the **Players** page now shows it next to each online player. Only moving cars are judged: a player whose car stands still, or who has no car, is never warned or dropped. A tabbed-out player's car can still move (it rolls, or another car pushes it), and then it is judged. A player whose ping stays over the limit gets a warning in the chat each time, then leaves the server. It's not a ban: they can join again right away. Every drop is in the activity log.
 
 Good to know:
 - Nothing is measured in the first 2 minutes after joining. Players in a race, cops and robbers, a party game, a delivery job or a police stop are not dropped while it runs. In-game admins are never dropped.
 - If many players have high ping at the same time, nobody is dropped: that is your server's internet, not theirs. With only 1 or 2 players online this can't be told apart.
 - BeamMP reports no ping above 800 ms. A player with a line that bad looks fine to this check while it lasts.
-- Someone with a changed game can fake a low ping and stay. Nobody can use this to drop another player. Not tried on a live server yet.
+- Someone with a changed game can fake a low ping and stay. The number comes from the player's own game and connection, so a very slow game also looks like high ping. Not tried on a live server yet.
 </details>
 
 <details>
@@ -1040,7 +1040,7 @@ All of this runs in the small EasyServerStats plugin on the server, so players d
   - **Max new players per minute:** above it, new joins pause for 2 minutes and you get a security alert
 - **Reserved places** (off by default; Config → Reserved places): 1 to 5 places on top of Max players for your in-game admins, your dashboard team, friends you list and, with the Discord bot, a Discord role. Used only when the server is full; nobody is kicked, and the checks above still come first. See [Keep places free for your people](#reserved-places).
 - **AFK kick** (off by default; Config → AFK kick): players with no car movement and no chat for 10 minutes (3 to 60) leave the server, with a warning in the chat 1 minute before. Only while the server is full, unless you choose Always. Admins, people with a reserved place and players in a game or delivery job are never dropped. Not a ban. See [AFK kick](#afk-kick).
-- **High-ping kick** (off by default; Config → High-ping kick): players whose ping stays over a limit (300 ms by default, 150 to 700) while their car drives get warnings in the chat, then leave the server. Standing or tabbed-out players are never judged. Not a ban. The Players page shows each online player's ping. See [High-ping kick](#high-ping-kick).
+- **High-ping kick** (off by default; Config → High-ping kick): players whose ping stays over a limit (300 ms by default, 150 to 700) while their car drives get warnings in the chat, then leave the server. Players whose car stands still, or who have no car, are never judged. Not a ban. The Players page shows each online player's ping. See [High-ping kick](#high-ping-kick).
 - **Server rules** (off by default; Config → Server rules): up to 8 rules shown to new players, who agree with `/accept`; `/rules` shows them again. Optionally no car until they agree. Nobody is kicked for not agreeing.
 - **Ban appeals** (off by default; Players → Ban appeals): bans with more than a day left get a code. Players appeal with `/appeal` in your Discord (needs the bot) or give you the code another way; moderators unban, shorten or refuse. See [Server rules and ban appeals](#server-rules-and-ban-appeals).
 
@@ -1157,7 +1157,7 @@ Suggestions are welcome; open an issue.
 
 **Worried about DDoS / your home IP?** Turn on **Settings → Hide my IP** and see [PROTECT-YOUR-IP.md](PROTECT-YOUR-IP.md).
 
-<a id="feedback"></a>**Feedback, bugs and ideas:** in the dashboard, **Health → Send feedback** (also in the quick search, and **Report a problem** on every error box). Write what happened or what you miss; for a problem it can add a short report, which you see and can change first. Keys, passwords, addresses, player names and your computer's user name are taken out of it, but read it anyway. **Open on GitHub** then opens a filled-in issue in your own browser, and you press send there. GitHub issues are public. **Copy text** copies it all for a forum or Discord. The dashboard itself sends nothing.
+<a id="feedback"></a>**Feedback, bugs and ideas:** in the dashboard, **Health → Send feedback** (also in the quick search, and **Report a problem** on every error box). Write what happened or what you miss; for a problem it can add a short report, which you see and can change first. Keys, passwords, addresses, player names and your computer's user name are taken out of it, but read it anyway. **Open on GitHub** then opens GitHub's form for a new issue in your own browser, with the text filled in. The text travels in the address of that page, so GitHub gets it at that moment. It becomes a public issue only when you press send on GitHub. **Copy text** copies it all for a forum or Discord. The dashboard itself sends nothing.
 
 **Found a security bug?** Please don't open a public issue - report it privately with the **Report a vulnerability** button on the [Security tab](https://github.com/Csabika-dev/beammp-easyserver/security) or email **beammp.easyserver.security@gmail.com**. See [SECURITY.md](SECURITY.md).
 

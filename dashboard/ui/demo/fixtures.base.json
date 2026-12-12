@@ -57,7 +57,7 @@
   "copy_last": null,
   "drives": [
    {
-    "path": "D:\\",
+    "path": "E:\\",
     "usb": true
    }
   ],
@@ -1224,7 +1224,7 @@
   "sections": [
    {
     "id": "about",
-    "text": "EasyServer @version\nSystem: Windows 11 (AMD64)\nPython 3.13.17\nBeamMP-Server unknown\nServers: 1\nMods on: 3\nServer plugins: 0"
+    "text": "EasyServer @version\nSystem: Windows 11 (AMD64)\nPython 3.12.7\nBeamMP-Server unknown\nServers: 1\nMods on: 3\nServer plugins: 0"
    },
    {
     "id": "features",
@@ -1782,7 +1782,7 @@
     "id": "disk",
     "title": "Disk space",
     "state": "pass",
-    "detail": "66.9 GB free.",
+    "detail": "240.0 GB free.",
     "fix": "",
     "go": ""
    },
@@ -1790,7 +1790,7 @@
     "id": "memory",
     "title": "Memory",
     "state": "pass",
-    "detail": "51% free (15.9 GB of 31.1 GB).",
+    "detail": "53% free (8.5 GB of 16.0 GB).",
     "fix": "",
     "go": ""
    }
@@ -2578,8 +2578,7 @@
   "quarantine": [],
   "warn_n": 0,
   "checks": [
-   "built-in checks",
-   "Microsoft Defender"
+   "built-in checks"
   ],
   "auto_apply": false,
   "download": 647,
@@ -5009,7 +5008,7 @@
   ],
   "series": null,
   "upload_mbit": 0,
-  "cpus": 12
+  "cpus": 8
  },
  "/api/restarts": {
   "on": false,
@@ -5288,11 +5287,11 @@
    {
     "id": "r5",
     "ok": true,
-    "text": "Memory: 31 GB",
+    "text": "Memory: 16 GB",
     "warn": "16 GB is tight for two games.",
     "hide": false,
     "code": "r5.ok",
-    "arg": 31
+    "arg": 16
    },
    {
     "id": "r6",
@@ -5469,8 +5468,8 @@
    }
   ],
   "system": {
-   "cpu_cores": 12,
-   "ram_mb": 31897
+   "cpu_cores": 8,
+   "ram_mb": 16384
   },
   "platform": "windows",
   "maps": [
@@ -9838,7 +9837,7 @@
    ]
   ],
   "upload_mbit": 0,
-  "cpus": 12
+  "cpus": 8
  },
  "/api/resources?range=week": {
   "now": {
@@ -13091,7 +13090,7 @@
    ]
   ],
   "upload_mbit": 0,
-  "cpus": 12
+  "cpus": 8
  },
  "/api/players/profile?name=Demo_Lena": {
   "name": "Demo_Lena",

@@ -866,11 +866,11 @@ function PingKick() {
     <p className="small muted" style={{ margin: "4px 0 0" }}>{!n ? "Nobody was dropped in the last 7 days." : n === 1 ? "Dropped 1 player in the last 7 days." : `Dropped ${n} players in the last 7 days.`}</p>
     <p className="small muted" style={{ margin: "4px 0 0" }}>{sum}</p>
     <More><p className="small muted">{"The ping is the one players see in BeamMP's own player list. A player without a car has no ping, so they are never dropped by this."}</p>
-      <p className="small muted">{"Only moving cars are judged, and the seconds you pick count only while the car drives. A player who stands still or has tabbed out is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check while it lasts."}</p>
+      <p className="small muted">{"Only moving cars are judged, and the seconds you pick count only while the car drives. A player whose car stands still is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check while it lasts."}</p>
       <p className="small muted">{"Nothing is measured in the first 2 minutes after joining: loading the map and the first car makes the ping jump."}</p>
       <p className="small muted">{"Players in a race, cops and robbers, a party game, a delivery job or a police stop are not dropped while it runs. Their ping is measured again after it."}</p>
       <p className="small muted">{"If many players have high ping at the same time, nobody is dropped: that is the server's internet, not theirs. With only 1 or 2 players online this can't be told apart."}</p>
-      <p className="small muted">{"Someone with a changed game can fake a low ping and stay. Nobody can use this to drop another player."}</p></More>
+      <p className="small muted">{"Someone with a changed game can fake a low ping and stay. The number comes from the player's own game and connection, so a very slow game also looks like high ping."}</p></More>
     <SaveRow onClick={save} />
   </Fold>);
 }

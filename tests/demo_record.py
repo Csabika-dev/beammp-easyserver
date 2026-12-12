@@ -13,7 +13,8 @@ What it does:
 3. Makes a GET to every route the page calls (read from dashboard/ui/src, as test_demo_fixtures.py does), except
    the ones in RECORD_SKIP, and cleans each answer (clean()): addresses, MAC addresses, paths, the computer name,
    the Windows user name, browser texts, the test password; times become "@-N" (N seconds before the recording)
-   and dates "@day-N".
+   and dates "@day-N". This PC's own facts (system, Python version, memory, free disk, cores, drives, virus
+   checker, games found) become the made-up computer of fixtures.demo.json (made_up_computer()).
 4. Writes fixtures.base.json. Hand-made content lives in fixtures.demo.json, so recording again never loses it.
 
 test_demo_fixtures.py imports this module for the route list, the seeding and the internet block.
@@ -30,6 +31,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+# The test guard (tests/testguard.py) before the socket functions are kept below: unblock() then puts the guard's
+# versions back, never the unguarded ones
+import testguard  # noqa: E402,F401
 
 # ----------------------------------------------------------------------------- 1. no internet
 _LOCAL = {"127.0.0.1", "::1", "localhost"}
@@ -477,6 +481,63 @@ def clean_text(s):
     return s
 
 
+# (1.27 security fix demo-2) This PC's own facts: the system, the Python version, memory, free disk space, the number
+# of processor cores, its drives, its virus checker and the games and programs it has. The public page holds the
+# whole base file, so the recorder writes one made-up computer instead, the same one fixtures.demo.json shows.
+# tests/test_demo_fixtures.py (MadeUpComputer) holds the same values as a fixed list.
+FAKE_SYSTEM = "Windows 11 (AMD64)"
+FAKE_PYTHON = "3.12.7"
+FAKE_CPUS = 8
+FAKE_RAM_MB = 16384
+FAKE_DISK_TEXT = "240.0 GB free."
+FAKE_MEMORY_TEXT = "53% free (8.5 GB of 16.0 GB)."
+FAKE_DRIVES = [{"path": "E:\\", "usb": True}]
+FAKE_SCANNERS = ["built-in checks"]
+# The roleplay traffic game's checks that look at this PC (Steam, the game, the launcher, the graphics card, the
+# memory, the ports): all "ok", as on the made-up computer
+FAKE_RP_CHECKS = {
+    "steam": {"ok": True, "text": "BeamNG.drive from Steam: found", "warn": "", "code": "steam.ok", "arg": ""},
+    "r1": {"ok": True, "text": "Windows, with the dashboard running as you", "warn": "", "code": "r1.ok", "arg": ""},
+    "r2": {"ok": True, "text": "BeamNG.drive found", "warn": "", "code": "r2.ok", "arg": ""},
+    "r3": {"ok": True, "text": "BeamMP launcher found", "warn": "", "code": "r3.ok", "arg": ""},
+    "r4": {"ok": True, "text": "A graphics card", "warn": "", "code": "r4.ok", "arg": ""},
+    "r5": {"ok": True, "text": "Memory: 16 GB", "warn": "16 GB is tight for two games.", "code": "r5.ok", "arg": 16},
+    "r7": {"ok": True, "text": "Launcher ports 4450 and 4451 free", "warn": "", "code": "r7.ok", "arg": ""},
+}
+
+
+def machine_text(s):
+    """The made-up computer's facts in a text (the feedback report, the health checks)."""
+    s = re.sub(r"(?m)^System: .*$", "System: " + FAKE_SYSTEM, s)
+    s = re.sub(r"\bPython \d+\.\d+\.\d+", "Python " + FAKE_PYTHON, s)
+    s = re.sub(r"\b\d+(?:\.\d+)? (?:[KMGT]?B) free\.", FAKE_DISK_TEXT, s)
+    s = re.sub(r"\b\d+% free \([^()]* of [^()]*\)\.", FAKE_MEMORY_TEXT, s)
+    s = re.sub(r"\bMemory: \d+ GB\b", "Memory: %d GB" % (FAKE_RAM_MB // 1024), s)
+    return s
+
+
+def made_up_computer(x, key=""):
+    """A copy of one (cleaned) answer with the made-up computer's facts instead of this PC's. Running it twice
+    changes nothing more."""
+    if key == "drives" and isinstance(x, list):
+        return [dict(d) for d in FAKE_DRIVES]              # always one made-up USB drive, whatever this PC has
+    if key == "checks" and isinstance(x, list) and x and all(isinstance(v, str) for v in x):
+        return list(FAKE_SCANNERS)                          # the mod checks: no virus checker of this PC
+    if key == "cpus" and isinstance(x, int) and not isinstance(x, bool):
+        return FAKE_CPUS
+    if key == "system" and isinstance(x, dict) and "ram_mb" in x:
+        return dict(x, cpu_cores=FAKE_CPUS, ram_mb=FAKE_RAM_MB)
+    if isinstance(x, str):
+        return machine_text(x)
+    if isinstance(x, list):
+        return [made_up_computer(v, key) for v in x]
+    if isinstance(x, dict):
+        if x.get("id") in FAKE_RP_CHECKS and "code" in x and "ok" in x:
+            return dict(x, **FAKE_RP_CHECKS[x["id"]])
+        return {k: made_up_computer(v, k if isinstance(k, str) else "") for k, v in x.items()}
+    return x
+
+
 SECRET_KEYS = {"csrf", "token", "secret", "password", "totp_secret", "cookie"}
 _TOKEN = re.compile(r"^[A-Za-z0-9_\-+/=]{24,}$")
 
@@ -484,7 +545,7 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_\-+/=]{24,}$")
 def clean(x, t0, key=""):
     """A cleaned copy of one answer: nothing from this PC, times relative to t0."""
     if key == "drives" and isinstance(x, list):
-        return [{"path": "D:\\", "usb": True}] if x else []          # this PC's own drive letters: a made-up USB drive
+        return [dict(d) for d in FAKE_DRIVES]      # this PC's own drives: a made-up USB drive (made_up_computer)
     if key in SECRET_KEYS and isinstance(x, str) and x:
         return "demo"
     if key == "tz" and isinstance(x, str):
@@ -537,7 +598,7 @@ def record(out=BASE_FILE, quiet=False):
             bad.append((p, st, body if isinstance(body, dict) else str(body)[:80]))
             if not isinstance(body, (dict, list)):
                 continue
-        ans = clean(body, t0)
+        ans = made_up_computer(clean(body, t0))
         if st != 200 and isinstance(ans, dict):
             ans = dict(ans, _status=st)
         if p == "/api/notifications" and isinstance(ans, dict):

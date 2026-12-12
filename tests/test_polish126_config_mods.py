@@ -1,5 +1,6 @@
 """1.26 polish, Server config and Mods (plan package 5): the source of config.jsx, serverstyles.jsx, mods.jsx and
 modpacks.jsx, and the built dashboard/webui.html. Checked by hand in the browser on a test copy as well."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

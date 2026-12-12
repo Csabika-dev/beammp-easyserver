@@ -35,7 +35,7 @@
   "- then it shows up here.": "- pak se zobrazí tady.",
   "- write it down (on a Windows PC it's shown only now).": "- zapište si ho (na Windows PC se zobrazí jen teď).",
   "- you can press \"Sign in with Discord\" instead of typing your password.": "- místo zadání hesla můžete kliknout na „Přihlásit přes Discord“.",
-  "- {} files, {} Lua script{}": "- {} souborů, {} Lua skript{}",
+  "- {} files, {} Lua script{}": "- souborů: {1}, skriptů Lua: {2}",
   "/cnr start - cops chase robbers until the time runs out": "/cnr start - policisté honí lupiče, dokud nevyprší čas",
   "/derby start - a car that stays put, resets or leaves is out; the last one going wins": "/derby start - auto, které stojí, dá reset nebo odejde, vypadává; vyhrává poslední jedoucí",
   "/hide start - seekers wait a minute, then find the hiders": "/hide start - hledající minutu čekají, pak hledají schované",
@@ -6321,9 +6321,9 @@
   "Maintenance mode off": "Režim údržby vypnut",
   "Maintenance mode on": "Režim údržby zapnut",
   "Max players must be between 1 and 100": "Max. počet hráčů musí být mezi 1 a 100",
-  "Mod update{} available": "Dostupný mod update{}",
-  "Mod update{} installed": "Nainstalován mod update{}",
-  "Mod{} updated by itself": "Automatická aktualizace: mod{}",
+  "Mod update{} available": "Jsou dostupné aktualizace modů",
+  "Mod update{} installed": "Aktualizace modů nainstalovány",
+  "Mod{} updated by itself": "Mody se aktualizovaly samy",
   "Moved: the settings, {} mod{} and {} file{} of stats and games - {} mod{} blocked by the virus check.": "Přesunuto: nastavení, mody ({1}) a soubory se statistikami a hrami ({3}) - antivirová kontrola zablokovala mody: {5}.",
   "Moved: the settings, {} mod{} and {} file{} of stats and games.": "Přesunuto: nastavení, mody ({1}) a soubory se statistikami a hrami ({3}).",
   "Note deleted.": "Poznámka smazána.",
@@ -6446,7 +6446,10 @@
   "{} won {}.": "{} vyhrál {}.",
   "{}'s page is visible again.": "Stránka hráče {} je zase vidět.",
   "{}, {} stopped.": "{}, zastaveno: {}.",
-  "{}. Friends at your home use {}:{} instead.": "{}. Přátelé u vás doma používají místo toho {}:{}."
+  "{}. Friends at your home use {}:{} instead.": "{}. Přátelé u vás doma používají místo toho {}:{}.",
+  "EasyServer itself sends nothing. Your browser opens the page, and GitHub gets the text then. It becomes public only when you press send there.": "EasyServer sám nic neodesílá. Stránku otevře váš prohlížeč a GitHub z ní v tu chvíli dostane text. Veřejný se stane teprve tehdy, když tam stisknete odeslat.",
+  "Only moving cars are judged, and the seconds you pick count only while the car drives. A player whose car stands still is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check while it lasts.": "Posuzují se jen jedoucí auta a vámi zvolené sekundy se počítají jen tehdy, když auto jede. Hráč, jehož auto stojí, se nikdy nevyhodí. BeamMP nehlásí ping nad 800 ms, takže hráč s tak špatným připojením se této kontrole jeví v pořádku, dokud to trvá.",
+  "Someone with a changed game can fake a low ping and stay. The number comes from the player's own game and connection, so a very slow game also looks like high ping.": "Kdo má upravenou hru, může předstírat nízký ping a zůstat. Číslo pochází z hráčovy vlastní hry a připojení, takže i velmi pomalá hra vypadá jako vysoký ping."
  },
  "game": {
   "Map voting is turned off on this server.": "Hlasování o mapě je na tomto serveru vypnuté.",

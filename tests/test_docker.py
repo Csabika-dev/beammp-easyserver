@@ -4,6 +4,7 @@ Runs everywhere, Windows included: no Docker, no HTTP. The supervisor is importe
 functions are driven with temp folders, a fake environment and fake processes. Tests that need real
 POSIX behaviour (file modes, process groups, signals) are skipped on Windows; the Linux CI runs them.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ast
 import base64
 import importlib.util

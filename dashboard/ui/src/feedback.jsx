@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import * as L from "./legacy.js";
 import { Dialog, DialogButtons, Oops, SkelLines, openDialog } from "./ui.jsx";
 import { GITHUB_MAX, MAIL_MAX, MIN_CHARS, MSG_MAX, SECURITY_URL, githubLink, joinReport, mailLink, plainText,
-  quickScrub, sendPlan, shortReport, fence } from "./feedback-core.js";
+  copiedText, quickScrub, sendPlan, shortReport, fence } from "./feedback-core.js";
 
 // The address that receives feedback by e-mail. Empty until the owner names it: then the "Send by e-mail" button is
 // not shown, and the dialog offers "Open on GitHub" and "Copy text".
@@ -81,7 +81,7 @@ function FeedbackDialog({ o, done, back }) {
       : "Your mail program should open now. If nothing happens, use Copy text.", 8000);
   };
   const copyAll = async () => {
-    if (await L.copyText(plainText(message, report))) L.toast("Copied.");
+    if (await L.copyText(copiedText(message, report))) L.toast("Copied.");
     else L.toast("Select the text and press Ctrl+C.", 6000);
   };
   // step 1 of the two-step flow: copy what doesn't fit into the link
@@ -152,7 +152,7 @@ function FeedbackDialog({ o, done, back }) {
         <div className="fb-way fb-close"><button type="button" className="btn ghost" onClick={() => done(null)}>Close</button></div>
       </div>
     </DialogButtons>
-    <p className="small muted" style={{ margin: "12px 0 0" }}>EasyServer itself sends nothing. Your browser opens the page, and you press send there.</p>
+    <p className="small muted" style={{ margin: "12px 0 0" }}>EasyServer itself sends nothing. Your browser opens the page, and GitHub gets the text then. It becomes public only when you press send there.</p>
     <p className="small" style={{ margin: "6px 0 0" }}>{"Found a security problem? Please don't post it publicly."}{" "}<a href={SECURITY_URL} {...NEW_TAB}>Report it privately</a></p>
   </Dialog>;
 }

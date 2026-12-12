@@ -3,8 +3,10 @@
 Nothing is installed and nothing needs root. The root helper is replaced by a fake that keeps
 "encrypted" keys in memory, and the BeamMP server is never started, so the tests run the same
 on a laptop and on GitHub's test machines. Import this module before anything else imports
-dashboard.py: it sets BEAMMP_DIR first.
+dashboard.py: it sets BEAMMP_DIR first. Its first line loads the test guard (tests/testguard.py): own user
+folders, no program outside the allow-list, no network beyond this PC's loopback, no real process look-ups.
 """
+import testguard  # noqa: F401  (must stay the first import: see tests/testguard.py)
 import http.cookiejar
 import json
 import os

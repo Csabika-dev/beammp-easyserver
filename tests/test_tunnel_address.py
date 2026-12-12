@@ -371,7 +371,8 @@ class Nat(Base):
         with mock.patch.object(D, "listening", return_value=(True, True)), \
                 mock.patch.object(D, "tcp_open", return_value=False), \
                 mock.patch.object(D, "public_ip", return_value=pip), \
-                mock.patch.object(D, "on_mac", return_value=mac):
+                mock.patch.object(D, "public_addr", return_value=None), \
+                mock.patch.object(D, "on_mac", return_value=mac):       # (public_addr: made-up names, no DNS in tests)
             return D.network_check({"General": {"Port": 30814, "Private": True}}, RUNNING, deep)
 
     def test_network_check_tips(self):

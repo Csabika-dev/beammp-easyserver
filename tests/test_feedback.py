@@ -376,6 +376,316 @@ class Report(Base):
             self.assertNotIn(part, whole)
 
 
+class SecFix(Base):
+    """The fixes after the 1.27 security read (final-security-A.md). All values and markers are made up."""
+    assertGone = Scrub.assertGone
+    net_blocked = Report.net_blocked
+    report = Report.report
+
+    def setUp(self):
+        super().setUp()
+        self.net_blocked()
+        self.addCleanup(D.HEALTH_LAST.pop, "main", None)
+
+    def test_plain_lua_lines_only_from_our_plugin(self):
+        # feedback-1: a plain [LUA] line is any plugin's print(), so also a chat echo
+        self.write_log(["[12/12/26 10:22:30] [LUA] [ChatLog] <Racer_1> hello MARKER-ONE",
+                        "[12/12/26 10:22:31] [LUA] [Chat] Racer_1: I got an error lol MARKER-TWO",
+                        "[12/12/26 10:22:32] [LUA] Chat: x wrote [LUA] EasyServerStats: MARKER-THREE",
+                        "[12/12/26 10:22:33] [LUA] EasyServerStats: titles failed: boom",
+                        "[12/12/26 10:22:34] [LUA ERROR] main.lua:3: attempt to index a nil value",
+                        "[12/12/26 10:22:35] [WARN] Some warning of BeamMP"])
+        D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [
+            {"id": "plugin", "state": "warn", "title": "Plugin loading",
+             "detail": "2 Lua errors in the log, e.g.: [12/12/26 10:22:31] [LUA] [Chat] Racer_1: I got an error lol MARKER-TWO"}]}
+        by = self.report()[1]
+        whole = "\n".join(by.values())
+        for m in ("MARKER-ONE", "MARKER-TWO", "MARKER-THREE", "ChatLog"):
+            self.assertNotIn(m, whole)
+        self.assertIn("[LUA] EasyServerStats: titles failed: boom", by["errors"])
+        self.assertIn("[LUA ERROR] main.lua:3: attempt to index a nil value", by["errors"])
+        self.assertIn("[WARN] Some warning of BeamMP", by["errors"])
+        self.assertEqual(by["health"], "[WARN] Plugin loading: 2 Lua errors in the log")
+
+    def test_visit_lines_of_the_dashboard_log_are_skipped(self):
+        # new-1: anyone who reaches the port chooses the path of a visit line, without logging in
+        log = os.path.join(self.tmp, "dashboard.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("203.0.113.77 GET /error:MARKER-FOUR/@everyone 404\n203.0.113.78 POST /crashed-MARKER-FIVE 403\n"
+                    "203.0.113.79 HEAD /x/error:MARKER-SIX 401\nmonitor main: ValueError: bad thing\n")
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "DATA_DIR", self.tmp):
+            e = self.report()[1]["errors"]
+        for m in ("MARKER-FOUR", "MARKER-FIVE", "MARKER-SIX", "@everyone"):
+            self.assertNotIn(m, e)
+        self.assertIn("Dashboard log:\nmonitor main: ValueError: bad thing", e)
+
+    def test_scrub_first_then_cut(self):
+        # feedback-5: an address, an IPv6 address and an e-mail address across character 300 (health: 200)
+        head = "[12/12/26 10:22:33] [ERROR] "
+
+        def at(pos, value):
+            return head + "y" * (pos - len(head) - 1) + " " + value + " end"
+        self.write_log([at(291, "203.0.113.77"), at(282, "2001:db8:85a3:1234:5678:9abc:def0:1234"),
+                        at(286, "bob.smith@example.org")])
+        pre = "[FAIL] Long: "
+        D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [
+            {"id": "x", "state": "fail", "title": "Long", "detail": "z" * (191 - len(pre) - 1) + " 198.51.100.23 end"}]}
+        by = self.report()[1]
+        whole = "\n".join(by.values())
+        for piece in ("203.0.113", "85a3", "bob.smith", "198.51"):
+            self.assertNotIn(piece, whole)
+        self.assertTrue(all(len(x) <= 300 for x in by["errors"].split("\n")))
+        self.assertLessEqual(len(by["health"]), 200)
+
+    def test_discord_id_next_to_a_dot(self):
+        # feedback-3
+        self.assertEqual(self.scrub("not found: 123456789012345678."), "not found: [hidden].")
+        self.assertEqual(self.scrub("after ...123456789012345678 here"), "after ...[hidden] here")
+        self.assertEqual(self.scrub("pi 0.12345678901234567890 here"), "pi 0.12345678901234567890 here")
+
+    def test_discord_invites_in_every_form(self):
+        # feedback-4
+        for t in ("discord.gg/abcDEF12", "http://discord.gg/abcDEF12", "https://discordapp.com/invite/abcDEF12",
+                  "https://www.discord.gg/abcDEF12", "https://dsc.gg/mycrew", "discord.gg/invite/abcDEF12",
+                  "https://ptb.discord.com/invite/abcDEF12", "DISCORD.GG/abcDEF12", "discord.com/invite/abcDEF12"):
+            self.assertGone("join %s now" % t, "abcDEF12", "mycrew")
+        self.assertEqual(self.scrub("see https://discord.com/developers/docs"), "see https://discord.com/developers/docs")
+
+    def test_mod_and_map_names_out_of_the_health_line(self):
+        # feedback-6: the detail shapes are those health_report writes
+        with open(D.__file__, encoding="utf-8") as f:         # health_report itself is blocked in these tests
+            src = f.read().split("\ndef health_report(", 1)[1].split("\ndef ", 1)[0]
+        for shape in ('"Blocked by the virus check: %s."', '"Damaged zip files: %s."',
+                      "\"The map \\\"%s\\\" isn't built in and no enabled mod contains it.\"", '"%d mod%s may be broken: %s."',
+                      '" %d mods, %s to download before joining - slow connections may time out."'):
+            self.assertIn(shape, src)
+        why = D.modwarn_reasons({"log_n": 3}, ["zip", "log"])
+        fail = ("Blocked by the virus check: BobsCrew_private_pack.zip, Kati's [VIP] pack+1.zip.\n"
+                "Damaged zip files: Bobs Crew (Gold), v2.zip.\n"
+                "The map \"bobs_secret_track\" isn't built in and no enabled mod contains it.")
+        warn = ("2 mods may be broken: Bobs Crew (Gold), v2.zip (%s), KatiPack.zip (removed from beamng.com)."
+                " 12 mods, 2.5 GB to download before joining - slow connections may time out." % why)
+        for state, detail in (("fail", fail), ("warn", warn)):
+            D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [
+                {"id": "mods", "state": state, "title": "Mod configuration", "detail": detail}]}
+            h = self.report()[1]["health"]
+            for bad in ("BobsCrew", "Kati", "VIP", "Bobs Crew", "Gold", "bobs_secret"):
+                self.assertNotIn(bad, h)
+            if state == "fail":
+                self.assertEqual(h, "[FAIL] Mod configuration: Blocked by the virus check: [mod]. Damaged zip files: [mod]. "
+                                    "The map \"[map]\" isn't built in and no enabled mod contains it.")
+            else:
+                self.assertEqual(h[:200], ("[WARN] Mod configuration: 2 mods may be broken: [mod] (%s), [mod] (removed from "
+                                           "beamng.com). 12 mods, 2.5 GB to download before joining - slow connections may "
+                                           "time out." % why)[:200])
+
+    def test_paired_computer_names(self):
+        # new-3
+        with mock.patch.object(D, "pi_saved", lambda: [{"ip": "192.168.1.50", "host": "BOBS-PI", "user": "bobadmin"}]), \
+                mock.patch.dict(self.inst.meta, {"moved_to": {"ip": "192.168.1.60", "host": "KATIS-NAS.local", "t": 1}}):
+            out = self.assertGone("Test server was moved to KATIS-NAS.local (192.168.1.60); copy to bobs-pi failed for "
+                                  "bobadmin; katis-nas too", "BOBS-PI", "KATIS-NAS", "bobadmin", "192.168")
+        self.assertIn("[computer]", out)
+
+    def test_control_and_direction_characters(self):
+        # hardening: a NUL can break the link, U+202E shows text backwards
+        self.assertEqual(self.scrub("a\x00b‮c\x1b[31m d⁦e\tf"), "abc[31m de\tf")
+        self.assertEqual(self.scrub("from 203.0.\x00113.77 x"), "from [ip] x")
+
+    def test_a_normal_report_still_helps(self):
+        self.write_log(["[12/12/26 10:22:33] [INFO] started", "[12/12/26 10:22:34] [ERROR] Couldn't bind port 30814",
+                        "[12/12/26 10:22:35] [LUA] EasyServerStats: online.json write failed: disk full"])
+        D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [{"id": "backups", "state": "warn", "title": "Backups",
+                                                          "detail": "Nightly backups are off."}]}
+        log = os.path.join(self.tmp, "dashboard.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("127.0.0.1 GET /api/status 200\nerror: tunnel watcher stopped\n")
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "DATA_DIR", self.tmp):
+            by = self.report()[1]
+        self.assertIn("EasyServer %s" % D.EASY_VERSION, by["about"])
+        self.assertIn("System: ", by["about"])
+        self.assertIn("BeamMP-Server ", by["about"])
+        self.assertTrue(by["features"].startswith("On: "))
+        self.assertEqual(by["health"], "[WARN] Backups: Nightly backups are off.")
+        self.assertIn("[ERROR] Couldn't bind port 30814", by["errors"])
+        self.assertIn("[LUA] EasyServerStats: online.json write failed: disk full", by["errors"])
+        self.assertIn("Dashboard log:\nerror: tunnel watcher stopped", by["errors"])
+        self.assertNotIn("/api/status", by["errors"])
+
+
+class SecFixCheck(Base):
+    """Ways around the fixes above that the check of the fixes found (secfix-check.md). All values are made up."""
+    assertGone = Scrub.assertGone
+    net_blocked = Report.net_blocked
+    report = Report.report
+    TS = "[12/12/26 10:22:30] "
+
+    def setUp(self):
+        super().setUp()
+        self.net_blocked()
+        self.addCleanup(D.HEALTH_LAST.pop, "main", None)
+
+    def test_cut_first_line_of_a_long_log(self):
+        # feedback-1: only the last 256 KB of the log is read. That part can start in the middle of a chat line,
+        # right before an "[ERROR]" the player typed: without its start it looked like a line of the server.
+        chat = self.TS + "[CHAT] (0) <Eve> hi [ERROR] MARKER-CUT typed by a player"
+        rest = chat[chat.index("[ERROR]"):] + "\n"
+        real = self.TS + "[ERROR] a real error line\n"
+        fill = self.TS + "[INFO] " + "f" * 200 + "\n"
+        room = 256 * 1024 - len(rest) - len(real)
+        n = (room - 40) // len(fill)
+        pad = self.TS + "[INFO] " + "g" * (room - n * len(fill) - len(self.TS + "[INFO] ") - 1) + "\n"
+        part = rest + fill * n + pad + real
+        self.assertEqual(len(part.encode("utf-8")), 256 * 1024)           # the part that is read starts at "[ERROR]"
+        self.keep_file(self.inst.SERVER_LOG)
+        with open(self.inst.SERVER_LOG, "w", encoding="utf-8", newline="\n") as f:
+            f.write((self.TS + "[INFO] start\n") * 50 + chat[:chat.index("[ERROR]")] + part)
+        self.assertNotIn("MARKER-CUT", "\n".join(D.tail_log(2000)[0]))
+        e = self.report()[1]["errors"]
+        self.assertNotIn("MARKER-CUT", e)
+        self.assertIn("[ERROR] a real error line", e)
+        # a log that is read whole keeps its first line
+        self.write_log([self.TS + "[ERROR] first line of a short log", self.TS + "[INFO] fine"])
+        self.assertIn("[ERROR] first line of a short log", self.report()[1]["errors"])
+
+    def test_file_name_a_game_asked_for(self):
+        # feedback-1 and feedback-6: BeamMP's own warning repeats the file name a player's game asked for. That name
+        # is the player's text (any text, with a changed game) or the name of a mod.
+        self.write_log([self.TS + "[WARN] File /BobsCrew_private_pack.zip could not be accessed!",
+                        self.TS + "[WARN] File MARKER-A @everyone [x](https://e.invalid) could not be accessed!",
+                        self.TS + "[WARN] File MARKER-B could not be accessed! MARKER-C is not a file! MARKER-D could not be accessed!",
+                        self.TS + "[WARN] File MARKER-E/ is not a file!",
+                        self.TS + "[WARN] File " + "MARKER-F " * 400 + "could not be accessed!",
+                        self.TS + "[WARN] File MARKER-G and no ending",
+                        self.TS + "[ERROR] 3 files could not be accessed! Check the folder",
+                        self.TS + "[LUA ERROR] File Resources/Server/Some/main.lua:3: boom could not be accessed!"])
+        e = self.report()[1]["errors"].split("\n")
+        for m in ("BobsCrew", "MARKER", "@everyone", "e.invalid"):
+            self.assertNotIn(m, "\n".join(e))
+        self.assertEqual(e.count(self.TS + "[WARN] File [mod] could not be accessed!"), 4)
+        self.assertEqual(e.count(self.TS + "[WARN] File [mod] is not a file!"), 1)
+        self.assertEqual(e.count(self.TS + "[WARN] File [mod]"), 1)
+        self.assertIn(self.TS + "[ERROR] 3 files could not be accessed! Check the folder", e)     # another line: as it is
+        # a plugin's own Lua error is not BeamMP's file warning: a helper needs its text
+        self.assertIn(self.TS + "[LUA ERROR] File Resources/Server/Some/main.lua:3: boom could not be accessed!", e)
+
+    def test_mod_file_names_in_log_lines(self):
+        # feedback-6: Health no longer names the mod, so the log line Health counted must not name it either
+        for folder, name in ((self.inst.CLIENT_DIR, "KatiPack v2 (private).zip"), (self.inst.CLIENT_DIR, "car.zip"),
+                             (self.inst.DISABLED_DIR, "BobsCrew_private_pack.zip")):
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            with open(path, "wb") as f:
+                f.write(b"not a real zip")
+            self.addCleanup(os.remove, path)
+        self.write_log([self.TS + "[ERROR] Failed to load mod KatiPack v2 (private).zip: bad header",
+                        self.TS + "[WARN] Resources/Client-disabled/bobscrew_private_pack.zip is odd",
+                        self.TS + "[ERROR] racecar.zip is no mod of this server, car.zip is"])
+        e = self.report()[1]["errors"]
+        for bad in ("KatiPack", "private", "obscrew"):
+            self.assertNotIn(bad, e)
+        self.assertIn("[ERROR] Failed to load mod [mod]: bad header", e)
+        self.assertIn("[WARN] Resources/Client-disabled/[mod] is odd", e)
+        self.assertIn("[ERROR] racecar.zip is no mod of this server, [mod] is", e)      # only the whole file name
+        self.assertEqual(self.scrub("the mod KatiPack v2 (private).zip"), "the mod [mod]")
+
+    def test_a_value_across_the_cut_of_a_very_long_line(self):
+        # feedback-5: a line over 2000 characters is still cut before the scrub. The scrub can make such a line
+        # short (a long run of hex digits becomes "[hidden]"), and then the piece at the cut showed in the report.
+        head = self.TS + "[ERROR] dump "
+
+        def across(start, value, at=2000):
+            line = start + ("ab" * at)[:at - len(value) // 2 - len(start) - 1] + " " + value + " end"
+            self.assertTrue(line[:at].endswith(value[:len(value) // 2]) and line[at:].startswith(value[len(value) // 2:]))
+            return line
+        values = ("203.0.113.77", "2001:db8:85a3:1234:5678:9abc:def0:1234", "bob.smith@example.org", "Ghost_Rider77",
+                  "Bob Smithers", "123456789012345678")
+        self.write_log([across(head, v) for v in values] + [head + "x" * 5000, head + "cd" * 1500])
+        log = os.path.join(self.tmp, "dashboard.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(across("error: dump ", "198.51.100.23") + "\n")
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "DATA_DIR", self.tmp):
+            e = self.report()[1]["errors"]
+        for piece in ("203.0", "2001", "85a3", "bob", "smith", "Ghost", "Bob", "12345", "198.51"):
+            self.assertNotIn(piece, e)
+        lines = e.split("\n")
+        self.assertEqual(sum(1 for x in lines if x.rstrip() == head + "[hidden]"), len(values) + 1)   # the start stays
+        self.assertIn((head + "x" * 5000)[:300], lines)                  # a long line with nothing to hide: as before
+        self.assertIn("error: dump [hidden]", [x.rstrip() for x in lines])
+        self.assertTrue(all(len(x) <= 300 for x in lines))
+
+    def test_a_visit_line_between_the_lines_of_a_traceback(self):
+        # new-1: the line after a traceback was taken whatever it was, also a visit line written in between
+        log = os.path.join(self.tmp, "dashboard.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write('Exception in thread X:\nTraceback (most recent call last):\n  File "a.py", line 1, in x\n'
+                    "203.0.113.77 GET /error:MARKER-SEVEN/@everyone 404\n    boom()\nValueError: a real one\n"
+                    "Traceback (most recent call last):\n203.0.113.78 POST /MARKER-EIGHT 403\n::1 GET /crashed-MARKER-NINE 404\n")
+        with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D, "DATA_DIR", self.tmp):
+            e = self.report()[1]["errors"]
+        for m in ("MARKER", "@everyone", " GET ", " POST "):
+            self.assertNotIn(m, e)
+        self.assertIn('Dashboard log:\nFile "a.py", line 1, in x\nValueError: a real one', e)
+
+    def test_paired_computers_with_names_that_name_nobody(self):
+        # new-3: the paired computers' names and logins are hidden now. One called SERVER with the login "server"
+        # names nobody, and hiding it would take the report's own words away ("BeamMP-Server", "Server plugins")
+        import platform
+        import sys
+        D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [{"id": "plugin", "state": "warn", "title": "Plugin loading",
+                                                          "detail": "The server answered, the user list is fine."}]}
+        self.write_log([self.TS + "[ERROR] admin command failed on the server, see the Python docs"])
+        pairs = [{"ip": "192.168.1.50", "host": "SERVER", "user": "server"}, {"ip": "192.168.1.51", "host": "KATIS-PI", "user": "admin"},
+                 {"ip": "192.168.1.52", "host": "beammp-server.local", "user": "easyserver"},
+                 {"ip": "192.168.1.53", "host": platform.system().upper(), "user": "python"},
+                 {"ip": "192.168.1.54", "host": "docker", "user": "User"}, {"ip": "192.168.1.55", "host": "nas", "user": "Administrator"}]
+        with mock.patch.object(D, "pi_saved", lambda: pairs):
+            by = self.report()[1]
+            self.assertEqual(self.scrub("copy to KATIS-PI failed, the server is fine"), "copy to [computer] failed, the server is fine")
+        about = by["about"].split("\n")
+        self.assertEqual(about[0], "EasyServer %s" % D.EASY_VERSION)
+        self.assertTrue(about[1].startswith("System: %s " % platform.system()), about[1])
+        self.assertEqual(about[2], "Python %s" % sys.version.split()[0])
+        self.assertTrue(about[3].startswith("BeamMP-Server "), about[3])
+        self.assertTrue(about[6].startswith("Server plugins: "), about[6])
+        self.assertEqual(by["health"], "[WARN] Plugin loading: The server answered, the user list is fine.")
+        self.assertIn("[ERROR] admin command failed on the server, see the Python docs", by["errors"])
+        for token in ("[user]", "[computer]"):
+            self.assertNotIn(token, "\n".join(by.values()))
+
+    def test_more_invite_sites(self):
+        # feedback-4: short link sites for Discord servers
+        for t in ("discord.me/mycrew", "https://discord.me/mycrew", "invite.gg/mycrew", "https://www.invite.gg/mycrew",
+                  "discord.io/mycrew"):
+            self.assertGone("join %s now" % t, "mycrew")
+
+    def test_backup_folder(self):
+        # new-3: the folder the backups are copied to can name another computer or a person
+        old = {k: D.APP.settings.get(k) for k in ("backup_copy", "backup_copy_path")}
+        self.addCleanup(D.APP.settings.data.update, old)
+        D.APP.settings.data.update({"backup_copy": "folder", "backup_copy_path": "\\\\KATIS-NAS\\backups\\Bobs Crew\\"})
+        D.HEALTH_LAST["main"] = {"t": D.now(), "checks": [{"id": "backups", "state": "warn", "title": "Backups", "detail": (
+            "The last copy of the backups failed: \\\\KATIS-NAS\\backups\\Bobs Crew\\ isn't there - is the USB drive plugged in?")}]}
+        self.assertEqual(self.report()[1]["health"], "[WARN] Backups: The last copy of the backups failed: [hidden]\\ isn't there - "
+                                                     "is the USB drive plugged in?")
+        # the same folder the way Python writes it in an error text (every \ twice), and a longer name that only starts so
+        self.assertEqual(self.scrub("PermissionError: [Errno 13] Permission denied: "
+                                    "'\\\\\\\\KATIS-NAS\\\\backups\\\\Bobs Crew\\\\EasyServer-backups\\\\x.zip.tmp'"),
+                         "PermissionError: [Errno 13] Permission denied: '[hidden]\\\\EasyServer-backups\\\\x.zip.tmp'")
+        self.assertEqual(self.scrub("\\\\KATIS-NAS\\backups\\Bobs Crewcut"), "\\\\KATIS-NAS\\backups\\Bobs Crewcut")
+        # a folder with an address in it: another rule changes the address first, the rest must not stay
+        D.APP.settings.data.update({"backup_copy_path": "\\\\192.168.1.20\\share\\Katis backups"})
+        self.assertEqual(self.scrub("\\\\192.168.1.20\\share\\Katis backups isn't there"), "[hidden] isn't there")
+        self.assertEqual(self.scrub("\\\\192.168.1.20\\other"), "\\\\[ip]\\other")
+        # a bare drive stays; a folder like C:\Users must not stop the user folder rule
+        D.APP.settings.data.update({"backup_copy_path": "E:\\"})
+        self.assertEqual(self.scrub("E:\\ isn't there"), "E:\\ isn't there")
+        D.APP.settings.data.update({"backup_copy_path": "C:\\Users"})
+        self.assertGone("File C:\\Users\\Kovacs\\x.py and C:\\Users\\Anna Maria", "Kovacs", "Anna", "Maria")
+        D.APP.settings.data.update({"backup_copy_path": "/home"})
+        self.assertGone("File /home/kovacs/x.py", "kovacs")
+
+
 class HealthLast(Base):
     def test_health_report_fills_health_last(self):
         self.addCleanup(D.HEALTH_LAST.pop, "main", None)

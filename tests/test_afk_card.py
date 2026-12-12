@@ -1,6 +1,7 @@
 """AFK kick (1.24), the card and the profile line: the UI source and the built dashboard/webui.html carry every text,
 the card sits between Moderation and Cars & chat, every role sees it, and an afkkick event is plain information in
 the player's profile. (The routes are tested in test_afk.py; the card was also looked at by hand with sample data.)"""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

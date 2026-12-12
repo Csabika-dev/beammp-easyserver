@@ -4,6 +4,7 @@ that the sweep still finds the texts it must find (recall), that the skip file i
 on) that every server text has a translation in every language.
 Run:  python -m unittest tests/test_server_texts_i18n.py
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import json
 import os
 import pathlib

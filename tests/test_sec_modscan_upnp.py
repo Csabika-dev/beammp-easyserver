@@ -1,4 +1,5 @@
 """Security: the mod scanner stays fast on a hostile file, and UPnP only talks to the device that answered."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import random
 import re

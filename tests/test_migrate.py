@@ -1707,7 +1707,8 @@ class MigrateHttp(unittest.TestCase):
         self.assertFalse(os.path.exists(good))                          # ... deleting it is a choice of its own
 
     def test_folder(self):
-        st, r, _ = self.owner.call("/api/migrate", {"action": "folder", "path": "C:\\BeamMP-Server"})
+        # a made-up folder that does not exist: never the real install's C:\BeamMP-Server (tests/testguard.py)
+        st, r, _ = self.owner.call("/api/migrate", {"action": "folder", "path": "C:\\EsTest-NotThere\\BeamMP-Server"})
         if not D.IS_WIN:
             self.assertEqual((st, r.get("error")), (400, "Importing from a folder only works on Windows. On Linux run: "
                                                          "sudo beammp import FOLDER. On a Mac, upload a .zip."))
@@ -2392,21 +2393,21 @@ class WindowsInstallerStop(unittest.TestCase):
 $ErrorActionPreference = 'Stop'                                 # as in install.ps1
 $script:Stopped = @()
 function Get-Process { param($Name, $ErrorAction)
-    [pscustomobject]@{ Id = 1; Path = 'C:\BeamMP-Server\BeamMP-Server.exe' }
+    [pscustomobject]@{ Id = 1; Path = 'C:\EsTest-NotThere\BeamMP-Server.exe' }
     [pscustomobject]@{ Id = 2; Path = 'D:\Games\Old\BeamMP-Server.exe' }
-    [pscustomobject]@{ Id = 3; Path = 'c:\beammp-server\beammp-server.EXE' }
+    [pscustomobject]@{ Id = 3; Path = 'c:\estest-notthere\beammp-server.EXE' }
     [pscustomobject]@{ Id = 4; Path = $null }
-    [pscustomobject]@{ Id = 5; Path = 'C:\BeamMP-Server\servers\s2\BeamMP-Server.exe' }
+    [pscustomobject]@{ Id = 5; Path = 'C:\EsTest-NotThere\servers\s2\BeamMP-Server.exe' }
     [pscustomobject]@{ Id = 6; Path = $null }
     [pscustomobject]@{ Id = 7; Path = $null }
     [pscustomobject]@{ Id = 8; Path = $null } }
 function Get-CimInstance { param([Parameter(Position = 0)]$ClassName, $Filter)
     if ($Filter -eq 'ProcessId=8') { throw 'no CIM' }
-    if ($Filter -eq 'ProcessId=6') { [pscustomobject]@{ ExecutablePath = 'C:\BeamMP-Server\BeamMP-Server.exe' } }
+    if ($Filter -eq 'ProcessId=6') { [pscustomobject]@{ ExecutablePath = 'C:\EsTest-NotThere\BeamMP-Server.exe' } }
     elseif ($Filter -eq 'ProcessId=7') { [pscustomobject]@{ ExecutablePath = 'D:\Games\Old\BeamMP-Server.exe' } } }
 function Stop-Process { param([Parameter(ValueFromPipeline = $true)]$InputObject, [switch]$Force)
     process { $script:Stopped += $InputObject.Id } }
-Stop-OwnServer 'C:\BeamMP-Server'
+Stop-OwnServer 'C:\EsTest-NotThere'
 @{ stopped = @($script:Stopped) } | ConvertTo-Json -Compress
 '''
         with open(script, "w", encoding="ascii") as f:

@@ -66,6 +66,9 @@ export function mailLink({ address, kind, message, version, report, bare = false
 
 // The text "Copy text" gives (and the two-step flow copies): the message, then the report.
 export const plainText = (message, report) => message + (report ? "\n\n" + report : "");
+// "Copy text": the report in the code block too, as it is pasted into a forum or Discord, where Markdown, links and
+// @mentions in a log line would work otherwise (review)
+export const copiedText = (message, report) => plainText(message, report ? fence(report) : "");
 
 // How to send it: "direct" (one link with everything), "report" (copy the report, then a link with the message
 // only) or "all" (even the message is too long for a link: copy everything, then a link with the title only).

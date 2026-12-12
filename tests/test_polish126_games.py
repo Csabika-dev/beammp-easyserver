@@ -2,6 +2,7 @@
 
 The browser's confirm()/prompt() are gone, every question is awaited (a forgotten await would turn a question into
 "always yes"), and the fixes of the review stay in place."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

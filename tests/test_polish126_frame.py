@@ -2,6 +2,7 @@
 the page, the phone bar has Log out / language / My account, sign-in errors are red and stay, "Loading…" at once,
 "Try again" when the dashboard can't be reached, and the background prefetch only asks for pages the account can
 open. Reads the source and the built page only, so it runs on Windows too."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

@@ -10,6 +10,7 @@
 The Windows tests run cmd.exe and Windows PowerShell on throw-away folders. The root helper runs with every
 command caught by a fake. The request-file tests need POSIX file calls and run on Linux only.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ctypes
 import importlib.util
 import json

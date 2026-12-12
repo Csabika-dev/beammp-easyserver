@@ -3,7 +3,7 @@
 // It answers the page's calls in the browser (fetch and the one XMLHttpRequest), stops links that would change
 // something or open the visitor's own server, keeps only display choices in localStorage, and draws the banner.
 // The page's Content-Security-Policy (demo/head.html, filled in by build.mjs) lets it reach nothing else.
-import { DEMO_MSG, LINK_EVENTS, OPEN_MSG, answer, cleanHash, inPage, keepKey, linkStop } from "./mock-core.js";
+import { DEMO_MSG, LINK_EVENTS, OPEN_MSG, answer, cleanHash, hideLink, inPage, keepKey, linkStop } from "./mock-core.js";
 
 // The demo's own English texts. tools/i18n.py reads this list (each "..." text), so "missing <code>" lists them.
 // The first three must stay the same as DEMO_MSG, NOT_IN_DEMO and OPEN_MSG in mock-core.js; the mod browser note
@@ -145,6 +145,21 @@ const onLink = e => {
   if (s.toast) toast(s.kind === "change" ? DEMO_MSG : OPEN_MSG);
 };
 for (const t of LINK_EVENTS) window.addEventListener(t, onLink, true);
+// (security fix demo-1) An iPhone's long-press menu sends none of those events. So a GitHub issue or mail link keeps
+// no real address at all: hideLink() puts "#demo-link" in its place whenever the page draws or changes it (the
+// observer runs before the browser paints, so the real address is never on screen to press or copy).
+const hideIn = n => {
+  if (!n || n.nodeType !== 1) return;
+  hideLink(n, location.href, SITE_ROOT);
+  if (n.querySelectorAll) for (const a of n.querySelectorAll("a[href]")) hideLink(a, location.href, SITE_ROOT);
+};
+new MutationObserver(list => {
+  for (const m of list) {
+    if (m.type === "attributes") hideLink(m.target, location.href, SITE_ROOT);
+    else for (const n of m.addedNodes) hideIn(n);
+  }
+}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["href"] });
+hideIn(document.documentElement);
 
 /* ---------------- the banner (drawn again after each language change, so the translator sees new nodes) */
 const siteHome = () => {

@@ -9529,9 +9529,11 @@ FEEDBACK_LIMIT = 2500                   # characters in the whole report (the di
 FEEDBACK_NAME_MAX = 20000               # player names in the name rule at most (20000: about 0.2 s to build; the
 #                                         spec's 3000 left the names of a busy server's other players in the text)
 FEEDBACK_HEALTH_AGE = 2 * 3600          # an older health result is not used
+FEEDBACK_LINE_MAX = 2000                # a longer log line is cut here before the scrub, so the work stays small ...
+FEEDBACK_LINE_END = 300                 # ... and once more this much later, to find a value the first cut went through
 # what the rules below put in place of a value; text already replaced is never matched again by a name rule
 _FB_TOKENS = ("[hidden]", "[ip]", "[public ip]", "[mac]", "[hash]", "[e-mail]", "[user]", "[computer]", "[host]",
-              "[account]", "[server name]", "[player]", "[key]", "[token]", "[topic]", "[discord webhook]")
+              "[account]", "[server name]", "[player]", "[key]", "[token]", "[topic]", "[discord webhook]", "[mod]", "[map]")
 _FB_TOKEN_RX = "|".join(re.escape(t) for t in _FB_TOKENS)
 _FB_HASH = re.compile(r"pbkdf2-sha256\$[^\s\"'<>,;]*")
 _FB_HEX = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
@@ -9548,14 +9550,30 @@ _FB_QUERY = re.compile(r"([?&#][\w.\-\[\]]{1,40}=)[^\s&#\"'<>]+")
 # lower case letters and a digit in them
 _FB_RANDOM = re.compile(r"(?<![\w\-])(?=[\w\-]*[A-Z])(?=[\w\-]*[a-z])(?=[\w\-]*\d)[A-Za-z0-9_\-]{32,}(?![\w\-])")
 _FB_B32 = re.compile(r"(?<![\w\-])(?=[A-Z2-7]*[2-7])[A-Z2-7]{32,}(?![\w\-])")      # two-step login keys (base32)
-_FB_SNOWFLAKE = re.compile(r"(?<![\w.])\d{17,20}(?![\w.])")     # Discord ids (servers, users, channels)
+# Discord ids (servers, users, channels), also at the end of a sentence and after "..." (a decimal fraction stays)
+_FB_SNOWFLAKE = re.compile(r"(?<!\w)(?<!\d\.)\d{17,20}(?!\w|\.\d)")
+# Discord invites in every written form (without https://, discordapp.com, www., dsc.gg; (review) also the short
+# link sites discord.me, discord.io and invite.gg). Only for the report: DISCORD_INVITE_RE checks a setting and
+# stays as it is.
+_FB_INVITE = re.compile(r"(?i)(?:https?://)?(?:(?:www|ptb|canary)\.)?(?:discord(?:app)?\.com/invite|discord\.gg(?:/invite)?"
+                        r"|dsc\.gg|discord\.(?:me|io)|invite\.gg)/[\w-]{2,32}")
+# a plain [LUA] line (every plugin's print(), so also chat echoes) counts only when it is our own plugin's line
+_FB_OWN_LUA = re.compile(r"^(?:\[[^\]\r\n]{0,40}\] ?){1,2}EasyServerStats: ")
+# BeamMP's own "File <name> could not be accessed!" and "File <name> is not a file!" (see _MODWARN_CLIENT_FILE_RE):
+# the name is what a player's game asked for. Everything after "File " goes, but for the ending at the very end
+_FB_ASKED_FILE = re.compile(r"^((?:\[[^\]\r\n]{0,40}\] ?){1,2}File ).*?( could not be accessed!| is not a file!)?$")
 # C:\Users\<name>\ (any drive, both slashes, a name with spaces up to the next slash), /home/<name>, /Users/<name>
 _FB_WINUSER = re.compile(r"(?i)(?<![A-Za-z])([A-Z]:(?:\\|/)+(?:Users|Documents and Settings)(?:\\|/)+)"
                          r"(?:[^\\/\r\n\"'<>|*?:]+(?=[\\/\"'<>|\r\n]|$)|[^\s\\/\"'<>|*?:]+)")
 # also inside a longer path: /var/home/<name> (Fedora Silverblue), /mnt/c/Users/<name> (WSL)
 _FB_NIXUSER = re.compile(r"(/home/|/Users/)(?:[^/\r\n\"'<>:]+(?=[/\"'<>\r\n]|$)|[^/\s\"'<>:]+)")
 _FB_OWNER = re.compile(r"(?i)\b((?:user(?:name)?|account|login|by)\s{0,2}[=:]\s{0,2}[\"']?)owner\b")
-_FB_NOT_PERSONAL = frozenset(("root", "beammp", "beammp-dash", "nobody", "system", "localhost", "container"))
+# user and computer names that name nobody. (review) Also common names that are words of the report itself: as the
+# login or the name of this or a paired computer they would turn "BeamMP-Server 3.4", "Server plugins: 2" or
+# "Python 3.13" into "[user] 3.4" in every report. A user folder (C:\Users\Admin) is still replaced.
+_FB_NOT_PERSONAL = frozenset(("root", "beammp", "beammp-dash", "nobody", "system", "localhost", "container",
+                              "server", "admin", "administrator", "user",
+                              "easyserver", "beammp-server", "windows", "linux", "python", "docker"))
 
 
 def _fb_literal(values, edges, min_len):
@@ -9667,6 +9685,17 @@ def _fb_rules(inst=None):
         ntfy = APP.settings.get("ntfy_server")
         if isinstance(ntfy, str) and ntfy.rstrip("/") != DEFAULT_SETTINGS["ntfy_server"]:
             private += [ntfy.rstrip("/"), urllib.parse.urlsplit(ntfy).hostname or ""]
+    # (review) the folder the backups are copied to (Health: "<folder> isn't there"): it can name another computer
+    # (\\NAS\share) or a person. A bare drive ("E:\") is too short to count and stays.
+    copy_to = APP.settings.get("backup_copy_path") if APP else ""
+    copy_to = copy_to.rstrip("\\/") if isinstance(copy_to, str) else ""
+    # (review) the names of this server's mod files: Health hides them, and a line of the server's log can name one too
+    mods = set()
+    for d in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+        try:
+            mods.update(n for n in os.listdir(d) if n.lower().endswith(".zip"))
+        except OSError:
+            pass
     hosts = set()
     try:
         hosts |= tunnel_hosts()
@@ -9694,6 +9723,19 @@ def _fb_rules(inst=None):
         except Exception:                       # noqa: BLE001
             continue
         comps.update((v, v.split(".")[0]))
+    # (review) the paired computers (Health: "was moved to <name>", a failed backup copy) and their login names
+    try:
+        others = [(p.get("host"), p.get("user")) for p in pi_saved()]
+    except Exception:                           # noqa: BLE001
+        others = []
+    with LOCK:
+        metas = [i.meta for i in INSTANCES.values()]
+    others += [((m.get("moved_to") or {}).get("host"), None) for m in metas if isinstance(m.get("moved_to"), dict)]
+    for host, user in others:
+        if isinstance(host, str) and host.strip():
+            comps.update((host.strip(), host.strip().split(".")[0]))
+        if isinstance(user, str) and user.lower() not in _FB_NOT_PERSONAL:
+            users.append(user)
     comps = [c for c in comps if c.lower() not in _FB_NOT_PERSONAL]
     try:
         accounts = []
@@ -9703,9 +9745,10 @@ def _fb_rules(inst=None):
             accounts.append(dc.get("name"))         # a linked Discord name (its id: the Discord id rule)
     except Exception:                           # noqa: BLE001
         accounts = []
-    return {
+    r = {
         "secrets": _fb_literal(secrets_v, False, 6),
         "private": _fb_literal(list(private) + list(hosts), False, 3),
+        "mods": _fb_literal(mods, True, 5),
         "homes": _fb_literal(homes, False, 3),
         "users": _fb_literal(users, True, 3),
         "computer": _fb_literal(comps, True, 3),
@@ -9713,6 +9756,12 @@ def _fb_rules(inst=None):
         "servers": _fb_literal(_fb_server_names(), True, 3),
         "players": _fb_literal(_fb_player_names(inst), True, 3),
     }
+    # the backup folder is the last rule of the scrub. It is looked for as it is written, as Python shows it in an
+    # error text (every \ twice), and as the rules before leave each of the two (\\192.168.1.20\x is \\[ip]\x by then)
+    forms = {copy_to, copy_to.replace("\\", "\\\\")} if len(copy_to) >= 3 else set()
+    forms |= {feedback_scrub(f, inst, r) for f in forms}
+    r["copy_to"] = _fb_literal(forms, True, 3)
+    return r
 
 
 def feedback_scrub(text, inst=None, rules=None):
@@ -9721,11 +9770,15 @@ def feedback_scrub(text, inst=None, rules=None):
     hashes and long hex, e-mail, home host names, MAC, every IPv6 and IPv4 address, user folders and the user name,
     the computer's name, account, server and player names. rules: _fb_rules(inst), to read the lists only once."""
     r = rules if rules is not None else _fb_rules(inst)
-    text = _fb_sub(r["secrets"], "[hidden]", str(text or ""))
+    # (review) control and text-direction characters out first: a NUL can break the link, U+202E turns text around
+    text = _ODD_RE.sub("", str(text or ""))
+    text = _fb_sub(r["secrets"], "[hidden]", text)
     text = redact(text)
     # 9 and 8: the saved secrets (a safety net: on Linux the AuthKey is never among them) and the private settings
     text = _fb_sub(r["secrets"], "[hidden]", text)
     text = _fb_sub(r["private"], "[hidden]", text)
+    # (review) the server's mod files by name, whole, before a rule below takes a piece out of one
+    text = _fb_sub(r.get("mods"), "[mod]", text)
     # 2: password hashes, then any long run of hex digits
     text = _FB_HASH.sub("[hash]", text)
     text = _FB_HEX.sub("[hidden]", text)
@@ -9733,7 +9786,7 @@ def feedback_scrub(text, inst=None, rules=None):
     text = _FB_QUERY.sub(lambda m: m.group(1) + "[hidden]", text)
     text = _FB_RANDOM.sub("[hidden]", text)
     text = _FB_B32.sub("[hidden]", text)
-    text = DISCORD_INVITE_RE.sub("[hidden]", text)
+    text = _FB_INVITE.sub("[hidden]", text)
     text = _FB_SNOWFLAKE.sub("[hidden]", text)
     # 3, 4c: e-mail addresses; host names that point to a home (DuckDNS, playit.gg)
     text = _FB_MAIL.sub("[e-mail]", text)
@@ -9754,7 +9807,9 @@ def feedback_scrub(text, inst=None, rules=None):
     text = _fb_sub(r["accounts"], "[account]", text)
     text = _fb_sub(r["servers"], "[server name]", text)
     text = _fb_sub(r["players"], "[player]", text)
-    return text
+    # (review) the folder the backups are copied to. Last, so a folder like C:\Users never takes the start of a
+    # user folder away from the rules above (_fb_rules: the rule also knows the folder as those rules leave it)
+    return _fb_sub(r.get("copy_to"), "[hidden]", text)
 
 
 def _fb_dashboard_log():
@@ -9771,6 +9826,14 @@ def _fb_dashboard_log():
     lines = data.replace("\r", "").split("\n")
     if size > 65536:
         lines = lines[1:]                       # the first one is cut
+
+    # (review) a visit line ("<address> GET /<path> <code>", Handler.log_message) is never taken: the path is the
+    # visitor's own text, and anyone who reaches the port can choose it, without logging in. All of them go first,
+    # so one written between the lines of a traceback is not taken as that traceback's last line either.
+    def visit(line):
+        w = line.split(" ")
+        return len(w) >= 3 and w[1] in ("GET", "POST", "PUT", "HEAD") and w[2].startswith("/")
+    lines = [x for x in lines if not visit(x)]
     out, i = [], 0
     while i < len(lines):
         line = lines[i]
@@ -9790,7 +9853,8 @@ def _fb_dashboard_log():
         if "error:" in low or "crashed" in low:
             out.append(line.strip())
         i += 1
-    return [x[:300] for x in out if x][-10:]
+    # whole lines: feedback_report cuts them after the scrub (a cut address would stay as a piece)
+    return [x for x in out if x][-10:]
 
 
 def feedback_report(inst=None):
@@ -9799,6 +9863,37 @@ def feedback_report(inst=None):
     import platform
     inst = inst or I()
     rules = _fb_rules(inst)
+
+    def _fb_detail(x):
+        """(review) a health detail for the report. "Plugin loading" without its example line (it can be a chat
+        line). "Mod configuration" without mod file and map names (a private pack, a community's name), but with
+        what is wrong: the reasons are fixed words (modwarn_reasons)."""
+        d = str(x.get("detail", ""))
+        if x.get("id") == "plugin":
+            return d.split(", e.g.:")[0]
+        if x.get("id") != "mods":
+            return d
+        why = r"(?:the file is damaged|removed from beamng\.com|marked (?:Outdated|Unsupported) on beamng\.com" \
+              r"|named in \d+ errors or warnings in the server log)"
+        big = r" \d+ mods, [\w. ]{1,20} to download before joining - slow connections may time out\."
+        out = []
+        for line in d.split("\n"):
+            m = re.match(r"(Blocked by the virus check|Damaged zip files): ", line)
+            w = re.match(r"(\d+ mods? may be broken): ", line)
+            if m:
+                out.append(m.group(1) + ": [mod].")
+            elif line.startswith('The map "'):
+                out.append('The map "[map]" isn\'t built in and no enabled mod contains it.')
+            elif w:
+                reasons = ["[mod] " + r.group(0) for r in re.finditer(r"\(%s(?:; %s)*\)" % (why, why), line)]
+                tail = re.search(big + "$", line)
+                out.append("%s: %s.%s" % (w.group(1), ", ".join(reasons) or "[mod]", tail.group(0) if tail else ""))
+            elif re.fullmatch(big[1:], line):
+                out.append(line)
+            else:
+                out.append("[mod]")
+        return "\n".join(out)
+
     # about: versions and counts, no names
     try:
         system = "%s %s (%s)" % (platform.system(), platform.release(), platform.machine())
@@ -9838,17 +9933,37 @@ def feedback_report(inst=None):
     if not isinstance(h, dict) or not isinstance(h.get("t"), int) or now() - h["t"] > FEEDBACK_HEALTH_AGE:
         health = ["No health check in the last 2 hours."]
     else:
-        health = [("[%s] %s: %s" % (x.get("state", "").upper(), x.get("title", ""), str(x.get("detail", "")).replace("\n", " ")))[:200]
+        health = ["[%s] %s: %s" % (x.get("state", "").upper(), x.get("title", ""), _fb_detail(x).replace("\n", " "))
                   for x in h.get("checks", []) if x.get("state") in ("fail", "warn")] or ["All health checks passed."]
-    # errors: error and warning lines of Server.log (never CHAT or a line without a level), the hints' titles,
-    # and the dashboard's own error lines on Windows
+    # errors: error and warning lines of Server.log (never CHAT or a line without a level; a plain LUA line only
+    # from our own plugin), the hints' titles, and the dashboard's own error lines on Windows
     lines, hints = tail_log(2000)
-    errs = [x.strip()[:300] for x in lines if log_level(x) in LUA_ERROR_LEVELS][-15:]
+    errs = [x.strip() for x in lines if log_level(x) in LUA_ERROR_LEVELS
+            and (log_level(x) != "LUA" or _FB_OWN_LUA.match(x.strip()))][-15:]
+    # (review) the file name in BeamMP's own "File <name> could not be accessed!" is the player's text, or a mod's
+    # name. Only BeamMP's own lines: a plugin's Lua error that starts with "File " keeps its text.
+    errs = [x if log_level(x).startswith("LUA") else _FB_ASKED_FILE.sub(r"\1[mod]\2", x) for x in errs]
     dash = _fb_dashboard_log() if IS_WIN else None
+
+    def fit(xs, n):
+        """(review) Every line scrubbed first, then cut to n characters: cut first, an address, a name or an e-mail
+        address across the cut would stay as a piece. Only a line over FEEDBACK_LINE_MAX is cut before the scrub.
+        Its end can be such a piece too (and the scrub can make the line short enough to show it), so that line is
+        scrubbed a second time, cut a little later, and only the start that both results share is kept: a value
+        across the first cut is whole in the second text, so the two differ from where that value starts."""
+        out = []
+        for x in xs:
+            s = feedback_scrub(x[:FEEDBACK_LINE_MAX], inst, rules)
+            if len(x) > FEEDBACK_LINE_MAX:
+                s = os.path.commonprefix([s, feedback_scrub(x[:FEEDBACK_LINE_MAX + FEEDBACK_LINE_END], inst, rules)])
+            if s:
+                out.append(s[:n])
+        return out
     sc = lambda xs: [feedback_scrub(x, inst, rules) for x in xs]
-    about, features, health, errs = sc(about), sc(features), sc(health), sc(errs)
+    about, features = sc(about), sc(features)
+    health, errs = fit(health, 200), fit(errs, 300)
     hint_line = feedback_scrub("Hints: " + "; ".join(x["title"] for x in hints), inst, rules) if hints else ""
-    dash = sc(dash) if dash else dash
+    dash = fit(dash, 300) if dash else dash
 
     def errors_text():
         out = ["Server log:"] + (errs or ["No error lines."])
@@ -10213,7 +10328,12 @@ def tail_log(lines=300):
             data = f.read().decode("utf-8", "replace")
     except OSError:
         return [], []
-    out = plugin_lines(data)[-lines:]
+    out = plugin_lines(data)
+    if size > 256 * 1024:
+        # (1.27 review) the first line of the window is cut. Without its start (BeamMP's time stamp and level) the
+        # rest of a chat line could be read as a line of the server ("[ERROR] ..." typed by a player): left out
+        out = out[1:]
+    out = out[-lines:]
     hints, seen = [], set()
     for line in out:
         x = explain_line(line)          # read as written; only what is shown is redacted

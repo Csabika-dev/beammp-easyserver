@@ -48,6 +48,13 @@ class Source(unittest.TestCase):
         self.assertIn('.replace(/`{3,}/g, "\'\'\'")', b)
         self.assertIn("quickScrub", self.jsx)
         self.assertIn("security/advisories/new", b)
+        # (review feedback-2) "Copy text" copies the report in the code block
+        copy_all = re.search(r"const copyAll = async \(\) => \{[\s\S]*?\n  \};", self.jsx).group(0)
+        self.assertIn("L.copyText(copiedText(message, report))", copy_all)
+        self.assertIn('copiedText = (message, report) => plainText(message, report ? fence(report) : "")', self.core)
+        # (review feedback-7) the dialog says when GitHub gets the text
+        self.assertIn("Your browser opens the page, and GitHub gets the text then. It becomes public only when you "
+                      "press send there.", self.jsx)
 
     def test_mail_address_is_one_constant(self):
         self.assertEqual(len(re.findall(r'export const FEEDBACK_MAIL = "[^"]*";', self.jsx)), 1)
@@ -166,6 +173,8 @@ const out = {
   planAll: C.sendPlan((r, b) => C.githubLink({ kind: "bug", message: long, version: "1", report: r, bare: b }), C.GITHUB_MAX, big),
   short: C.shortReport({ version: "1.27.0", platform: "linux", mac: true }, "hu", ["AuthKey"]),
   join: C.joinReport([{ id: "about", text: "A" }, { id: "errors", text: "E" }], { about: true, errors: false }),
+  copied: C.copiedText("My message", "a\n```\n@everyone [x](https://e.x)\n  ````"),
+  copiedBare: C.copiedText("My message", ""),
 };
 console.log(JSON.stringify(out));
 """
@@ -285,6 +294,14 @@ class Drawn(unittest.TestCase):
         self.assertEqual(o["short"][0]["text"], "EasyServer 1.27.0\nSystem: linux on a Mac\nDashboard language: hu")
         self.assertEqual(o["short"][1], {"id": "health", "text": "[FAIL] AuthKey"})
         self.assertEqual(o["join"], "-- about --\nA")
+
+    def test_copy_text_is_in_the_code_block(self):
+        # (review feedback-2) "Copy text" fences the report too; no line of the report can close the block
+        o = self.out["none"]
+        self.assertEqual(o["copied"], "My message\n\n```text\na\n'''\n@everyone [x](https://e.x)\n  '''\n```")
+        self.assertEqual(o["copiedBare"], "My message")
+        body = o["copied"].split("```text\n", 1)[1].rsplit("\n```", 1)[0]
+        self.assertNotIn("```", body)
 
 
 if __name__ == "__main__":
