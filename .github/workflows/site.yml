@@ -1,12 +1,13 @@
 # Builds the website (docs/) from its React source in site/, and the dashboard page
-# (dashboard/webui.html) from dashboard/ui, and commits the result. Edit site/src and
+# (dashboard/webui.html) from dashboard/ui, with the website demo (docs/demo/, 1.27: it also needs the
+# translations and the version in dashboard.py), and commits the result. Edit site/src and
 # dashboard/ui/src, not docs/*.html or dashboard/webui.html.
 name: Website
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", "dashboard/ui/**", "dashboard/modpacks.json", "CHANGELOG.md", ".github/workflows/site.yml"]
+    paths: ["site/**", "dashboard/ui/**", "dashboard/lang/**", "dashboard/dashboard.py", "dashboard/modpacks.json", "CHANGELOG.md", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:

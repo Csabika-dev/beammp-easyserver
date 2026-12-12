@@ -423,6 +423,20 @@ def activity_labels():
 
 for _t in activity_labels():
     add(_t, "activity")
+
+
+def demo_texts():
+    """(1.27) The website demo's own texts: the DEMO_TEXTS list in dashboard/ui/demo/mock.js (banner, demo messages).
+    The demo is the real page, so they are translated in dashboard/lang like any other page text."""
+    p = os.path.join(UI, "demo", "mock.js")
+    if not os.path.exists(p):
+        return []
+    m = re.search(r"DEMO_TEXTS\s*=\s*\[([\s\S]*?)\];", open(p, encoding="utf-8").read())
+    return [unesc(x) for x in re.findall(r'"((?:[^"\\\n]|\\.)*)"', m.group(1))] if m else []
+
+
+for _t in demo_texts():
+    add(_t, "demo", text=True)
 ENGLISH = sorted(keys)
 
 
