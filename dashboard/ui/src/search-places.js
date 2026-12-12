@@ -22,6 +22,7 @@ export const PLACES = [
   ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
   ["config", "Moderation & anti-bot", "moderation admins chat filter spam kick words vote kick reports anti-bot bots"],
   ["config", "AFK kick", "afk away idle drop kick full server"],   // 1.24.0
+  ["config", "High-ping kick", "ping lag latency kick drop slow connection"],   // 1.27.0
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
   ["config", "Join alerts", "discord announce joined"],
   ["mods", "Mods", "upload zip add mod virus check"],

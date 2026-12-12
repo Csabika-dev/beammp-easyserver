@@ -53,7 +53,8 @@ class ConfigPage(unittest.TestCase):
                                   "Maps and time of day", "Chat and Discord", "Schedules", "History"])
         ids = re.findall(r'<Fold level=\{3\} id="(config-[a-z]+)"', self.s + src("serverstyles.jsx"))
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(len(ids), 21)
+        self.assertEqual(len(ids), 22)                  # 1.27: + config-pingkick (high-ping kick)
+        self.assertIn("config-pingkick", ids)
         self.assertNotIn("<Head ", self.s)
 
     def test_one_save_button(self):

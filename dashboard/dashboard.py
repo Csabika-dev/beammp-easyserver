@@ -2406,6 +2406,72 @@ def afk_status(cfg):
             "no_limit": bool(cfg["on"] and cfg["when"] == "full" and off and max(off) > max(drops, default=0))}
 
 
+# ----------------------------------------------------------------------------- high-ping kick (1.27)
+# A player whose ping stays over "limit" ms for "secs" seconds gets a warning in the chat ("warns" times), then is
+# dropped (not banned) by the game plugin. Same pattern as AFK kick: the settings live in inst.meta["ping"] once the
+# owner saved the card; ping.txt is only written once the feature was turned on. "alert" stays in the dashboard.
+PING_DEFAULTS = {"on": False, "limit": 300, "secs": 60, "warns": 2, "reserved": True, "alert": False}
+PING_RANGES = {"limit": (150, 1000), "secs": (30, 300), "warns": (1, 3)}
+PING_LOCK = threading.Lock()            # one writer of ping.txt at a time
+
+
+def ping_cfg(inst):
+    """This server's high-ping kick settings; a value of the wrong type or out of range (a hand-edited servers.json,
+    an import) is the default."""
+    m = inst.meta.get("ping")
+    d = dict(PING_DEFAULTS)
+    if not isinstance(m, dict):
+        return d
+    for k, dv in PING_DEFAULTS.items():
+        v = m.get(k, dv)
+        if k in PING_RANGES:
+            lo, hi = PING_RANGES[k]
+            ok = type(v) is int and lo <= v <= hi
+        else:
+            ok = isinstance(v, bool)
+        if ok:
+            d[k] = v
+    return d
+
+
+def ping_text(cfg):
+    """The text of ping.txt (alert is the dashboard's own: never written)."""
+    return "\n".join(["# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+                      "on=%s" % ("on" if cfg["on"] else "off"), "limit=%d" % cfg["limit"], "secs=%d" % cfg["secs"],
+                      "warns=%d" % cfg["warns"], "reserved=%s" % ("on" if cfg["reserved"] else "off")]) + "\n"
+
+
+def write_ping(inst):
+    """ping.txt for the game plugin. Never created while the feature is off (turning it off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "ping.txt")
+    with PING_LOCK:                     # the settings are read inside: the newest save always writes last
+        cfg = ping_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = ping_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def ping_event_int(v):
+    """A ping or a limit from a pingkick event line: a whole number 0..100000, anything else is 0."""
+    return v if type(v) is int and 0 <= v <= 100000 else 0
+
+
+def ping_status(cfg):
+    """What the plugin's events say about high-ping kick on the selected server: how many players were dropped in the
+    last 7 days, and whether kicks were paused in the last 24 hours because many players lagged at once (a "pingoff"
+    event with why "server"; only while the feature is on). Reads only."""
+    t = now()
+    evs = read_events(t - 7 * 86400)
+    return {"dropped_7d": sum(1 for e in evs if e.get("ev") == "pingkick"),
+            "server_lag": bool(cfg["on"] and any(e.get("ev") == "pingoff" and e.get("why") == "server" and e["t"] >= t - 86400
+                                                 for e in evs))}
+
+
 def dlink_new_code_how():
     """How a player gets a new link code right now: ("join", []) while a server has "Discord members only" on
     (trying to join gives one), else ("cmd", the chat commands that give one: /discord with role rewards on,
@@ -6252,6 +6318,7 @@ PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehbloc
                   "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin", "job")
 PROFILE_EVENTS += ("afkkick",)          # AFK kick (1.24): "left after N minutes away"
 PROFILE_EVENTS += ("daily",)            # the daily reward (1.27): "Daily reward: +N credits, day N in a row"
+PROFILE_EVENTS += ("pingkick",)         # high-ping kick (1.27): "left because of high ping (about N ms, limit N ms)"
 PROFILE_DAILY_MAX = 10                  # only the newest daily reward lines stay in the history (kicks and bans stay)
 
 
@@ -6297,6 +6364,10 @@ def player_profile(name):
         if ev == "afkkick":                       # AFK kick (1.24): only the minutes, checked; nothing else copied
             m = e.get("mins")
             item["mins"] = m if type(m) is int and 1 <= m <= 100000 else 0
+            hist.append(item)
+            continue
+        if ev == "pingkick":                      # high-ping kick (1.27): only the ping and the limit, checked
+            item.update(ms=ping_event_int(e.get("ms")), limit=ping_event_int(e.get("limit")))
             hist.append(item)
             continue
         if ev == "daily":                         # the daily reward (1.27): only the credits and the streak, checked
@@ -8256,6 +8327,25 @@ def online_names():
     return []
 
 
+def online_pings():
+    """{name: ping in ms} of the players online now with a car (the plugin's "pings" object in online.json, high-ping
+    kick 1.27). Only text names (cut to 64 characters) with whole numbers 0..9999, at most 200; anything else is
+    left out, and a stale or damaged file gives {}."""
+    o = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
+    if not (isinstance(o, dict) and fresh_t(o.get("t"))):
+        return {}
+    p = o.get("pings")
+    if not isinstance(p, dict):
+        return {}
+    out = {}
+    for k, v in p.items():
+        if len(out) >= 200:
+            break
+        if isinstance(k, str) and k and type(v) is int and 0 <= v <= 9999:
+            out[k[:64]] = v
+    return out
+
+
 def chat_say(text):
     queue_action("say", text=text)
 
@@ -9333,7 +9423,19 @@ _REDACT = [
     (re.compile(r"(?i)\b((?:access_|auth_|bot_|api_?)?(?:token|secret|password|passwd|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?)"
                 r"[^\s\"'&,;]{6,}"), r"\1[hidden]"),
 ]
-_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+# an IPv4, also at the end of a sentence ("from 203.0.113.9."), after dots ("...203.0.113.9") and with leading
+# zeros ("203.000.113.009"); not a piece of a longer dotted number ("1.2.3.4.5" stays)
+_IPV4 = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d)")
+
+
+def _redact_ip4(m):
+    """[public ip] for a public IPv4; a private, loopback or 0.0.0.0 one, or no address at all, stays as written.
+    By the numbers, so leading zeros (which ipaddress refuses) still name the address."""
+    parts = [int(x) for x in m.groups()]
+    if any(p > 255 for p in parts):
+        return m.group(0)
+    a = ipaddress.IPv4Address(".".join(str(p) for p in parts))
+    return m.group(0) if (a.is_private or a.is_loopback or a.is_unspecified) else "[public ip]"
 
 
 def redact_secrets(text):
@@ -9345,14 +9447,7 @@ def redact_secrets(text):
 
 def redact(text):
     text = redact_secrets(text)
-
-    def ip(m):
-        try:
-            a = ipaddress.ip_address(m.group(0))
-        except ValueError:
-            return m.group(0)
-        return m.group(0) if (a.is_private or a.is_loopback or a.is_unspecified) else "[public ip]"
-    return _IPV4.sub(ip, text)
+    return _IPV4.sub(_redact_ip4, text)
 
 
 # the dashboard settings named in the diagnostic report, and (only the ones switched on) in the feedback report
@@ -11670,6 +11765,7 @@ GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
 GAMES_SKIP |= {"afk.txt"}             # 1.24 AFK kick: rebuilt from the settings
+GAMES_SKIP |= {"ping.txt"}            # 1.27 high-ping kick: rebuilt from the settings
 GAMES_SKIP |= {"rules.txt"}           # 1.24 server rules: rebuilt from the settings (rulesok.tsv travels with the server)
 GAMES_SKIP |= {"appeals.txt"}         # 1.24 ban appeals: the codes, secret and rebuilt from this computer's store
 GAMES_MAX = 64 * 1024 ** 2
@@ -11689,6 +11785,7 @@ EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events"
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
                     "maintenance", "desc_modsize", "reserved")
 EXPORT_META_KEYS += ("afk",)            # AFK kick (1.24); afk.txt itself is rebuilt on import (GAMES_SKIP)
+EXPORT_META_KEYS += ("ping",)           # high-ping kick (1.27); ping.txt itself is rebuilt on import (GAMES_SKIP)
 EXPORT_META_KEYS += ("rules",)          # 1.24 server rules
 EXPORT_META_KEYS += ("appeals",)        # 1.24 ban appeals (the settings only: appeals-<id>.json stays here)
 
@@ -11906,6 +12003,8 @@ def _import_meta_value(k, v, skipped):
                 "allow": allow, "since": since, "kick": c["kick"] is not False}
     if k == "afk":                      # AFK kick (1.24): bad values fall back to the defaults
         return afk_cfg(m) if isinstance(v, dict) else None
+    if k == "ping":                     # high-ping kick (1.27): bad values fall back to the defaults
+        return ping_cfg(m) if isinstance(v, dict) else None
     if k == "reserved":
         if not isinstance(v, dict):
             return None
@@ -12020,6 +12119,7 @@ def import_server_data(z, names, report):
                      ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
                      ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst)),
                      ("afk.txt", lambda: "afk" in upd and write_afk(inst)),           # AFK kick (1.24)
+                     ("ping.txt", lambda: "ping" in upd and write_ping(inst)),        # high-ping kick (1.27)
                      ("rules.txt", lambda: "rules" in upd and write_rules(inst)),
                      ("appeals.txt", lambda: "appeals" in upd and appeals_sync(inst))):     # 1.24 ban appeals
         try:
@@ -26024,6 +26124,7 @@ ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
 _PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
                   "/api/styles/undo": "config"})
 _PG_EXACT["/api/afk"] = "config"        # AFK kick (1.24): GET for every role (like /api/moderation), POST "Server config"
+_PG_EXACT["/api/pingkick"] = "config"   # 1.27 high-ping kick: GET for every role (no names), POST "Server config"
 # bounties (1.24.0): the settings are anyone's to read (no names); who placed a bounty on whom and the Remove buttons
 # are for moderators (or a custom role with "Players"); the settings and "Start again" for admins ("Server config")
 MOD_GET.add("/api/bounties/list")
@@ -26612,6 +26713,7 @@ ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
 ACTION_LABELS["/api/afk"] = "Changed AFK kick"         # AFK kick (1.24)
+ACTION_LABELS["/api/pingkick"] = "Changed high-ping kick"   # 1.27 high-ping kick
 ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
 ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
 # track of the week (1.23)
@@ -28880,6 +28982,7 @@ class App:
                     chunk = raw.decode("utf-8", "replace")
                 joined, denied, modmsgs, bots, refused, chat, reports = [], [], [], 0, [], [], []
                 afk, afk_n = [], 0                      # AFK kick (1.24): who was dropped (at most 20 names), how many
+                hping, hping_n = [], 0                  # high-ping kick (1.27): the same for players dropped for high ping
                 for line in plugin_lines(chunk):
                     try:
                         e = json.loads(line)
@@ -28938,6 +29041,13 @@ class App:
                         afk_n += 1
                         if len(afk) < 20:
                             afk.append(n)
+                    elif e.get("ev") == "pingkick":     # high-ping kick (1.27); "pingoff" needs no line: ping_status reads it
+                        n = clean_player_name(e.get("name"))
+                        activity("High-ping kick", "Dropped %s (ping about %d ms, limit %d ms)" % (
+                            n, ping_event_int(e.get("ms")), ping_event_int(e.get("limit"))), "game", server=inst.id)
+                        hping_n += 1
+                        if len(hping) < 20:
+                            hping.append(n)
                     elif e.get("ev") == "refused" and e.get("why") in ("banned", "guest", "name", "per_ip"):
                         refused.append("%s (%s)" % (clean_player_name(e.get("name")), {"banned": "banned", "guest": "guest",
                                        "name": "name not allowed", "per_ip": "too many from one IP"}[e["why"]]))
@@ -28967,6 +29077,11 @@ class App:
                                       else "%d players left after being away" % afk_n,
                                       "Dropped for being away: %s. They can join again any time." % ", ".join(afk),
                                       "info", send=afk_cfg(inst)["alert"])
+                if hping:                               # high-ping kick (1.27): sent out only with the card's alert box
+                    self.notifier.add("moderation", ("%s left because of high ping" % hping[0]) if hping_n == 1
+                                      else "%d players left because of high ping" % hping_n,
+                                      "Dropped for high ping: %s. They can join again any time." % ", ".join(hping),
+                                      "info", send=ping_cfg(inst)["alert"])
                 if denied:
                     names = [n + (" (guest)" if g else "") for n, g in denied]
                     links = [n for n, g in denied if not g]
@@ -30703,7 +30818,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True, "note": "Chat history deleted."})
 
     def get_bans(self, q):
-        self.send(200, {"bans": read_bans(), "online": online_names()})
+        pc = ping_cfg(I())              # high-ping kick (1.27): each online player's ping, and the limit while it is on
+        self.send(200, {"bans": read_bans(), "online": online_names(), "pings": online_pings(),
+                        "ping_limit": pc["limit"] if pc["on"] else None})
 
     def post_bans_add(self, q):
         b = self.body_json()
@@ -31120,6 +31237,42 @@ class Handler(BaseHTTPRequestHandler):
                     cfg["minutes"], inst.name), "info", send=False)
             else:
                 APP.notifier.add("server", "AFK kick turned off", "%s no longer drops players who are away." % inst.name,
+                                 "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    # ---------- high-ping kick (1.27): Config -> High-ping kick. GET for every role (no player names in it), POST for
+    # admins (custom roles: "Server config"). GET writes nothing; POST never creates ping.txt while the feature is off.
+    def get_pingkick(self, q):
+        inst = I()
+        cfg = ping_cfg(inst)
+        self.send(200, dict(cfg, reserved_on=reserved_cfg(inst)["on"],
+                            plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")), **ping_status(cfg)))
+
+    def post_pingkick(self, q):
+        b, inst = self.body_json(), I()
+        cur = ping_cfg(inst)
+        def num(k):                                   # a whole number in range, or None (True is no number here)
+            v = b.get(k, cur[k])
+            lo, hi = PING_RANGES[k]
+            return v if type(v) is int and lo <= v <= hi else None
+        limit, secs, warns = num("limit"), num("secs"), num("warns")
+        if limit is None:
+            return self.fail(400, "Pick a ping limit between 150 and 1000 ms")
+        if secs is None:
+            return self.fail(400, "Pick between 30 and 300 seconds")
+        if warns is None:
+            return self.fail(400, "Pick 1, 2 or 3 warnings")
+        # only a real true counts: bool("false") would turn it on
+        cfg = {"on": b.get("on", cur["on"]) is True, "limit": limit, "secs": secs, "warns": warns,
+               "reserved": b.get("reserved", cur["reserved"]) is True, "alert": b.get("alert", cur["alert"]) is True}
+        set_server_meta(inst.id, ping=cfg)
+        write_ping(inst)
+        if cfg["on"] != cur["on"]:
+            if cfg["on"]:
+                APP.notifier.add("server", "High-ping kick turned on", "Players whose ping stays over %d ms now leave %s." % (
+                    cfg["limit"], inst.name), "info", send=False)
+            else:
+                APP.notifier.add("server", "High-ping kick turned off", "%s no longer drops players with high ping." % inst.name,
                                  "info", send=False)
         self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
 

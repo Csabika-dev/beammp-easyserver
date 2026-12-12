@@ -42,6 +42,41 @@ class Redaction(unittest.TestCase):
         self.assertNotIn("aBcDeFgHiJ", t)
 
 
+class RedactPublicIp(unittest.TestCase):
+    """1.27: a public IPv4 is hidden in the diagnostic report also at the end of a sentence, after dots and with
+    leading zeros. Private addresses look the same as before. Made-up documentation addresses only: Python counts
+    192.0.2.x, 198.51.100.x and 203.0.113.x as private, so here they count as public (like a real home address)."""
+
+    def setUp(self):
+        import ipaddress
+        nets = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+        real = ipaddress.IPv4Address.is_private
+        p = mock.patch.object(ipaddress.IPv4Address, "is_private",
+                              property(lambda a: False if any(a in n for n in nets) else real.fget(a)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_public_ip_hidden_everywhere(self):
+        for text in ("connection from 203.0.113.9.", "from 198.51.100.7. Then it stopped", "...203.0.113.44",
+                     "at 203.0.113.9", "203.0.113.9:30814 refused", "(198.51.100.20)", "ip=203.000.113.009",
+                     "peer 198.51.100.7, 203.0.113.8."):
+            out = D.redact(text)
+            self.assertNotIn("203.", out, text)
+            self.assertNotIn("198.", out, text)
+            self.assertIn("[public ip]", out, text)
+        self.assertEqual(D.redact("connection from 203.0.113.9."), "connection from [public ip].")
+        self.assertEqual(D.redact("...203.0.113.44"), "...[public ip]")
+
+    def test_private_addresses_unchanged(self):
+        for text in ("lan 192.168.1.5. ok", "bind 0.0.0.0:30814", "local 127.0.0.1.", "10.0.0.7",
+                     "router 192.168.001.010 up", "172.16.0.3:8080"):
+            self.assertEqual(D.redact(text), text)
+
+    def test_no_address_stays(self):
+        for text in ("1.2.3.4.5", "999.1.1.1", "203.0.113.256", "version 1.26.0", "v2.3.4", "12.203.0.113.9"):
+            self.assertEqual(D.redact(text), text)
+
+
 class Names(unittest.TestCase):
     def test_upload_names_stay_in_the_mods_folder(self):
         for bad, want in (("../../evil.zip", "evil.zip"), ("/etc/evil.zip", "evil.zip"), ("a/../../b.zip", "b.zip")):

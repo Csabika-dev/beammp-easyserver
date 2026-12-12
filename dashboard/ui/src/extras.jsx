@@ -381,6 +381,7 @@ const evText = h => {
     case "totwwin": return totwHist(h);
     case "job": return jobHist(h);
     case "afkkick": return `Left the server after ${h.mins} minutes away (AFK kick)`; // AFK kick (1.24): plain info, not red
+    case "pingkick": return `Left the server because of high ping (about ${h.ms} ms, limit ${h.limit} ms)`; // 1.27 high-ping kick: plain info
     case "daily": return h.streak >= 2 ? `Daily reward: +${h.n} credits, day ${h.streak} in a row` : `Daily reward: +${h.n} credits`; // 1.27
     case "buylook": return h.look === "title" ? `Bought the title ${"[" + (h.text || h.id) + "]"} for ${h.price} credits`
       : `Bought the name colour ${lookName(h.id)} for ${h.price} credits`;

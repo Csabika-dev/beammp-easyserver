@@ -61,7 +61,9 @@ class AfkCard(unittest.TestCase):
     def test_placed_between_moderation_and_cars_chat_for_every_role(self):
         src = read("dashboard", "ui", "src", "config.jsx")
         # 1.26: the cards are in groups; AFK kick ends "Rules and moderation", Cars & chat starts "Cars"
-        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<Group title=\"Cars\" />\s*<CarsChat />")
+        # 1.27: High-ping kick sits right after AFK kick
+        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<PingKick />\{/\* high-ping kick \(1\.27\) \*/\}"
+                              r"\s*<Group title=\"Cars\" />\s*<CarsChat />")
         self.assertEqual(src.count('useLoad("/api/afk")'), 1)
         self.assertNotIn("canModerate", card())          # viewers see it too (no names in it)
 

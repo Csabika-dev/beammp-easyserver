@@ -6139,7 +6139,8 @@ test("day and night 15: an error inside falls through to the older layers, print
 end)
 
 test("day and night 16: the guards stay outermost; the new code never touches cars or players", function()
-  eq(G.guarded.joined, G.afkJoined)                -- AFK kick (same release) wraps the join hook after reserved places
+  eq(G.guarded.joined, G.pingJoined)               -- high-ping kick (1.27) wraps the join hook after AFK kick
+  eq(G.prev.pingJoined, G.afkJoined)               -- AFK kick (same release) wraps the join hook after reserved places
   eq(G.guarded.auth, G.reserveAuth)
   assert(G.guarded.chat ~= G.prev.skyChat, "the day and night chat layer isn't inside the guard")
   local f = assert(io.open(MAIN, "r"))
@@ -6783,7 +6784,8 @@ test("AFK kick 16: an error inside the look is printed once and the timer keeps 
 end)
 
 test("AFK kick 17: the guards stay outermost and the AFK wrappers sit inside them", function()
-  eq(G.guarded.joined, G.afkJoined)
+  eq(G.guarded.joined, G.pingJoined)               -- high-ping kick (1.27) wraps after AFK kick
+  eq(G.prev.pingJoined, G.afkJoined)
   eq(G.prev.afkJoined, G.reserveJoined)
   assert(G.guarded.chat ~= G.prev.afkChat, "the chat guard skips AFK kick")
   fresh(ON)
@@ -6821,6 +6823,575 @@ MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer, players = keepPos, keepV
 MP.Settings, MP.Get, MP.IsPlayerGuest = keepSettings, keepGet, keepGuest
 for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
 A.at, A.p, A.anc, A.boot, A.c = -100, {}, {}, false, { on = false, minutes = 10, when = "full", reserved = true }
+G.res.at = -100
+os.time = rt
+end
+
+-- ------------------------------------------------------------------ high-ping kick (1.27.0)
+-- (a do-block: this file's main part has its own limit of 200 local variables)
+do
+local G = esTestG
+local P = G.ping
+local rt = os.time
+local keepPlayers, keepPos, keepVeh, keepDrop = players, MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer
+local keepGuest, keepAI, keepBg, keepIsBg, keepStop = MP.IsPlayerGuest, esRpAI, esRpBg, G.rp.isBg, G.rp.inStop
+local keepFiles = {}
+for _, f in ipairs({ "moderation.txt", "reserved.txt", "afk.txt", "ping.txt", "chatlang.tsv" }) do
+  keepFiles[f] = exists(f) and read(f) or false
+  os.remove(DIR .. f)
+end
+-- far past every clock the tests above used (AFK kick's too), so every reader's "read again after N seconds" is due
+local pclock = realTime() + 400000000
+os.time = function(t) if t then return realTime(t) end return pclock end
+MP.IsPlayerGuest = nil
+write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
+-- pid -> ping in seconds (what the game sends; anything); "pid:vid" -> a car's own ping; pid -> list of car ids;
+-- players without a car; "pid:vid" -> a car clock that stands still; a drop takes the player off the list
+local ping, carPing, cars, nocar, frozen, leaves, why = {}, {}, {}, {}, {}, true, {}
+MP.GetPlayerVehicles = function(pid)
+  if nocar[pid] then return {} end
+  local out = {}
+  for _, v in ipairs(cars[pid] or { 0 }) do out[v] = "car" end
+  return out
+end
+MP.GetPositionRaw = function(pid, vid)
+  local key = pid .. ":" .. vid
+  local p = carPing[key]
+  if p == nil then p = ping[pid] end
+  if p == nil then p = 0.05 end
+  return { pos = { 0, 0, 0 }, tim = frozen[key] or (pclock % 1000000), ping = p }
+end
+MP.DropPlayer = function(id, text)
+  dropped[#dropped + 1] = id
+  why[id] = text
+  if leaves and players[id] then players[id] = nil esOnLeave(id) end
+end
+local function log() return read("events.log") end
+local function n(text, s) local c, i = 0, 1 while true do local a, b = text:find(s, i, true) if not a then return c end c, i = c + 1, b + 1 end end
+local dmark, emark = #dropped, #log()
+local function drops(id) local c = 0 for i = dmark + 1, #dropped do if dropped[i] == id then c = c + 1 end end return c end
+local function since() return log():sub(emark + 1) end
+local function said(id) return table.concat(to(id), " | ") end
+local function warns(id) return n(said(id), "Your ping is high (about ") end
+local function lasts(id) return n(said(id), "Last warning: your ping is still about ") end
+local FINE = "Your ping is fine again - you stay on the server."
+local WARN = "Your ping is high (about %d ms, the limit here is %d ms). If it stays this high, you leave the server soon. Pausing downloads or streams can help."
+local LAST = "Last warning: your ping is still about %d ms (the limit here is %d ms). If it stays this high, you leave the server in about %d seconds."
+local REASON = "Your ping was over %d ms for too long, so you left the server. This is not a ban - you can join again any time."
+-- secs=30: a window is 6 looks of 5 s. Started by the first look (k = 0), samples count from k = 24 (120 s), so the
+-- first warning comes at k = 29, the last at k = 35 and the drop at k = 41.
+local ON = "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).\non=on\nlimit=300\nsecs=30\nwarns=2\nreserved=on\n"
+local function step(k) for _ = 1, (k or 1) do pclock = pclock + 5 esGameTick() end end
+-- these players, this ping.txt (nil = none), a fresh plugin state; the first look starts everyone's clock
+local function fresh(text, who)
+  if text then write("ping.txt", text) else os.remove(DIR .. "ping.txt") end
+  P.c = { on = false, limit = 300, secs = 30, warns = 2, reserved = true }
+  P.at, P.p, P.boot, P.lastDrop, P.offAt, P.failed, P.sampT = -1e9, {}, false, -1000, -1000, false, -1000
+  P.lastLook = -1000
+  players = who or { [1] = "Alice", [3] = "Boss" }
+  ping, carPing, cars, nocar, frozen, leaves, why = {}, {}, {}, {}, {}, true, {}
+  pclock = pclock + 1000
+  chats = {}
+  dmark, emark = #dropped, #log()
+end
+
+test("high-ping kick 1: no ping.txt - 20 minutes of 900 ms drop nobody, say nothing, write nothing, look at nothing", function()
+  fresh(nil, { [1] = "Alice", [2] = "Bob" })
+  ping[1], ping[2] = 0.9, 0.9
+  local before = #chats
+  step(240)
+  eq(#dropped, dmark, "somebody was dropped")
+  eq(#chats, before, "a chat line: " .. said(1))
+  eq(n(since(), '"ev":"ping'), 0, "events written while off")
+  eq(exists("ping.txt"), false, "the plugin made the file")
+  eq(P.c.on, false) eq(next(P.p), nil) eq(P.sampT, -1000, "looked at the cars while off")
+  fresh("on=off\nlimit=300\nsecs=30\nwarns=2\n", { [1] = "Alice" })
+  ping[1] = 0.9
+  step(100)
+  eq(drops(1), 0) eq(warns(1), 0) eq(P.sampT, -1000)
+end)
+
+test("high-ping kick 2: two warnings, then the drop with one pingkick event and the leave text; nobody else is told", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  ping[1] = 0.5
+  step(29)                                       -- k = 0..28
+  eq(warns(1), 0, "warned before 120 s + a whole window")
+  step(1)                                        -- k = 29
+  eq(said(1), string.format(WARN, 500, 300))
+  eq(warns(2), 0) eq(warns(3), 0)
+  step(5)                                        -- k = 34: the window starts empty after a warning
+  eq(lasts(1), 0, "the second warning came without a whole new window")
+  step(1)                                        -- k = 35
+  eq(lasts(1), 1, said(1))
+  assert(said(1):find(string.format(LAST, 500, 300, 30), 1, true), said(1))
+  step(5)                                        -- k = 40
+  eq(drops(1), 0, "dropped early")
+  step(1)                                        -- k = 41
+  eq(drops(1), 1) eq(drops(2), 0) eq(drops(3), 0)
+  eq(why[1], string.format(REASON, 300))
+  local ev = since()
+  eq(n(ev, '"ev":"pingkick","name":"Alice","ms":500,"limit":300}'), 1, ev)
+  eq(#to(-1), 0, "a line to everyone: " .. said(-1))
+  eq(players[1], nil) eq(P.p[1], nil, "the leave kept the player")
+  step(60)
+  eq(n(since(), '"ev":"pingkick"'), 1)
+end)
+
+test("high-ping kick 3: one spike, and 4 of 6 looks high, never warn; 5 of 6 (over 80%) does", function()
+  fresh(ON)
+  step(24)
+  for k = 1, 60 do ping[1] = (k % 10 == 0) and 0.9 or 0.05 step(1) end
+  eq(warns(1), 0, "a single spike warned")
+  fresh(ON)
+  step(24)
+  for k = 1, 60 do ping[1] = (k % 3 == 0) and 0.05 or 0.5 step(1) end      -- 2 of every 3 high
+  eq(warns(1), 0, "67% warned")
+  fresh(ON)
+  step(24)
+  for k = 1, 6 do ping[1] = (k == 3) and 0.05 or 0.5 step(1) end           -- 5 of 6 high
+  eq(warns(1), 1, "5 of 6 high didn't warn")
+  -- exactly at the limit is not over it
+  fresh(ON)
+  ping[1] = 0.3
+  step(100)
+  eq(warns(1), 0, "300 ms warned at a 300 ms limit")
+end)
+
+test("high-ping kick 4: the ping fine again after a warning resets the warnings and says so", function()
+  fresh(ON)
+  ping[1] = 0.5
+  step(30)
+  eq(warns(1), 1)
+  ping[1] = 0.05
+  step(5)
+  eq(n(said(1), FINE), 0, "fine before a whole window")
+  step(1)
+  eq(n(said(1), FINE), 1, said(1))
+  eq(P.p[1].warns, 0)
+  step(20)
+  eq(n(said(1), FINE), 1, "said twice")
+  ping[1] = 0.5
+  step(6)
+  eq(warns(1), 2, "the next warning is not the first one again") eq(lasts(1), 0)
+  -- a fine window without a warning says nothing
+  fresh(ON)
+  step(60)
+  eq(n(said(1), FINE), 0)
+end)
+
+test("high-ping kick 5: the 120 s wait after joining; the players online when it came on wait too", function()
+  fresh(ON, { [1] = "Alice" })
+  ping[1] = 0.9
+  step(1)                                        -- the first look: Alice's start time
+  players[2] = "Bob" ping[2] = 0.9
+  esOnJoined(2)
+  eq(P.p[2].join, pclock)
+  step(28)                                       -- Alice k = 28, Bob 140 s after joining
+  eq(warns(1), 0) eq(warns(2), 0)
+  step(1)
+  eq(warns(1), 1) eq(warns(2), 1, "Bob joined at Alice's first look")
+  -- joining again starts the wait again
+  esOnJoined(2)
+  eq(P.p[2].warns, 0)
+  step(28)
+  eq(lasts(2), 0, "judged inside the 120 s after a new join")
+  -- leaving forgets the player
+  esMsgLeft(2)
+  eq(P.p[2], nil)
+end)
+
+test("high-ping kick 6: an admin and a reserved place are never dropped; a guest with their name is", function()
+  write("reserved.txt", "on=on\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [3] = "Boss", [4] = "Dani" })
+  ping[3], ping[4] = 0.9, 0.9
+  step(120)
+  eq(drops(3), 0) eq(drops(4), 0) eq(warns(3), 0) eq(warns(4), 0)
+  MP.IsPlayerGuest = function(pid) return pid == 3 or pid == 4 end
+  fresh(ON, { [3] = "Boss", [4] = "Dani" })
+  ping[3], ping[4] = 0.9, 0.9
+  step(42)
+  step(6)                                        -- the second drop waits 30 s for the first one
+  MP.IsPlayerGuest = nil
+  eq(drops(3), 1, "a guest with the admin's name was kept") eq(drops(4), 1, "a guest with a friend's name was kept")
+  fresh((ON:gsub("reserved=on", "reserved=off")), { [4] = "Dani" })
+  ping[4] = 0.9
+  step(42)
+  eq(drops(4), 1, "reserved=off kept the friend")
+  write("reserved.txt", "on=off\nplaces=1\nadmins=off\nname=Dani\n") G.res.at = -1e9
+  fresh(ON, { [4] = "Dani" })
+  ping[4] = 0.9
+  step(42)
+  eq(drops(4), 1, "reserved places off kept the friend")
+  os.remove(DIR .. "reserved.txt") G.res.at = -1e9
+end)
+
+test("high-ping kick 7: paused in a game, a delivery job and a police stop; the window starts empty after it", function()
+  local keepIG, keepRun = G.inGame, G.job.run
+  for _, how in ipairs({ "game", "job", "stop" }) do
+    fresh(ON)
+    ping[1] = 0.9
+    step(30)
+    eq(warns(1), 1, how)
+    if how == "game" then G.inGame = function(pid) if pid == 1 then return "a race" end return keepIG(pid) end
+    elseif how == "job" then
+      G.job.run = setmetatable({}, { __index = function(_, k) if k == 1 then return { to = { name = "Harbor", x = 0, y = 0, z = 0 }, endT = pclock + 1e6 } end end })
+    else G.rp.inStop = function(pid) return pid == 1 end
+    end
+    local ok, err = pcall(step, 240)                -- 20 minutes
+    G.inGame, G.job.run, G.rp.inStop = keepIG, keepRun, keepStop
+    assert(ok, err)
+    eq(drops(1), 0, how) eq(lasts(1), 0, how)
+    eq(#P.p[1].win, 0, how .. ": the window kept samples")
+    eq(P.p[1].warns, 1, how .. ": the warning count changed")
+    step(5)
+    eq(lasts(1), 0, how .. ": old samples counted after the pause")
+    step(1)
+    eq(lasts(1), 1, how)
+  end
+end)
+
+test("high-ping kick 8: the roleplay traffic game and AI cars are skipped", function()
+  fresh(ON, { [1] = "Alice", [6] = "Traffic" })
+  ping[1], ping[6] = 0.05, 0.9
+  G.rp.isBg = function(pid) return pid == 6 end
+  local ok, err = pcall(step, 120)
+  G.rp.isBg = keepIsBg
+  assert(ok, err)
+  eq(drops(6), 0) eq(warns(6), 0)
+  -- an AI car's high ping never counts; the player's own car does
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  carPing["1:0"], carPing["1:1"] = 0.05, 0.9
+  esRpAI = function(pid, vid) return pid == 1 and vid == 0 end
+  ok, err = pcall(step, 30)
+  esRpAI = keepAI
+  assert(ok, err)
+  eq(warns(1), 1, "the AI car's low ping hid the player's own")
+end)
+
+test("high-ping kick 9: the lowest car counts; no car, a car that sends nothing new, odd values: never judged", function()
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  carPing["1:0"], carPing["1:1"] = 0.9, 0.1
+  step(120)
+  eq(warns(1), 0, "the highest car counted")
+  fresh(ON)
+  nocar[1] = true
+  step(120)
+  eq(warns(1), 0) eq(P.failed, false)
+  -- a car whose clock stands still: its old number is never counted again
+  fresh(ON)
+  ping[1] = 0.9
+  frozen["1:0"] = 1234
+  step(120)
+  eq(warns(1), 0, "a stale packet counted")
+  -- a reset starts the car's clock again: a changed clock counts
+  frozen["1:0"] = nil
+  step(1)
+  for _ = 1, 6 do frozen["1:0"] = (frozen["1:0"] == 2) and 1 or 2 step(1) end
+  eq(warns(1), 1, "a clock that went back didn't count")
+  -- 5 or more (milliseconds or junk), negative, not-a-number, infinity, text, a table: no sample, no error
+  for _, v in ipairs({ 5, 300, 5000, -0.1, 0 / 0, math.huge, -math.huge, "abc", "1e999", {}, true }) do
+    fresh(ON)
+    ping[1] = v
+    step(60)
+    eq(warns(1), 0, tostring(v)) eq(P.failed, false, tostring(v))
+  end
+  -- a number sent as text is still a number
+  fresh(ON)
+  ping[1] = "0.5"
+  step(30)
+  eq(warns(1), 1, "\"0.5\"")
+end)
+
+test("high-ping kick 10: when most players lag at once nobody is judged, one pingoff event, no burst after it", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [4] = "Carl" })
+  ping[1], ping[2], ping[4] = 0.9, 0.9, 0.9
+  step(240)
+  eq(drops(1) + drops(2) + drops(4), 0) eq(warns(1) + warns(2) + warns(4), 0)
+  for pid = 1, 4 do if P.p[pid] then eq(#P.p[pid].win, 0, "a window kept samples") end end
+  eq(n(since(), '"ev":"pingoff","why":"server"'), 2, since())   -- 20 minutes: at most one every 10 minutes
+  -- the lag ends for two of them: the third needs a whole new window first
+  ping[1], ping[2] = 0.05, 0.05
+  step(5)
+  eq(warns(4), 0, "the samples from the lag counted")
+  step(1)
+  eq(warns(4), 1)
+  -- 2 of 4 high is not "more than half"
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carl" })
+  ping[1], ping[2] = 0.9, 0.9
+  step(30)
+  eq(warns(1), 1) eq(warns(2), 1)
+  eq(n(since(), '"ev":"pingoff"'), 0)
+  -- 2 of 3 high, an admin among them, is
+  fresh(ON, { [1] = "Alice", [3] = "Boss", [4] = "Carl" })
+  ping[1], ping[3] = 0.9, 0.9
+  step(60)
+  eq(warns(1), 0, "the admin's lag didn't count")
+  eq(n(since(), '"ev":"pingoff"'), 1)
+end)
+
+test("high-ping kick 11: one drop per 30 s, the worst first; a drop that doesn't take writes one event", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [3] = "Boss", [4] = "Carl", [5] = "Dora" })
+  ping[1], ping[2] = 0.5, 0.8
+  step(42)                                       -- k = 41
+  eq(drops(2), 1, "the worst first") eq(drops(1), 0)
+  step(5)
+  eq(drops(1), 0, "two drops within 30 s")
+  step(1)
+  eq(drops(1), 1)
+  local ev = since()
+  eq(n(ev, '"ev":"pingkick","name":"Bob","ms":800,"limit":300'), 1, ev)
+  eq(n(ev, '"ev":"pingkick","name":"Alice","ms":500,"limit":300'), 1, ev)
+  fresh(ON)
+  leaves = false
+  ping[1] = 0.5
+  step(42)
+  eq(drops(1), 1)
+  step(60)
+  eq(drops(1) > 1, true, "never tried again")
+  eq(n(since(), '"ev":"pingkick"'), 1, since())
+end)
+
+test("high-ping kick 12: the leave text follows the server's chat language", function()
+  write("chatlang.tsv", "Your ping was over {} ms for too long, so you left the server. This is not a ban - you can join again any time.\tDein Ping war zu lange über {} ms.\n" ..
+    "Your ping is high (about {} ms, the limit here is {} ms). If it stays this high, you leave the server soon. Pausing downloads or streams can help.\tPing hoch: {} / {}\n")
+  fresh(ON)
+  ping[1] = 0.5
+  step(42)
+  os.remove(DIR .. "chatlang.tsv")
+  eq(why[1], "Dein Ping war zu lange über 300 ms.")
+  eq(to(1)[1], "Ping hoch: 500 / 300")
+  pclock = pclock + 100                         -- the plugin reads chatlang.tsv again (no file: English)
+end)
+
+test("high-ping kick 13: a bad ping.txt is off; 100 KB of junk is no error; it is read again within 10 s", function()
+  for _, line in ipairs({ "limit=149", "limit=1001", "limit=x", "limit=", "limit=300.5", "limit=0300", "secs=29",
+                          "secs=301", "warns=0", "warns=4", "warns=-1" }) do
+    fresh(ON .. line .. "\n")
+    ping[1] = 0.9
+    step(60)
+    eq(P.c.on, false, line) eq(drops(1), 0, line) eq(warns(1), 0, line)
+  end
+  fresh("on=yes\nlimit=300\n")
+  step(1)
+  eq(P.c.on, false, "on=yes")
+  fresh("on=on\n")
+  step(1)
+  eq(P.c.on, true) eq(P.c.limit, 300) eq(P.c.secs, 60) eq(P.c.warns, 2) eq(P.c.reserved, true)
+  fresh("on=on\nlimit=1000\nsecs=300\nwarns=3\nreserved=maybe\n")
+  step(1)
+  eq(P.c.limit, 1000) eq(P.c.secs, 300) eq(P.c.warns, 3) eq(P.c.reserved, true)
+  fresh(ON .. string.rep("junk=" .. string.rep("x", 90) .. "\n", 1100))
+  ping[1] = 0.9
+  step(42)
+  eq(P.failed, false) eq(P.c.on, true) eq(drops(1), 1)
+  -- turning it off after a warning drops nobody and forgets everyone
+  fresh(ON)
+  ping[1] = 0.9
+  step(30)
+  eq(warns(1), 1)
+  write("ping.txt", "on=off\n")
+  step(3)
+  eq(P.c.on, false) eq(next(P.p), nil)
+  step(120)
+  eq(drops(1), 0)
+end)
+
+test("high-ping kick 14: warns=1 gives the last warning first; secs=60 needs 12 looks", function()
+  fresh((ON:gsub("warns=2", "warns=1"):gsub("secs=30", "secs=60")))
+  ping[1] = 0.5
+  step(35)                                       -- k = 34: samples from k = 24, 12 of them at k = 35
+  eq(lasts(1), 0) eq(warns(1), 0)
+  step(1)
+  eq(lasts(1), 1) eq(warns(1), 0, "a first warning with warns=1")
+  assert(said(1):find(string.format(LAST, 500, 300, 60), 1, true), said(1))
+  step(11)
+  eq(drops(1), 0)
+  step(1)
+  eq(drops(1), 1)
+end)
+
+test("high-ping kick 15: an error inside the look is printed once and the timer keeps running", function()
+  fresh(ON)
+  step(1)
+  local keepName, out, t0 = G.pname, {}, G.ticks
+  G.pname = function(pid) if P.p[pid] then error("boom") end return keepName(pid) end
+  print = function(s) out[#out + 1] = s end
+  local ok, err = pcall(step, 10)
+  G.pname = keepName
+  print = _print
+  assert(ok, err)
+  eq(#out, 1, "printed " .. #out .. " times")
+  assert(out[1]:find("^EasyServerStats: high%-ping kick failed: "), out[1])
+  eq(G.ticks - t0, 10, "the other handlers stopped")
+end)
+
+test("high-ping kick 16: the timer event sent by a player does nothing; the hooks sit inside the guards", function()
+  fresh(ON)
+  ping[1] = 0.9
+  step(1)
+  local s = P.sampT
+  for _ = 1, 200 do pclock = pclock + 5 esGameTick(1, "") end
+  eq(P.sampT, s) eq(warns(1), 0) eq(drops(1), 0)
+  eq(G.guarded.joined, G.pingJoined)
+  eq(G.prev.pingJoined, G.afkJoined)
+  assert(G.prev.pingTick ~= nil and G.prev.pingLeft ~= nil)
+end)
+
+test("high-ping kick 17: online.json has each player's ping in whole ms, never the traffic game's", function()
+  fresh(nil, { [1] = "Alice", [2] = "Bob \"B\"", [3] = "Boss", [6] = "Traffic" })
+  ping[1], ping[2], ping[3], ping[6] = 0.0854, 0.2, 120, 0.05
+  nocar[3] = true
+  esRpBg = function(pid) return pid == 6 end
+  local ok, err = pcall(esOnJoin, 1)
+  esRpBg = keepBg
+  assert(ok, err)
+  local o = read("online.json")
+  assert(o:find('"pings":{', 1, true), o)
+  assert(o:find('"Alice":85', 1, true), o)
+  assert(o:find('"Bob \\"B\\"":200', 1, true), o)
+  eq(o:find('"Boss":', 1, true), nil, "a player without a car")
+  eq(o:find('"Traffic":', 1, true), nil, "the traffic game")
+  nocar[1], nocar[2], nocar[6] = true, true, true
+  esOnJoin(1)
+  eq(read("online.json"):find('"pings"', 1, true), nil, "pings with no reading")
+end)
+
+-- review (wave 2): the cases below were not covered by the first 17
+test("high-ping kick 18: a limit raised in the middle of a window counts at once; nobody is judged by the old one", function()
+  fresh(ON)
+  ping[1] = 0.45
+  step(30)                                       -- k = 29: the first warning at 450 ms over 300
+  eq(warns(1), 1)
+  step(5)                                        -- 5 samples of 450 ms in the new window
+  write("ping.txt", (ON:gsub("limit=300", "limit=500")))
+  P.at = -1e9                                    -- read now, not up to 10 s later
+  step(1)
+  eq(P.c.limit, 500)
+  eq(lasts(1), 0, "warned at 450 ms with a 500 ms limit: " .. said(1))
+  eq(n(said(1), FINE), 1, "450 ms under a 500 ms limit is fine: " .. said(1))
+  step(60)
+  eq(lasts(1), 0) eq(drops(1), 0)
+  -- lowered again: the samples are judged against the new limit too
+  write("ping.txt", (ON:gsub("limit=300", "limit=400")))
+  P.at = -1e9
+  step(6)
+  eq(warns(1), 2, said(1))
+end)
+
+test("high-ping kick 19: the clock jumping or a server freeze starts everyone's 120 s again", function()
+  for _, jump in ipairs({ 3600, -3600, 90 }) do
+    fresh(ON, { [1] = "Alice" })
+    ping[1] = 0.9
+    step(1)                                      -- the first look
+    players[2] = "Bob" ping[2] = 0.9
+    esOnJoined(2)
+    step(2)
+    pclock = pclock + jump                       -- a clock step, or a 90 s freeze of the server's timer
+    step(1)                                      -- the first look after it: the wait starts again
+    step(28)
+    eq(warns(1), 0, jump .. ": Alice judged inside the new wait") eq(warns(2), 0, jump .. ": Bob judged after a jump")
+    step(1)
+    eq(warns(1), 1, jump) eq(warns(2), 1, jump)
+  end
+  -- a plugin reload: the new plugin knows nobody, so a warned player starts again with no warnings and the wait
+  fresh(ON)
+  ping[1] = 0.9
+  step(30)
+  eq(warns(1), 1)
+  P.p, P.boot = {}, false
+  step(29)
+  eq(lasts(1), 0, "judged right after the reload")
+  eq(P.p[1].warns, 0)
+end)
+
+test("high-ping kick 20: the allow-list is not exempt; no car, a new car, cars swapped all the time, a stale car", function()
+  local keepAllow = exists("allowlist.txt") and read("allowlist.txt") or false
+  write("allowlist.txt", "mode=on\nAlice\n")
+  fresh(ON)
+  ping[1] = 0.9
+  step(42)
+  if keepAllow then write("allowlist.txt", keepAllow) else os.remove(DIR .. "allowlist.txt") end
+  eq(drops(1), 1, "a name on the allow-list was kept")
+  -- a spectator (no car) for 10 minutes, then a car: only the new car's fresh packets count
+  fresh(ON)
+  ping[1] = 0.9
+  nocar[1] = true
+  step(120)
+  eq(warns(1), 0)
+  nocar[1] = nil
+  step(6)                                        -- the first look at the car only takes its clock
+  eq(warns(1), 0, "the car's first packet counted")
+  step(1)
+  eq(warns(1), 1)
+  -- a player who deletes the car and spawns a new one before every look gives no samples at all
+  fresh(ON)
+  ping[1] = 0.9
+  for k = 1, 120 do cars[1] = { k } step(1) end
+  eq(warns(1), 0)
+  -- two cars: a parked one that sends nothing new with a low number never hides the fresh high one
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  carPing["1:0"], carPing["1:1"] = 0.9, 0.02
+  frozen["1:1"] = 77
+  step(30)
+  eq(warns(1), 1, "an old low number from a parked car counted")
+end)
+
+test("high-ping kick 21: a missing or zero ping is never high; 1 or 2 players can't be told apart, many can", function()
+  -- no ping field at all, or false: no reading, no error, and not counted by the lag guard either
+  local withPing = MP.GetPositionRaw
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [4] = "Carl" })
+  MP.GetPositionRaw = function(pid, vid) local r = withPing(pid, vid) if pid ~= 4 then r.ping = nil end return r end
+  ping[4] = 0.9
+  local ok, err = pcall(step, 42)
+  MP.GetPositionRaw = withPing
+  assert(ok, err)
+  eq(P.failed, false) eq(warns(1), 0) eq(warns(2), 0)
+  eq(drops(4), 1, "players without a reading counted for the lag guard")
+  fresh(ON)
+  ping[1] = 0
+  step(120)
+  eq(warns(1), 0, "0 ms warned")
+  -- 1 player or 2 players lagging: the guard can't tell (the card says so); dropped one by one, 30 s apart
+  fresh(ON, { [1] = "Alice" })
+  ping[1] = 0.9
+  step(42)
+  eq(drops(1), 1)
+  fresh(ON, { [1] = "Alice", [2] = "Bob" })
+  ping[1], ping[2] = 0.9, 0.9
+  step(42)
+  eq(drops(1) + drops(2), 1, "two drops at once")
+  step(6)
+  eq(drops(1) + drops(2), 2)
+  -- 10 players, all lagging: nobody; 10 players, 5 lagging (not more than half): those 5, one every 30 s
+  local ten = {}
+  for pid = 10, 19 do ten[pid] = "P" .. pid end
+  fresh(ON, ten)
+  for pid = 10, 19 do ping[pid] = 0.9 end
+  step(240)
+  local d = 0
+  for pid = 10, 19 do d = d + drops(pid) + warns(pid) end
+  eq(d, 0, "dropped or warned while everyone lagged")
+  ten = {}
+  for pid = 10, 19 do ten[pid] = "P" .. pid end
+  fresh(ON, ten)
+  for pid = 10, 14 do ping[pid] = 0.9 end
+  step(41)
+  d = 0
+  for pid = 10, 19 do d = d + drops(pid) end
+  eq(d, 0)
+  step(1 + 6 * 4)                                -- k = 41, then one more every 30 s
+  for pid = 10, 14 do eq(drops(pid), 1, "P" .. pid) end
+  for pid = 15, 19 do eq(drops(pid), 0, "P" .. pid) end
+end)
+
+MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer, players = keepPos, keepVeh, keepDrop, keepPlayers
+MP.IsPlayerGuest = keepGuest
+esRpAI, esRpBg, G.rp.isBg, G.rp.inStop = keepAI, keepBg, keepIsBg, keepStop
+for f, text in pairs(keepFiles) do if text then write(f, text) else os.remove(DIR .. f) end end
+P.at, P.p, P.boot, P.sampT, P.c = -100, {}, false, 0, { on = false, limit = 300, secs = 60, warns = 2, reserved = true }
 G.res.at = -100
 os.time = rt
 end

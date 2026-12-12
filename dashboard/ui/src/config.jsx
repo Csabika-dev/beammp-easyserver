@@ -825,6 +825,55 @@ function AfkKick() {
   </Fold>);
 }
 
+/* ---------------- high-ping kick (1.27): players whose ping stays over the limit are warned, then dropped. Every
+   role sees the card (no player names in it); only admins and custom roles with "Server config" can save. */
+function PingKick() {
+  const [d, again, v, dErr] = useLoad("/api/pingkick");
+  const [secs, setSecs] = useState(null), [warns, setWarns] = useState(null);
+  useEffect(() => { setSecs(null); setWarns(null); }, [v]);
+  if (!d) return <Wait err={dErr} retry={again} />;
+  const s = secs ?? d.secs, w = warns ?? d.warns;
+  // the sum for the owner: (warnings + 1) stretches of high ping, rounded up to whole minutes
+  const sv = Math.min(300, Math.max(30, Number(s) || 30)), wv = Math.min(3, Math.max(1, Number(w) || 1));
+  const mins = Math.ceil((wv + 1) * sv / 60);
+  const sum = mins === 1 ? "With these settings a player with high ping is dropped after about 1 minute: 1 warning, then the kick."
+    : wv === 1 ? `With these settings a player with high ping is dropped after about ${mins} minutes: 1 warning, then the kick.`
+    : `With these settings a player with high ping is dropped after about ${mins} minutes: ${wv} warnings, then the kick.`;
+  const save = async () => {
+    const on = chk("ping_on"), limit = Number(val("ping_limit")), sec = Number(val("ping_secs")), wn = Number(val("ping_warns"));
+    // drops players from the server: red, and asked once (pattern 6)
+    if (on && !d.on && !(await ask({ title: `Drop players whose ping stays over ${limit} ms?`,
+      text: wn === 1 ? "• They get 1 warning in the chat first\n• In-game admins are never dropped\n• It's not a ban - they can join again right away"
+        : `• They get ${wn} warnings in the chat first\n• In-game admins are never dropped\n• It's not a ban - they can join again right away`,
+      ok: "Turn it on", danger: true }))) return;
+    post("/api/pingkick", { on, limit, secs: sec, warns: wn, reserved: chk("ping_res"), alert: chk("ping_alert") }, 5000, again);
+  };
+  const n = d.dropped_7d;
+  return (<Fold level={3} id="config-pingkick" title="High-ping kick" on={d.on} pill={d.on ? `On · ${d.limit} ms` : "Off"} style={FOLD} key={v}>
+    <p className="small muted">{"Players whose ping stays too high get a warning in the chat, then leave the server, so their jumpy cars don't spoil the drive for everyone else. It's not a ban: they can join again right away. Works right away, no restart."}</p>
+    {!d.plugin && <Warn>{"The EasyServerStats plugin is missing, so this can't work. Run the installer's Update once."}</Warn>}
+    {d.on && d.server_lag && <Warn>{"Kicks were paused recently because many players had high ping at the same time. That usually means this server's internet is the problem, not theirs. See the Health page."}</Warn>}
+    <Toggle id="ping_on" on={d.on} title="Drop players whose ping stays too high">{"Off by default. They get a warning in the chat first."}</Toggle>
+    <div className="grid g2" style={{ gap: 12, margin: "4px 0 8px" }}>
+      <label className="f" style={{ margin: 0 }}><span>{"Ping limit (ms)"}</span><input type="number" id="ping_limit" min={150} max={1000} step={10} defaultValue={d.limit} /><small>{"150 to 1000 ms. Most players on the same continent have under 150 ms."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"For how long (seconds)"}</span><input type="number" id="ping_secs" min={30} max={300} step={10} defaultValue={d.secs} onChange={e => setSecs(e.target.value)} /><small>{"The ping must stay over the limit this long before each warning. One short jump never counts. 30 to 300 seconds."}</small></label>
+      <label className="f" style={{ margin: 0 }}><span>{"Warnings before the kick"}</span><select id="ping_warns" defaultValue={String(d.warns)} onChange={e => setWarns(e.target.value)}>
+        <option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+        <small>{"Each warning comes after another stretch of high ping."}</small></label>
+    </div>
+    <Toggle id="ping_res" on={d.reserved} title="Keep people with a reserved place">{"Everyone with a reserved place under Config → Reserved places is never dropped. In-game admins are never dropped either."}{!d.reserved_on && <><br />{"Reserved places are off right now, so only the in-game admins are kept."}</>}</Toggle>
+    <Toggle id="ping_alert" on={d.alert} title="Send an alert when someone is dropped">{"Uses the \"Moderation\" switch under Settings → Notify me about. Every drop is in the activity log either way."}</Toggle>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{!n ? "Nobody was dropped in the last 7 days." : n === 1 ? "Dropped 1 player in the last 7 days." : `Dropped ${n} players in the last 7 days.`}</p>
+    <p className="small muted" style={{ margin: "4px 0 0" }}>{sum}</p>
+    <More><p className="small muted">{"The ping is the one players see in BeamMP's own player list. A player without a car has no ping, so they are never dropped by this."}</p>
+      <p className="small muted">{"Nothing is measured in the first 2 minutes after joining: loading the map and the first car makes the ping jump."}</p>
+      <p className="small muted">{"Players in a race, cops and robbers, a party game, a delivery job or a police stop are not dropped while it runs. Their ping is measured again after it."}</p>
+      <p className="small muted">{"If many players have high ping at the same time, nobody is dropped: that is the server's internet, not theirs. With only 1 or 2 players online this can't be told apart."}</p>
+      <p className="small muted">{"Someone with a changed game can fake a low ping and stay. Nobody can use this to drop another player."}</p></More>
+    <SaveRow onClick={save} />
+  </Fold>);
+}
+
 /* ---------------- cars & chat */
 function CarsChat() {
   const [ex, again, v, exErr] = useLoad("/api/extras");
@@ -956,6 +1005,7 @@ export function Config({ reload }) {
       <ServerRules />{/* 1.24.0 rules and ban appeals */}
       <Moderation />
       <AfkKick />{/* AFK kick (1.24) */}
+      <PingKick />{/* high-ping kick (1.27) */}
       <Group title="Cars" />
       <CarsChat />
       <VehicleRules />

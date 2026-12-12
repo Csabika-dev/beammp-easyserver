@@ -55,6 +55,9 @@ RECALL = TEXTS + [
     "Press Turn on next to the adapter and click Yes on the Windows permission prompt.",   # "%s" % (phrase or "")
     "Lua script {} {}",                                                    # two holes side by side stay two
     "Ordinary sedans, hatchbacks, wagons, SUVs, vans and pickups from the 1960s to today, like a real street.",  # modpacks.json
+    # 1.27 high-ping kick (wave T may move them up to TEXTS once they are translated)
+    "Pick a ping limit between 150 and 1000 ms",                           # self.fail(...) in post_pingkick
+    "Dropped {} (ping about {} ms, limit {} ms)",                          # activity(...) % (a, b, c) in the event reader
 ]
 
 

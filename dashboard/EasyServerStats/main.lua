@@ -30,6 +30,8 @@
 --   sky.txt        written by the dashboard: day and night votes (on, votes, admin, day, night, fixed, minutes,
 --                  cooldown, min); the helper mod sets the time of day on each player's screen (see below)
 --   afk.txt        written by the dashboard: AFK kick (on=on|off, minutes=3..60, when=full|always, reserved=on|off)
+--   ping.txt       written by the dashboard: high-ping kick (on=on|off, limit=150..1000, secs=30..300, warns=1..3,
+--                  reserved=on|off)
 --   rules.txt      written by the dashboard: server rules (on=on|off, v=version, strict=on|off, line=...)
 --   rulesok.tsv    who agreed to the rules: lower-case name<TAB>version<TAB>time (only while the rules are on)
 --   appeals.txt    written by the dashboard: ban appeals (on=, how=, contact=, code=name<TAB>code<TAB>state<TAB>answer)
@@ -279,8 +281,9 @@ local function writeOnline()
   for pid, name in pairs(players) do
     if not (esRpBg and esRpBg(pid)) then names[#names + 1] = '"' .. jsonEscape(name) .. '"' end
   end
-  -- the players' average ping, for the dashboard's lag graph (the game sends it with every position)
-  local sum, n = 0, 0
+  -- the players' average ping, for the dashboard's lag graph (the game sends it with every position), and each
+  -- player's own ping for the Players page ("pings": name -> whole ms; only players with a reading)
+  local sum, n, pings = 0, 0, {}
   for pid, _ in pairs(players) do
     local ok, vs = pcall(MP.GetPlayerVehicles, pid)
     if esRpBg and esRpBg(pid) then ok = false end
@@ -290,7 +293,10 @@ local function writeOnline()
         local ping = ok2 and type(raw) == "table" and tonumber(raw.ping)
         if ping and ping >= 0 then
           if ping < 5 then ping = ping * 1000 end      -- sent in seconds by some game versions
-          if ping < 10000 then sum, n = sum + ping, n + 1 end
+          if ping < 10000 then
+            sum, n = sum + ping, n + 1
+            pings[#pings + 1] = string.format('"%s":%d', jsonEscape(players[pid]), math.min(9999, math.floor(ping + 0.5)))
+          end
         end
         break
       end
@@ -301,7 +307,8 @@ local function writeOnline()
   if esRpBgN then bgN, bgCars, bgMoved = esRpBgN() end
   local f = io.open(ONLINE .. ".tmp", "w")
   if not f then return end
-  f:write(string.format('{"t":%d,"players":[%s]%s%s%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or "",
+  f:write(string.format('{"t":%d,"players":[%s]%s%s%s%s}', os.time(), table.concat(names, ","), n > 0 and string.format(',"ping":%d', math.floor(sum / n + 0.5)) or "",
+    n > 0 and (',"pings":{' .. table.concat(pings, ",") .. "}") or "",
     game and string.format(',"game":"%s"', game) or "",
     bgN > 0 and string.format(',"bg":{"cars":%d,"moved":%d}', bgCars, bgMoved) or ""))
   f:close()
@@ -3243,6 +3250,10 @@ function G.sample()
         if px and tim then
           local key = pid .. ":" .. vid
           local c = { pid = pid, vid = vid, key = key, x = px, y = py, z = pz, tim = tim }
+          -- the driver's ping (ms) for the high-ping kick: only a real number of seconds under 5 (a value of 5 or
+          -- more, a negative one, not-a-number or infinity gives none: both checks are false for not-a-number)
+          local rp = tonumber(raw.ping)
+          if rp and rp >= 0 and rp < 5 then c.ping = rp * 1000 end
           local old = G.last[key]
           local vx, vy, vz = vec3(raw.vel)
           if vx then
@@ -11067,6 +11078,201 @@ G.prev.afkLeft = esMsgLeft
 function esMsgLeft(id)
   G.prev.afkLeft(id)
   G.afk.p[id] = nil                                -- anchors of its cars go at the next look (rebuilt from G.cars)
+end
+
+-- ------------------------------------------------------------------ high-ping kick (1.27.0)
+-- Dashboard: Config -> High-ping kick. The ping is the one each car's position packet carries (the player's own
+-- launcher ping plus one frame, in seconds; the number BeamMP's own player list shows). Every 5 seconds each player
+-- with a car that sent a fresh packet gives one sample: the lowest ping of their cars. A warning (and after the last
+-- warning the drop, not a ban) needs a whole window of "secs" seconds with at least 80% of the samples over the limit;
+-- the window then starts empty again. Never judged: players without a car, the first 120 seconds after joining,
+-- in-game admins and reserved places (reserved=on), the roleplay traffic game and AI cars. Paused (window emptied)
+-- in a game, a delivery job or a police stop. When most players lag at once (3 or more), nobody is judged: that is
+-- the server's own line. At most one drop every 30 seconds. Off (no file, on=off, a bad value): nothing happens.
+G.ping = { c = { on = false, limit = 300, secs = 60, warns = 2, reserved = true }, at = -100, sampT = 0,
+           p = {},           -- pid -> { join = time, win = { { t =, ms = } }, tim = { vid -> car clock },
+                             --          warns = warnings given, gone = true once the pingkick event was written }
+           boot = false,     -- the players online when the feature came on have their start time
+           lastDrop = -1000, -- the last first-try drop on this server (one every GAP seconds)
+           offAt = -1000,    -- the last "pingoff" event (one every 10 minutes)
+           lastLook = -1000, -- the last look: a gap of over a minute (clock jump, server freeze) starts every wait again
+           failed = false, LOOK = 5, GAP = 30, GRACE = 120 }
+
+-- ping.txt: on=on|off, limit=150..1000, secs=30..300, warns=1..3 (a number out of range or not a whole number = off),
+-- reserved=on|off (anything else = on). A missing line keeps its default. Read again at most every 10 seconds.
+function G.ping.read(t)
+  local P = G.ping
+  if math.abs(t - P.at) < 10 then return end
+  P.at = t
+  local text = lap.capped(DIR .. "ping.txt", lap.CAP.cfg)
+  local c, bad = { on = false, limit = 300, secs = 60, warns = 2, reserved = true }, false
+  local RANGE = { limit = { 150, 1000 }, secs = { 30, 300 }, warns = { 1, 3 } }
+  for line in (text or ""):gmatch("[^\n]+") do
+    local k, v = trim(line):match("^(%a+)=(.*)$")
+    if k == "on" then c.on = v == "on"
+    elseif RANGE[k] then
+      local m = v:match("^[1-9]%d?%d?%d?$") and tonumber(v)
+      if m and m >= RANGE[k][1] and m <= RANGE[k][2] then c[k] = m else bad = true end
+    elseif k == "reserved" then c.reserved = v ~= "off"
+    end
+  end
+  if bad then c.on = false end
+  P.c = c
+  if not c.on then P.p, P.boot = {}, false end
+end
+
+function G.ping.new(now) return { join = now, win = {}, tim = {}, warns = 0 } end
+
+-- never judged: in-game admins and people with a reserved place (accounts only), and the roleplay traffic game
+function G.ping.exempt(pid, lname)
+  if not G.isGuest(pid) and (isAdmin(lname) or (G.ping.c.reserved and G.res.names[lname])) then return true end
+  local ok, bg = pcall(G.rp.isBg, pid)
+  return (ok and bg) and true or false
+end
+
+-- paused: a race, cops and robbers, a party game, a delivery job, a roleplay police stop (leaving during a stop
+-- would make the driver wanted)
+function G.ping.paused(pid)
+  if G.inGame(pid) or G.job.run[pid] then return true end
+  local ok, stop = pcall(G.rp.inStop, pid)
+  return (ok and stop) and true or false
+end
+
+function G.ping.drop(pid, now)
+  local P = G.ping
+  local p = P.p[pid]
+  local name = G.pname(pid)
+  if not p.gone then                         -- the first try: the line for the dashboard (nobody else is told)
+    p.gone, P.lastDrop = true, now
+    event("pingkick", string.format(',"name":"%s","ms":%d,"limit":%d', jsonEscape(name), p.ms or 0, P.c.limit))
+  end
+  p.win = {}
+  i18n.read(now)
+  MP.DropPlayer(pid, i18n.tr(string.format("Your ping was over %d ms for too long, so you left the server. This is not a ban - you can join again any time.", P.c.limit), 0))
+end
+
+function G.ping.look(now)
+  local P = G.ping
+  local c = P.c
+  readMod(now)
+  if c.reserved then G.readReserved(now) end
+  if not P.boot then
+    for pid in pairs(players()) do P.p[pid] = P.p[pid] or G.ping.new(now) end
+    P.boot = true
+  end
+  -- the clock jumped (either way) or the server stood still for over a minute: everyone waits 120 s again, so a
+  -- jump never cuts the wait after joining short and the pings right after a freeze never count
+  if math.abs(now - P.lastLook) > 60 then
+    for _, p in pairs(P.p) do p.join = now end
+  end
+  P.lastLook = now
+  if now < P.lastDrop then P.lastDrop = now end            -- the clock went back
+  if now < P.offAt then P.offAt = now end
+  -- the fresh samples: per player the lowest ping of the cars whose own clock changed since the last look
+  local low, seen = {}, {}
+  for _, car in ipairs(G.cars) do
+    local p = P.p[car.pid]
+    if p and not esRpAI(car.pid, car.vid) then
+      seen[car.pid] = seen[car.pid] or {}
+      seen[car.pid][car.vid] = car.tim
+      local old = p.tim[car.vid]
+      if old ~= nil and old ~= car.tim and car.ping and (low[car.pid] == nil or car.ping < low[car.pid]) then
+        low[car.pid] = car.ping
+      end
+    end
+  end
+  local judge, n, over = {}, 0, 0
+  for pid, p in pairs(P.p) do
+    p.tim = seen[pid] or {}                                  -- a car that is gone is forgotten
+    local name = G.pname(pid)
+    if name == "" then P.p[pid] = nil                        -- gone without a leave event
+    else
+      if now < p.join then p.join = now end                  -- the clock went back: a fresh wait
+      local bg = false
+      if G.ping.exempt(pid, name:lower()) then
+        p.win = {}
+        local ok, isBg = pcall(G.rp.isBg, pid)
+        bg = ok and isBg
+      elseif G.ping.paused(pid) then p.win = {}
+      elseif now - p.join >= P.GRACE and low[pid] then judge[#judge + 1] = pid
+      end
+      -- the lag guard counts every real player with a fresh sample (admins and new players too)
+      if low[pid] and not bg then
+        n = n + 1
+        if low[pid] > c.limit then over = over + 1 end
+      end
+    end
+  end
+  -- most players lag at once: the server's own line. No samples, every window emptied, nobody judged.
+  if n >= 3 and over * 2 > n then
+    for _, p in pairs(P.p) do p.win = {} end
+    if now - P.offAt >= 600 then P.offAt = now; event("pingoff", ',"why":"server"') end
+    return
+  end
+  local size = math.ceil(c.secs / P.LOOK)
+  local worst, wpid = -1, nil
+  for _, pid in ipairs(judge) do
+    local p = P.p[pid]
+    local win = {}
+    for _, s in ipairs(p.win) do
+      if s.t <= now and now - s.t <= 2 * c.secs then win[#win + 1] = s end   -- too old, or "from the future": out
+    end
+    win[#win + 1] = { t = now, ms = low[pid] }
+    while #win > size do table.remove(win, 1) end
+    p.win = win
+    if #win >= size then
+      local high, sum = 0, 0
+      for _, s in ipairs(win) do
+        sum = sum + s.ms
+        if s.ms > c.limit then high = high + 1 end         -- against today's limit: a raised limit counts at once
+      end
+      local ms = math.floor(sum / #win + 0.5)
+      if high * 5 >= #win * 4 then                           -- 80% or more of a whole window over the limit
+        if p.warns < c.warns then
+          p.warns, p.win = p.warns + 1, {}
+          if p.warns < c.warns then
+            say(pid, string.format("Your ping is high (about %d ms, the limit here is %d ms). If it stays this high, you leave the server soon. Pausing downloads or streams can help.", ms, c.limit))
+          else
+            say(pid, string.format("Last warning: your ping is still about %d ms (the limit here is %d ms). If it stays this high, you leave the server in about %d seconds.", ms, c.limit, c.secs))
+          end
+        elseif ms > worst and (p.gone or now - P.lastDrop >= P.GAP) then
+          worst, wpid, p.ms = ms, pid, ms
+        end
+      elseif high * 5 <= #win and (p.warns > 0 or p.gone) then   -- 20% or less: the ping is fine again
+        local said = p.warns > 0
+        p.warns, p.gone = 0, nil
+        if said then say(pid, "Your ping is fine again - you stay on the server.") end
+      end
+    end
+  end
+  if wpid then G.ping.drop(wpid, now) end
+end
+
+G.prev.pingTick = esGameTick
+function esGameTick(fromPlayer)
+  if fromPlayer ~= nil then return end            -- sent by a player, not by the server's timer
+  local P, now = G.ping, os.time()
+  local ok, err = pcall(G.ping.read, now)
+  local look = ok and P.c.on and math.abs(now - P.sampT) >= P.LOOK
+  if look then P.sampT, G.needCars = now, true end
+  local cars = G.cars
+  G.tickInside("ping", G.prev.pingTick, fromPlayer)
+  if look and G.cars == cars then look = false end    -- no fresh look at the cars (an error before it): no look now
+  if look then ok, err = pcall(G.ping.look, now) end
+  if not ok and not P.failed then P.failed = true; print("EasyServerStats: high-ping kick failed: " .. tostring(err)) end
+end
+
+G.prev.pingJoined = esOnJoined
+function esOnJoined(id)
+  G.prev.pingJoined(id)
+  if G.ping.c.on then G.ping.p[id] = G.ping.new(os.time()) end   -- the 120 seconds start now
+end
+G.pingJoined = esOnJoined                          -- for the test, like G.afkJoined
+
+G.prev.pingLeft = esMsgLeft
+function esMsgLeft(id)
+  G.prev.pingLeft(id)
+  G.ping.p[id] = nil
 end
 
 -- ------------------------------------------------------------------ roleplay (1.25.0)
