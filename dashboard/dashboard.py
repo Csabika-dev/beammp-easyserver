@@ -2411,7 +2411,8 @@ def afk_status(cfg):
 # dropped (not banned) by the game plugin. Same pattern as AFK kick: the settings live in inst.meta["ping"] once the
 # owner saved the card; ping.txt is only written once the feature was turned on. "alert" stays in the dashboard.
 PING_DEFAULTS = {"on": False, "limit": 300, "secs": 60, "warns": 2, "reserved": True, "alert": False}
-PING_RANGES = {"limit": (150, 1000), "secs": (30, 300), "warns": (1, 3)}
+# the limit stops at 700 ms: BeamMP's launcher reports no ping above 800 ms (it sends a small value then)
+PING_RANGES = {"limit": (150, 700), "secs": (30, 300), "warns": (1, 3)}
 PING_LOCK = threading.Lock()            # one writer of ping.txt at a time
 
 
@@ -2426,6 +2427,8 @@ def ping_cfg(inst):
         v = m.get(k, dv)
         if k in PING_RANGES:
             lo, hi = PING_RANGES[k]
+            if k == "limit" and type(v) is int and v > hi:
+                v = hi                  # a limit over 700 (stored by a 1.27 test build) is read as 700, not dropped
             ok = type(v) is int and lo <= v <= hi
         else:
             ok = isinstance(v, bool)
@@ -31257,7 +31260,7 @@ class Handler(BaseHTTPRequestHandler):
             return v if type(v) is int and lo <= v <= hi else None
         limit, secs, warns = num("limit"), num("secs"), num("warns")
         if limit is None:
-            return self.fail(400, "Pick a ping limit between 150 and 1000 ms")
+            return self.fail(400, "Pick a ping limit between 150 and 700 ms. BeamMP reports no ping above 800 ms.")
         if secs is None:
             return self.fail(400, "Pick between 30 and 300 seconds")
         if warns is None:

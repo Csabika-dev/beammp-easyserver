@@ -180,9 +180,9 @@ class Settings(PingBase):
         self.assertNotIn("ping", self.inst.meta)
 
     def test_validation_at_every_limit(self):
-        for v in (149, 1001, 0, -300, "300", 300.0, 300.5, True, False, None, [300], 10 ** 30):
+        for v in (149, 701, 800, 1000, 1001, 0, -300, "300", 300.0, 300.5, True, False, None, [300], 10 ** 30):
             r = self.save(expect=400, limit=v)
-            self.assertEqual(r["error"], "Pick a ping limit between 150 and 1000 ms", v)
+            self.assertEqual(r["error"], "Pick a ping limit between 150 and 700 ms. BeamMP reports no ping above 800 ms.", v)
         for v in (29, 301, "60", 60.0, True, None):
             r = self.save(expect=400, secs=v)
             self.assertEqual(r["error"], "Pick between 30 and 300 seconds", v)
@@ -191,14 +191,35 @@ class Settings(PingBase):
             self.assertEqual(r["error"], "Pick 1, 2 or 3 warnings", v)
         self.assertNotIn("ping", self.inst.meta, "a refused save stores nothing")
         self.assertFalse(os.path.exists(pfile(self.inst)))
-        for limit, secs, warns in ((150, 30, 1), (1000, 300, 3)):
+        for limit, secs, warns in ((150, 30, 1), (700, 300, 3)):
             self.save(limit=limit, secs=secs, warns=warns)
             self.assertEqual((self.inst.meta["ping"]["limit"], self.inst.meta["ping"]["secs"], self.inst.meta["ping"]["warns"]),
                              (limit, secs, warns))
         # a body that is not an object, or no JSON at all
         st, r, _ = self.c.call("/api/pingkick", [1, 2])
         self.assertEqual(st, 200, r)                  # read as {}: nothing changes
-        self.assertEqual(self.inst.meta["ping"]["limit"], 1000)
+        self.assertEqual(self.inst.meta["ping"]["limit"], 700)
+
+    def test_stored_limit_over_700_is_read_as_700(self):
+        """(wave 2b) BeamMP reports no ping above 800 ms, so the limit stops at 700. A limit over 700 stored by a 1.27
+        test build is read as 700 (still on, not "never kicks"), the card shows 700 and ping.txt gets 700."""
+        for stored in (701, 800, 1000, 5000):
+            D.set_server_meta("main", ping={"on": True, "limit": stored, "secs": 60, "warns": 2, "reserved": True, "alert": False})
+            self.assertEqual(D.ping_cfg(self.inst), dict(D.PING_DEFAULTS, on=True, limit=700), stored)
+        self.assertEqual(D.PING_RANGES["limit"], (150, 700))
+        self.assertEqual(self.c.call("/api/pingkick")[1]["limit"], 700)
+        if os.path.exists(pfile(self.inst)):
+            os.remove(pfile(self.inst))
+        D.write_ping(self.inst)
+        self.assertEqual(read(pfile(self.inst)), HEADER + "on=on\nlimit=700\nsecs=60\nwarns=2\nreserved=on\n")
+        # a save without a limit keeps 700 (not refused because of the old stored number)
+        st, r, _ = self.c.call("/api/pingkick", {"warns": 3})
+        self.assertEqual(st, 200, r)
+        self.assertEqual(self.inst.meta["ping"]["limit"], 700)
+        # still no number, True or under 150 is read as anything but the default
+        for bad in (True, 149, -1, 700.0, "800"):
+            D.set_server_meta("main", ping={"on": True, "limit": bad})
+            self.assertEqual(D.ping_cfg(self.inst)["limit"], 300, bad)
 
     def test_damaged_meta_falls_back(self):
         D.set_server_meta("main", ping={"on": "yes", "limit": 99, "secs": 1000, "warns": 9, "reserved": None, "alert": 1})

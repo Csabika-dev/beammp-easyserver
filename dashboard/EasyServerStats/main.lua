@@ -30,7 +30,7 @@
 --   sky.txt        written by the dashboard: day and night votes (on, votes, admin, day, night, fixed, minutes,
 --                  cooldown, min); the helper mod sets the time of day on each player's screen (see below)
 --   afk.txt        written by the dashboard: AFK kick (on=on|off, minutes=3..60, when=full|always, reserved=on|off)
---   ping.txt       written by the dashboard: high-ping kick (on=on|off, limit=150..1000, secs=30..300, warns=1..3,
+--   ping.txt       written by the dashboard: high-ping kick (on=on|off, limit=150..700, secs=30..300, warns=1..3,
 --                  reserved=on|off)
 --   rules.txt      written by the dashboard: server rules (on=on|off, v=version, strict=on|off, line=...)
 --   rulesok.tsv    who agreed to the rules: lower-case name<TAB>version<TAB>time (only while the rules are on)
@@ -3258,6 +3258,9 @@ function G.sample()
           local vx, vy, vz = vec3(raw.vel)
           if vx then
             c.kmh = math.sqrt(vx ^ 2 + vy ^ 2 + vz ^ 2) * 3.6
+            -- moving (over 1 m/s by the packet's own three-number "vel"): only these cars are judged by the high-ping
+            -- kick, because the ping holds one frame time and a standing, tabbed-out game can run very slowly
+            if raw.vel[3] ~= nil and vx ^ 2 + vy ^ 2 + vz ^ 2 > 1 then c.moving = true end
           elseif old and tim > old.tim then
             c.kmh = math.sqrt((c.x - old.x) ^ 2 + (c.y - old.y) ^ 2 + (c.z - old.z) ^ 2) / (tim - old.tim) * 3.6
           else
@@ -11083,9 +11086,11 @@ end
 -- ------------------------------------------------------------------ high-ping kick (1.27.0)
 -- Dashboard: Config -> High-ping kick. The ping is the one each car's position packet carries (the player's own
 -- launcher ping plus one frame, in seconds; the number BeamMP's own player list shows). Every 5 seconds each player
--- with a car that sent a fresh packet gives one sample: the lowest ping of their cars. A warning (and after the last
--- warning the drop, not a ban) needs a whole window of "secs" seconds with at least 80% of the samples over the limit;
--- the window then starts empty again. Never judged: players without a car, the first 120 seconds after joining,
+-- with a MOVING car (over 1 m/s) that sent a fresh packet gives one sample: the lowest ping of those cars (a standing
+-- or tabbed-out game can run so slowly that its frame time alone looks like lag). A warning (and after the last
+-- warning the drop, not a ban) needs a whole window of "secs" seconds of samples (all from the last 2 x secs) with at
+-- least 80% of them high; the window then starts empty again. BeamMP sends no ping above 800 ms (the launcher
+-- then gives a small number), so the limit stops at 700. Never judged: players without a car, the first 120 seconds after joining,
 -- in-game admins and reserved places (reserved=on), the roleplay traffic game and AI cars. Paused (window emptied)
 -- in a game, a delivery job or a police stop. When most players lag at once (3 or more), nobody is judged: that is
 -- the server's own line. At most one drop every 30 seconds. Off (no file, on=off, a bad value): nothing happens.
@@ -11098,7 +11103,8 @@ G.ping = { c = { on = false, limit = 300, secs = 60, warns = 2, reserved = true 
            lastLook = -1000, -- the last look: a gap of over a minute (clock jump, server freeze) starts every wait again
            failed = false, LOOK = 5, GAP = 30, GRACE = 120 }
 
--- ping.txt: on=on|off, limit=150..1000, secs=30..300, warns=1..3 (a number out of range or not a whole number = off),
+-- ping.txt: on=on|off, limit=150..700 (701..9999 is read as 700), secs=30..300, warns=1..3 (a number out of range or
+-- not a whole number = off),
 -- reserved=on|off (anything else = on). A missing line keeps its default. Read again at most every 10 seconds.
 function G.ping.read(t)
   local P = G.ping
@@ -11106,12 +11112,14 @@ function G.ping.read(t)
   P.at = t
   local text = lap.capped(DIR .. "ping.txt", lap.CAP.cfg)
   local c, bad = { on = false, limit = 300, secs = 60, warns = 2, reserved = true }, false
-  local RANGE = { limit = { 150, 1000 }, secs = { 30, 300 }, warns = { 1, 3 } }
+  local RANGE = { limit = { 150, 700 }, secs = { 30, 300 }, warns = { 1, 3 } }
   for line in (text or ""):gmatch("[^\n]+") do
     local k, v = trim(line):match("^(%a+)=(.*)$")
     if k == "on" then c.on = v == "on"
     elseif RANGE[k] then
       local m = v:match("^[1-9]%d?%d?%d?$") and tonumber(v)
+      -- BeamMP reports no ping above 800 ms, so the limit stops at 700; a higher one (from a 1.27 test build) is 700
+      if k == "limit" and m and m > 700 then m = 700 end
       if m and m >= RANGE[k][1] and m <= RANGE[k][2] then c[k] = m else bad = true end
     elseif k == "reserved" then c.reserved = v ~= "off"
     end
@@ -11168,16 +11176,18 @@ function G.ping.look(now)
   P.lastLook = now
   if now < P.lastDrop then P.lastDrop = now end            -- the clock went back
   if now < P.offAt then P.offAt = now end
-  -- the fresh samples: per player the lowest ping of the cars whose own clock changed since the last look
-  local low, seen = {}, {}
+  -- the fresh samples: per player the lowest ping of the cars whose own clock changed since the last look (low, for
+  -- the lag guard: standing cars too), and the lowest of those that are also moving (mlow: the only ones judged)
+  local low, mlow, seen = {}, {}, {}
   for _, car in ipairs(G.cars) do
     local p = P.p[car.pid]
     if p and not esRpAI(car.pid, car.vid) then
       seen[car.pid] = seen[car.pid] or {}
       seen[car.pid][car.vid] = car.tim
       local old = p.tim[car.vid]
-      if old ~= nil and old ~= car.tim and car.ping and (low[car.pid] == nil or car.ping < low[car.pid]) then
-        low[car.pid] = car.ping
+      if old ~= nil and old ~= car.tim and car.ping then
+        if low[car.pid] == nil or car.ping < low[car.pid] then low[car.pid] = car.ping end
+        if car.moving and (mlow[car.pid] == nil or car.ping < mlow[car.pid]) then mlow[car.pid] = car.ping end
       end
     end
   end
@@ -11194,7 +11204,7 @@ function G.ping.look(now)
         local ok, isBg = pcall(G.rp.isBg, pid)
         bg = ok and isBg
       elseif G.ping.paused(pid) then p.win = {}
-      elseif now - p.join >= P.GRACE and low[pid] then judge[#judge + 1] = pid
+      elseif now - p.join >= P.GRACE and mlow[pid] then judge[#judge + 1] = pid   -- only a look with a moving sample
       end
       -- the lag guard counts every real player with a fresh sample (admins and new players too)
       if low[pid] and not bg then
@@ -11217,17 +11227,20 @@ function G.ping.look(now)
     for _, s in ipairs(p.win) do
       if s.t <= now and now - s.t <= 2 * c.secs then win[#win + 1] = s end   -- too old, or "from the future": out
     end
-    win[#win + 1] = { t = now, ms = low[pid] }
+    -- only moving samples go in (a standing car, no car or no fresh packet adds nothing), and none older than
+    -- 2 x secs: a whole window is "secs" seconds of driving within at most twice that time, so a player who drives
+    -- less than half the time is never judged, and a stop at a red light only makes the window a little longer
+    win[#win + 1] = { t = now, ms = mlow[pid] }
     while #win > size do table.remove(win, 1) end
     p.win = win
     if #win >= size then
-      local high, sum = 0, 0
+      local high, good, sum = 0, 0, 0
       for _, s in ipairs(win) do
         sum = sum + s.ms
-        if s.ms > c.limit then high = high + 1 end         -- against today's limit: a raised limit counts at once
+        if s.ms > c.limit then high = high + 1 else good = good + 1 end   -- against today's limit
       end
       local ms = math.floor(sum / #win + 0.5)
-      if high * 5 >= #win * 4 then                           -- 80% or more of a whole window over the limit
+      if high * 5 >= #win * 4 then                           -- 80% or more of a whole window of samples over the limit
         if p.warns < c.warns then
           p.warns, p.win = p.warns + 1, {}
           if p.warns < c.warns then
@@ -11238,7 +11251,7 @@ function G.ping.look(now)
         elseif ms > worst and (p.gone or now - P.lastDrop >= P.GAP) then
           worst, wpid, p.ms = ms, pid, ms
         end
-      elseif high * 5 <= #win and (p.warns > 0 or p.gone) then   -- 20% or less: the ping is fine again
+      elseif good * 5 >= #win * 4 and (p.warns > 0 or p.gone) then   -- 80% of the samples under it: fine again
         local said = p.warns > 0
         p.warns, p.gone = 0, nil
         if said then say(pid, "Your ping is fine again - you stay on the server.") end

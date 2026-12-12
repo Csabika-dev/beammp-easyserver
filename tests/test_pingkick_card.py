@@ -15,6 +15,11 @@ def read(*p):
         return f.read()
 
 
+# (wave 2b) the two honest limits: only moving cars are judged, and BeamMP gives no ping above 800 ms
+LIMITS = ("Only moving cars are judged, and the seconds you pick count only while the car drives. A player who stands "
+          "still or has tabbed out is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that "
+          "bad looks fine to this check while it lasts.")
+
 CARD_TEXTS = [
     "High-ping kick", "On · ${d.limit} ms",
     "Players whose ping stays too high get a warning in the chat, then leave the server, so their jumpy cars don't "
@@ -23,7 +28,7 @@ CARD_TEXTS = [
     "Kicks were paused recently because many players had high ping at the same time. That usually means this "
     "server's internet is the problem, not theirs. See the Health page.",
     "Drop players whose ping stays too high", "Off by default. They get a warning in the chat first.",
-    "Ping limit (ms)", "150 to 1000 ms. Most players on the same continent have under 150 ms.",
+    "Ping limit (ms)", "150 to 700 ms. Most players on the same continent have under 150 ms.",
     "For how long (seconds)",
     "The ping must stay over the limit this long before each warning. One short jump never counts. 30 to 300 seconds.",
     "Warnings before the kick", "Each warning comes after another stretch of high ping.",
@@ -40,6 +45,7 @@ CARD_TEXTS = [
     "With these settings a player with high ping is dropped after about ${mins} minutes: ${wv} warnings, then the kick.",
     "The ping is the one players see in BeamMP's own player list. A player without a car has no ping, so they are "
     "never dropped by this.",
+    LIMITS,
     "Nothing is measured in the first 2 minutes after joining: loading the map and the first car makes the ping jump.",
     "Players in a race, cops and robbers, a party game, a delivery job or a police stop are not dropped while it runs. "
     "Their ping is measured again after it.",
@@ -84,7 +90,8 @@ class PingCardSource(unittest.TestCase):
         self.assertNotIn("confirm(", body)
         for i in ("ping_on", "ping_limit", "ping_secs", "ping_warns", "ping_res", "ping_alert"):
             self.assertIn('id="%s"' % i, body)
-        self.assertIn("min={150} max={1000} step={10}", body)
+        self.assertIn("min={150} max={700} step={10}", body)     # BeamMP reports no ping above 800 ms
+        self.assertNotIn("1000", body)
         self.assertIn("min={30} max={300} step={10}", body)
         self.assertIn('<option value="1">1</option><option value="2">2</option><option value="3">3</option>', body)
         self.assertIn("{!d.plugin && <Warn>", body)
@@ -94,6 +101,12 @@ class PingCardSource(unittest.TestCase):
         self.assertIn("const mins = Math.ceil((wv + 1) * sv / 60);", body)
         self.assertNotIn("wait", re.sub(r"Wait|await", "", body).lower().replace("waits", ""),
                          "no field for the wait after joining (fixed 120 s)")
+
+    def test_the_limits_are_said_where_the_card_explains_how_it_works(self):
+        body = card()
+        more = body[body.index("<More>"):body.index("</More>")]
+        self.assertEqual(more.count(LIMITS), 1)
+        self.assertEqual(body.count(LIMITS), 1)
 
     def test_players_page_shows_the_ping(self):
         src = read("dashboard", "ui", "src", "players.jsx")

@@ -1156,7 +1156,10 @@ class PluginSource(unittest.TestCase):
         # no reader may index the raw packet itself: pos and vel go through vec3(), the clock through carClock()
         # 1.23.0: + G.job.cars (delivery jobs), which reads pos through vec3() and the clock through carClock()
         self.assertEqual(self.src.count("MP.GetPositionRaw"), 6, "a new reader of positions: check it and add it here")
-        self.assertNotRegex(self.src, r"raw\.vel\[")
+        # 1.27.0: one look at the raw vel is allowed, "is there a third number at all" for the high-ping kick's
+        # "moving" mark. It uses no value from the packet and runs only after vec3(raw.vel) took the table.
+        self.assertEqual(self.src.count("raw.vel[3] ~= nil"), 1)
+        self.assertNotRegex(self.src.replace("raw.vel[3] ~= nil", ""), r"raw\.vel\[")
         self.assertNotRegex(self.src, r"tonumber\(raw\.tim\)")
         self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 5)
 

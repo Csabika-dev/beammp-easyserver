@@ -6848,6 +6848,9 @@ write("moderation.txt", "admins=Boss\nfilter=off\nspam=off\nantibot=off\n")
 -- pid -> ping in seconds (what the game sends; anything); "pid:vid" -> a car's own ping; pid -> list of car ids;
 -- players without a car; "pid:vid" -> a car clock that stands still; a drop takes the player off the list
 local ping, carPing, cars, nocar, frozen, leaves, why = {}, {}, {}, {}, {}, true, {}
+-- (wave 2b) every car drives at 5 m/s unless vel[pid] or vel["pid:vid"] says otherwise (anything, also junk;
+-- STILL = a standing car, NOVEL = no "vel" in the packet)
+local vel, STILL, NOVEL = {}, { 0, 0, 0 }, {}
 MP.GetPlayerVehicles = function(pid)
   if nocar[pid] then return {} end
   local out = {}
@@ -6859,7 +6862,11 @@ MP.GetPositionRaw = function(pid, vid)
   local p = carPing[key]
   if p == nil then p = ping[pid] end
   if p == nil then p = 0.05 end
-  return { pos = { 0, 0, 0 }, tim = frozen[key] or (pclock % 1000000), ping = p }
+  local v = vel[key]
+  if v == nil then v = vel[pid] end
+  if v == nil then v = { 5, 0, 0 } end
+  if v == NOVEL then v = nil end
+  return { pos = { 0, 0, 0 }, vel = v, tim = frozen[key] or (pclock % 1000000), ping = p }
 end
 MP.DropPlayer = function(id, text)
   dropped[#dropped + 1] = id
@@ -6890,6 +6897,7 @@ local function fresh(text, who)
   P.lastLook = -1000
   players = who or { [1] = "Alice", [3] = "Boss" }
   ping, carPing, cars, nocar, frozen, leaves, why = {}, {}, {}, {}, {}, true, {}
+  vel = {}
   pclock = pclock + 1000
   chats = {}
   dmark, emark = #dropped, #log()
@@ -7166,7 +7174,7 @@ test("high-ping kick 12: the leave text follows the server's chat language", fun
 end)
 
 test("high-ping kick 13: a bad ping.txt is off; 100 KB of junk is no error; it is read again within 10 s", function()
-  for _, line in ipairs({ "limit=149", "limit=1001", "limit=x", "limit=", "limit=300.5", "limit=0300", "secs=29",
+  for _, line in ipairs({ "limit=149", "limit=10000", "limit=x", "limit=", "limit=300.5", "limit=0300", "secs=29",
                           "secs=301", "warns=0", "warns=4", "warns=-1" }) do
     fresh(ON .. line .. "\n")
     ping[1] = 0.9
@@ -7179,9 +7187,9 @@ test("high-ping kick 13: a bad ping.txt is off; 100 KB of junk is no error; it i
   fresh("on=on\n")
   step(1)
   eq(P.c.on, true) eq(P.c.limit, 300) eq(P.c.secs, 60) eq(P.c.warns, 2) eq(P.c.reserved, true)
-  fresh("on=on\nlimit=1000\nsecs=300\nwarns=3\nreserved=maybe\n")
+  fresh("on=on\nlimit=700\nsecs=300\nwarns=3\nreserved=maybe\n")
   step(1)
-  eq(P.c.limit, 1000) eq(P.c.secs, 300) eq(P.c.warns, 3) eq(P.c.reserved, true)
+  eq(P.c.limit, 700) eq(P.c.secs, 300) eq(P.c.warns, 3) eq(P.c.reserved, true)
   fresh(ON .. string.rep("junk=" .. string.rep("x", 90) .. "\n", 1100))
   ping[1] = 0.9
   step(42)
@@ -7253,6 +7261,13 @@ test("high-ping kick 17: online.json has each player's ping in whole ms, never t
   assert(o:find('"Bob \\"B\\"":200', 1, true), o)
   eq(o:find('"Boss":', 1, true), nil, "a player without a car")
   eq(o:find('"Traffic":', 1, true), nil, "the traffic game")
+  -- (wave 2b review) a standing car, or one without "vel", still shows its ping on the Players page
+  vel[1], vel[2] = STILL, NOVEL
+  esOnJoin(1)
+  o = read("online.json")
+  assert(o:find('"Alice":85', 1, true), o)
+  assert(o:find('"Bob \\"B\\"":200', 1, true), o)
+  vel = {}
   nocar[1], nocar[2], nocar[6] = true, true, true
   esOnJoin(1)
   eq(read("online.json"):find('"pings"', 1, true), nil, "pings with no reading")
@@ -7385,6 +7400,224 @@ test("high-ping kick 21: a missing or zero ping is never high; 1 or 2 players ca
   step(1 + 6 * 4)                                -- k = 41, then one more every 30 s
   for pid = 10, 14 do eq(drops(pid), 1, "P" .. pid) end
   for pid = 15, 19 do eq(drops(pid), 0, "P" .. pid) end
+end)
+
+-- wave 2b (BeamMP's source: the ping holds one frame time, and no number above 800 ms exists)
+local MOVE = { 5, 0, 0 }
+test("high-ping kick 22: a standing car at 600 ms is never judged; the same car moving is warned and dropped", function()
+  fresh(ON)
+  ping[1] = 0.6
+  vel[1] = STILL                                 -- standing, tabbed out or loading: a slow game adds frame time
+  step(240)                                      -- 20 minutes
+  eq(warns(1), 0) eq(lasts(1), 0) eq(drops(1), 0)
+  eq(n(since(), '"ev":"ping'), 0, since())
+  eq(#P.p[1].win, 0, "a standing car gave samples")
+  vel[1] = MOVE                                  -- drives off: a whole window of moving samples is needed
+  step(5)
+  eq(warns(1), 0, "warned with 5 moving samples")
+  step(1)                                        -- the 6th moving sample: a whole window
+  eq(said(1), string.format(WARN, 600, 300))
+  step(6)
+  eq(lasts(1), 1, said(1))
+  step(5)
+  eq(drops(1), 0)
+  step(1)
+  eq(drops(1), 1) eq(why[1], string.format(REASON, 300))
+  -- warned, then standing for 10 minutes: no "fine again", the warning stays; driving with a good ping resets it
+  fresh(ON)
+  ping[1] = 0.6
+  step(30)
+  eq(warns(1), 1)
+  vel[1] = STILL
+  step(120)
+  eq(n(said(1), FINE), 0, "standing said fine again") eq(P.p[1].warns, 1) eq(lasts(1), 0)
+  vel[1], ping[1] = MOVE, 0.05
+  step(6)
+  eq(n(said(1), FINE), 1, said(1)) eq(P.p[1].warns, 0)
+end)
+
+test("high-ping kick 23: one standing and one moving car: only the moving one counts (the lowest moving car)", function()
+  -- a standing car with a low number never hides the moving car's high one
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  carPing["1:0"], carPing["1:1"] = 0.05, 0.6
+  vel["1:0"] = STILL
+  step(30)
+  eq(warns(1), 1, "the standing car's low ping counted")
+  eq(said(1), string.format(WARN, 600, 300))
+  -- a standing car with a high number never counts against a player who drives with a good one
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  carPing["1:0"], carPing["1:1"] = 0.9, 0.05
+  vel["1:0"] = STILL
+  step(120)
+  eq(warns(1), 0, "the standing car's high ping counted")
+  -- two moving cars: the lowest of them; one more standing car with an even lower number changes nothing
+  fresh(ON)
+  cars[1] = { 0, 1, 2 }
+  carPing["1:0"], carPing["1:1"], carPing["1:2"] = 0.7, 0.45, 0.01
+  vel["1:2"] = STILL
+  step(30)
+  eq(said(1), string.format(WARN, 450, 300))
+  -- both standing: nothing; one starts to move: judged from then on
+  fresh(ON)
+  cars[1] = { 0, 1 }
+  ping[1] = 0.9
+  vel[1] = STILL
+  step(120)
+  eq(warns(1), 0)
+  vel["1:1"] = MOVE
+  step(5)
+  eq(warns(1), 0)
+  step(1)
+  eq(warns(1), 1)
+end)
+
+test("high-ping kick 24: no vel, not three numbers, junk, or 1 m/s or less: no sample and no error", function()
+  local odd = { NOVEL, { 5, 0 }, { "5", 0, 0 }, { 0 / 0, 0, 0 }, { math.huge, 0, 0 }, { 5, 0, "x" }, { 5, 0, {} },
+                {}, "fast", 5, true, { 1, 0, 0 }, { 0.5, 0.5, 0.5 }, { 2e6, 0, 0 } }
+  for i, v in ipairs(odd) do
+    fresh(ON)
+    ping[1] = 0.9
+    vel[1] = v
+    step(60)
+    eq(warns(1), 0, "vel " .. i) eq(P.failed, false, "vel " .. i) eq(#P.p[1].win, 0, "a sample with vel " .. i)
+  end
+  -- just over 1 m/s (0.6 on each axis is about 1.04 m/s) is moving; so is driving backwards or falling
+  for _, v in ipairs({ { 0.6, 0.6, 0.6 }, { -5, 0, 0 }, { 0, 0, -9 } }) do
+    fresh(ON)
+    ping[1] = 0.9
+    vel[1] = v
+    step(30)
+    eq(warns(1), 1, table.concat(v, ","))
+  end
+  -- negative pings and pings that are no number never count while moving either (the launcher's -1 / -2)
+  for _, v in ipairs({ -0.001, -0.002, -5, 0 / 0, "x", {} }) do
+    fresh(ON)
+    ping[1] = v
+    step(60)
+    eq(warns(1), 0, tostring(v)) eq(P.failed, false, tostring(v))
+    eq(#P.p[1].win, 0, "a sample from ping " .. tostring(v))
+  end
+end)
+
+test("high-ping kick 25: a whole window is secs seconds of driving within 2 x secs: few samples never judge", function()
+  local function drive(moving, looks) for k = 1, looks do vel[1] = moving(k) and MOVE or STILL step(1) end end
+  -- secs=30 (6 samples, all from the last 60 s): 10 s and 20 s of driving per minute at 900 ms for 30 minutes: nothing
+  fresh(ON)
+  ping[1] = 0.9
+  step(24)
+  drive(function(k) return k % 12 < 2 end, 360)
+  eq(warns(1), 0, "10 s per minute warned") eq(drops(1), 0)
+  drive(function(k) return k % 12 < 4 end, 360)
+  eq(warns(1), 0, "20 s per minute warned") eq(drops(1), 0)
+  -- a laggy driver who stops now and then (20 of every 30 seconds driving, or 15 s at a red light each minute) is
+  -- still warned and dropped: the stops only stretch the window
+  fresh(ON)
+  ping[1] = 0.9
+  step(24)
+  drive(function(k) return k % 6 < 4 end, 9)
+  eq(warns(1), 1, "4 of 6 looks driving was never judged")
+  fresh(ON)
+  ping[1] = 0.6
+  step(24)
+  drive(function(k) return k % 12 < 9 end, 60)
+  eq(warns(1), 1, "a red light each minute hid the lag") eq(lasts(1), 1) eq(drops(1), 1)
+  -- the same driving with a good line: never anything
+  fresh(ON)
+  ping[1] = 0.08
+  step(24)
+  drive(function(k) return k % 12 < 9 end, 360)
+  eq(#chats, 0, said(1))
+  -- warned, then driving with a good line only 10 s per minute: too few samples, so no "fine again" (the warning
+  -- stays); a whole window of good driving resets it
+  fresh(ON)
+  ping[1] = 0.6
+  step(30)
+  eq(warns(1), 1)
+  ping[1] = 0.05
+  drive(function(k) return k % 12 < 2 end, 360)
+  eq(n(said(1), FINE), 0, "fine again from a few samples") eq(P.p[1].warns, 1)
+  drive(function() return true end, 6)
+  eq(n(said(1), FINE), 1) eq(P.p[1].warns, 0)
+  -- secs=300 (60 samples within 600 s): 10 s and 20 s per minute never warn; 40 s per minute does
+  local LONG = (ON:gsub("secs=30", "secs=300"))
+  fresh(LONG)
+  ping[1] = 0.9
+  step(24)
+  drive(function(k) return k % 12 < 2 end, 360)
+  drive(function(k) return k % 12 < 4 end, 360)
+  eq(warns(1), 0, "20 s per minute warned with secs=300") eq(drops(1), 0)
+  drive(function(k) return k % 12 < 8 end, 120)
+  eq(warns(1), 1, "40 s per minute didn't warn")
+  -- creeping: 0.5 m/s is standing, 1.5 m/s is moving
+  for _, sp in ipairs({ { 0.5, 0 }, { 1.5, 1 } }) do
+    fresh(ON)
+    ping[1] = 0.9
+    vel[1] = { sp[1], 0, 0 }
+    step(60)
+    eq(warns(1), sp[2], "creeping at " .. sp[1] .. " m/s")
+  end
+end)
+
+test("high-ping kick 26: the server-wide lag guard still counts standing cars", function()
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [4] = "Carl" })
+  ping[1], ping[2], ping[4] = 0.9, 0.9, 0.9
+  vel[1], vel[2] = STILL, STILL                  -- two standing, one driving: all three lag
+  step(60)
+  eq(warns(4), 0, "the driver was judged while the whole server lagged")
+  eq(n(since(), '"ev":"pingoff","why":"server"'), 1, since())
+  -- the two standing ones have a good line: only the driver lags, so he is judged
+  ping[1], ping[2] = 0.05, 0.05
+  step(6)
+  eq(warns(4), 1)
+  -- all three standing and lagging: the guard still sees it (and nobody is judged anyway)
+  fresh(ON, { [1] = "Alice", [2] = "Bob", [4] = "Carl" })
+  ping[1], ping[2], ping[4] = 0.9, 0.9, 0.9
+  vel[1], vel[2], vel[4] = STILL, STILL, STILL
+  step(60)
+  eq(n(since(), '"ev":"pingoff"'), 1) eq(warns(1) + warns(2) + warns(4), 0)
+end)
+
+test("high-ping kick 27: the limit stops at 700 ms; a higher one in ping.txt is read as 700, not as off", function()
+  for _, l in ipairs({ "701", "800", "1000", "9999" }) do
+    fresh((ON:gsub("limit=300", "limit=" .. l)))
+    step(1)
+    eq(P.c.on, true, l) eq(P.c.limit, 700, l)
+  end
+  fresh((ON:gsub("limit=300", "limit=700")))
+  step(1)
+  eq(P.c.on, true) eq(P.c.limit, 700)
+  -- an old file with limit=1000: a driver at 750 ms is warned against 700; one at 650 ms never
+  fresh((ON:gsub("limit=300", "limit=1000")), { [1] = "Alice", [2] = "Bob", [3] = "Boss" })
+  ping[1], ping[2] = 0.75, 0.65
+  step(30)
+  eq(said(1), string.format(WARN, 750, 700))
+  step(100)
+  eq(warns(2), 0) eq(drops(2), 0)
+end)
+
+test("high-ping kick 28: no guessing 'over 800' from a sudden drop to a tiny or negative ping", function()
+  -- 600 ms, then what BeamMP sends when the launcher's ping is over 800 (-0.002 plus one frame): a tiny number
+  fresh(ON)
+  for k = 1, 120 do ping[1] = (k <= 28) and 0.6 or 0.014 step(1) end
+  eq(warns(1), 0, "a drop to a tiny ping was read as high") eq(drops(1), 0)
+  -- 4 looks at 600 ms, 2 looks with the launcher's -1 / -2 (no sample, neither high nor good), over and over: only
+  -- the real 600 ms samples count, so it is warned after 6 of them (never sooner: the negative ones are no samples)
+  fresh(ON)
+  step(24)
+  for k = 1, 7 do ping[1] = (k % 6 < 4) and 0.6 or -0.002 step(1) end
+  eq(warns(1), 0, "a negative ping counted as a sample")
+  step(1)
+  eq(said(1), string.format(WARN, 600, 300))
+  -- a good line with the odd -1 / -2 in between: never anything
+  fresh(ON)
+  for k = 1, 360 do ping[1] = (k % 6 < 4) and 0.06 or -0.002 step(1) end
+  eq(warns(1), 0) eq(drops(1), 0)
+  -- a good player whose ping falls from 50 ms to almost nothing: nothing at all
+  fresh(ON)
+  for k = 1, 120 do ping[1] = (k % 20 < 10) and 0.05 or 0.014 step(1) end
+  eq(#chats, 0, said(1))
 end)
 
 MP.GetPositionRaw, MP.GetPlayerVehicles, MP.DropPlayer, players = keepPos, keepVeh, keepDrop, keepPlayers

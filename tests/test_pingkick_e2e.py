@@ -28,7 +28,9 @@ players = { [1] = "Alice", [2] = NAME, [3] = "Boss" }
 local pingOf = { [1] = 0.05, [2] = 0.5, [3] = 0.04 }
 local T = 0
 MP.GetPlayerVehicles = function(pid) return { [0] = "car" } end
-MP.GetPositionRaw = function(pid, vid) return { pos = { 0, 0, 0 }, vel = { 0, 0, 0 }, tim = T, ping = pingOf[pid] } end
+-- (wave 2b) only a moving car is judged: 6 m/s here; the lag guard below also counts standing cars
+local speed = 6
+MP.GetPositionRaw = function(pid, vid) return { pos = { 0, 0, 0 }, vel = { speed, 0, 0 }, tim = T, ping = pingOf[pid] } end
 MP.DropPlayer = function(id) dropped[#dropped + 1] = id if players[id] then players[id] = nil esOnLeave(id) end end
 P.at, P.sampT, P.p, P.boot = -1e9, -1e9, {}, false
 local function step(k) for _ = 1, k do clock = clock + 5 T = T + 1 esGameTick() end end
@@ -38,6 +40,7 @@ eq(#dropped, 1, "drops") eq(dropped[1], 2, "the wrong player was dropped")
 -- most players lag at once: the pingoff event
 players = { [1] = "Alice", [4] = "Carol", [5] = "Dave" }
 pingOf = { [1] = 0.8, [4] = 0.8, [5] = 0.8 }
+speed = 0
 for _, id in ipairs({ 4, 5 }) do esOnJoined(id) end
 step(40)
 eq(#dropped, 1, "dropped while the whole server lagged")
