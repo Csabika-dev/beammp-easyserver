@@ -1,0 +1,117 @@
+{
+ "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
+ "version": "1.27",
+ "status": "stable",
+ "languages": {
+  "en": {
+   "title": "New in 1.27",
+   "note": "Out now in the Stable version.",
+   "items": [
+    [
+     "Send feedback",
+     "Health → Send feedback opens a filled-in GitHub issue in your own browser, with a short report you see and can change first. The dashboard itself sends nothing."
+    ],
+    [
+     "Live demo",
+     "The website now has a live demo of the dashboard with made-up data. Click around before you install: nothing there changes anything or reaches a game server."
+    ],
+    [
+     "High-ping kick",
+     "Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server. It's not a ban, and it's off until you turn it on."
+    ],
+    [
+     "Daily reward",
+     "Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak. Off until you turn it on."
+    ]
+   ]
+  },
+  "de": {
+   "title": "Neu in 1.27",
+   "note": "Jetzt in der Stable-Version.",
+   "items": [
+    [
+     "Feedback senden",
+     "Zustand → Feedback senden öffnet ein ausgefülltes GitHub-Issue in deinem eigenen Browser, mit einem kurzen Bericht, den du vorher siehst und ändern kannst. Das Dashboard selbst sendet nichts."
+    ],
+    [
+     "Live-Demo",
+     "Die Website hat jetzt eine Live-Demo des Dashboards mit erfundenen Daten. Klick herum, bevor du installierst: Nichts dort ändert etwas oder erreicht einen Spielserver."
+    ],
+    [
+     "High-Ping-Kick",
+     "Spieler, deren Ping während der Fahrt über deinem Limit bleibt, bekommen Warnungen im Chat und verlassen dann den Server. Das ist kein Bann, und er ist aus, bis du ihn einschaltest."
+    ],
+    [
+     "Tagesbelohnung",
+     "Spieler bekommen einmal am Tag Credits, nach 5 Minuten Fahren, und für jeden Tag in Folge etwas mehr. Ihre Serie sehen sie mit /streak. Aus, bis du sie einschaltest."
+    ]
+   ]
+  },
+  "es": {
+   "title": "Novedades de 1.27",
+   "note": "Ya disponibles en la versión Stable.",
+   "items": [
+    [
+     "Enviar comentarios",
+     "Estado → Enviar comentarios abre en tu propio navegador una incidencia de GitHub ya rellenada, con un informe corto que ves y puedes cambiar antes. El panel por sí mismo no envía nada."
+    ],
+    [
+     "Demo en vivo",
+     "La web ahora tiene una demo en vivo del panel con datos inventados. Haz clic por donde quieras antes de instalar: nada de lo que hagas allí cambia nada ni llega a un servidor de juego."
+    ],
+    [
+     "Expulsión por ping alto",
+     "Los jugadores cuyo ping se mantiene por encima de tu límite mientras conducen reciben avisos en el chat y luego salen del servidor. No es un baneo, y está desactivada hasta que la actives."
+    ],
+    [
+     "Recompensa diaria",
+     "Los jugadores reciben créditos una vez al día tras 5 minutos de conducción, y un poco más por cada día seguido. Ven su racha con /streak. Desactivada hasta que la actives."
+    ]
+   ]
+  },
+  "hu": {
+   "title": "Az 1.27 újdonságai",
+   "note": "Már a Stable verzióban.",
+   "items": [
+    [
+     "Visszajelzés küldése",
+     "Az Állapot → Visszajelzés küldése megnyit a saját böngésződben egy kitöltött GitHub-issue-t, egy rövid jelentéssel, amelyet előbb láthatsz és átírhatsz. A vezérlőpult maga semmit nem küld."
+    ],
+    [
+     "Élő demó",
+     "A weboldalon mostantól van egy élő demó a vezérlőpultról, kitalált adatokkal. Kattintgass, mielőtt telepítesz: semmi ott nem változtat meg semmit, és nem ér el játékszervert."
+    ],
+    [
+     "Magas ping miatti kirúgás",
+     "Akiknek a pingje vezetés közben a megadott korlát fölött marad, figyelmeztetést kapnak a chatben, aztán kilépnek a szerverről. Ez nem kitiltás, és addig ki van kapcsolva, amíg be nem kapcsolod."
+    ],
+    [
+     "Napi jutalom",
+     "A játékosok naponta egyszer kapnak kreditet 5 perc vezetés után, és egy kicsit többet minden egymást követő napért. A szériájukat a /streak paranccsal látják. Addig ki van kapcsolva, amíg be nem kapcsolod."
+    ]
+   ]
+  },
+  "pl": {
+   "title": "Nowości w 1.27",
+   "note": "Już w wersji Stable.",
+   "items": [
+    [
+     "Wyślij opinię",
+     "Stan → Wyślij opinię otwiera w twojej przeglądarce wypełnione zgłoszenie na GitHubie, z krótkim raportem, który najpierw zobaczysz i możesz zmienić. Sam panel niczego nie wysyła."
+    ],
+    [
+     "Demo na żywo",
+     "Strona ma teraz demo panelu na żywo ze zmyślonymi danymi. Poklikaj, zanim zainstalujesz: nic tam niczego nie zmienia i nie trafia na serwer gry."
+    ],
+    [
+     "Wyrzucanie za wysoki ping",
+     "Gracze, których ping podczas jazdy utrzymuje się powyżej twojego limitu, dostają ostrzeżenia na czacie, a potem wychodzą z serwera. To nie jest ban i jest wyłączone, dopóki tego nie włączysz."
+    ],
+    [
+     "Codzienna nagroda",
+     "Gracze dostają kredyty raz dziennie po 5 minutach jazdy, a za każdy dzień z rzędu trochę więcej. Swoją serię widzą przez /streak. Wyłączone, dopóki tego nie włączysz."
+    ]
+   ]
+  }
+ }
+}
