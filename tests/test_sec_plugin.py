@@ -277,20 +277,20 @@ park(12)
 drive(13, 30)
 park(2)
 esDrift(2, '{"s":7000,"t":10.5}')                                  -- 667 a second: that takes 167 km/h
-assert(not read("drift.tsv"):find("7000"), "more points than 108 km/h gives")
+assert(not read("drift.tsv"):find("\t7000\t", 1, true), "more points than 108 km/h gives")
 second() second()
 esDrift(2, '{"s":4536,"t":10.5}')
 assert(read("drift.tsv"):find("\tBob\t4536\t", 1, true), "a real drift was refused: " .. read("drift.tsv"))
 park(12)                                                           -- parked since then
 esDrift(2, '{"s":90000,"t":100}')
-assert(not read("drift.tsv"):find("90000"), "a drift long after the car stopped: " .. read("drift.tsv"))
+assert(not read("drift.tsv"):find("\t90000\t", 1, true), "a drift long after the car stopped: " .. read("drift.tsv"))
 -- still bounded as before, however fast the car is: 396 km/h for 15 s
 drive(15, 110)
 esDrift(2, '{"s":99999,"t":10}')
-assert(not read("drift.tsv"):find("99999"), "10 000 points a second")
+assert(not read("drift.tsv"):find("\t99999\t", 1, true), "10 000 points a second")
 second() second()
 esDrift(2, '{"s":10001,"t":10}')
-assert(not read("drift.tsv"):find("10001"), "over 1000 points a second")
+assert(not read("drift.tsv"):find("\t10001\t", 1, true), "over 1000 points a second")
 second() second()
 esDrift(2, '{"s":8000,"t":10}')                                    -- the mod's most: 800 a second, at 200 km/h or more
 assert(read("drift.tsv"):find("\tBob\t8000\t", 1, true), "the best drift the mod can score was refused: " .. read("drift.tsv"))
@@ -299,7 +299,7 @@ car[4] = pos(0, 50, 30, 1)
 second()
 esOnLeave(4)
 esDrift(4, '{"s":7000,"t":10}')
-assert(not read("drift.tsv"):find("7000"), "the moving car of a player who left still counted")
+assert(not read("drift.tsv"):find("\t7000\t", 1, true), "the moving car of a player who left still counted")
 car[4] = nil
 
 -- speed traps: the speed the game reports only counts as far as the car really moved that fast

@@ -345,6 +345,20 @@ class Programs(unittest.TestCase):
         self.assertEqual(r.calls, [])
 
 
+class ShellText(unittest.TestCase):
+    """Linux and Mac: os.system and shell=True hand a text to sh, so the guard reads that text."""
+
+    def test_a_never_program_as_a_command_is_found(self):
+        for body in ("shutdown -h now", "/sbin/shutdown -h now", "sudo reboot", "cd /tmp && pkill python",
+                     "true; killall node", "echo x | exec poweroff", "$(halt)", "(shutdown now)", "a\nreboot"):
+            self.assertIsNotNone(G.sh_never(body), body)
+
+    def test_the_same_word_inside_a_text_is_left_alone(self):
+        for body in ("echo reboot needed", "grep -c shutdown /tmp/x.log", "ls /tmp/halt.d", "python3 my-shutdown.py",
+                     "echo 'a reg file'", "./pkill-test.sh", "cat x.reg"):
+            self.assertIsNone(G.sh_never(body), body)
+
+
 class Network(unittest.TestCase):
     def test_a_real_installs_ports_are_never_reached_or_taken(self):
         r, p = recorded()

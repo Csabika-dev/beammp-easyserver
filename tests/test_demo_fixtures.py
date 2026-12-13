@@ -350,6 +350,7 @@ def this_pc_facts():
     tot, _ = D.sys_mem()
     if tot and D.fmt_bytes(tot * 1048576) != "16.0 GB":
         out.add(" of %s)" % D.fmt_bytes(tot * 1048576))
+    if tot and round(tot / 1024.0) != 16:      # the made-up computer says "Memory: 16 GB" (a GitHub runner has 15.6)
         out.add("Memory: %d GB" % round(tot / 1024.0))
     try:
         free = D.fmt_bytes(shutil.disk_usage(harness.TMP).free) + " free."

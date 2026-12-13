@@ -321,6 +321,15 @@ _NEVER = ("shutdown", "reboot", "poweroff", "halt", "pkill", "killall", "taskkil
           "netsh", "sc", "reg", "regedit", "wmic", "rundll32", "msiexec", "bcdedit", "diskpart")
 
 
+_SH_NEVER_RE = re.compile(r"(?:^|[;&|(`\n]|\$\(|\b(?:sudo|exec|nohup|env)\s+)\s*(?:[^\s;&|]*/)?(%s)(?![\w.-])" % "|".join(_NEVER))
+
+
+def sh_never(body):
+    """The first never-program a shell text runs as a command (not as a word in a text), or None."""
+    m = _SH_NEVER_RE.search(body)
+    return m.group(1) if m else None
+
+
 def _win_split(cmdline):
     """A Windows command line split like Windows does it (CommandLineToArgvW: a parser, it starts nothing)."""
     import ctypes
@@ -463,6 +472,11 @@ def check_command(args, executable=None, cwd=None, env=None, shell=False):
     if stem in _NEVER:
         refuse("starting %s (it changes the PC): %s" % (stem, show))
     if not IS_WIN:
+        # Linux and Mac: a shell is not on the list, so read what it is told to run (os.system, shell=True, sh -c)
+        if stem in ("sh", "bash", "dash", "zsh") and "-c" in argv[1:]:
+            bad = sh_never(" ".join(argv[argv.index("-c", 1) + 1:]))
+            if bad:
+                refuse("a shell command that runs %s (it changes the PC): %s" % (bad, show))
         return
     low = text.lower()
     for mk in _real_markers():
