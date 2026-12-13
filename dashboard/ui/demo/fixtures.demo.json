@@ -1,0 +1,2105 @@
+{
+ "_note": "The demo's made-up content, written by hand and laid over fixtures.base.json (objects merged key by key, a list replaces the whole list). Player names carry the Demo_ mark; names_ok lists them for tests/test_demo_fixtures.py. Times: \"@-3600\" is an hour before the page opened. Format: dashboard/ui/README.md, The website demo.",
+ "_names_ok": [
+  "Demo_Lena",
+  "Demo_Kofi",
+  "Demo_Mateo",
+  "Demo_Aiko",
+  "Demo_Ravi",
+  "Demo_Sofia",
+  "Demo_Jonas",
+  "Demo_Priya",
+  "Demo_Tomas",
+  "Demo_Nora",
+  "Demo_Spammer",
+  "Demo_Rammer"
+ ],
+ "/api/session": {
+  "first_version": "1.20.0",
+  "setup_allowed": false
+ },
+ "/api/servers": {
+  "servers": [
+   {
+    "id": "main",
+    "name": "Demo server",
+    "port": 30814,
+    "map": "west_coast_usa",
+    "max_players": 10,
+    "status": {
+     "state": "running",
+     "pid": 4242,
+     "uptime": 5400,
+     "restarts": 0
+    },
+    "online": 3,
+    "usage": {
+     "cpu_cores": 0.3,
+     "mem_mb": 410
+    },
+    "limits": {},
+    "autostart": true,
+    "has_authkey": true
+   }
+  ],
+  "system": {
+   "cpu_cores": 8,
+   "ram_mb": 16384
+  }
+ },
+ "/api/overview": {
+  "reviewed": true,
+  "installed_version": "3.9.0",
+  "update_checked": true,
+  "unread": 1
+ },
+ "/api/checklist": {
+  "items": [
+   {
+    "id": "name",
+    "done": true,
+    "go": "config",
+    "skipped": false
+   },
+   {
+    "id": "authkey",
+    "done": true,
+    "go": "config",
+    "skipped": false
+   },
+   {
+    "id": "mods",
+    "done": true,
+    "go": "mods",
+    "skipped": false
+   },
+   {
+    "id": "reach",
+    "done": true,
+    "go": "network",
+    "skipped": false
+   },
+   {
+    "id": "invite",
+    "done": true,
+    "go": "invite",
+    "skipped": false
+   },
+   {
+    "id": "alerts",
+    "done": false,
+    "go": "settings",
+    "skipped": false
+   }
+  ],
+  "done": 5
+ },
+ "/api/updates": {
+  "installed": "3.9.0",
+  "auto": {
+   "on": true,
+   "supported": true,
+   "reason": "",
+   "last": null
+  },
+  "checked_at": "@-5400",
+  "latest": "3.9.0",
+  "easy_latest": "@version",
+  "_extra_ok": [
+   "checked_at",
+   "latest",
+   "easy_latest"
+  ],
+  "_note": "the test dashboard never checks for updates, so its answer lacks checked_at, latest and easy_latest"
+ },
+ "/api/health": {
+  "overall": "warn",
+  "failed": 0,
+  "warned": 1,
+  "checks": [
+   {
+    "id": "internet",
+    "title": "Internet connectivity",
+    "state": "pass",
+    "detail": "This computer is online.",
+    "fix": "",
+    "go": ""
+   },
+   {
+    "id": "port",
+    "title": "Game port 30814",
+    "state": "pass",
+    "detail": "Open for TCP and UDP.",
+    "fix": "",
+    "go": "logs"
+   },
+   {
+    "id": "process",
+    "title": "BeamMP server process",
+    "state": "pass",
+    "detail": "Running for 90 minutes.",
+    "fix": "",
+    "go": "overview"
+   },
+   {
+    "id": "config",
+    "title": "Server settings",
+    "state": "pass",
+    "detail": "The server settings are valid.",
+    "fix": "",
+    "go": "config"
+   },
+   {
+    "id": "authkey",
+    "title": "AuthKey",
+    "state": "pass",
+    "detail": "Set (stored encrypted).",
+    "fix": "",
+    "go": "config"
+   },
+   {
+    "id": "plugin",
+    "title": "Plugin loading",
+    "state": "pass",
+    "detail": "The EasyServer plugin is loaded and reporting.",
+    "fix": "",
+    "go": "logs"
+   },
+   {
+    "id": "mods",
+    "title": "Mod configuration",
+    "state": "pass",
+    "detail": "3 mods on, 214.0 MB to download, map OK.",
+    "fix": "",
+    "go": "mods"
+   },
+   {
+    "id": "join",
+    "title": "Joining time",
+    "state": "pass",
+    "detail": "A new player waits about 44 seconds for the mods (214.0 MB at 40.0 Mbit/s).",
+    "fix": "",
+    "go": "mods"
+   },
+   {
+    "id": "disk",
+    "title": "Disk space",
+    "state": "pass",
+    "detail": "240.0 GB free.",
+    "fix": "",
+    "go": ""
+   },
+   {
+    "id": "memory",
+    "title": "Memory",
+    "state": "pass",
+    "detail": "53% free (8.5 GB of 16.0 GB).",
+    "fix": "",
+    "go": ""
+   },
+   {
+    "id": "backups",
+    "title": "Backups",
+    "state": "warn",
+    "detail": "The backups are only on this computer - if its disk dies, they're gone too.",
+    "fix": "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+    "go": "settings"
+   }
+  ]
+ },
+ "/api/network": {
+  "public_ip": "203.0.113.10",
+  "checks": [
+   {
+    "name": "Server running",
+    "state": "ok",
+    "detail": "The BeamMP server is running"
+   },
+   {
+    "name": "Listening on port 30814",
+    "state": "ok",
+    "detail": "TCP and UDP are open on this computer"
+   },
+   {
+    "name": "Public IP address",
+    "state": "ok",
+    "detail": "Friends over the internet connect to 203.0.113.10:30814"
+   },
+   {
+    "name": "Reachable from the internet (quick test)",
+    "state": "ok",
+    "detail": "Your router forwards port 30814"
+   }
+  ]
+ },
+ "/api/mods": {
+  "mods": [
+   {
+    "name": "demo_coastal_roads.zip",
+    "size": 155189248,
+    "enabled": true,
+    "parked": false,
+    "builtin": false,
+    "maps": [
+     "demo_coastal_roads"
+    ],
+    "damaged": false,
+    "safety": "clean",
+    "reasons": [],
+    "needs": [],
+    "warn": null
+   },
+   {
+    "name": "demo_police_skins.zip",
+    "size": 12582912,
+    "enabled": true,
+    "parked": false,
+    "builtin": false,
+    "maps": [],
+    "damaged": false,
+    "safety": "clean",
+    "reasons": [],
+    "needs": [],
+    "warn": null
+   },
+   {
+    "name": "demo_rally_hatch.zip",
+    "size": 56623104,
+    "enabled": true,
+    "parked": false,
+    "builtin": false,
+    "maps": [],
+    "damaged": false,
+    "safety": "clean",
+    "reasons": [],
+    "needs": [],
+    "warn": null
+   }
+  ],
+  "download": 224395264,
+  "maps_size": 155189248,
+  "all_maps_size": 155189248,
+  "upload_mbit": 40,
+  "storage": {
+   "mods": 224395264
+  },
+  "waits": {
+   "days": 7,
+   "joins": 12,
+   "gave_up": 0,
+   "typical": 52,
+   "slowest": 70
+  },
+  "_extra_ok": [
+   "typical",
+   "slowest"
+  ],
+  "_note": "the test dashboard has no join timings, so its waits lack typical and slowest"
+ },
+ "/api/notifications": {
+  "items": [
+   {
+    "id": "demonote0001",
+    "t": "@-1200",
+    "kind": "player_join",
+    "title": "Demo_Mateo joined",
+    "message": "A player joined your server.",
+    "level": "info",
+    "read": false,
+    "delivery": [],
+    "server": "main",
+    "server_name": "Demo server"
+   },
+   {
+    "id": "demonote0003",
+    "t": "@-90000",
+    "kind": "report",
+    "title": "Demo_Sofia reported Demo_Rammer",
+    "message": "Reason: keeps ramming at the start\nSee Players → Reports in the dashboard.",
+    "level": "warning",
+    "read": true,
+    "delivery": [],
+    "server": "main",
+    "server_name": "Demo server"
+   },
+   {
+    "id": "demonote0004",
+    "t": "@-168800",
+    "kind": "moderation",
+    "title": "Demo_Ravi left because of high ping",
+    "message": "Dropped for high ping: Demo_Ravi. They can join again any time.",
+    "level": "info",
+    "read": true,
+    "delivery": [],
+    "server": "main",
+    "server_name": "Demo server"
+   }
+  ]
+ },
+ "/api/activity": {
+  "rows": [
+   {
+    "t": "@-600",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Logged in",
+    "ok": true
+   },
+   {
+    "t": "@-86400",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Banned Demo_Rammer",
+    "ok": true
+   },
+   {
+    "t": "@-172800",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Uploaded a mod",
+    "ok": true
+   },
+   {
+    "t": "@-259200",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Changed the server settings",
+    "ok": true
+   },
+   {
+    "t": "@-262800",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Changed credits and garage settings",
+    "ok": true
+   },
+   {
+    "t": "@-432000",
+    "who": "owner",
+    "via": "dashboard",
+    "ip": "192.168.1.20",
+    "server": "main",
+    "action": "Banned Demo_Spammer",
+    "ok": true
+   }
+  ]
+ },
+ "/api/logs/explain": {
+  "lines": 7
+ },
+ "/api/laps": {
+  "on": true
+ },
+ "/api/players/maps": {
+  "_extra_ok": [
+   "current"
+  ],
+  "_note": "the test dashboard has no map history, so its answer lacks current",
+  "since": "@-2592000",
+  "current": "west_coast_usa",
+  "maps": [
+   {
+    "map": "west_coast_usa",
+    "map_hours": 210.0,
+    "player_hours": 61.5,
+    "sessions": 58,
+    "players": 10,
+    "peak": 6,
+    "avg_players": 0.29,
+    "avg_session_min": 64,
+    "per_hour": 0.29,
+    "last": "@+0"
+   },
+   {
+    "map": "hirochi_raceway",
+    "map_hours": 96.0,
+    "player_hours": 18.2,
+    "sessions": 21,
+    "players": 7,
+    "peak": 5,
+    "avg_players": 0.19,
+    "avg_session_min": 52,
+    "per_hour": 0.19,
+    "last": "@-172800"
+   },
+   {
+    "map": "utah",
+    "map_hours": 48.0,
+    "player_hours": 6.0,
+    "sessions": 9,
+    "players": 4,
+    "peak": 3,
+    "avg_players": 0.12,
+    "avg_session_min": 40,
+    "per_hour": 0.12,
+    "last": "@-777600"
+   }
+  ]
+ },
+ "/api/feedback/report": {
+  "sections": [
+   {
+    "id": "about",
+    "text": "EasyServer @version\nSystem: Windows 11 (AMD64)\nPython 3.12.7\nBeamMP-Server 3.9.0\nServers: 1\nMods on: 3\nServer plugins: 0"
+   },
+   {
+    "id": "features",
+    "text": "On: auto_restart, backup_on, easy_auto_update\nTunnel: off"
+   },
+   {
+    "id": "health",
+    "text": "[WARN] Backups: The backups are only on this computer - if its disk dies, they're gone too."
+   },
+   {
+    "id": "errors",
+    "text": "Server log:\nNo error lines.\nDashboard log: no error lines."
+   }
+  ]
+ },
+ "/api/recap": {
+  "preview": {
+   "title": "The week on Demo server",
+   "text": "👥 12 players · 58.3 h played · busiest day: Saturday\n🏆 Most time on the server: Demo\\_Kofi 6.6 h, Demo\\_Lena 6.5 h, Demo\\_Nora 6.5 h\n🏁 New lap records: Harbour loop – Demo\\_Lena 1:23.412\n🏎️ 2 races – wins: Demo\\_Kofi 1, Demo\\_Lena 1\n🚓 Cops and robbers: 1 game – most busts: Demo\\_Sofia (1), got away: Demo\\_Priya\n🏅 2 badges earned"
+  }
+ },
+ "/api/weeklyreport": {
+  "preview": {
+   "title": "Weekly report: the last 7 days",
+   "text": "Players: 12, 58 h played in total\nBusiest: Saturday around 18:00, 6 players at once\nGames: 2 races, 1 cops and robbers game, 2 laps (most on Harbour loop)\nPlayer reports: 1 still open\nModeration: 1 kick in the game, 2 new bans\nServer: up 99% of the week\nBackups: 7 made"
+  }
+ },
+ "/api/config/diff": {
+  "a": "3 days ago (before)"
+ },
+ "/api/roleplay/bg": {
+  "checks": [
+   {
+    "id": "steam",
+    "ok": true,
+    "text": "BeamNG.drive from Steam: found",
+    "warn": "",
+    "hide": false,
+    "code": "steam.ok",
+    "arg": ""
+   },
+   {
+    "id": "r1",
+    "ok": true,
+    "text": "Windows, with the dashboard running as you",
+    "warn": "",
+    "hide": false,
+    "code": "r1.ok",
+    "arg": ""
+   },
+   {
+    "id": "r2",
+    "ok": true,
+    "text": "BeamNG.drive found",
+    "warn": "",
+    "hide": false,
+    "code": "r2.ok",
+    "arg": ""
+   },
+   {
+    "id": "r3",
+    "ok": true,
+    "text": "BeamMP launcher found",
+    "warn": "",
+    "hide": false,
+    "code": "r3.ok",
+    "arg": ""
+   },
+   {
+    "id": "r4",
+    "ok": true,
+    "text": "A graphics card",
+    "warn": "",
+    "hide": false,
+    "code": "r4.ok",
+    "arg": ""
+   },
+   {
+    "id": "r5",
+    "ok": true,
+    "text": "Memory: 16 GB",
+    "warn": "16 GB is tight for two games.",
+    "hide": false,
+    "code": "r5.ok",
+    "arg": 16
+   },
+   {
+    "id": "r6",
+    "ok": true,
+    "text": "A folder path without spaces",
+    "warn": "",
+    "hide": false,
+    "code": "r6.ok",
+    "arg": ""
+   },
+   {
+    "id": "r7",
+    "ok": true,
+    "text": "Launcher ports 4450 and 4451 free",
+    "warn": "",
+    "hide": false,
+    "code": "r7.ok",
+    "arg": ""
+   },
+   {
+    "id": "r8",
+    "ok": false,
+    "text": "Type the name of the traffic game's BeamMP account.",
+    "warn": "",
+    "hide": false,
+    "code": "r8.no",
+    "arg": ""
+   },
+   {
+    "id": "r9",
+    "ok": false,
+    "text": "Open the traffic game for set-up first.",
+    "warn": "",
+    "hide": false,
+    "code": "r9.no",
+    "arg": ""
+   },
+   {
+    "id": "r10",
+    "ok": false,
+    "text": "Raise the car limit and add one player place for the traffic game.",
+    "warn": "",
+    "hide": false,
+    "code": "r10.no",
+    "arg": ""
+   },
+   {
+    "id": "r11",
+    "ok": true,
+    "text": "",
+    "warn": "",
+    "hide": true,
+    "code": "r11.ok",
+    "arg": ""
+   },
+   {
+    "id": "r12",
+    "ok": false,
+    "text": "Switch on roleplay and AI traffic first.",
+    "warn": "",
+    "hide": false,
+    "code": "r12.no",
+    "arg": ""
+   }
+  ]
+ },
+ "/api/resources": {
+  "cpus": 8,
+  "upload_mbit": 40
+ },
+ "/api/resources?range=day": {
+  "cpus": 8,
+  "upload_mbit": 40
+ },
+ "/api/resources?range=week": {
+  "cpus": 8,
+  "upload_mbit": 40
+ },
+ "/api/settings": {
+  "upload_mbit": 40,
+  "upnp_on": true,
+  "upnp_mode": "always",
+  "upnp_mapped": [
+   [
+    30814,
+    "TCP"
+   ],
+   [
+    30814,
+    "UDP"
+   ]
+  ]
+ },
+ "/api/bans": {
+  "pings": {
+   "Demo_Lena": 48,
+   "Demo_Kofi": 95,
+   "Demo_Mateo": 212
+  }
+ },
+ "/api/pingkick": {
+  "on": false,
+  "limit": 300,
+  "secs": 60,
+  "warns": 2,
+  "reserved": true,
+  "dropped_7d": 1
+ },
+ "/api/power/offline": {
+  "topic": "",
+  "_extra_ok": [
+   "topic"
+  ],
+  "_note": "topic must be empty: no wake-up page is cached (demo.md)"
+ },
+ "/api/modbrowser": {
+  "items": [],
+  "more": false,
+  "page": 1,
+  "error": "In the demo the mod browser is empty. On your own server it lists mods from the official BeamNG repository.",
+  "cats": [
+   [
+    "vehicles.2",
+    "Vehicles"
+   ],
+   [
+    "terrains-levels-maps.9",
+    "Maps"
+   ],
+   [
+    "skins.12",
+    "Skins"
+   ],
+   [
+    "mods-of-mods.7",
+    "Mods of mods"
+   ],
+   [
+    "props.5",
+    "Props"
+   ],
+   [
+    "sounds.13",
+    "Sounds"
+   ],
+   [
+    "user-interface-apps.10",
+    "UI apps"
+   ],
+   [
+    "license-plates.15",
+    "License plates"
+   ],
+   [
+    "land.3",
+    "Land"
+   ]
+  ],
+  "orders": {
+   "download_count": "Most downloaded",
+   "rating_weighted": "Best rated",
+   "last_update": "Recently updated",
+   "resource_date": "Newest"
+  },
+  "cat": "vehicles.2",
+  "order": "download_count",
+  "jobs": []
+ },
+ "/api/invite": {
+  "base": "**Join my BeamNG.drive multiplayer server: Demo server**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.10` port `30814`\nOr search **Demo server** in the BeamMP server list.\nMap: west_coast_usa - 3/10 players online\nMods: 3 (214 MB, downloaded when you join)",
+  "text": "**Join my BeamNG.drive multiplayer server: Demo server**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.10` port `30814`\nOr search **Demo server** in the BeamMP server list.\nMap: west_coast_usa - 3/10 players online\nMods: 3 (214 MB, downloaded when you join)\n\nNeed BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+  "host": "203.0.113.10",
+  "internet": true
+ },
+ "/api/health/join": {
+  "findings": [
+   {
+    "state": "info",
+    "title": "The address to give friends",
+    "text": "203.0.113.10:30814. Friends at your home use 192.168.1.20:30814 instead."
+   },
+   {
+    "state": "info",
+    "title": "On their side",
+    "text": "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+   }
+  ]
+ },
+ "/api/upnp": {
+  "on": true,
+  "mode": "always",
+  "is_open": true,
+  "nat": null,
+  "state": {
+   "t": "@-1200",
+   "ports": [
+    {
+     "port": 30814,
+     "proto": "TCP",
+     "ok": true,
+     "error": null,
+     "lease": 86400
+    },
+    {
+     "port": 30814,
+     "proto": "UDP",
+     "ok": true,
+     "error": null,
+     "lease": 86400
+    }
+   ],
+   "error": null,
+   "router": "Demo router",
+   "external_ip": "203.0.113.10",
+   "local_ip": "192.168.1.20"
+  },
+  "_optional": [
+   "probe"
+  ],
+  "_note": "state is the answer of a router that opened the port; the recording has none (the router search is blocked)"
+ },
+ "/api/mods/advice": {
+  "items": [
+   {
+    "name": "demo_police_skins.zip",
+    "size": 12582912,
+    "kind": "unused",
+    "why": "Nobody spawned Demo Police Skins in the last 14 days."
+   }
+  ],
+  "save": 12582912,
+  "total": 224395264,
+  "days": 14,
+  "enough": true,
+  "secs_now": 44,
+  "secs_after": 42
+ },
+ "/api/mods/updates": {
+  "checked": "@-21600",
+  "hand": 3
+ },
+ "/api/statuspage": {
+  "preview": {
+   "servers": [
+    {
+     "name": "Demo server",
+     "state": "up",
+     "note": "",
+     "mods": [
+      {
+       "name": "demo_coastal_roads",
+       "size": 155189248,
+       "map": true
+      },
+      {
+       "name": "demo_police_skins",
+       "size": 12582912,
+       "map": false
+      },
+      {
+       "name": "demo_rally_hatch",
+       "size": 56623104,
+       "map": false
+      }
+     ],
+     "download": 224395264,
+     "players": 3,
+     "max": 10,
+     "names": [],
+     "map": "west_coast_usa",
+     "uptime": 5400,
+     "history": {
+      "days": [
+       {
+        "day": "@day-29",
+        "pct": null
+       },
+       {
+        "day": "@day-28",
+        "pct": null
+       },
+       {
+        "day": "@day-27",
+        "pct": null
+       },
+       {
+        "day": "@day-26",
+        "pct": null
+       },
+       {
+        "day": "@day-25",
+        "pct": null
+       },
+       {
+        "day": "@day-24",
+        "pct": null
+       },
+       {
+        "day": "@day-23",
+        "pct": null
+       },
+       {
+        "day": "@day-22",
+        "pct": null
+       },
+       {
+        "day": "@day-21",
+        "pct": null
+       },
+       {
+        "day": "@day-20",
+        "pct": null
+       },
+       {
+        "day": "@day-19",
+        "pct": null
+       },
+       {
+        "day": "@day-18",
+        "pct": null
+       },
+       {
+        "day": "@day-17",
+        "pct": null
+       },
+       {
+        "day": "@day-16",
+        "pct": null
+       },
+       {
+        "day": "@day-15",
+        "pct": null
+       },
+       {
+        "day": "@day-14",
+        "pct": null
+       },
+       {
+        "day": "@day-13",
+        "pct": null
+       },
+       {
+        "day": "@day-12",
+        "pct": null
+       },
+       {
+        "day": "@day-11",
+        "pct": null
+       },
+       {
+        "day": "@day-10",
+        "pct": null
+       },
+       {
+        "day": "@day-9",
+        "pct": null
+       },
+       {
+        "day": "@day-8",
+        "pct": null
+       },
+       {
+        "day": "@day-7",
+        "pct": null
+       },
+       {
+        "day": "@day-6",
+        "pct": null
+       },
+       {
+        "day": "@day-5",
+        "pct": null
+       },
+       {
+        "day": "@day-4",
+        "pct": null
+       },
+       {
+        "day": "@day-3",
+        "pct": null
+       },
+       {
+        "day": "@day-2",
+        "pct": null
+       },
+       {
+        "day": "@day-1",
+        "pct": null
+       },
+       {
+        "day": "@day+0",
+        "pct": null
+       }
+      ],
+      "d1": null,
+      "d7": null,
+      "d30": null
+     },
+     "next_event": {
+      "name": "Friday race night",
+      "t": "@+550930",
+      "map": "hirochi_raceway",
+      "game": "Races",
+      "text": "Races on Hirochi Raceway every Friday. Everyone is welcome!",
+      "signed": 0
+     },
+     "events": [
+      {
+       "name": "Friday race night",
+       "t": "@+550930",
+       "map": "hirochi_raceway",
+       "game": "Races",
+       "text": "Races on Hirochi Raceway every Friday. Everyone is welcome!",
+       "signed": 0
+      }
+     ],
+     "drift": [],
+     "champ": null,
+     "join_secs": 44,
+     "join_bytes": 224395264,
+     "laps": [],
+     "livemap": null,
+     "join": {
+      "name": "Demo server",
+      "listed": true,
+      "address": null
+     }
+    }
+   ]
+  }
+ },
+ "/api/logs": {
+  "lines": [
+   "[09:26:00] [INFO] BeamMP Server v3.9.0",
+   "[09:26:00] [INFO] Loaded 3 mods",
+   "[09:26:00] [INFO] Vehicle data network online on port 30814 with a Max of 10 Clients",
+   "[09:27:00] [INFO] Identifying new ClientConnection...",
+   "[09:27:00] [INFO] Client connected: Demo_Lena",
+   "[09:32:00] [INFO] Client connected: Demo_Kofi",
+   "[09:37:00] [INFO] Client connected: Demo_Mateo"
+  ]
+ },
+ "/api/reports": {
+  "items": [
+   {
+    "id": "demo0report1",
+    "t": "@-90000",
+    "by": "Demo_Sofia",
+    "target": "Demo_Rammer",
+    "reason": "keeps ramming at the start",
+    "chat": [
+     {
+      "t": "@-90060",
+      "name": "Demo_Sofia",
+      "msg": "stop ramming please",
+      "hid": false
+     }
+    ],
+    "open": true
+   }
+  ],
+  "open": 1,
+  "on": true
+ },
+ "/api/players": {
+  "summary": {
+   "unique_7d": 12,
+   "unique_30d": 12,
+   "sessions_30d": 97,
+   "hours_30d": 117.7,
+   "avg_session_min": 69.5,
+   "peak": 6,
+   "peak_at": "@-777600",
+   "utilization": 26.7,
+   "avg_players": 2.67,
+   "busiest_hour": 20
+  },
+  "days": [
+   {
+    "date": "@day-29",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-28",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-27",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-26",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-25",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-24",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-23",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-22",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-21",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-20",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-19",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-18",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-17",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-16",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-15",
+    "players": 0,
+    "peak": 0,
+    "hours": 0
+   },
+   {
+    "date": "@day-14",
+    "players": 4,
+    "peak": 3,
+    "hours": 4.6
+   },
+   {
+    "date": "@day-13",
+    "players": 5,
+    "peak": 3,
+    "hours": 6.1
+   },
+   {
+    "date": "@day-12",
+    "players": 6,
+    "peak": 4,
+    "hours": 7.4
+   },
+   {
+    "date": "@day-11",
+    "players": 5,
+    "peak": 3,
+    "hours": 6.2
+   },
+   {
+    "date": "@day-10",
+    "players": 7,
+    "peak": 4,
+    "hours": 8.9
+   },
+   {
+    "date": "@day-9",
+    "players": 9,
+    "peak": 6,
+    "hours": 12.3
+   },
+   {
+    "date": "@day-8",
+    "players": 8,
+    "peak": 5,
+    "hours": 10.8
+   },
+   {
+    "date": "@day-7",
+    "players": 5,
+    "peak": 3,
+    "hours": 5.9
+   },
+   {
+    "date": "@day-6",
+    "players": 6,
+    "peak": 4,
+    "hours": 7.2
+   },
+   {
+    "date": "@day-5",
+    "players": 6,
+    "peak": 4,
+    "hours": 7.5
+   },
+   {
+    "date": "@day-4",
+    "players": 7,
+    "peak": 4,
+    "hours": 8.6
+   },
+   {
+    "date": "@day-3",
+    "players": 9,
+    "peak": 5,
+    "hours": 11.7
+   },
+   {
+    "date": "@day-2",
+    "players": 8,
+    "peak": 5,
+    "hours": 9.8
+   },
+   {
+    "date": "@day-1",
+    "players": 6,
+    "peak": 4,
+    "hours": 6.4
+   },
+   {
+    "date": "@day+0",
+    "players": 3,
+    "peak": 3,
+    "hours": 4.3
+   }
+  ],
+  "heatmap": [
+   [
+    0.2,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.2,
+    0.2,
+    0.3,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    1.0,
+    1.4,
+    2.1,
+    2.7,
+    3.2,
+    3.4,
+    2.9,
+    1.9,
+    0.9
+   ],
+   [
+    0.2,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.2,
+    0.2,
+    0.3,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    1.0,
+    1.4,
+    2.1,
+    2.7,
+    3.2,
+    3.4,
+    2.9,
+    1.9,
+    0.9
+   ],
+   [
+    0.3,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.7,
+    0.8,
+    0.9,
+    1.2,
+    1.6,
+    2.3,
+    3.1,
+    3.6,
+    3.8,
+    3.2,
+    2.2,
+    1.0
+   ],
+   [
+    0.3,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.7,
+    0.8,
+    0.9,
+    1.2,
+    1.6,
+    2.3,
+    3.1,
+    3.6,
+    3.8,
+    3.2,
+    2.2,
+    1.0
+   ],
+   [
+    0.4,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.2,
+    0.4,
+    0.5,
+    0.7,
+    1.0,
+    1.1,
+    1.2,
+    1.6,
+    2.2,
+    3.1,
+    4.1,
+    4.8,
+    5.0,
+    4.3,
+    2.9,
+    1.3
+   ],
+   [
+    0.4,
+    0.2,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.2,
+    0.3,
+    0.4,
+    0.6,
+    0.9,
+    1.2,
+    1.4,
+    1.5,
+    2.0,
+    2.7,
+    3.9,
+    5.1,
+    6.0,
+    6.3,
+    5.4,
+    3.6,
+    1.7
+   ],
+   [
+    0.4,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.1,
+    0.3,
+    0.4,
+    0.5,
+    0.8,
+    1.0,
+    1.2,
+    1.3,
+    1.7,
+    2.3,
+    3.4,
+    4.4,
+    5.2,
+    5.5,
+    4.7,
+    3.1,
+    1.4
+   ]
+  ],
+  "hourly": [
+   0.3,
+   0.1,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.1,
+   0.2,
+   0.3,
+   0.4,
+   0.6,
+   0.8,
+   1.0,
+   1.1,
+   1.4,
+   1.9,
+   2.7,
+   3.6,
+   4.2,
+   4.5,
+   3.8,
+   2.5,
+   1.2
+  ],
+  "records_on": true,
+  "records": {
+   "speed": [
+    {
+     "name": "Demo_Kofi",
+     "speed": 214.6,
+     "dist": 611.2,
+     "streak": 2410
+    },
+    {
+     "name": "Demo_Lena",
+     "speed": 207.9,
+     "dist": 702.5,
+     "streak": 3260
+    },
+    {
+     "name": "Demo_Nora",
+     "speed": 188.3,
+     "dist": 744.0,
+     "streak": 1980
+    }
+   ],
+   "dist": [
+    {
+     "name": "Demo_Nora",
+     "speed": 188.3,
+     "dist": 744.0,
+     "streak": 1980
+    },
+    {
+     "name": "Demo_Lena",
+     "speed": 207.9,
+     "dist": 702.5,
+     "streak": 3260
+    },
+    {
+     "name": "Demo_Kofi",
+     "speed": 214.6,
+     "dist": 611.2,
+     "streak": 2410
+    }
+   ],
+   "streak": [
+    {
+     "name": "Demo_Lena",
+     "speed": 207.9,
+     "dist": 702.5,
+     "streak": 3260
+    },
+    {
+     "name": "Demo_Kofi",
+     "speed": 214.6,
+     "dist": 611.2,
+     "streak": 2410
+    },
+    {
+     "name": "Demo_Nora",
+     "speed": 188.3,
+     "dist": 744.0,
+     "streak": 1980
+    }
+   ]
+  },
+  "_note": "records: the test dashboard has none, so its records is an empty dict; the shape is read_records()",
+  "_extra_ok": [
+   "speed",
+   "dist",
+   "streak"
+  ],
+  "retention": {
+   "weeks": [
+    {
+     "week": "@day-54",
+     "active": 0,
+     "new": 0,
+     "returning": 0
+    },
+    {
+     "week": "@day-47",
+     "active": 0,
+     "new": 0,
+     "returning": 0
+    },
+    {
+     "week": "@day-40",
+     "active": 0,
+     "new": 0,
+     "returning": 0
+    },
+    {
+     "week": "@day-33",
+     "active": 0,
+     "new": 0,
+     "returning": 0
+    },
+    {
+     "week": "@day-26",
+     "active": 0,
+     "new": 0,
+     "returning": 0
+    },
+    {
+     "week": "@day-19",
+     "active": 10,
+     "new": 10,
+     "returning": 0
+    },
+    {
+     "week": "@day-12",
+     "active": 11,
+     "new": 1,
+     "returning": 10
+    },
+    {
+     "week": "@day-5",
+     "active": 12,
+     "new": 1,
+     "returning": 11
+    }
+   ],
+   "new_30d": 12,
+   "returning_30d": 0,
+   "came_back": 10,
+   "came_back_of": 11,
+   "came_back_pct": 91
+  }
+ },
+ "/api/extras": {
+  "top": true
+ },
+ "/api/games": {
+  "wins": [
+   {
+    "name": "Demo_Lena",
+    "n": 3
+   },
+   {
+    "name": "Demo_Kofi",
+    "n": 2
+   },
+   {
+    "name": "Demo_Aiko",
+    "n": 1
+   }
+  ],
+  "busts": [
+   {
+    "name": "Demo_Jonas",
+    "n": 1
+   },
+   {
+    "name": "Demo_Lena",
+    "n": 1
+   },
+   {
+    "name": "Demo_Sofia",
+    "n": 1
+   }
+  ],
+  "escapes": [
+   {
+    "name": "Demo_Kofi",
+    "n": 1
+   },
+   {
+    "name": "Demo_Priya",
+    "n": 1
+   }
+  ],
+  "badge_leaders": [
+   {
+    "name": "Demo_Lena",
+    "n": 2
+   }
+  ],
+  "players_with_badges": 1,
+  "_note": "the boards are empty in the test dashboard: their items are {name, n} as the Board card reads them",
+  "badge_list": [
+   {
+    "id": "first_lap",
+    "title": "First lap",
+    "how": "Set a lap time",
+    "owners": 1
+   },
+   {
+    "id": "laps_25",
+    "title": "Lap regular",
+    "how": "Drive 25 timed laps",
+    "owners": 0
+   },
+   {
+    "id": "record",
+    "title": "Record breaker",
+    "how": "Set a track record",
+    "owners": 1
+   },
+   {
+    "id": "race_win",
+    "title": "Race winner",
+    "how": "Win a race against other players",
+    "owners": 1
+   },
+   {
+    "id": "race_5",
+    "title": "Champion",
+    "how": "Win 5 races",
+    "owners": 0
+   },
+   {
+    "id": "sheriff",
+    "title": "Sheriff",
+    "how": "Bust 5 robbers",
+    "owners": 0
+   },
+   {
+    "id": "getaway",
+    "title": "Getaway driver",
+    "how": "Stay free as a robber until the time runs out",
+    "owners": 0
+   },
+   {
+    "id": "speed_demon",
+    "title": "Speed demon",
+    "how": "Set a speed trap record",
+    "owners": 0
+   },
+   {
+    "id": "flat_out",
+    "title": "Flat out",
+    "how": "Drive 200 km/h",
+    "owners": 0
+   },
+   {
+    "id": "km_100",
+    "title": "100 km club",
+    "how": "Drive 100 km",
+    "owners": 0
+   },
+   {
+    "id": "km_1000",
+    "title": "Road tripper",
+    "how": "Drive 1000 km",
+    "owners": 0
+   },
+   {
+    "id": "night_owl",
+    "title": "Night owl",
+    "how": "Drive between 2 and 5 in the morning",
+    "owners": 0
+   },
+   {
+    "id": "season_champ",
+    "title": "Season champion",
+    "how": "Win a season leaderboard",
+    "owners": 0
+   },
+   {
+    "id": "tag_survivor",
+    "title": "Untouchable",
+    "how": "Stay free in a game of infection",
+    "owners": 0
+   },
+   {
+    "id": "derby_win",
+    "title": "Last one standing",
+    "how": "Win a demolition derby",
+    "owners": 0
+   },
+   {
+    "id": "koth_win",
+    "title": "King of the hill",
+    "how": "Win king of the hill",
+    "owners": 0
+   },
+   {
+    "id": "hide_win",
+    "title": "Invisible",
+    "how": "Stay hidden in hide and seek",
+    "owners": 0
+   },
+   {
+    "id": "champ_win",
+    "title": "Trophy winner",
+    "how": "Win a championship or tournament",
+    "owners": 0
+   },
+   {
+    "id": "chal_10",
+    "title": "Go-getter",
+    "how": "Complete 10 challenges",
+    "owners": 0
+   },
+   {
+    "id": "chal_50",
+    "title": "Never idle",
+    "how": "Complete 50 challenges",
+    "owners": 0
+   },
+   {
+    "id": "totw_win",
+    "title": "Weekly winner",
+    "how": "Win the track of the week",
+    "owners": 0
+   },
+   {
+    "id": "totw_5",
+    "title": "Track master",
+    "how": "Win the track of the week 5 times",
+    "owners": 0
+   },
+   {
+    "id": "courier",
+    "title": "Courier",
+    "how": "Make 25 deliveries",
+    "owners": 0
+   }
+  ]
+ },
+ "/api/livemap": {
+  "cars": [
+   {
+    "n": "Demo_Lena",
+    "x": 50.0,
+    "y": 10.0,
+    "v": 74,
+    "car": "Covet",
+    "role": ""
+   },
+   {
+    "n": "Demo_Kofi",
+    "x": 590.0,
+    "y": 150.0,
+    "v": 68,
+    "car": "Pessima",
+    "role": ""
+   },
+   {
+    "n": "Demo_Mateo",
+    "x": 300.0,
+    "y": 400.0,
+    "v": 55,
+    "car": "Bluebuck",
+    "role": ""
+   }
+  ],
+  "tracks": [
+   {
+    "name": "Harbour loop",
+    "kind": "loop",
+    "pts": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      600.0,
+      0.0
+     ],
+     [
+      600.0,
+      400.0
+     ],
+     [
+      0.0,
+      400.0
+     ]
+    ]
+   }
+  ]
+ },
+ "/api/totw": {
+  "tracks": [
+   {
+    "id": "t1",
+    "name": "Harbour loop",
+    "map": "west_coast_usa",
+    "installed": true,
+    "long_enough": true,
+    "length": 2000,
+    "never": false,
+    "last_week": ""
+   }
+  ]
+ },
+ "/api/backups": {
+  "items": [
+   {
+    "file": "main-demo-0.zip",
+    "server": "main",
+    "size": 1986560,
+    "t": "@-52000",
+    "mods": false
+   },
+   {
+    "file": "main-demo-1.zip",
+    "server": "main",
+    "size": 1966080,
+    "t": "@-138400",
+    "mods": false
+   },
+   {
+    "file": "main-demo-2.zip",
+    "server": "main",
+    "size": 1945600,
+    "t": "@-224800",
+    "mods": false
+   },
+   {
+    "file": "main-demo-3.zip",
+    "server": "main",
+    "size": 1925120,
+    "t": "@-311200",
+    "mods": false
+   },
+   {
+    "file": "main-demo-4.zip",
+    "server": "main",
+    "size": 1904640,
+    "t": "@-397600",
+    "mods": false
+   },
+   {
+    "file": "main-demo-5.zip",
+    "server": "main",
+    "size": 1884160,
+    "t": "@-484000",
+    "mods": false
+   },
+   {
+    "file": "main-demo-6.zip",
+    "server": "main",
+    "size": 1863680,
+    "t": "@-570400",
+    "mods": false
+   }
+  ],
+  "_note": "the test dashboard makes no backups, so its items list is empty"
+ },
+ "/api/players/profile?name=Demo_Lena": {
+  "history": [
+   {
+    "t": "@-3000",
+    "ev": "daily",
+    "n": 80,
+    "streak": 4
+   },
+   {
+    "t": "@-85450",
+    "ev": "badge",
+    "title": "Race winner"
+   },
+   {
+    "t": "@-86400",
+    "ev": "daily",
+    "n": 70,
+    "streak": 3
+   },
+   {
+    "t": "@-172700",
+    "ev": "badge",
+    "title": "Record breaker"
+   },
+   {
+    "t": "@-172700",
+    "ev": "lap",
+    "track": "Harbour loop",
+    "ms": 83412,
+    "car": "Covet",
+    "record": true,
+    "time": "1:23.412"
+   },
+   {
+    "t": "@-172800",
+    "ev": "daily",
+    "n": 60,
+    "streak": 2
+   },
+   {
+    "t": "@-259200",
+    "ev": "daily",
+    "n": 50,
+    "streak": 1
+   }
+  ],
+  "games": {
+   "all": {
+    "name": "Demo_Lena",
+    "laps": 9,
+    "races": 5,
+    "wins": 3,
+    "busts": 1,
+    "escapes": 0,
+    "cnr": 4
+   },
+   "season": null,
+   "badges": [
+    {
+     "id": "record",
+     "title": "Record breaker",
+     "t": "@-172700"
+    },
+    {
+     "id": "race_win",
+     "title": "Race winner",
+     "t": "@-85450"
+    }
+   ]
+  },
+  "records": {
+   "speed": 208,
+   "dist": 702.5,
+   "streak": 3260
+  },
+  "_note": "records: the test dashboard has no records file, so its records is null"
+ },
+ "/api/players/profile?name=Demo_Kofi": {
+  "history": [
+   {
+    "t": "@-84000",
+    "ev": "bust",
+    "cop": "Demo_Sofia",
+    "robber": "Demo_Kofi",
+    "me": "robber"
+   },
+   {
+    "t": "@-86200",
+    "ev": "lap",
+    "track": "Harbour loop",
+    "ms": 84950,
+    "car": "Pessima",
+    "time": "1:24.950"
+   }
+  ],
+  "records": {
+   "speed": 215,
+   "dist": 611.2,
+   "streak": 2410
+  },
+  "_note": "records: the test dashboard has no records file, so its records is null"
+ },
+ "/api/players/profile?name=Demo_Nora": {
+  "records": {
+   "speed": 188,
+   "dist": 744.0,
+   "streak": 1980
+  },
+  "_note": "records: the test dashboard has no records file, so its records is null"
+ },
+ "/api/players/profile?name=Demo_Sofia": {
+  "reports_by": 1,
+  "games": {
+   "all": {
+    "name": "Demo_Sofia",
+    "laps": 0,
+    "races": 0,
+    "wins": 0,
+    "busts": 1,
+    "escapes": 0,
+    "cnr": 1
+   },
+   "season": null,
+   "badges": []
+  },
+  "history": [
+   {
+    "t": "@-84000",
+    "ev": "bust",
+    "cop": "Demo_Sofia",
+    "robber": "Demo_Kofi",
+    "me": "cop"
+   }
+  ]
+ },
+ "/api/players/profile?name=Demo_Jonas": {
+  "games": {
+   "all": {
+    "name": "Demo_Jonas",
+    "laps": 0,
+    "races": 0,
+    "wins": 0,
+    "busts": 1,
+    "escapes": 0,
+    "cnr": 1
+   },
+   "season": null,
+   "badges": []
+  },
+  "history": [
+   {
+    "t": "@-84000",
+    "ev": "bust",
+    "cop": "Demo_Jonas",
+    "robber": "Demo_Tomas",
+    "me": "cop"
+   }
+  ]
+ },
+ "/api/players/profile?name=Demo_Tomas": {
+  "games": {
+   "all": {
+    "name": "Demo_Tomas",
+    "laps": 0,
+    "races": 0,
+    "wins": 0,
+    "busts": 0,
+    "escapes": 0,
+    "cnr": 1
+   },
+   "season": null,
+   "badges": []
+  },
+  "history": [
+   {
+    "t": "@-84000",
+    "ev": "bust",
+    "cop": "Demo_Jonas",
+    "robber": "Demo_Tomas",
+    "me": "robber"
+   },
+   {
+    "t": "@-345600",
+    "ev": "kick",
+    "by": "owner",
+    "reason": "Please drive on the right side of the road"
+   }
+  ]
+ },
+ "/api/players/profile?name=Demo_Priya": {
+  "games": {
+   "all": {
+    "name": "Demo_Priya",
+    "laps": 0,
+    "races": 0,
+    "wins": 0,
+    "busts": 0,
+    "escapes": 1,
+    "cnr": 1
+   },
+   "season": null,
+   "badges": []
+  }
+ },
+ "/api/players/profile?name=Demo_Mateo": {
+  "games": {
+   "all": {
+    "name": "Demo_Mateo",
+    "laps": 2,
+    "races": 1,
+    "wins": 0,
+    "busts": 0,
+    "escapes": 0,
+    "cnr": 0
+   },
+   "season": null,
+   "badges": []
+  }
+ },
+ "/api/players/profile?name=Demo_Rammer": {
+  "seen": true,
+  "first_seen": "@-950000",
+  "last_seen": "@-89400",
+  "sessions": 4,
+  "seconds": 10800,
+  "seconds_30d": 10800,
+  "history": [
+   {
+    "t": "@-86400",
+    "ev": "ban",
+    "by": "owner",
+    "until": "@+172800",
+    "reason": "Crashing into others on purpose"
+   },
+   {
+    "t": "@-90000",
+    "ev": "report",
+    "by": "Demo_Sofia",
+    "reason": "keeps ramming at the start"
+   }
+  ]
+ },
+ "/api/players/profile?name=Demo_Spammer": {
+  "seen": true,
+  "first_seen": "@-434400",
+  "last_seen": "@-432100",
+  "sessions": 1,
+  "seconds": 2300,
+  "seconds_30d": 2300,
+  "history": [
+   {
+    "t": "@-432000",
+    "ev": "ban",
+    "by": "owner",
+    "until": 0,
+    "reason": "Spam in the chat"
+   }
+  ]
+ }
+}

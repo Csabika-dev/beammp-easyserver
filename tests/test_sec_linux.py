@@ -2,6 +2,7 @@
 
 Nothing here needs root or Linux: the root helper runs with every command caught by a fake, the
 installer is checked by reading it, and its small pieces are run in bash with fake file owners."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import importlib.util
 import json
 import os

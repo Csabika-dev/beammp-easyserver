@@ -11,6 +11,7 @@ changed game sends.
 - A number that is huge, negative or not a number answers with a plain line and changes nothing.
 
 Runs like tests/test_sec_plugin.py: one new Lua with a fake BeamMP server for every test."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import unittest
 
 import test_sec_plugin as P

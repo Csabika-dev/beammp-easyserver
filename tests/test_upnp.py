@@ -1,4 +1,5 @@
 """Automatic port forwarding: a fake UPnP router answers discovery and SOAP calls on localhost."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import socket

@@ -2,6 +2,7 @@
 events the server's own handlers must not take from a player, very long chat text, position packets that
 aren't numbers, and drift scores / speed-trap speeds nobody drove. Runs with whichever Lua 5.3+ is installed,
 with a fake BeamMP server, like tests/plugin_test.lua."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import shutil
@@ -276,20 +277,20 @@ park(12)
 drive(13, 30)
 park(2)
 esDrift(2, '{"s":7000,"t":10.5}')                                  -- 667 a second: that takes 167 km/h
-assert(not read("drift.tsv"):find("7000"), "more points than 108 km/h gives")
+assert(not read("drift.tsv"):find("\t7000\t", 1, true), "more points than 108 km/h gives")
 second() second()
 esDrift(2, '{"s":4536,"t":10.5}')
 assert(read("drift.tsv"):find("\tBob\t4536\t", 1, true), "a real drift was refused: " .. read("drift.tsv"))
 park(12)                                                           -- parked since then
 esDrift(2, '{"s":90000,"t":100}')
-assert(not read("drift.tsv"):find("90000"), "a drift long after the car stopped: " .. read("drift.tsv"))
+assert(not read("drift.tsv"):find("\t90000\t", 1, true), "a drift long after the car stopped: " .. read("drift.tsv"))
 -- still bounded as before, however fast the car is: 396 km/h for 15 s
 drive(15, 110)
 esDrift(2, '{"s":99999,"t":10}')
-assert(not read("drift.tsv"):find("99999"), "10 000 points a second")
+assert(not read("drift.tsv"):find("\t99999\t", 1, true), "10 000 points a second")
 second() second()
 esDrift(2, '{"s":10001,"t":10}')
-assert(not read("drift.tsv"):find("10001"), "over 1000 points a second")
+assert(not read("drift.tsv"):find("\t10001\t", 1, true), "over 1000 points a second")
 second() second()
 esDrift(2, '{"s":8000,"t":10}')                                    -- the mod's most: 800 a second, at 200 km/h or more
 assert(read("drift.tsv"):find("\tBob\t8000\t", 1, true), "the best drift the mod can score was refused: " .. read("drift.tsv"))
@@ -298,7 +299,7 @@ car[4] = pos(0, 50, 30, 1)
 second()
 esOnLeave(4)
 esDrift(4, '{"s":7000,"t":10}')
-assert(not read("drift.tsv"):find("7000"), "the moving car of a player who left still counted")
+assert(not read("drift.tsv"):find("\t7000\t", 1, true), "the moving car of a player who left still counted")
 car[4] = nil
 
 -- speed traps: the speed the game reports only counts as far as the car really moved that fast
@@ -719,7 +720,7 @@ eq(E.w['al"ice\\'].bal, 5, "an odd name")
 eq(E.g.alice, nil, "a model with a quote in it")
 local wallet = read("wallet.tsv")
 for line in wallet:gmatch("[^\n]*\n") do
-  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 8, "a broken row in wallet.tsv: " .. line)
+  assert(line:sub(1, 1) == "#" or select(2, line:gsub("\t", "")) == 10, "a broken row in wallet.tsv: " .. line)   -- 1.27: 11 columns
 end
 assert(wallet:find('\nAl"ice\\\t5\t', 1, true), "the name as given: " .. wallet)
 
@@ -727,11 +728,13 @@ assert(wallet:find('\nAl"ice\\\t5\t', 1, true), "the name as given: " .. wallet)
 local prices = {}
 for i = 1, 400 do prices[#prices + 1] = "price=car" .. i .. "\t" .. i end
 money("on=on\nminute=99999999999999999999\nrace_win=-1e999\nbadge=nan\nstart=inf\ncap_play=1e999\ncap_games=-0\nrace_finish=0x7fffffff\n" ..
+      "daily=ON\ndaily_amount=0\nstreak_bonus=1e999\nstreak_days=nan\n" ..
       "party_win=7.9\nprice=pickup\t1e999\nprice=x y\t5\nprice=" .. string.rep("a", 81) .. "\t5\nprice=pickup2\t0.5\n" ..
       "price=" .. string.rep("b", 80) .. "\tnan\n" .. table.concat(prices, "\n") .. "\n")
 eq(E.on(), true)
 eq(E.c.minute, 20) eq(E.c.race_win, 0) eq(E.c.badge, 20) eq(E.c.start, 0) eq(E.c.cap_play, 100000) eq(E.c.cap_games, 0)
 eq(E.c.race_finish, 1000) eq(E.c.party_win, 7)
+eq(E.c.daily, true) eq(E.c.daily_amount, 1) eq(E.c.streak_bonus, 200) eq(E.c.streak_days, 7)   -- the daily reward (1.27)
 eq(E.c.price.pickup, 1000000) eq(E.c.price["x y"], nil) eq(E.c.price[string.rep("a", 81)], nil) eq(E.c.price.pickup2, nil)
 eq(E.c.price[string.rep("b", 80)], nil)
 eq(E.c.nprice, 300, "the most prices")
@@ -1154,7 +1157,10 @@ class PluginSource(unittest.TestCase):
         # no reader may index the raw packet itself: pos and vel go through vec3(), the clock through carClock()
         # 1.23.0: + G.job.cars (delivery jobs), which reads pos through vec3() and the clock through carClock()
         self.assertEqual(self.src.count("MP.GetPositionRaw"), 6, "a new reader of positions: check it and add it here")
-        self.assertNotRegex(self.src, r"raw\.vel\[")
+        # 1.27.0: one look at the raw vel is allowed, "is there a third number at all" for the high-ping kick's
+        # "moving" mark. It uses no value from the packet and runs only after vec3(raw.vel) took the table.
+        self.assertEqual(self.src.count("raw.vel[3] ~= nil"), 1)
+        self.assertNotRegex(self.src.replace("raw.vel[3] ~= nil", ""), r"raw\.vel\[")
         self.assertNotRegex(self.src, r"tonumber\(raw\.tim\)")
         self.assertEqual(len(re.findall(r"vec3\(type\(raw\) == \"table\" and raw\.pos\)", self.src)), 5)
 

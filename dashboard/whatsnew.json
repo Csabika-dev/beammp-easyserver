@@ -1,215 +1,115 @@
 {
  "about": "Made from CHANGELOG.md by site/build.mjs - don't edit by hand.",
- "version": "1.26",
+ "version": "1.27",
  "status": "stable",
  "languages": {
   "en": {
-   "title": "New in 1.26",
+   "title": "New in 1.27",
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "The dashboard's own dialogs",
-     "Every question opens in the dashboard's own box instead of a browser pop-up. Escape cancels, and things that can't be undone have a red button."
+     "Send feedback",
+     "Health → Send feedback opens a filled-in GitHub issue in your own browser, with a short report you see and can change first. The dashboard itself sends nothing."
     ],
     [
-     "Phone bar",
-     "On a phone, the bar at the top now has light or dark, the look, the language, My account and Log out."
+     "Live demo",
+     "The website now has a live demo of the dashboard with made-up data. Click around before you install: nothing there changes anything or reaches a game server."
     ],
     [
-     "Back button",
-     "The browser's Back and Forward buttons now go to the page you were on, and a link with a page name opens that page."
+     "High-ping kick",
+     "Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server. It's not a ban, and it's off until you turn it on."
     ],
     [
-     "Much shorter pages",
-     "The cards on Config, Mods and Games fold and sit in groups. On a phone, Config is about a fifth as long as before."
-    ],
-    [
-     "Start server first",
-     "The Overview starts with Start, Stop and Restart, so they are on the first screen of a phone."
-    ],
-    [
-     "Clearer errors",
-     "Errors are plain sentences, and a card that can't load says so and has Try again."
-    ],
-    [
-     "Faster first open",
-     "The dashboard page is sent compressed, about 280 KB instead of 980 KB, and the browser keeps the language files."
-    ],
-    [
-     "Smoother first install",
-     "The Windows installer notices when it was opened from inside the zip and keeps the rare fields under More options. A new install doesn't show the license box."
-    ],
-    [
-     "Safer defaults, one name for each thing",
-     "A ban starts at 1 day instead of forever, and Forever asks first. Every card and setting has one name everywhere, like Hide my IP."
+     "Daily reward",
+     "Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak. Off until you turn it on."
     ]
    ]
   },
   "de": {
-   "title": "Neu in 1.26",
+   "title": "Neu in 1.27",
    "note": "Jetzt in der Stable-Version.",
    "items": [
     [
-     "Eigene Dialoge im Dashboard",
-     "Jede Frage öffnet sich im eigenen Fenster des Dashboards statt in einem Browser-Popup. Escape bricht ab, und Dinge, die sich nicht rückgängig machen lassen, haben einen roten Knopf."
+     "Feedback senden",
+     "Zustand → Feedback senden öffnet ein ausgefülltes GitHub-Issue in deinem eigenen Browser, mit einem kurzen Bericht, den du vorher siehst und ändern kannst. Das Dashboard selbst sendet nichts."
     ],
     [
-     "Leiste fürs Handy",
-     "Auf dem Handy hat die Leiste oben jetzt hell oder dunkel, das Aussehen, die Sprache, Mein Konto und Abmelden."
+     "Live-Demo",
+     "Die Website hat jetzt eine Live-Demo des Dashboards mit erfundenen Daten. Klick herum, bevor du installierst: Nichts dort ändert etwas oder erreicht einen Spielserver."
     ],
     [
-     "Zurück-Knopf",
-     "Die Vor- und Zurück-Knöpfe des Browsers führen jetzt zur Seite, auf der du warst, und ein Link mit einem Seitennamen öffnet diese Seite."
+     "High-Ping-Kick",
+     "Spieler, deren Ping während der Fahrt über deinem Limit bleibt, bekommen Warnungen im Chat und verlassen dann den Server. Das ist kein Bann, und er ist aus, bis du ihn einschaltest."
     ],
     [
-     "Viel kürzere Seiten",
-     "Die Karten auf Konfiguration, Mods und Spiele lassen sich zuklappen und stehen in Gruppen. Auf dem Handy ist die Konfiguration nur noch etwa ein Fünftel so lang wie vorher."
-    ],
-    [
-     "Server starten zuerst",
-     "Die Übersicht beginnt mit Starten, Stoppen und Neu starten, damit sie schon auf dem ersten Bildschirm eines Handys zu sehen sind."
-    ],
-    [
-     "Klarere Fehlermeldungen",
-     "Fehler sind einfache Sätze, und eine Karte, die nicht laden kann, sagt das und hat einen Knopf Nochmal versuchen."
-    ],
-    [
-     "Schnelleres erstes Öffnen",
-     "Die Dashboard-Seite wird komprimiert gesendet, etwa 280 KB statt 980 KB, und der Browser behält die Sprachdateien."
-    ],
-    [
-     "Leichtere erste Installation",
-     "Der Windows-Installer merkt, wenn er direkt aus der Zip-Datei geöffnet wurde, und versteckt die seltenen Felder unter Mehr Optionen. Eine neue Installation zeigt das Lizenzfenster nicht."
-    ],
-    [
-     "Sicherere Voreinstellungen, ein Name für jede Sache",
-     "Ein Bann beginnt bei 1 Tag statt für immer, und Für immer fragt vorher nach. Jede Karte und Einstellung hat überall denselben Namen, zum Beispiel Meine IP verstecken."
+     "Tagesbelohnung",
+     "Spieler bekommen einmal am Tag Credits, nach 5 Minuten Fahren, und für jeden Tag in Folge etwas mehr. Ihre Serie sehen sie mit /streak. Aus, bis du sie einschaltest."
     ]
    ]
   },
   "es": {
-   "title": "Novedades de 1.26",
+   "title": "Novedades de 1.27",
    "note": "Ya disponibles en la versión Stable.",
    "items": [
     [
-     "Los cuadros de diálogo del panel",
-     "Cada pregunta se abre en el cuadro propio del panel, en vez de en una ventana emergente del navegador. Escape cancela, y lo que no se puede deshacer tiene un botón rojo."
+     "Enviar comentarios",
+     "Estado → Enviar comentarios abre en tu propio navegador una incidencia de GitHub ya rellenada, con un informe corto que ves y puedes cambiar antes. El panel por sí mismo no envía nada."
     ],
     [
-     "Barra del móvil",
-     "En el móvil, la barra de arriba ahora tiene claro u oscuro, el aspecto, el idioma, Mi cuenta y Cerrar sesión."
+     "Demo en vivo",
+     "La web ahora tiene una demo en vivo del panel con datos inventados. Haz clic por donde quieras antes de instalar: nada de lo que hagas allí cambia nada ni llega a un servidor de juego."
     ],
     [
-     "Botón Atrás",
-     "Los botones Atrás y Adelante del navegador ahora van a la página en la que estabas, y un enlace con el nombre de una página abre esa página."
+     "Expulsión por ping alto",
+     "Los jugadores cuyo ping se mantiene por encima de tu límite mientras conducen reciben avisos en el chat y luego salen del servidor. No es un baneo, y está desactivada hasta que la actives."
     ],
     [
-     "Páginas mucho más cortas",
-     "Las tarjetas de Configuración, Mods y Juegos se pliegan y están en grupos. En el móvil, Configuración es unas cinco veces más corta que antes."
-    ],
-    [
-     "Primero, iniciar el servidor",
-     "El Resumen empieza con Iniciar, Detener y Reiniciar, así que están en la primera pantalla del móvil."
-    ],
-    [
-     "Errores más claros",
-     "Los errores son frases sencillas, y una tarjeta que no puede cargar lo dice y tiene Reintentar."
-    ],
-    [
-     "Primera apertura más rápida",
-     "La página del panel se envía comprimida, unos 280 KB en vez de 980 KB, y el navegador guarda los archivos de idioma."
-    ],
-    [
-     "Instalación inicial más fácil",
-     "El instalador de Windows se da cuenta de cuándo se abrió desde dentro del zip y deja los campos poco usados en Más opciones. Una instalación nueva no muestra el cuadro de la licencia."
-    ],
-    [
-     "Valores más seguros, un nombre para cada cosa",
-     "Un baneo empieza en 1 día en vez de para siempre, y Para siempre pregunta antes. Cada tarjeta y cada ajuste tiene un solo nombre en todas partes, como Ocultar mi IP."
+     "Recompensa diaria",
+     "Los jugadores reciben créditos una vez al día tras 5 minutos de conducción, y un poco más por cada día seguido. Ven su racha con /streak. Desactivada hasta que la actives."
     ]
    ]
   },
   "hu": {
-   "title": "Az 1.26 újdonságai",
+   "title": "Az 1.27 újdonságai",
    "note": "Már a Stable verzióban.",
    "items": [
     [
-     "A vezérlőpult saját párbeszédablakai",
-     "Minden kérdés a vezérlőpult saját ablakában nyílik meg a böngészős felugró ablak helyett. Az Esc megszakítja, és a nem visszavonható dolgokhoz piros gomb tartozik."
+     "Visszajelzés küldése",
+     "Az Állapot → Visszajelzés küldése megnyit a saját böngésződben egy kitöltött GitHub-issue-t, egy rövid jelentéssel, amelyet előbb láthatsz és átírhatsz. A vezérlőpult maga semmit nem küld."
     ],
     [
-     "Telefonos sáv",
-     "Telefonon a felső sáv most már tartalmazza a világos vagy sötét módot, a megjelenést, a nyelvet, a Fiókom és a Kijelentkezés."
+     "Élő demó",
+     "A weboldalon mostantól van egy élő demó a vezérlőpultról, kitalált adatokkal. Kattintgass, mielőtt telepítesz: semmi ott nem változtat meg semmit, és nem ér el játékszervert."
     ],
     [
-     "Működő Vissza gomb",
-     "A böngésző Vissza és Előre gombja most már arra az oldalra visz, amelyen előtte voltál, és az oldalnévvel végződő link megnyitja az oldalt."
+     "Magas ping miatti kirúgás",
+     "Akiknek a pingje vezetés közben a megadott korlát fölött marad, figyelmeztetést kapnak a chatben, aztán kilépnek a szerverről. Ez nem kitiltás, és addig ki van kapcsolva, amíg be nem kapcsolod."
     ],
     [
-     "Sokkal rövidebb oldalak",
-     "A Konfiguráció, a Modok és a Játékok kártyái összehajtva, csoportokban vannak. Telefonon a Konfiguráció körülbelül ötödekkora, mint korábban."
-    ],
-    [
-     "Először a szerver indítása",
-     "Az Áttekintés az Indítással, a Leállítással és az Újraindítással kezdődik, így azok egy telefon első képernyőjén látszanak."
-    ],
-    [
-     "Érthetőbb hibák",
-     "A hibák egyszerű mondatok, és az a kártya, amelyik nem tud betöltődni, ezt kiírja, és van rajta Újra gomb."
-    ],
-    [
-     "Gyorsabb első megnyitás",
-     "A vezérlőpult oldala tömörítve érkezik, nagyjából 280 KB 980 KB helyett, és a böngésző megtartja a nyelvi fájlokat."
-    ],
-    [
-     "Simább első telepítés",
-     "A Windows-telepítő észreveszi, ha a zipből nyitották meg, és a ritka mezőket a További beállítások alatt tartja. Egy új telepítés nem mutatja a licencablakot."
-    ],
-    [
-     "Biztonságosabb alapok, mindennek egy neve",
-     "A kitiltás 1 naposan indul végleg helyett, és az Örökre előbb rákérdez. Minden kártyának és beállításnak mindenhol ugyanaz a neve, például IP-cím elrejtése."
+     "Napi jutalom",
+     "A játékosok naponta egyszer kapnak kreditet 5 perc vezetés után, és egy kicsit többet minden egymást követő napért. A szériájukat a /streak paranccsal látják. Addig ki van kapcsolva, amíg be nem kapcsolod."
     ]
    ]
   },
   "pl": {
-   "title": "Nowości w 1.26",
+   "title": "Nowości w 1.27",
    "note": "Już w wersji Stable.",
    "items": [
     [
-     "Własne okna dialogowe panelu",
-     "Każde pytanie otwiera się w oknie panelu zamiast w wyskakującym okienku przeglądarki. Escape anuluje, a rzeczy, których nie da się cofnąć, mają czerwony przycisk."
+     "Wyślij opinię",
+     "Stan → Wyślij opinię otwiera w twojej przeglądarce wypełnione zgłoszenie na GitHubie, z krótkim raportem, który najpierw zobaczysz i możesz zmienić. Sam panel niczego nie wysyła."
     ],
     [
-     "Pasek na telefonie",
-     "Na telefonie pasek u góry ma teraz jasny lub ciemny motyw, wygląd, język, Moje konto i Wyloguj."
+     "Demo na żywo",
+     "Strona ma teraz demo panelu na żywo ze zmyślonymi danymi. Poklikaj, zanim zainstalujesz: nic tam niczego nie zmienia i nie trafia na serwer gry."
     ],
     [
-     "Działający przycisk Wstecz",
-     "Przyciski Wstecz i Dalej w przeglądarce wracają do strony, na której byłeś, a link z nazwą strony otwiera tę stronę."
+     "Wyrzucanie za wysoki ping",
+     "Gracze, których ping podczas jazdy utrzymuje się powyżej twojego limitu, dostają ostrzeżenia na czacie, a potem wychodzą z serwera. To nie jest ban i jest wyłączone, dopóki tego nie włączysz."
     ],
     [
-     "Dużo krótsze strony",
-     "Karty w Konfiguracji, Modach i Grach składają się i stoją w grupach. Na telefonie Konfiguracja jest mniej więcej pięć razy krótsza niż wcześniej."
-    ],
-    [
-     "Najpierw start serwera",
-     "Przegląd zaczyna się od przycisków Uruchom, Zatrzymaj i Restart, więc są na pierwszym ekranie telefonu."
-    ],
-    [
-     "Jaśniejsze błędy",
-     "Błędy to zwykłe zdania, a karta, która nie może się wczytać, mówi o tym i ma przycisk Spróbuj ponownie."
-    ],
-    [
-     "Szybsze pierwsze otwarcie",
-     "Strona panelu jest wysyłana skompresowana, około 280 KB zamiast 980 KB, a przeglądarka zapamiętuje pliki językowe."
-    ],
-    [
-     "Gładsza pierwsza instalacja",
-     "Instalator na Windows zauważa, że został otwarty z wnętrza zipa, a rzadkie pola chowa pod Więcej opcji. Nowa instalacja nie pokazuje okna licencji."
-    ],
-    [
-     "Bezpieczniejsze ustawienia domyślne, jedna nazwa na rzecz",
-     "Ban zaczyna się od 1 dnia zamiast na zawsze, a Na zawsze pyta o potwierdzenie. Każda karta i ustawienie ma wszędzie jedną nazwę, np. Ukryj moje IP."
+     "Codzienna nagroda",
+     "Gracze dostają kredyty raz dziennie po 5 minutach jazdy, a za każdy dzień z rzędu trochę więcej. Swoją serię widzą przez /streak. Wyłączone, dopóki tego nie włączysz."
     ]
    ]
   }

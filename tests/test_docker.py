@@ -4,6 +4,7 @@ Runs everywhere, Windows included: no Docker, no HTTP. The supervisor is importe
 functions are driven with temp folders, a fake environment and fake processes. Tests that need real
 POSIX behaviour (file modes, process groups, signals) are skipped on Windows; the Linux CI runs them.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ast
 import base64
 import importlib.util
@@ -1614,8 +1615,10 @@ class DashContainer(unittest.TestCase):
             e.update(BEAMMP_DIR=tmp, EASY_CTL_IN="/tmp/x-in", EASY_CTL_OUT="/tmp/x-out", **env)
             if IS_WIN:
                 e["LOCALAPPDATA"] = e["APPDATA"] = e["USERPROFILE"] = tmp
-            r = subprocess.run([sys.executable, "-I", "-c", code], env=e, cwd=tmp, capture_output=True, text=True,
-                               timeout=120)
+            # Windows: without -I, so this second Python loads the test guard too (tests/testguard.py refuses project
+            # code in a program that does not load it)
+            r = subprocess.run([sys.executable] + ([] if IS_WIN else ["-I"]) + ["-c", code], env=e, cwd=tmp,
+                               capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
             return r.stdout.strip().splitlines()[-1]
         default = "|/run/beammp-easyserver-ctl|/run/beammp-easyserver-ctl-out"

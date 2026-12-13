@@ -19,8 +19,16 @@ folder in its language menu (login screen and the bottom of the sidebar), so **a
 - In `strings`, the left side is the English text exactly as the dashboard shows it, the right side is the translation.
 - `{}` stands for something filled in (a name, a number, a size). Keep the same number of `{}`. To change their
   order, number them: `"{} free of {}": "{2} von {1} frei"`.
+- A `{}` right after an English letter (`mod{}`, `update{}`) is the English plural ending: it holds "s" or nothing.
+  Leave it out. When every `{}` of the text is such an ending, write no `{}` at all: `"Mod update{} available":
+  "Mod-Updates verfügbar"`. Otherwise number the ones you keep: `"Added {} mod{} from the modpack.":
+  "Aus dem Modpack hinzugefügte Mods: {1}."`. A kept ending shows the English "s" after your word.
+- The page uses the same text for one and for many ("1 mod" comes from the same line), so pick words that read
+  right for 1 and for 5, for example the count after a colon as above.
 - Anything missing from the file, or left empty, stays in English - nothing breaks.
 - Product names (BeamMP, Discord, AuthKey, Wake-on-LAN …) and commands like `/kick` stay as they are.
+- `python3 tools/i18n.py missing de` also lists the texts the server sends (errors, notifications, health checks);
+  `python3 tools/i18n.py server de` lists only those, with their file and line.
 
 ## In the game
 

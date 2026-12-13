@@ -1,5 +1,6 @@
 """1.26 polish, Server config and Mods (plan package 5): the source of config.jsx, serverstyles.jsx, mods.jsx and
 modpacks.jsx, and the built dashboard/webui.html. Checked by hand in the browser on a test copy as well."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest
@@ -53,7 +54,8 @@ class ConfigPage(unittest.TestCase):
                                   "Maps and time of day", "Chat and Discord", "Schedules", "History"])
         ids = re.findall(r'<Fold level=\{3\} id="(config-[a-z]+)"', self.s + src("serverstyles.jsx"))
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(len(ids), 21)
+        self.assertEqual(len(ids), 22)                  # 1.27: + config-pingkick (high-ping kick)
+        self.assertIn("config-pingkick", ids)
         self.assertNotIn("<Head ", self.s)
 
     def test_one_save_button(self):

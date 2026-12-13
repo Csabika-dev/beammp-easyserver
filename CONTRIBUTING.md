@@ -4,7 +4,9 @@ Thanks for helping! Bug reports, ideas and code are all welcome.
 
 ## Reporting a bug
 
-[Open a bug report](https://github.com/Csabika-dev/beammp-easyserver/issues/new/choose) and, if you can, attach a **diagnostic report**: dashboard → **Health** → **Download diagnostic report**. It contains the health checks, settings and recent log lines, with your keys, passwords and addresses removed. Have a quick look before posting anyway.
+The easiest way: dashboard → **Health** → **Send feedback**. It opens a filled-in bug report in your browser, with a short report you see and can change first.
+
+Or [open a bug report](https://github.com/Csabika-dev/beammp-easyserver/issues/new/choose) yourself and, if you can, attach a **diagnostic report**: dashboard → **Health** → **Download diagnostic report**. It contains the health checks, settings and recent log lines. Keys, tokens, passwords and public IPv4 addresses are taken out of it. Home network addresses, IPv6 addresses, player names and your server's name stay in it, so read it before posting.
 
 **Security problems** go to private reporting instead - see [SECURITY.md](SECURITY.md).
 

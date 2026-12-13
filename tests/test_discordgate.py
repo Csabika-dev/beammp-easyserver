@@ -13,6 +13,7 @@ class DiscordMembersOnly(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.c = harness.owner()
+        cls.before = {k: D.APP.settings.get(k) for k in ("discord_bot", "discord_bot_guild")}
         D.APP.settings.update({"discord_bot": True, "discord_bot_guild": "123456"})
         cls.inst = D.INSTANCES["main"]
 
@@ -98,6 +99,7 @@ class DiscordMembersOnly(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        D.APP.settings.update(cls.before)       # other test files share this dashboard: hand its settings back
         cls.inst.meta.pop("discord_gate", None)
         try:
             os.remove(os.path.join(cls.inst.STATS_DIR, "discord.txt"))

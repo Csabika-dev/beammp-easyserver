@@ -72,6 +72,7 @@ export default {
     h1: "Your own BeamNG.drive multiplayer server, set up in one click",
     lead: "EasyServer installs the official BeamMP server and gives you a dashboard for it on your PC or phone. Add mods, see who's playing and keep trolls out, without config files or a command line. It's free and open source, for Windows, Linux and Mac.",
     how: "How it works",
+    demoButton: "Try the demo",
 
     startTitle: "Get started",
     startSub: "About ten minutes, most of it waiting for downloads.",
@@ -154,6 +155,8 @@ export default {
       ["Reserved places", "Extra places above Max players for you, your admins and chosen friends, so they get in when the server is full. Nobody is kicked."],
       ["Discord role rewards", "The Discord bot gives a role to the last champion, season winners, badge owners or top players, and takes it back later."],
       ["AFK kick", "Players who don't move or chat for a while get a warning, then leave the server, so a full server has room for people who want to play. It's not a ban."],
+      ["High-ping kick", "Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server, so their jumpy cars don't spoil the drive for everyone. It's not a ban."],
+      ["Daily reward", "Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak."],
       ["Prop and trailer rules", "Limit props and trailers per player, or block long semi-trailers while small trailers stay allowed."],
       ["Day and night votes", "Players type /vote day or /vote night, or you fix one for the whole server. Only the time of day changes, not the weather."],
       ["Bounties", "Players put credits on another player. A cop who busts that player in cops and robbers gets them."],
@@ -194,7 +197,7 @@ export default {
       ["What computer do I need?", "Any 64-bit Windows 10 or 11 PC, Linux (Ubuntu, Linux Mint, Debian and others, including a Raspberry Pi 4 or 5 with a 64-bit OS), or a Mac with macOS 13 or newer. An old laptop is enough for a group of friends. Upload speed matters more than the processor."],
       ["Does it change my router?", "Only if you pick **Do it for me** in the installer, or click **Open port automatically** later. Both ask your router to open the game port, and only that port. Otherwise it just opens the port in the computer's own firewall."],
       ["Can I use it from my phone?", "Yes. The dashboard works in any phone browser, there's an Android app, and you can add it to the iPhone home screen. Managing it from outside your home works once HTTPS and two-step login are on."],
-      ["I found a bug or have an idea", "[Open an issue on GitHub]({GH}/issues/new/choose). For security problems, please use private reporting instead."],
+      ["I found a bug or have an idea", "In the dashboard, **Health → Send feedback** fills in a GitHub issue for you. Or [open an issue on GitHub]({GH}/issues/new/choose) yourself. For security problems, please use private reporting instead."],
     ],
 
     closing: "Download it, run it and follow the steps. If you get stuck, the Help page and the community can help.",
@@ -225,6 +228,7 @@ export default {
       ["Server rules", ["Write up to 8 rules under **Config → Server rules**. New players see them when they join and agree by typing `/accept`; `/rules` shows them again. You can also stop new players from spawning a car until they agree. Off by default."]],
       ["Ban appeals", ["Turn on **Players → Ban appeals** and a player who is banned for more than a day sees a short code when they try to join. They send it to you with `/appeal` in your Discord, which needs the Discord bot, or pass it on another way and you type it in. You unban, shorten the ban or refuse, with a short answer the player sees. There's no web form. Off by default."]],
       ["AFK kick", ["Players who don't move their car and don't chat for a while (3 to 60 minutes) get a warning in the chat, then leave the server (**Config → AFK kick**). Choose only when the server is full, or always. It's not a ban: they can join again right away. In-game admins are never dropped, and players in a race or another game aren't dropped while it runs. Off by default.", "A player with a cheat or a changed game can fake movement and stay."]],
+      ["High-ping kick", ["Players whose ping stays over your limit (150 to 700 ms, 300 by default) while their car drives get a warning in the chat, then leave the server (**Config → High-ping kick**). It's not a ban: they can join again right away. Players whose car stands still, or who have no car, are never judged, and in-game admins are never dropped. A tabbed-out player's car can still move (it rolls, or another car pushes it), and then it is judged. If many players have high ping at the same time, nobody is dropped, because then it's the server's internet. The Players page shows each online player's ping. Off by default.", "BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check. A player with a changed game can fake a low ping and stay. The ping comes from the player's own game and connection, so a very slow game also looks like high ping."]],
       ["Prop and trailer rules", ["Under **Config → Vehicle rules** you can limit props and trailers per player, and block long trailers (semi-trailers and the dolly for double trailers) while small trailers and caravans stay allowed.", "Mod props and trailers count only if the mod says what they are; others count as cars."]],
       ["Reserved places", ["Keep a few extra places above Max players for you, your admins and chosen friends (**Config → Reserved places**). When the server is full, they can still join and everyone else sees that it's full. Nobody who is already playing is kicked. Off by default."]],
       ["Mods", ["Drag a zip onto the page or pick one from the BeamNG repository. Each one is virus-scanned before players download it.", "Share your whole mod list with a short code, and a friend's server can install the same set."]],
@@ -232,6 +236,7 @@ export default {
       ["Delivery jobs", ["Players carry cargo between places you mark and get credits by distance (**Games → Delivery jobs**). Admins mark a place in the game with `/job place`, and players take a job with `/job take`. Off by default.", "Positions come from the players' own games, so a modified game can fake a delivery. The daily credit limit for games keeps that small."]],
       ["Track of the week", ["Every Monday the server picks one of your race tracks (**Games → Track of the week**). The best lap by Sunday night wins credits and a badge, with one winner per car class when car classes are on. Off by default.", "You need lap times on and at least one race track. Lap times come from the players' own games, so a modified game can still fake one."]],
       ["Bounties", ["Players put credits on another player's head with `/bounty name credits`. A cop who busts that player in cops and robbers gets them; if nobody does in time, the credits go back (**Games → Bounties**). A fee leaves the game, and players can say no with `/bounty off`. Off by default.", "Needs credits (Credits and garage) and cops and robbers. Bounties don't make new credits: they only move them from one player to another, and guests never take part."]],
+      ["Daily reward", ["Players get credits once a day after 5 minutes of driving (**Games → Credits and garage → Daily reward**): 50 on day 1 and 10 more for each day in a row, up to day 7. You can change all three numbers. Missing a day starts the streak again, and players see theirs with `/streak`. Guests never get it. Off by default.", "Needs credits (Credits and garage). Driving is read from the players' own games, so a modified game can fake it; the reward is paid at most once a day per player."]],
       ["Roleplay mode", ["Turn on **Roleplay mode** under **Games → Roleplay**. Players on your **Police list**, in-game admins or members of a Discord role you pick go on duty with `/duty`. Police stop a driver with `/pullover` (or `/po`), then give a ticket with `/ticket 50` or let them go with `/release`. A driver who doesn't stop becomes wanted, and a wanted driver who stays slow next to an officer for 3 seconds is arrested. Off by default, and nothing is saved while it is off.",
         "Rules work by themselves: admins make speed zones in the game with `/zone new name kmh`, speeding costs credits, and 3 resets an hour are free before each one costs credits. Fines leave the game; with credits off, every fine is a warning. Speeds come from the players' own games, so a modified game can avoid a fine. Not tried in a real game yet.",
         "Experimental, each off until you turn it on: **AI traffic**, driven by one shared traffic game or by each player's own game, AI police cars, and on Windows a **background traffic game** that EasyServer starts on your PC. The server can't drive cars, so a real game always drives them, and every player's PC still has to show each AI car near it. So AI traffic costs every player frames: start with few cars (6 by default, 12 at most). The background game needs your own Steam copy of BeamNG.drive, a second BeamMP account and a one-time set-up, and it takes one player place."]],
@@ -438,8 +443,8 @@ export default {
           "Paste your AuthKey again: keys and passwords are never put in exports."] },
         "Nightly backups are on by default, and the last 7 can be downloaded any time."]],
       ["get-help", "trouble", "My problem isn't here. How do I get help?", [
-        { ol: ["**Health → Download diagnostic report**. Keys, passwords and addresses are removed from it.",
-          "[Ask in the community forum]({ASK}) and attach the report. Bugs go to [issues]({GH}/issues/new/choose)."] },
+        { ol: ["In the dashboard, **Health → Send feedback**. Write what happened. It can add a short report, which you see and can change first, and then opens a filled-in [GitHub issue]({GH}/issues/new/choose) in your browser. Issues are public. The dashboard itself sends nothing.",
+          "For the [community forum]({ASK}): **Health → Download diagnostic report** and attach it. Keys, tokens, passwords and public IPv4 addresses are taken out of it. Home network addresses, IPv6 addresses, player names and your server's name stay in it, so read it before you post it."] },
         "Found a security problem? Please use [private reporting]({GH}/security/advisories/new) instead of posting it publicly."]],
     ],
   },
@@ -499,12 +504,12 @@ export default {
   privacy: {
     h1: "Privacy policy",
     lead: "What BeamMP EasyServer, this website and the Discord sign-in helper do with personal data, in plain words. The short version: EasyServer runs on your own computer and sends nothing about you or your players to us.",
-    updated: "Last updated: 4 December 2026. Earlier versions are in the project's history on GitHub.",
+    updated: "Last updated: 12 December 2026. Earlier versions are in the project's history on GitHub.",
     contents: "On this page",
     sections: [
       ["short", "The short version", [
         { ul: [
-          "**No telemetry.** The EasyServer software, the phone app and the wake helper have no analytics, no crash reporting and no tracking. We never receive your players' names, chat, IP addresses or stats.",
+          "**No telemetry.** The EasyServer software, the phone app and the wake helper have no analytics, no crash reporting and no tracking. We never receive your players' names, chat, IP addresses or stats. Feedback goes nowhere until you press **Open on GitHub**. Then GitHub gets the text, and it becomes public only when you press send on GitHub.",
           "**Your server's data stays on your computer**: player names, chat, stats, bans and logs are files on the PC or Raspberry Pi that runs the server. Only features you turn on yourself (Discord, Google Drive, notifications and the others listed below) send anything elsewhere, and only to the service you set up.",
           "**This website** counts visits with GoatCounter, which uses no cookies and stores no IP addresses. It sets no cookies of its own and shows no ads.",
           "**Discord sign-in** for team accounts goes through a small helper we run. It passes your Discord ID and name back to your dashboard and stores nothing.",
@@ -517,18 +522,20 @@ export default {
       ]],
       ["website", "This website", [
         "The website is hosted on **GitHub Pages**. Like every web host, GitHub receives your IP address and browser details when you open a page and may keep them in its server logs for security; see GitHub's privacy statement.",
-        "**Visit counter.** We count visits with [GoatCounter](https://www.goatcounter.com), a privacy-friendly, open-source counter. It records which page was opened, the site you came from, your browser and system type, screen size and an approximate country worked out from your IP address. It sets no cookies and doesn't store your IP address or follow you across sites. We use these totals only to see which pages people find useful (our legitimate interest in improving the site). It also counts clicks on the download and GitHub buttons.",
+        "**Visit counter.** We count visits with [GoatCounter](https://www.goatcounter.com), a privacy-friendly, open-source counter. It records which page was opened, the site you came from, your browser and system type, screen size and an approximate country worked out from your IP address. It sets no cookies and doesn't store your IP address or follow you across sites. We use these totals only to see which pages people find useful (our legitimate interest in improving the site). It also counts clicks on the download, demo and GitHub buttons.",
         "**Latest version.** To show the newest version number, your browser asks the GitHub API for it directly, so GitHub sees your IP address. The answer is kept in your browser's session storage for an hour.",
         "**Video.** The setup video on the home page is our own picture until you click it. Only then does it load from YouTube (in its privacy-enhanced mode, youtube-nocookie.com), so Google receives your IP address and browser details and may store data in your browser; see Google's privacy policy.",
         "**Mod packs.** The Mod packs page loads nothing from beamng.com; its links open beamng.com only when you click them.",
+        "**Live demo.** The [demo of the dashboard](https://csabika-dev.github.io/beammp-easyserver/demo/) runs only in your browser, with made-up data. It doesn't connect to any game server or dashboard, and nothing you type in it is sent anywhere. It counts a visit with GoatCounter like the other pages, and a click on its Install EasyServer button. A few display choices (such as language, light or dark, and which cards are open) are saved in your browser's local storage.",
         "**Saved in your browser.** Your chosen light or dark mode, your language, and your best score in the mini game on the error page are saved in your browser's local storage. They never leave your device; clearing your browser data removes them.",
         "No ads, no advertising or social-media trackers, no selling of data.",
       ]],
       ["software", "The EasyServer software on your computer", [
         "EasyServer keeps its data in its own folder on the computer that runs it (for example `C:\\BeamMP-Server\\EasyServer\\data` on Windows or `/opt/beammp-server/.easyserver` on Linux). This includes:",
         { ul: [
-          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick), roleplay fines, stops, arrests, wanted levels and who went on police duty, and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
-          "**Credits and cars** (only if the owner turns on Credits and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone.",
+          "**Player activity**: names of players who joined or left, kicks, bans, mutes and why, races, lap times, drift scores, deliveries, track of the week laps, badges, map votes, who agreed to the server rules, bounties, players dropped for being away (AFK kick), players dropped for high ping (with the ping number), daily rewards, roleplay fines, stops, arrests, wanted levels and who went on police duty, and reports. The event log is trimmed when it reaches 20 MB; records and leaderboards are kept until you reset them.",
+          "**Credits and cars** (only if the owner turns on Credits and garage): each player's credits and unlocked cars are stored by player name on the owner's own server, and the owner can delete one player's data or reset everyone. With the daily reward on, it also keeps the day of each player's last daily reward and their streak.",
+          "**Ping**: the game plugin reads each player's ping from their game's own car updates. It shows it on the Players page and, if the owner turns on High-ping kick, drops players whose ping stays too high. Each player's own number is kept only while they are online; the computer load history keeps only the average of all players, with no names. When a player is dropped, the event log and the activity log keep their name and ping. It stays on the owner's computer, unless the owner turns on the alert for drops, which sends the player's name to the alert channels they set up.",
           "**Challenges, titles and class lap times** (only if the owner turns them on): each player's challenge progress and totals, the chat titles and name colours they own and wear, and their best lap times per car class are stored by player name on the owner's own server. The owner can remove them or reset everyone.",
           "**Chat history**: on by default, so you can moderate. It's trimmed at 5 MB and can be cleared in the dashboard or turned off in the config.",
           "**IP addresses**: players' addresses are kept only in memory while they're online, for the join limit. The BeamMP-only protection blocks scanning addresses for up to a day and remembers them for 30 days after that, and remembers known players' addresses for 30 days. The dashboard's own logs record which address logged in or used it: the activity log is trimmed at 2 MB, and on Windows the access log starts over every 30 days or at 5 MB, keeping one older file.",
@@ -537,6 +544,7 @@ export default {
           "**Notes, notifications and reports** you or your players create, kept up to a fixed number of entries.",
         ] },
         "**Connections it makes by itself.** To keep things up to date, EasyServer contacts GitHub and GitHub Pages (update checks, the plugin list, the mod pack lists once a day, and BeamMP server downloads), beamng.com (mod update checks, can be turned off), BeamMP's server list (to check that your server is listed) and an address lookup service (api.ipify.org, or ifconfig.me if that fails) to find your public address. These services see your computer's IP address and that the request comes from EasyServer. Nothing about your players is sent.",
+        "**Send feedback.** EasyServer sends nothing by itself. When you press **Open on GitHub** in the Send feedback dialog, your own browser opens GitHub's form for a new issue, filled in with the text you saw and could change, plus the EasyServer version. The text travels in the address of that page, so GitHub gets it at that moment, before you press send there. It becomes a public GitHub issue only when you press send on GitHub. The short report you can add has the EasyServer version and system, the features that are on, health warnings and recent error lines. It takes out keys, passwords, addresses, player names, server names and your computer's name and user name. No rule is perfect, so read it before you press **Open on GitHub**. **Copy text** only copies the text in your browser.",
         "**Mod pack lists.** Once a day the dashboard downloads the newest list of ready-made mod packs, a public file on this website. The request carries nothing but your IP address and the EasyServer version. Turn it off in Settings under \"Get new mod pack lists\"; then the lists only change when you update EasyServer.",
       ]],
       ["optin", "Features that send data elsewhere (only if you turn them on)", [
@@ -621,6 +629,12 @@ export default {
       ["Reset limits", "3 resets an hour are free, then each one costs credits. Spawning another car and /repair count too."],
       ["AI traffic (experimental)", "The server can't drive cars, so a real game drives them: one shared traffic game or each player's own game. Every player's PC still runs each AI car near it, so keep it to a few."],
       ["Background traffic game (experimental)", "Windows only. A second BeamNG.drive from your own Steam copy, logged in with a second BeamMP account, drives the shared AI traffic. It needs a one-time set-up and takes one player place."],
+    ],
+    "1.27": [
+      ["Send feedback", "Health → Send feedback opens a filled-in GitHub issue in your own browser, with a short report you see and can change first. The dashboard itself sends nothing."],
+      ["Live demo", "The website now has a live demo of the dashboard with made-up data. Click around before you install: nothing there changes anything or reaches a game server."],
+      ["High-ping kick", "Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server. It's not a ban, and it's off until you turn it on."],
+      ["Daily reward", "Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak. Off until you turn it on."],
     ],
   },
 };

@@ -22,6 +22,7 @@ export const PLACES = [
   ["config", "Events", "event race night calendar sign up signup ping discord events steps automatic weekly"],
   ["config", "Moderation & anti-bot", "moderation admins chat filter spam kick words vote kick reports anti-bot bots"],
   ["config", "AFK kick", "afk away idle drop kick full server"],   // 1.24.0
+  ["config", "High-ping kick", "ping lag latency kick drop slow connection"],   // 1.27.0
   ["config", "Cars & chat", "cleanup afk /top records countdown"],
   ["config", "Join alerts", "discord announce joined"],
   ["mods", "Mods", "upload zip add mod virus check"],
@@ -60,6 +61,7 @@ export const PLACES = [
   ["network", "Health", "port forwarding router reachable friends can't join network upnp"],
   ["network", "Join without port forwarding", "tunnel playit.gg playit cgnat no port forwarding shared ip double router"],
   ["network", "Performance", "cpu memory lag ping upload graph"],
+  ["network", "Send feedback", "feedback bug problem report issue contact help email mail github idea suggestion stuck broken"],   // 1.27
   ["updates", "Updates", "update beammp version easyserver"],
   ["logs", "Logs", "server log errors activity"],
   ["notifications", "Notifications", "alerts messages"],

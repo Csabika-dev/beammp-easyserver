@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.26.0"
+EASY_VERSION = "1.27.0"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -2404,6 +2404,75 @@ def afk_status(cfg):
     off = [e["t"] for e in evs if e.get("ev") == "afkoff" and e.get("why") == "nolimit"]
     return {"dropped_7d": len(drops),
             "no_limit": bool(cfg["on"] and cfg["when"] == "full" and off and max(off) > max(drops, default=0))}
+
+
+# ----------------------------------------------------------------------------- high-ping kick (1.27)
+# A player whose ping stays over "limit" ms for "secs" seconds gets a warning in the chat ("warns" times), then is
+# dropped (not banned) by the game plugin. Same pattern as AFK kick: the settings live in inst.meta["ping"] once the
+# owner saved the card; ping.txt is only written once the feature was turned on. "alert" stays in the dashboard.
+PING_DEFAULTS = {"on": False, "limit": 300, "secs": 60, "warns": 2, "reserved": True, "alert": False}
+# the limit stops at 700 ms: BeamMP's launcher reports no ping above 800 ms (it sends a small value then)
+PING_RANGES = {"limit": (150, 700), "secs": (30, 300), "warns": (1, 3)}
+PING_LOCK = threading.Lock()            # one writer of ping.txt at a time
+
+
+def ping_cfg(inst):
+    """This server's high-ping kick settings; a value of the wrong type or out of range (a hand-edited servers.json,
+    an import) is the default."""
+    m = inst.meta.get("ping")
+    d = dict(PING_DEFAULTS)
+    if not isinstance(m, dict):
+        return d
+    for k, dv in PING_DEFAULTS.items():
+        v = m.get(k, dv)
+        if k in PING_RANGES:
+            lo, hi = PING_RANGES[k]
+            if k == "limit" and type(v) is int and v > hi:
+                v = hi                  # a limit over 700 (stored by a 1.27 test build) is read as 700, not dropped
+            ok = type(v) is int and lo <= v <= hi
+        else:
+            ok = isinstance(v, bool)
+        if ok:
+            d[k] = v
+    return d
+
+
+def ping_text(cfg):
+    """The text of ping.txt (alert is the dashboard's own: never written)."""
+    return "\n".join(["# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+                      "on=%s" % ("on" if cfg["on"] else "off"), "limit=%d" % cfg["limit"], "secs=%d" % cfg["secs"],
+                      "warns=%d" % cfg["warns"], "reserved=%s" % ("on" if cfg["reserved"] else "off")]) + "\n"
+
+
+def write_ping(inst):
+    """ping.txt for the game plugin. Never created while the feature is off (turning it off writes on=off into a
+    file that is there); not touched when the text is the same. True when it was written."""
+    path = os.path.join(inst.STATS_DIR, "ping.txt")
+    with PING_LOCK:                     # the settings are read inside: the newest save always writes last
+        cfg = ping_cfg(inst)
+        if not cfg["on"] and not os.path.exists(path):
+            return False
+        text = ping_text(cfg)
+        if shared_read(path, 64 * 1024) == plugin_text(text):
+            return False
+        shared_write(path, text)
+        return True
+
+
+def ping_event_int(v):
+    """A ping or a limit from a pingkick event line: a whole number 0..100000, anything else is 0."""
+    return v if type(v) is int and 0 <= v <= 100000 else 0
+
+
+def ping_status(cfg):
+    """What the plugin's events say about high-ping kick on the selected server: how many players were dropped in the
+    last 7 days, and whether kicks were paused in the last 24 hours because many players lagged at once (a "pingoff"
+    event with why "server"; only while the feature is on). Reads only."""
+    t = now()
+    evs = read_events(t - 7 * 86400)
+    return {"dropped_7d": sum(1 for e in evs if e.get("ev") == "pingkick"),
+            "server_lag": bool(cfg["on"] and any(e.get("ev") == "pingoff" and e.get("why") == "server" and e["t"] >= t - 86400
+                                                 for e in evs))}
 
 
 def dlink_new_code_how():
@@ -6251,6 +6320,9 @@ NOTES_MAX = 50
 PROFILE_EVENTS = ("kick", "ban", "unban", "mute", "report", "votekick", "vehblock", "vehspam", "refused", "denied", "lap",
                   "racepos", "bust", "badge", "trap", "buy", "moneyop", "chal", "buylook", "totwwin", "job")
 PROFILE_EVENTS += ("afkkick",)          # AFK kick (1.24): "left after N minutes away"
+PROFILE_EVENTS += ("daily",)            # the daily reward (1.27): "Daily reward: +N credits, day N in a row"
+PROFILE_EVENTS += ("pingkick",)         # high-ping kick (1.27): "left because of high ping (about N ms, limit N ms)"
+PROFILE_DAILY_MAX = 10                  # only the newest daily reward lines stay in the history (kicks and bans stay)
 
 
 def player_profile(name):
@@ -6297,7 +6369,19 @@ def player_profile(name):
             item["mins"] = m if type(m) is int and 1 <= m <= 100000 else 0
             hist.append(item)
             continue
-        if ev == "chal":                          # a completed challenge: its kind lets the page name it
+        if ev == "pingkick":                      # high-ping kick (1.27): only the ping and the limit, checked
+            item.update(ms=ping_event_int(e.get("ms")), limit=ping_event_int(e.get("limit")))
+            hist.append(item)
+            continue
+        if ev == "daily":                         # the daily reward (1.27): only the credits and the streak, checked
+            n = _eco_int(e.get("n"), 0, 10 ** 6)
+            streak = _eco_int(e.get("streak"), 1, MONEY_STREAK_MAX)
+            if n is None or streak is None:
+                continue
+            item.update(n=n, streak=streak)
+            hist.append(item)
+            continue
+        if ev == "chal":                        # a completed challenge: its kind lets the page name it
             r = CHAL_BY_ID.get(e.get("id")) if isinstance(e.get("id"), str) else None
             goal = _eco_int(e.get("goal"), r[5], r[6]) if r else None
             if goal is None:
@@ -6331,6 +6415,15 @@ def player_profile(name):
             item.update(cls=e["cls"], crec=e["crec"], **{"class": class_name(e["cls"], ccfg)})
         hist.append(item)
     hist.reverse()
+    # one daily reward a day would push a regular player's kicks and bans out of the 100 lines: keep the 10 newest
+    kept, out = 0, []
+    for h in hist:                                # newest first now
+        if h["ev"] == "daily":
+            kept += 1
+            if kept > PROFILE_DAILY_MAX:
+                continue
+        out.append(h)
+    hist = out
     ban = next((b for b in read_bans() if b["name"].lower() == lname), None)
     online = lname in [n.lower() for n in online_names()]
     laps = []
@@ -8237,6 +8330,25 @@ def online_names():
     return []
 
 
+def online_pings():
+    """{name: ping in ms} of the players online now with a car (the plugin's "pings" object in online.json, high-ping
+    kick 1.27). Only text names (cut to 64 characters) with whole numbers 0..9999, at most 200; anything else is
+    left out, and a stale or damaged file gives {}."""
+    o = read_json(os.path.join(I().STATS_DIR, "online.json"), None)
+    if not (isinstance(o, dict) and fresh_t(o.get("t"))):
+        return {}
+    p = o.get("pings")
+    if not isinstance(p, dict):
+        return {}
+    out = {}
+    for k, v in p.items():
+        if len(out) >= 200:
+            break
+        if isinstance(k, str) and k and type(v) is int and 0 <= v <= 9999:
+            out[k[:64]] = v
+    return out
+
+
 def chat_say(text):
     queue_action("say", text=text)
 
@@ -9058,6 +9170,11 @@ def tunnel_check(c):
         c("tunnel", title, "pass", "The playit.gg program runs.")
 
 
+# 1.27 feedback: the last health result of each server ({server id: health_report() answer}). The feedback report
+# reuses it, so making that report never runs the checks (they connect out and can take 10 seconds offline).
+HEALTH_LAST = {}
+
+
 def health_report(deep=False):
     """Plain-language checks for the selected server: pass / warn / fail, each with what to do."""
     inst = I()
@@ -9263,8 +9380,10 @@ def health_report(deep=False):
                 rcfg["places"], people, rst["used_7d"]))
     checks.sort(key=lambda x: HEALTH_ORDER.get(x["state"], 9))
     worst = checks[0]["state"] if checks else "pass"
-    return {"t": now(), "server": inst.name, "overall": worst, "checks": checks, "deep": bool(deep),
-            "failed": sum(1 for x in checks if x["state"] == "fail"), "warned": sum(1 for x in checks if x["state"] == "warn")}
+    result = {"t": now(), "server": inst.name, "overall": worst, "checks": checks, "deep": bool(deep),
+              "failed": sum(1 for x in checks if x["state"] == "fail"), "warned": sum(1 for x in checks if x["state"] == "warn")}
+    HEALTH_LAST[inst.id] = result       # 1.27 feedback: reused by feedback_report (never runs the checks itself)
+    return result
 
 
 DIAG_DIR = os.path.join(DATA_DIR, "diagnostics")
@@ -9307,7 +9426,19 @@ _REDACT = [
     (re.compile(r"(?i)\b((?:access_|auth_|bot_|api_?)?(?:token|secret|password|passwd|api_?key)[\"']?\s{0,3}[:=]\s{0,3}[\"']?)"
                 r"[^\s\"'&,;]{6,}"), r"\1[hidden]"),
 ]
-_IPV4 = re.compile(r"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])")
+# an IPv4, also at the end of a sentence ("from 203.0.113.9."), after dots ("...203.0.113.9") and with leading
+# zeros ("203.000.113.009"); not a piece of a longer dotted number ("1.2.3.4.5" stays)
+_IPV4 = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d)")
+
+
+def _redact_ip4(m):
+    """[public ip] for a public IPv4; a private, loopback or 0.0.0.0 one, or no address at all, stays as written.
+    By the numbers, so leading zeros (which ipaddress refuses) still name the address."""
+    parts = [int(x) for x in m.groups()]
+    if any(p > 255 for p in parts):
+        return m.group(0)
+    a = ipaddress.IPv4Address(".".join(str(p) for p in parts))
+    return m.group(0) if (a.is_private or a.is_loopback or a.is_unspecified) else "[public ip]"
 
 
 def redact_secrets(text):
@@ -9319,14 +9450,13 @@ def redact_secrets(text):
 
 def redact(text):
     text = redact_secrets(text)
+    return _IPV4.sub(_redact_ip4, text)
 
-    def ip(m):
-        try:
-            a = ipaddress.ip_address(m.group(0))
-        except ValueError:
-            return m.group(0)
-        return m.group(0) if (a.is_private or a.is_loopback or a.is_unspecified) else "[public ip]"
-    return _IPV4.sub(ip, text)
+
+# the dashboard settings named in the diagnostic report, and (only the ones switched on) in the feedback report
+DIAG_SETTING_KEYS = ("port", "https", "remote_enabled", "relay_enabled", "flood_protect", "auto_restart", "auto_update",
+                     "discord_bot", "discord_bridge", "discord_status_msg", "backup_on", "sleep_on", "sleep_idle", "ntfy_enabled",
+                     "easy_auto_update", "easy_auto_hour", "tunnel_on")
 
 
 def diagnostic_report():
@@ -9370,9 +9500,7 @@ def diagnostic_report():
                                (" maps: " + ", ".join(m["maps"])) if m["maps"] else ""))
     w("")
     s = APP.settings.public()
-    keep = ("port", "https", "remote_enabled", "relay_enabled", "flood_protect", "auto_restart", "auto_update",
-            "discord_bot", "discord_bridge", "discord_status_msg", "backup_on", "sleep_on", "sleep_idle", "ntfy_enabled",
-            "easy_auto_update", "easy_auto_hour", "tunnel_on")
+    keep = DIAG_SETTING_KEYS
     w("== Dashboard settings ==")
     w(json.dumps(dict({k: s.get(k) for k in keep}, tunnel_state=APP.tunnel.state()), sort_keys=True))
     w("")
@@ -9388,6 +9516,479 @@ def diagnostic_report():
         w("hint: %s - %s" % (hnt["title"], hnt["text"]))
     out.extend(lines)
     return redact("\n".join(out)) + "\n"
+
+
+# ----------------------------------------------------------------------------- 1.27 send feedback
+# The short report the "Send feedback" dialog can add to a GitHub issue or an e-mail. Text posted in a public issue
+# can't be taken back, so this is stricter than diagnostic_report() (which stays an admin download): every address,
+# names of players, accounts, servers and this computer, and the computer's user name are taken out too. The user
+# still sees and can change every character before anything leaves. The report text is English on purpose: it is
+# read by the developer (tools/server_texts_skip.txt skips feedback_report and feedback_scrub).
+# It never connects out and never runs the health checks: it reuses HEALTH_LAST.
+FEEDBACK_LIMIT = 2500                   # characters in the whole report (the dialog's links have limits too)
+FEEDBACK_NAME_MAX = 20000               # player names in the name rule at most (20000: about 0.2 s to build; the
+#                                         spec's 3000 left the names of a busy server's other players in the text)
+FEEDBACK_HEALTH_AGE = 2 * 3600          # an older health result is not used
+FEEDBACK_LINE_MAX = 2000                # a longer log line is cut here before the scrub, so the work stays small ...
+FEEDBACK_LINE_END = 300                 # ... and once more this much later, to find a value the first cut went through
+# what the rules below put in place of a value; text already replaced is never matched again by a name rule
+_FB_TOKENS = ("[hidden]", "[ip]", "[public ip]", "[mac]", "[hash]", "[e-mail]", "[user]", "[computer]", "[host]",
+              "[account]", "[server name]", "[player]", "[key]", "[token]", "[topic]", "[discord webhook]", "[mod]", "[map]")
+_FB_TOKEN_RX = "|".join(re.escape(t) for t in _FB_TOKENS)
+_FB_HASH = re.compile(r"pbkdf2-sha256\$[^\s\"'<>,;]*")
+_FB_HEX = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
+_FB_MAIL = re.compile(r"[\w.%+\-]+@[\w\-]+(?:\.[\w\-]+)*\.[^\W\d_]{2,}")      # \w: also "bálint@példa.hu"
+_FB_HOMEHOST = re.compile(r"(?i)(?<![\w.\-])(?:[a-z0-9\-]+\.)+(?:duckdns\.org|ply\.gg|playit\.gg|joinmc\.link)(?![\w\-])")
+_FB_MAC = re.compile(r"(?<![\w:\-])[0-9A-Fa-f]{2}([:\-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}(?![\w:\-])")
+_FB_IPV6 = re.compile(r"(?<![\w.%])[0-9A-Fa-f:.]{2,}")      # a candidate only: ipaddress decides (clock times stay)
+# every IPv4, also at the end of a sentence ("from 10.0.0.5.") and with leading zeros (192.168.001.010), which
+# _IPV4 / ipaddress let through
+_FB_IPV4 = re.compile(r"(?<!\d)(?<!\d\.)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d)")
+# the value of every name=value in a link's query or # part (invite links, codes, session ids ...)
+_FB_QUERY = re.compile(r"([?&#][\w.\-\[\]]{1,40}=)[^\s&#\"'<>]+")
+# long random-looking runs (session ids, invite and other tokens): 32+ letters, digits, - or _, with upper and
+# lower case letters and a digit in them
+_FB_RANDOM = re.compile(r"(?<![\w\-])(?=[\w\-]*[A-Z])(?=[\w\-]*[a-z])(?=[\w\-]*\d)[A-Za-z0-9_\-]{32,}(?![\w\-])")
+_FB_B32 = re.compile(r"(?<![\w\-])(?=[A-Z2-7]*[2-7])[A-Z2-7]{32,}(?![\w\-])")      # two-step login keys (base32)
+# Discord ids (servers, users, channels), also at the end of a sentence and after "..." (a decimal fraction stays)
+_FB_SNOWFLAKE = re.compile(r"(?<!\w)(?<!\d\.)\d{17,20}(?!\w|\.\d)")
+# Discord invites in every written form (without https://, discordapp.com, www., dsc.gg; (review) also the short
+# link sites discord.me, discord.io and invite.gg). Only for the report: DISCORD_INVITE_RE checks a setting and
+# stays as it is.
+_FB_INVITE = re.compile(r"(?i)(?:https?://)?(?:(?:www|ptb|canary)\.)?(?:discord(?:app)?\.com/invite|discord\.gg(?:/invite)?"
+                        r"|dsc\.gg|discord\.(?:me|io)|invite\.gg)/[\w-]{2,32}")
+# a plain [LUA] line (every plugin's print(), so also chat echoes) counts only when it is our own plugin's line
+_FB_OWN_LUA = re.compile(r"^(?:\[[^\]\r\n]{0,40}\] ?){1,2}EasyServerStats: ")
+# BeamMP's own "File <name> could not be accessed!" and "File <name> is not a file!" (see _MODWARN_CLIENT_FILE_RE):
+# the name is what a player's game asked for. Everything after "File " goes, but for the ending at the very end
+_FB_ASKED_FILE = re.compile(r"^((?:\[[^\]\r\n]{0,40}\] ?){1,2}File ).*?( could not be accessed!| is not a file!)?$")
+# C:\Users\<name>\ (any drive, both slashes, a name with spaces up to the next slash), /home/<name>, /Users/<name>
+_FB_WINUSER = re.compile(r"(?i)(?<![A-Za-z])([A-Z]:(?:\\|/)+(?:Users|Documents and Settings)(?:\\|/)+)"
+                         r"(?:[^\\/\r\n\"'<>|*?:]+(?=[\\/\"'<>|\r\n]|$)|[^\s\\/\"'<>|*?:]+)")
+# also inside a longer path: /var/home/<name> (Fedora Silverblue), /mnt/c/Users/<name> (WSL)
+_FB_NIXUSER = re.compile(r"(/home/|/Users/)(?:[^/\r\n\"'<>:]+(?=[/\"'<>\r\n]|$)|[^/\s\"'<>:]+)")
+_FB_OWNER = re.compile(r"(?i)\b((?:user(?:name)?|account|login|by)\s{0,2}[=:]\s{0,2}[\"']?)owner\b")
+# user and computer names that name nobody. (review) Also common names that are words of the report itself: as the
+# login or the name of this or a paired computer they would turn "BeamMP-Server 3.4", "Server plugins: 2" or
+# "Python 3.13" into "[user] 3.4" in every report. A user folder (C:\Users\Admin) is still replaced.
+_FB_NOT_PERSONAL = frozenset(("root", "beammp", "beammp-dash", "nobody", "system", "localhost", "container",
+                              "server", "admin", "administrator", "user",
+                              "easyserver", "beammp-server", "windows", "linux", "python", "docker"))
+
+
+def _fb_literal(values, edges, min_len):
+    """One regex for a list of values (longest first, any letter case), or None. edges: only where the value stands
+    on its own ((?<!\\w) and (?!\\w), not \\b, which fails for names like "[TAG]Bob"). A token from an earlier rule
+    is matched first and kept, so a value like "user" never eats the "[user]" put in before."""
+    vals = sorted({v for v in values if isinstance(v, str) and len(v.strip()) >= min_len}, key=lambda v: (-len(v), v))
+    if not vals:
+        return None
+    # a value of digits only (a Discord server id, a PIN) counts only as a whole number: inside a longer number it is
+    # not that value, and taking it out there would leave the rest of the other number standing in the report
+    body = "|".join(r"(?<!\d)%s(?!\d)" % re.escape(v) if v.isdigit() else re.escape(v) for v in vals)
+    if edges:
+        body = r"(?<!\w)(?:%s)(?!\w)" % body
+    return re.compile(r"(%s)|%s" % (_FB_TOKEN_RX, body), re.I)
+
+
+def _fb_sub(rx, rep, text):
+    return rx.sub(lambda m: m.group(1) or rep, text) if rx is not None else text
+
+
+def _fb_ip6(m):
+    s = m.group(0)
+    body = s.lstrip(".")                                                    # "...2001:db8::5"
+    head = s[:len(s) - len(body)]
+    if body.startswith(":") and not body.startswith("::"):                  # "port :fe80::1" - the ":" is no part
+        head, body = head + ":", body[1:]
+    base = body.rstrip(".").rstrip(":")
+    tries = [body, body.rstrip("."), base]
+    if base.count(":") >= 3:
+        tries.append(base.rsplit(":", 1)[0])    # "2001:db8:1:2:3:4:5:6:30814": a port written without brackets
+    for c in tries:
+        if c.count(":") >= 2 and re.search(r"[0-9A-Fa-f]", c):
+            try:
+                ipaddress.IPv6Address(c)
+            except ValueError:
+                continue
+            return head + "[ip]" + body[len(c):]
+    return s
+
+
+def _fb_ip4(m):
+    # by the numbers, not ipaddress: it refuses leading zeros ("192.168.001.010"), which still name an address
+    return "[ip]" if all(int(x) <= 255 for x in m.groups()) else m.group(0)
+
+
+def _fb_server_names():
+    """Every server's name and description (the dashboard's label, the ServerConfig Name and Description, with and
+    without BeamMP's ^ colour codes, and each line of a description)."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    out = set()
+    for inst in insts:
+        out.add(inst.meta.get("name") if isinstance(inst.meta.get("name"), str) else "")
+        try:
+            with open_shared(inst.CONFIG) as f:
+                g = toml_parse(f.read(262144))[0].get("General", {})
+        except (OSError, ValueError):
+            g = {}
+        for k in ("Name", "Description"):
+            v = g.get(k) if isinstance(g, dict) else None
+            if isinstance(v, str):
+                for x in (v, re.sub(r"\^.", "", v)):
+                    out.add(x.strip())
+                    out.update(line.strip() for line in x.replace("\\n", "\n").split("\n"))
+        try:
+            out.add(inst.name)
+        except Exception:                       # noqa: BLE001
+            pass
+    return out
+
+
+def _fb_player_names(inst):
+    """Player names of the last 30 days (events), the players online now, and the banned players."""
+    names = set()
+    try:
+        for e in read_events(now() - 30 * 86400):
+            for k in ("name", "by"):
+                if isinstance(e.get(k), str):
+                    names.add(e[k][:64])
+    except Exception:                           # noqa: BLE001
+        pass
+    try:
+        names.update(online_names())
+    except Exception:                           # noqa: BLE001
+        pass
+    try:
+        names.update(b["name"] for b in read_bans(inst))
+    except Exception:                           # noqa: BLE001
+        pass
+    names = {n for n in names if isinstance(n, str)}
+    names |= {re.sub(r"\^.", "", n) for n in names}
+    # a clan tag in front or behind ("[TAG]Bobster", "Bobster|TAG"): the name alone too, as a log may write it so
+    names |= {re.sub(r"^\s*[\[({<][^\])}>]{1,12}[\])}>]\s*|\s*[\[({<|][^\])}>|]{1,12}[\])}>]?\s*$", "", n) for n in names}
+    return sorted((n.strip() for n in names if len(n.strip()) >= 3), key=lambda n: (-len(n), n))[:FEEDBACK_NAME_MAX]
+
+
+def _fb_rules(inst=None):
+    """The value lists of feedback_scrub, read once per report: [(regex or None, replacement)] in the order used."""
+    import platform
+    inst = inst or I()
+    secrets_v = [v for v in (APP.secrets.cache.values() if APP else ()) if isinstance(v, str) and v != "(set)"]
+    private = [APP.settings.get(k) for k in PRIVATE_SETTINGS] if APP else []
+    # other saved values that point to the owner or the community: the status page title and Discord link, the
+    # Discord server and user ids of the bot, the Google Drive folder, an own ntfy server
+    if APP:
+        for k in ("statuspage_title", "statuspage_discord", "discord_bot_guild", "gdrive_folder"):
+            private.append(APP.settings.get(k))
+        bot_users = APP.settings.get("discord_bot_users")
+        private += [str(x) for x in (bot_users if isinstance(bot_users, list) else ())]
+        ntfy = APP.settings.get("ntfy_server")
+        if isinstance(ntfy, str) and ntfy.rstrip("/") != DEFAULT_SETTINGS["ntfy_server"]:
+            private += [ntfy.rstrip("/"), urllib.parse.urlsplit(ntfy).hostname or ""]
+    # (review) the folder the backups are copied to (Health: "<folder> isn't there"): it can name another computer
+    # (\\NAS\share) or a person. A bare drive ("E:\") is too short to count and stays.
+    copy_to = APP.settings.get("backup_copy_path") if APP else ""
+    copy_to = copy_to.rstrip("\\/") if isinstance(copy_to, str) else ""
+    # (review) the names of this server's mod files: Health hides them, and a line of the server's log can name one too
+    mods = set()
+    for d in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+        try:
+            mods.update(n for n in os.listdir(d) if n.lower().endswith(".zip"))
+        except OSError:
+            pass
+    hosts = set()
+    try:
+        hosts |= tunnel_hosts()
+        with LOCK:
+            insts = list(INSTANCES.values())
+        for i in insts:
+            a = tunnel_addr(i)          # never game_address(): it can look up the public IP on the internet
+            if a:
+                hosts.add(a[0])
+    except Exception:                           # noqa: BLE001
+        pass
+    homes = [os.path.expanduser("~"), os.environ.get("USERPROFILE", ""), os.environ.get("HOME", "")]
+    homes = [h.rstrip("\\/") for h in homes if h and h.rstrip("\\/") and h.rstrip("\\/").lower() not in ("/", "/root")]
+    users = [os.environ.get(k, "") for k in ("USERNAME", "USER", "LOGNAME")]
+    try:
+        import getpass
+        users.append(getpass.getuser())
+    except Exception:                           # noqa: BLE001
+        pass
+    users = [u for u in users if u and u.lower() not in _FB_NOT_PERSONAL]
+    comps = set()
+    for c in (socket.gethostname, platform.node, lambda: os.environ.get("COMPUTERNAME", "")):
+        try:
+            v = str(c() or "")
+        except Exception:                       # noqa: BLE001
+            continue
+        comps.update((v, v.split(".")[0]))
+    # (review) the paired computers (Health: "was moved to <name>", a failed backup copy) and their login names
+    try:
+        others = [(p.get("host"), p.get("user")) for p in pi_saved()]
+    except Exception:                           # noqa: BLE001
+        others = []
+    with LOCK:
+        metas = [i.meta for i in INSTANCES.values()]
+    others += [((m.get("moved_to") or {}).get("host"), None) for m in metas if isinstance(m.get("moved_to"), dict)]
+    for host, user in others:
+        if isinstance(host, str) and host.strip():
+            comps.update((host.strip(), host.strip().split(".")[0]))
+        if isinstance(user, str) and user.lower() not in _FB_NOT_PERSONAL:
+            users.append(user)
+    comps = [c for c in comps if c.lower() not in _FB_NOT_PERSONAL]
+    try:
+        accounts = []
+        for u in load_users():
+            accounts.append(u.get("name"))
+            dc = u.get("discord") if isinstance(u.get("discord"), dict) else {}
+            accounts.append(dc.get("name"))         # a linked Discord name (its id: the Discord id rule)
+    except Exception:                           # noqa: BLE001
+        accounts = []
+    r = {
+        "secrets": _fb_literal(secrets_v, False, 6),
+        "private": _fb_literal(list(private) + list(hosts), False, 3),
+        "mods": _fb_literal(mods, True, 5),
+        "homes": _fb_literal(homes, False, 3),
+        "users": _fb_literal(users, True, 3),
+        "computer": _fb_literal(comps, True, 3),
+        "accounts": _fb_literal(accounts, True, 3),
+        "servers": _fb_literal(_fb_server_names(), True, 3),
+        "players": _fb_literal(_fb_player_names(inst), True, 3),
+    }
+    # the backup folder is the last rule of the scrub. It is looked for as it is written, as Python shows it in an
+    # error text (every \ twice), and as the rules before leave each of the two (\\192.168.1.20\x is \\[ip]\x by then)
+    forms = {copy_to, copy_to.replace("\\", "\\\\")} if len(copy_to) >= 3 else set()
+    forms |= {feedback_scrub(f, inst, r) for f in forms}
+    r["copy_to"] = _fb_literal(forms, True, 3)
+    return r
+
+
+def feedback_scrub(text, inst=None, rules=None):
+    """text made fit for a public GitHub issue (English on purpose). redact() first (keys, tokens, webhooks, the
+    AuthKey, public IPv4), then: secrets and private values replaced whole before the general patterns, password
+    hashes and long hex, e-mail, home host names, MAC, every IPv6 and IPv4 address, user folders and the user name,
+    the computer's name, account, server and player names. rules: _fb_rules(inst), to read the lists only once."""
+    r = rules if rules is not None else _fb_rules(inst)
+    # (review) control and text-direction characters out first: a NUL can break the link, U+202E turns text around
+    text = _ODD_RE.sub("", str(text or ""))
+    text = _fb_sub(r["secrets"], "[hidden]", text)
+    text = redact(text)
+    # 9 and 8: the saved secrets (a safety net: on Linux the AuthKey is never among them) and the private settings
+    text = _fb_sub(r["secrets"], "[hidden]", text)
+    text = _fb_sub(r["private"], "[hidden]", text)
+    # (review) the server's mod files by name, whole, before a rule below takes a piece out of one
+    text = _fb_sub(r.get("mods"), "[mod]", text)
+    # 2: password hashes, then any long run of hex digits
+    text = _FB_HASH.sub("[hash]", text)
+    text = _FB_HEX.sub("[hidden]", text)
+    # (review) values in links (invite links, codes), long random tokens, Discord invite links and ids
+    text = _FB_QUERY.sub(lambda m: m.group(1) + "[hidden]", text)
+    text = _FB_RANDOM.sub("[hidden]", text)
+    text = _FB_B32.sub("[hidden]", text)
+    text = _FB_INVITE.sub("[hidden]", text)
+    text = _FB_SNOWFLAKE.sub("[hidden]", text)
+    # 3, 4c: e-mail addresses; host names that point to a home (DuckDNS, playit.gg)
+    text = _FB_MAIL.sub("[e-mail]", text)
+    text = _FB_HOMEHOST.sub("[host]", text)
+    # 1: MAC, IPv6 (only what ipaddress accepts, so clock times like 10:22:33 stay), then every IPv4, private too
+    text = _FB_MAC.sub("[mac]", text)
+    text = _FB_IPV6.sub(_fb_ip6, text)
+    text = _FB_IPV4.sub(_fb_ip4, text)
+    # 4: the user name first (so "C:\Users\Bob Smith" at the end of a line goes whole), user folders, the home folder
+    text = _fb_sub(r["users"], "[user]", text)
+    text = _FB_WINUSER.sub(lambda m: m.group(1) + "[user]", text)
+    text = _FB_NIXUSER.sub(lambda m: m.group(1) + "[user]", text)
+    text = _fb_sub(r["homes"], "[user]", text)
+    # 4b: the computer's name
+    text = _fb_sub(r["computer"], "[computer]", text)
+    # 6, 7, 5: dashboard accounts ("owner" only where it is a login name), servers, players
+    text = _FB_OWNER.sub(lambda m: m.group(1) + "[account]", text)
+    text = _fb_sub(r["accounts"], "[account]", text)
+    text = _fb_sub(r["servers"], "[server name]", text)
+    text = _fb_sub(r["players"], "[player]", text)
+    # (review) the folder the backups are copied to. Last, so a folder like C:\Users never takes the start of a
+    # user folder away from the rules above (_fb_rules: the rule also knows the folder as those rules leave it)
+    return _fb_sub(r.get("copy_to"), "[hidden]", text)
+
+
+def _fb_dashboard_log():
+    """Up to 10 lines from dashboard.log (Windows, only when the dashboard runs hidden): "error:" and "crashed"
+    lines, and of each Traceback only its last File line and the exception line. Only the last 64 KB is read."""
+    try:
+        with open(os.path.join(DATA_DIR, "dashboard.log"), "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 65536))
+            data = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    lines = data.replace("\r", "").split("\n")
+    if size > 65536:
+        lines = lines[1:]                       # the first one is cut
+
+    # (review) a visit line ("<address> GET /<path> <code>", Handler.log_message) is never taken: the path is the
+    # visitor's own text, and anyone who reaches the port can choose it, without logging in. All of them go first,
+    # so one written between the lines of a traceback is not taken as that traceback's last line either.
+    def visit(line):
+        w = line.split(" ")
+        return len(w) >= 3 and w[1] in ("GET", "POST", "PUT", "HEAD") and w[2].startswith("/")
+    lines = [x for x in lines if not visit(x)]
+    out, i = [], 0
+    while i < len(lines):
+        line = lines[i]
+        if line.strip().startswith("Traceback (most recent call last)"):
+            j, last = i + 1, ""
+            while j < len(lines) and lines[j][:1] in (" ", "\t"):
+                if lines[j].strip().startswith('File "'):
+                    last = lines[j].strip()
+                j += 1
+            if last:
+                out.append(last)
+            if j < len(lines) and lines[j].strip():
+                out.append(lines[j].strip())
+            i = j + 1
+            continue
+        low = line.lower()
+        if "error:" in low or "crashed" in low:
+            out.append(line.strip())
+        i += 1
+    # whole lines: feedback_report cuts them after the scrub (a cut address would stay as a piece)
+    return [x for x in out if x][-10:]
+
+
+def feedback_report(inst=None):
+    """The sections of the feedback report: [{"id": "about"|"features"|"health"|"errors", "text": ...}], scrubbed,
+    FEEDBACK_LIMIT characters in all (the oldest error lines go first). English on purpose. Never connects out."""
+    import platform
+    inst = inst or I()
+    rules = _fb_rules(inst)
+
+    def _fb_detail(x):
+        """(review) a health detail for the report. "Plugin loading" without its example line (it can be a chat
+        line). "Mod configuration" without mod file and map names (a private pack, a community's name), but with
+        what is wrong: the reasons are fixed words (modwarn_reasons)."""
+        d = str(x.get("detail", ""))
+        if x.get("id") == "plugin":
+            return d.split(", e.g.:")[0]
+        if x.get("id") != "mods":
+            return d
+        why = r"(?:the file is damaged|removed from beamng\.com|marked (?:Outdated|Unsupported) on beamng\.com" \
+              r"|named in \d+ errors or warnings in the server log)"
+        big = r" \d+ mods, [\w. ]{1,20} to download before joining - slow connections may time out\."
+        out = []
+        for line in d.split("\n"):
+            m = re.match(r"(Blocked by the virus check|Damaged zip files): ", line)
+            w = re.match(r"(\d+ mods? may be broken): ", line)
+            if m:
+                out.append(m.group(1) + ": [mod].")
+            elif line.startswith('The map "'):
+                out.append('The map "[map]" isn\'t built in and no enabled mod contains it.')
+            elif w:
+                reasons = ["[mod] " + r.group(0) for r in re.finditer(r"\(%s(?:; %s)*\)" % (why, why), line)]
+                tail = re.search(big + "$", line)
+                out.append("%s: %s.%s" % (w.group(1), ", ".join(reasons) or "[mod]", tail.group(0) if tail else ""))
+            elif re.fullmatch(big[1:], line):
+                out.append(line)
+            else:
+                out.append("[mod]")
+        return "\n".join(out)
+
+    # about: versions and counts, no names
+    try:
+        system = "%s %s (%s)" % (platform.system(), platform.release(), platform.machine())
+    except Exception:                           # noqa: BLE001
+        system = sys.platform
+    if on_mac():
+        system += " on a Mac"
+    if CONTAINER:
+        system += ", " + ("Pterodactyl" if CONTAINER == "pterodactyl" else "Docker")
+    with LOCK:
+        n_servers = len(INSTANCES)
+    try:
+        n_mods = sum(1 for n in os.listdir(inst.CLIENT_DIR) if n.lower().endswith(".zip"))
+    except OSError:
+        n_mods = 0
+    try:
+        sdir = os.path.join(inst.RES, "Server")
+        n_plugins = sum(1 for n in os.listdir(sdir) if n != "EasyServerStats" and os.path.isdir(os.path.join(sdir, n)))
+    except OSError:
+        n_plugins = 0
+    try:
+        beammp = inst.server.installed_version() or "unknown"
+    except Exception:                           # noqa: BLE001
+        beammp = "unknown"
+    about = ["EasyServer %s" % EASY_VERSION, "System: %s" % system, "Python %s" % sys.version.split()[0],
+             "BeamMP-Server %s" % beammp, "Servers: %d" % n_servers, "Mods on: %d" % n_mods, "Server plugins: %d" % n_plugins]
+    # features: the true switches of the diagnostic report's list, by name
+    s = APP.settings.public() if APP else {}
+    on = [k for k in DIAG_SETTING_KEYS if s.get(k) is True]
+    try:
+        tstate = APP.tunnel.state()
+    except Exception:                           # noqa: BLE001
+        tstate = "unknown"
+    features = ["On: %s" % (", ".join(on) if on else "none"), "Tunnel: %s" % tstate]
+    # health: the last result (never a new check)
+    h = HEALTH_LAST.get(inst.id)
+    if not isinstance(h, dict) or not isinstance(h.get("t"), int) or now() - h["t"] > FEEDBACK_HEALTH_AGE:
+        health = ["No health check in the last 2 hours."]
+    else:
+        health = ["[%s] %s: %s" % (x.get("state", "").upper(), x.get("title", ""), _fb_detail(x).replace("\n", " "))
+                  for x in h.get("checks", []) if x.get("state") in ("fail", "warn")] or ["All health checks passed."]
+    # errors: error and warning lines of Server.log (never CHAT or a line without a level; a plain LUA line only
+    # from our own plugin), the hints' titles, and the dashboard's own error lines on Windows
+    lines, hints = tail_log(2000)
+    errs = [x.strip() for x in lines if log_level(x) in LUA_ERROR_LEVELS
+            and (log_level(x) != "LUA" or _FB_OWN_LUA.match(x.strip()))][-15:]
+    # (review) the file name in BeamMP's own "File <name> could not be accessed!" is the player's text, or a mod's
+    # name. Only BeamMP's own lines: a plugin's Lua error that starts with "File " keeps its text.
+    errs = [x if log_level(x).startswith("LUA") else _FB_ASKED_FILE.sub(r"\1[mod]\2", x) for x in errs]
+    dash = _fb_dashboard_log() if IS_WIN else None
+
+    def fit(xs, n):
+        """(review) Every line scrubbed first, then cut to n characters: cut first, an address, a name or an e-mail
+        address across the cut would stay as a piece. Only a line over FEEDBACK_LINE_MAX is cut before the scrub.
+        Its end can be such a piece too (and the scrub can make the line short enough to show it), so that line is
+        scrubbed a second time, cut a little later, and only the start that both results share is kept: a value
+        across the first cut is whole in the second text, so the two differ from where that value starts."""
+        out = []
+        for x in xs:
+            s = feedback_scrub(x[:FEEDBACK_LINE_MAX], inst, rules)
+            if len(x) > FEEDBACK_LINE_MAX:
+                s = os.path.commonprefix([s, feedback_scrub(x[:FEEDBACK_LINE_MAX + FEEDBACK_LINE_END], inst, rules)])
+            if s:
+                out.append(s[:n])
+        return out
+    sc = lambda xs: [feedback_scrub(x, inst, rules) for x in xs]
+    about, features = sc(about), sc(features)
+    health, errs = fit(health, 200), fit(errs, 300)
+    hint_line = feedback_scrub("Hints: " + "; ".join(x["title"] for x in hints), inst, rules) if hints else ""
+    dash = fit(dash, 300) if dash else dash
+
+    def errors_text():
+        out = ["Server log:"] + (errs or ["No error lines."])
+        if hint_line:
+            out.append(hint_line)
+        if not IS_WIN:
+            out.append("Dashboard log: not available on this system.")
+        elif dash:
+            out += ["Dashboard log:"] + dash
+        else:
+            out.append("Dashboard log: no error lines.")
+        return "\n".join(out)
+
+    sections = [{"id": "about", "text": "\n".join(about)}, {"id": "features", "text": "\n".join(features)},
+                {"id": "health", "text": "\n".join(health)}, {"id": "errors", "text": errors_text()}]
+    total = lambda: sum(len(x["text"]) for x in sections)
+    while total() > FEEDBACK_LIMIT and (errs or dash):
+        (errs if errs else dash).pop(0)           # the oldest error lines first
+        sections[3]["text"] = errors_text()
+    while total() > FEEDBACK_LIMIT:
+        big = max(sections, key=lambda x: len(x["text"]))
+        big["text"] = big["text"][:max(0, len(big["text"]) - (total() - FEEDBACK_LIMIT) - 3)] + "..."
+    return sections
 
 
 def connection_doctor(player):
@@ -9729,7 +10330,12 @@ def tail_log(lines=300):
             data = f.read().decode("utf-8", "replace")
     except OSError:
         return [], []
-    out = plugin_lines(data)[-lines:]
+    out = plugin_lines(data)
+    if size > 256 * 1024:
+        # (1.27 review) the first line of the window is cut. Without its start (BeamMP's time stamp and level) the
+        # rest of a chat line could be read as a line of the server ("[ERROR] ..." typed by a player): left out
+        out = out[1:]
+    out = out[-lines:]
     hints, seen = [], set()
     for line in out:
         x = explain_line(line)          # read as written; only what is shown is redacted
@@ -11284,6 +11890,7 @@ GAMES_SKIP |= {"actions.txt", "discord.txt", "chatlang.tsv"}
 GAMES_SKIP |= {"reserved.txt"}        # 1.23: rebuilt from the settings and this computer's team and Discord links
 GAMES_SKIP |= {"linkcodes.txt"}       # 1.23: the Discord link codes, secret and only good on this computer
 GAMES_SKIP |= {"afk.txt"}             # 1.24 AFK kick: rebuilt from the settings
+GAMES_SKIP |= {"ping.txt"}            # 1.27 high-ping kick: rebuilt from the settings
 GAMES_SKIP |= {"rules.txt"}           # 1.24 server rules: rebuilt from the settings (rulesok.tsv travels with the server)
 GAMES_SKIP |= {"appeals.txt"}         # 1.24 ban appeals: the codes, secret and rebuilt from this computer's store
 GAMES_MAX = 64 * 1024 ** 2
@@ -11303,6 +11910,7 @@ EXPORT_META_KEYS = ("light_maps", "parked_maps", "restart", "rotation", "events"
                     "profiles", "recap", "results_post", "join_alerts", "discord_gate", "chat_lang", "player_notes",
                     "maintenance", "desc_modsize", "reserved")
 EXPORT_META_KEYS += ("afk",)            # AFK kick (1.24); afk.txt itself is rebuilt on import (GAMES_SKIP)
+EXPORT_META_KEYS += ("ping",)           # high-ping kick (1.27); ping.txt itself is rebuilt on import (GAMES_SKIP)
 EXPORT_META_KEYS += ("rules",)          # 1.24 server rules
 EXPORT_META_KEYS += ("appeals",)        # 1.24 ban appeals (the settings only: appeals-<id>.json stays here)
 
@@ -11520,6 +12128,8 @@ def _import_meta_value(k, v, skipped):
                 "allow": allow, "since": since, "kick": c["kick"] is not False}
     if k == "afk":                      # AFK kick (1.24): bad values fall back to the defaults
         return afk_cfg(m) if isinstance(v, dict) else None
+    if k == "ping":                     # high-ping kick (1.27): bad values fall back to the defaults
+        return ping_cfg(m) if isinstance(v, dict) else None
     if k == "reserved":
         if not isinstance(v, dict):
             return None
@@ -11634,6 +12244,7 @@ def import_server_data(z, names, report):
                      ("maintenance.txt", lambda: "maintenance" in upd and write_maintenance_file(inst, maintenance_cfg(inst))),
                      ("reserved.txt", lambda: "reserved" in upd and write_reserved(inst)),
                      ("afk.txt", lambda: "afk" in upd and write_afk(inst)),           # AFK kick (1.24)
+                     ("ping.txt", lambda: "ping" in upd and write_ping(inst)),        # high-ping kick (1.27)
                      ("rules.txt", lambda: "rules" in upd and write_rules(inst)),
                      ("appeals.txt", lambda: "appeals" in upd and appeals_sync(inst))):     # 1.24 ban appeals
         try:
@@ -15061,7 +15672,10 @@ def veh_preset_match(d):
 MONEY_KEYS = {"minute": (1, 0, 20), "race_finish": (10, 0, 1000), "race_win": (25, 0, 1000), "race_podium": (10, 0, 1000),
               "cnr_play": (10, 0, 1000), "cnr_bust": (15, 0, 1000), "cnr_escape": (25, 0, 1000), "party_play": (5, 0, 1000),
               "party_win": (20, 0, 1000), "badge": (20, 0, 1000), "start": (0, 0, 10000), "cap_play": (240, 0, 100000),
-              "cap_games": (500, 0, 100000)}          # key: (default, lowest, highest)
+              "cap_games": (500, 0, 100000),
+              # the daily reward (1.27): day 1 pays daily_amount, each further day in a row streak_bonus more, up to streak_days
+              "daily_amount": (50, 1, 1000), "streak_bonus": (10, 0, 200), "streak_days": (7, 1, 30)}   # key: (default, lowest, highest)
+MONEY_STREAK_MAX = 100000                           # the longest daily reward streak the files keep (as in the plugin)
 MONEY_PRICE_MAX, MONEY_PRICES_MAX = 1000000, 300    # the most a car can cost; how many cars can have a price
 MONEY_AMOUNT_MAX = 1000000                          # the most credits one owner's change gives or takes
 MONEY_FILE_MAX = 4 * 1024 * 1024                    # a bigger wallet.tsv / garage.tsv counts as damaged (as in the plugin)
@@ -15173,7 +15787,7 @@ def read_money_cfg(inst=None):
     A title the plugin drops (bad id or text, a staff word, a second one with the same id or text, past 40) is
     skipped here too; one that only has a word from the chat filter now is kept with "problem" set (the plugin
     hides it), so the next save of anything doesn't delete it."""
-    d = {"on": False, "admins_free": True, "prices": {}, "looks": False, "titles": [], "colours": {}}
+    d = {"on": False, "admins_free": True, "prices": {}, "looks": False, "titles": [], "colours": {}, "daily": False}
     d.update({k: v[0] for k, v in MONEY_KEYS.items()})
     ids, texts, codes, mod = set(), set(), set(), [None]
     raw = _money_bytes(_money_path("money.txt", inst), MONEY_CFG_MAX) or b""
@@ -15189,6 +15803,8 @@ def read_money_cfg(inst=None):
             d["on"] = v.lower() == "on"
         elif k == "admins_free":
             d["admins_free"] = v.lower() != "off"
+        elif k == "daily":                          # the daily reward (1.27): off unless the line says on
+            d["daily"] = v.lower() == "on"
         elif k == "price":
             p = re.fullmatch(r"([^\t]+)\t\s*(\S+)", v)
             model = p and money_model(p.group(1))
@@ -15228,6 +15844,7 @@ def write_money_cfg(d, inst=None):
         v = _money_int(d.get(k, dflt), lo, hi)
         lines.append("%s=%d" % (k, dflt if v is None else v))
     lines.append("admins_free=%s" % ("off" if d.get("admins_free") is False else "on"))
+    lines.append("daily=%s" % ("on" if d.get("daily") is True else "off"))      # the daily reward (1.27)
     prices = []
     for m, p in (d.get("prices") or {}).items():
         m, p = money_model(m), _money_int(p, 1, MONEY_PRICE_MAX)
@@ -15292,7 +15909,9 @@ def _money_lines(text):
 def read_wallets(inst=None):
     """wallet.tsv: (rows, {"ops": the last owner's change the plugin applied, "day", "missing": no file yet}).
     rows is None when the file is damaged - then the plugin pauses credits. Each row:
-    {name, balance, from_play, from_games, from_owner, spent, day_play, day_games, last_seen}."""
+    {name, balance, from_play, from_games, from_owner, spent, day_play, day_games, last_seen, daily_day, streak}.
+    daily_day and streak (1.27, columns 10 and 11): the day of the last daily reward ("" for none) and its streak;
+    a 1.26 file without them reads as "" and 0."""
     text = _money_open(_money_path("wallet.tsv", inst))
     meta = {"ops": 0, "day": "", "missing": text is None}
     if text is False:
@@ -15311,7 +15930,9 @@ def read_wallets(inst=None):
             n = [(_eco_int(p[i], 0, MONEY_BAL_MAX) or 0) if len(p) > i else 0 for i in range(1, 8)]
             rows.append({"name": name, "balance": n[0], "from_play": n[1], "from_games": n[2], "from_owner": n[3], "spent": n[4],
                          "day_play": n[5], "day_games": n[6],
-                         "last_seen": (_eco_int(p[8], 0, 10 ** 11) or 0) if len(p) > 8 else 0})
+                         "last_seen": (_eco_int(p[8], 0, 10 ** 11) or 0) if len(p) > 8 else 0,
+                         "daily_day": p[9] if len(p) > 9 and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", p[9]) else "",
+                         "streak": (_eco_int(p[10], 0, MONEY_STREAK_MAX) or 0) if len(p) > 10 else 0})
     return rows, meta
 
 
@@ -15598,8 +16219,9 @@ def money_titles(items, saved, mod=None):
 
 def money_profile(lname, inst=None):
     """One player's credits for the profile: {balance, cars, from_play, from_games, from_owner, spent,
-    looks: {title, colour, titles, colours}}, or None."""
-    wallets, _ = read_wallets(inst)
+    looks: {title, colour, titles, colours}, streak}, or None. streak (1.27): the daily reward streak while it is
+    still going (the last reward was on the plugin's day in wallet.tsv or the day before it), else 0."""
+    wallets, meta = read_wallets(inst)
     garage = read_garage(inst)
     looks = read_looks(inst)
     if wallets is None or garage is None or looks is None:
@@ -15611,10 +16233,22 @@ def money_profile(lname, inst=None):
         return None
     w = w or {}
     title, colour = look_worn(lk, read_money_cfg(inst)) if lk else ("", "")
+    # the plugin's own day counts (#day), never this computer's clock: in Docker the game server may run in UTC
+    streak, day, dday = 0, meta.get("day") or "", w.get("daily_day") or ""
+    if day and dday:
+        # date arithmetic, not time.gmtime: on Windows gmtime fails (OSError) for a day before 1970 or far ahead
+        import datetime
+        try:
+            before = (datetime.date.fromisoformat(day) - datetime.timedelta(days=1)).isoformat()
+        except (ValueError, OverflowError):
+            before = None
+        if before and dday in (day, before):
+            streak = w.get("streak", 0)
     return {"balance": w.get("balance", 0), "cars": cars, "from_play": w.get("from_play", 0), "from_games": w.get("from_games", 0),
             "from_owner": w.get("from_owner", 0), "spent": w.get("spent", 0),
             "looks": {"title": title, "colour": colour, "titles": len(lk["titles"]) if lk else 0,
-                      "colours": len(lk["colours"]) if lk else 0}}
+                      "colours": len(lk["colours"]) if lk else 0},
+            "streak": streak}
 
 
 def money_set_aside(what, inst=None):
@@ -25342,6 +25976,7 @@ ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/over
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
              "/api/tunnel", "/api/tunnel/test"}
 ADMIN_GET |= {"/api/roleplay/bg"}
+ADMIN_GET |= {"/api/feedback/report"}   # 1.27 feedback: the same accounts as the diagnostic report (not in _PG_EXACT)
 # GET /api/settings is open to every role; these values (the owner's e-mail addresses and mail server, Google
 # account, Telegram chat, DuckDNS name, relay address) go only to who may change the settings (POST /api/settings)
 PRIVATE_SETTINGS = ("smtp_user", "smtp_from", "smtp_to", "smtp_host", "smtp_lan", "gdrive_account", "gdrive_client_id",
@@ -25614,6 +26249,7 @@ ADMIN_GET.update({"/api/styles", "/api/styles/preview"})
 _PG_EXACT.update({"/api/styles": "config", "/api/styles/preview": "config", "/api/styles/apply": "config",
                   "/api/styles/undo": "config"})
 _PG_EXACT["/api/afk"] = "config"        # AFK kick (1.24): GET for every role (like /api/moderation), POST "Server config"
+_PG_EXACT["/api/pingkick"] = "config"   # 1.27 high-ping kick: GET for every role (no names), POST "Server config"
 # bounties (1.24.0): the settings are anyone's to read (no names); who placed a bounty on whom and the Remove buttons
 # are for moderators (or a custom role with "Players"); the settings and "Start again" for admins ("Server config")
 MOD_GET.add("/api/bounties/list")
@@ -26202,6 +26838,7 @@ ACTION_LABELS["/api/mods/broken"] = "Marked {name} as not broken"
 ACTION_LABELS["/api/mods/updateall"] = "Started updating every mod that has an update"
 ACTION_LABELS["/api/reserved"] = "Changed reserved places"
 ACTION_LABELS["/api/afk"] = "Changed AFK kick"         # AFK kick (1.24)
+ACTION_LABELS["/api/pingkick"] = "Changed high-ping kick"   # 1.27 high-ping kick
 ACTION_LABELS["/api/styles/apply"] = "Applied the server style {name}"
 ACTION_LABELS["/api/styles/undo"] = "Undid the server style {name}"
 # track of the week (1.23)
@@ -28470,6 +29107,7 @@ class App:
                     chunk = raw.decode("utf-8", "replace")
                 joined, denied, modmsgs, bots, refused, chat, reports = [], [], [], 0, [], [], []
                 afk, afk_n = [], 0                      # AFK kick (1.24): who was dropped (at most 20 names), how many
+                hping, hping_n = [], 0                  # high-ping kick (1.27): the same for players dropped for high ping
                 for line in plugin_lines(chunk):
                     try:
                         e = json.loads(line)
@@ -28528,6 +29166,13 @@ class App:
                         afk_n += 1
                         if len(afk) < 20:
                             afk.append(n)
+                    elif e.get("ev") == "pingkick":     # high-ping kick (1.27); "pingoff" needs no line: ping_status reads it
+                        n = clean_player_name(e.get("name"))
+                        activity("High-ping kick", "Dropped %s (ping about %d ms, limit %d ms)" % (
+                            n, ping_event_int(e.get("ms")), ping_event_int(e.get("limit"))), "game", server=inst.id)
+                        hping_n += 1
+                        if len(hping) < 20:
+                            hping.append(n)
                     elif e.get("ev") == "refused" and e.get("why") in ("banned", "guest", "name", "per_ip"):
                         refused.append("%s (%s)" % (clean_player_name(e.get("name")), {"banned": "banned", "guest": "guest",
                                        "name": "name not allowed", "per_ip": "too many from one IP"}[e["why"]]))
@@ -28557,6 +29202,11 @@ class App:
                                       else "%d players left after being away" % afk_n,
                                       "Dropped for being away: %s. They can join again any time." % ", ".join(afk),
                                       "info", send=afk_cfg(inst)["alert"])
+                if hping:                               # high-ping kick (1.27): sent out only with the card's alert box
+                    self.notifier.add("moderation", ("%s left because of high ping" % hping[0]) if hping_n == 1
+                                      else "%d players left because of high ping" % hping_n,
+                                      "Dropped for high ping: %s. They can join again any time." % ", ".join(hping),
+                                      "info", send=ping_cfg(inst)["alert"])
                 if denied:
                     names = [n + (" (guest)" if g else "") for n, g in denied]
                     links = [n for n, g in denied if not g]
@@ -30293,7 +30943,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True, "note": "Chat history deleted."})
 
     def get_bans(self, q):
-        self.send(200, {"bans": read_bans(), "online": online_names()})
+        pc = ping_cfg(I())              # high-ping kick (1.27): each online player's ping, and the limit while it is on
+        self.send(200, {"bans": read_bans(), "online": online_names(), "pings": online_pings(),
+                        "ping_limit": pc["limit"] if pc["on"] else None})
 
     def post_bans_add(self, q):
         b = self.body_json()
@@ -30710,6 +31362,42 @@ class Handler(BaseHTTPRequestHandler):
                     cfg["minutes"], inst.name), "info", send=False)
             else:
                 APP.notifier.add("server", "AFK kick turned off", "%s no longer drops players who are away." % inst.name,
+                                 "info", send=False)
+        self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
+
+    # ---------- high-ping kick (1.27): Config -> High-ping kick. GET for every role (no player names in it), POST for
+    # admins (custom roles: "Server config"). GET writes nothing; POST never creates ping.txt while the feature is off.
+    def get_pingkick(self, q):
+        inst = I()
+        cfg = ping_cfg(inst)
+        self.send(200, dict(cfg, reserved_on=reserved_cfg(inst)["on"],
+                            plugin=os.path.exists(os.path.join(inst.STATS_DIR, "main.lua")), **ping_status(cfg)))
+
+    def post_pingkick(self, q):
+        b, inst = self.body_json(), I()
+        cur = ping_cfg(inst)
+        def num(k):                                   # a whole number in range, or None (True is no number here)
+            v = b.get(k, cur[k])
+            lo, hi = PING_RANGES[k]
+            return v if type(v) is int and lo <= v <= hi else None
+        limit, secs, warns = num("limit"), num("secs"), num("warns")
+        if limit is None:
+            return self.fail(400, "Pick a ping limit between 150 and 700 ms. BeamMP reports no ping above 800 ms.")
+        if secs is None:
+            return self.fail(400, "Pick between 30 and 300 seconds")
+        if warns is None:
+            return self.fail(400, "Pick 1, 2 or 3 warnings")
+        # only a real true counts: bool("false") would turn it on
+        cfg = {"on": b.get("on", cur["on"]) is True, "limit": limit, "secs": secs, "warns": warns,
+               "reserved": b.get("reserved", cur["reserved"]) is True, "alert": b.get("alert", cur["alert"]) is True}
+        set_server_meta(inst.id, ping=cfg)
+        write_ping(inst)
+        if cfg["on"] != cur["on"]:
+            if cfg["on"]:
+                APP.notifier.add("server", "High-ping kick turned on", "Players whose ping stays over %d ms now leave %s." % (
+                    cfg["limit"], inst.name), "info", send=False)
+            else:
+                APP.notifier.add("server", "High-ping kick turned off", "%s no longer drops players with high ping." % inst.name,
                                  "info", send=False)
         self.send(200, {"ok": True, "note": "Saved - works right away, no restart needed."})
 
@@ -31536,7 +32224,7 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body_json()
         with _MONEY_LOCK:
             cfg = read_money_cfg()
-            for k in ("on", "admins_free", "looks"):
+            for k in ("on", "admins_free", "looks", "daily"):       # daily: the daily reward (1.27)
                 if k in b:
                     if not isinstance(b[k], bool):
                         return self.fail(400, "Pick a value from the list")
@@ -35810,6 +36498,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.headers_common("text/plain; charset=utf-8", len(body), {"Content-Disposition": 'attachment; filename="%s"' % fname})
         self.wfile.write(body)
+
+    def get_feedback_report(self, q):
+        """1.27 Send feedback: the short report for the dialog (ADMIN_GET). Reads only; sends nothing anywhere."""
+        self.send(200, {"sections": feedback_report(I()), "limit": FEEDBACK_LIMIT})
 
     def get_health_reports(self, q):
         self.send(200, {"reports": list_diagnostic_reports(I().id)})

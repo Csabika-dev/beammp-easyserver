@@ -196,6 +196,7 @@ class Numbers(Base):
             {"t": base + 60, "ev": "ban", "name": "Eve", "by": "vote kick", "until": base + 660, "reason": "x"},
             {"t": base + 70, "ev": "ban", "name": "Dave", "by": "Alice", "until": 0, "reason": "x"},
             {"t": base + 80, "ev": "afkkick", "name": "Frank"},           # 1.24 AFK kick: not moderation
+            {"t": base + 85, "ev": "pingkick", "name": "Gina", "ms": 420, "limit": 300},   # 1.27 high-ping kick: not moderation
             {"t": base + 90, "ev": "report", "name": "Alice", "target": "Dave"},
         ]
         self.events(evs)

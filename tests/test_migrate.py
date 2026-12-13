@@ -1707,7 +1707,8 @@ class MigrateHttp(unittest.TestCase):
         self.assertFalse(os.path.exists(good))                          # ... deleting it is a choice of its own
 
     def test_folder(self):
-        st, r, _ = self.owner.call("/api/migrate", {"action": "folder", "path": "C:\\BeamMP-Server"})
+        # a made-up folder that does not exist: never the real install's C:\BeamMP-Server (tests/testguard.py)
+        st, r, _ = self.owner.call("/api/migrate", {"action": "folder", "path": "C:\\EsTest-NotThere\\BeamMP-Server"})
         if not D.IS_WIN:
             self.assertEqual((st, r.get("error")), (400, "Importing from a folder only works on Windows. On Linux run: "
                                                          "sudo beammp import FOLDER. On a Mac, upload a .zip."))
@@ -2159,7 +2160,9 @@ class Packer(_Pack):
 @unittest.skipUnless(D.IS_WIN and not POSIX_FD, "the packer's choices, on Windows CI (Linux runs the real thing: Packer)")
 class PackerOnWindows(_Pack):
     """Windows has no dir_fd: folders are stood in for by numbers, so what the packer picks and the zip it writes
-    (to a pipe) are still checked here. Links and FIFOs are only checked by Packer on Linux."""
+    (to a pipe) are still checked here. Links and FIFOs are only checked by Packer on Linux.
+    The packer runs without -I here (install.sh uses -I): so this second Python loads the test guard too, which
+    refuses text from standard input in a program that does not load it (tests/testguard.py)."""
 
     SHIM = r'''
 import os, sys
@@ -2189,7 +2192,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
         root = old_server(os.path.join(self.tmp, "old"), res="Resources")
         old_server(root, res="MyRes")
         before = tree_state(root)
-        r = subprocess.run([sys.executable, "-I", "-", root], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", root], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(b"Packing 1 mods, 1 plugins...", r.stderr)
@@ -2202,7 +2205,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
 
     def test_hard_links_as_root(self):
         self.hard_links(lambda root, pre, env: subprocess.run(
-            [sys.executable, "-I", "-", root], input=(self.SHIM + pre + pack_text()).encode(), stdout=subprocess.PIPE,
+            [sys.executable, "-", root], input=(self.SHIM + pre + pack_text()).encode(), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, timeout=60, env=env))
 
     def test_single_quoted_resource_folder(self):
@@ -2213,7 +2216,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
             t = f.read()
         with open(cfg, "w") as f:
             f.write(t.replace('ResourceFolder = "MyRes"', "ResourceFolder = 'MyRes'"))
-        r = subprocess.run([sys.executable, "-I", "-", root], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", root], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.check_zip(r.stdout, res="MyRes"), self.expected("MyRes"))
@@ -2224,7 +2227,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
         root = old_server(os.path.join(self.tmp, "old"))
         os.utime(os.path.join(root, "Resources", "Server", "Race", "main.lua"), (7258118400, 7258118400))   # 2200
         os.utime(os.path.join(root, "Resources", "Client", "a.zip"), (86400, 86400))                       # 1970
-        r = subprocess.run([sys.executable, "-I", "-", "/old"], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", "/old"], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
                            env=dict(os.environ, ES_FAKE_ROOT=self.tmp))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -2392,21 +2395,21 @@ class WindowsInstallerStop(unittest.TestCase):
 $ErrorActionPreference = 'Stop'                                 # as in install.ps1
 $script:Stopped = @()
 function Get-Process { param($Name, $ErrorAction)
-    [pscustomobject]@{ Id = 1; Path = 'C:\BeamMP-Server\BeamMP-Server.exe' }
+    [pscustomobject]@{ Id = 1; Path = 'C:\EsTest-NotThere\BeamMP-Server.exe' }
     [pscustomobject]@{ Id = 2; Path = 'D:\Games\Old\BeamMP-Server.exe' }
-    [pscustomobject]@{ Id = 3; Path = 'c:\beammp-server\beammp-server.EXE' }
+    [pscustomobject]@{ Id = 3; Path = 'c:\estest-notthere\beammp-server.EXE' }
     [pscustomobject]@{ Id = 4; Path = $null }
-    [pscustomobject]@{ Id = 5; Path = 'C:\BeamMP-Server\servers\s2\BeamMP-Server.exe' }
+    [pscustomobject]@{ Id = 5; Path = 'C:\EsTest-NotThere\servers\s2\BeamMP-Server.exe' }
     [pscustomobject]@{ Id = 6; Path = $null }
     [pscustomobject]@{ Id = 7; Path = $null }
     [pscustomobject]@{ Id = 8; Path = $null } }
 function Get-CimInstance { param([Parameter(Position = 0)]$ClassName, $Filter)
     if ($Filter -eq 'ProcessId=8') { throw 'no CIM' }
-    if ($Filter -eq 'ProcessId=6') { [pscustomobject]@{ ExecutablePath = 'C:\BeamMP-Server\BeamMP-Server.exe' } }
+    if ($Filter -eq 'ProcessId=6') { [pscustomobject]@{ ExecutablePath = 'C:\EsTest-NotThere\BeamMP-Server.exe' } }
     elseif ($Filter -eq 'ProcessId=7') { [pscustomobject]@{ ExecutablePath = 'D:\Games\Old\BeamMP-Server.exe' } } }
 function Stop-Process { param([Parameter(ValueFromPipeline = $true)]$InputObject, [switch]$Force)
     process { $script:Stopped += $InputObject.Id } }
-Stop-OwnServer 'C:\BeamMP-Server'
+Stop-OwnServer 'C:\EsTest-NotThere'
 @{ stopped = @($script:Stopped) } | ConvertTo-Json -Compress
 '''
         with open(script, "w", encoding="ascii") as f:

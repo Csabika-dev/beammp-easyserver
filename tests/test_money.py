@@ -137,7 +137,7 @@ class Files(Base):
         self.assertEqual((meta["ops"], meta["day"], meta["missing"]), (7, "2026-11-30", False))
         self.assertEqual([r["name"] for r in rows], ["Bob", "Ann", "Cid"])
         self.assertEqual(rows[0], {"name": "Bob", "balance": 120, "from_play": 30, "from_games": 70, "from_owner": 20, "spent": 0,
-                                   "day_play": 5, "day_games": 10, "last_seen": 1700000000})
+                                   "day_play": 5, "day_games": 10, "last_seen": 1700000000, "daily_day": "", "streak": 0})   # 1.27: no columns 10-11
         self.assertEqual((rows[2]["balance"], rows[2]["from_play"], rows[2]["from_games"], rows[2]["from_owner"], rows[2]["spent"]),
                          (0, 0, 10 ** 9, 1, 0))
         self.write("garage.tsv", "Bob\tpickup\t1700000000\t500\tbuy\nbob\tPICKUP\t1\t1\tbuy\nBOB\tcovet\t1\t0\tgift\n"
@@ -290,7 +290,7 @@ class Profile(Base):
         self.write("garage.tsv", "Bob\tpickup\t1\t500\tbuy\nBob\tcovet\t1\t0\tgift\nCid\tpickup\t1\t0\tgift\n#end\n")
         p = D.player_profile("bob")
         self.assertEqual(p["money"], {"balance": 120, "cars": 2, "from_play": 30, "from_games": 70, "from_owner": 520, "spent": 500,
-                                      "looks": {"title": "", "colour": "", "titles": 0, "colours": 0}})       # 1.20: titles
+                                      "looks": {"title": "", "colour": "", "titles": 0, "colours": 0}, "streak": 0})   # 1.20: titles; 1.27: streak
         hist = {h["ev"]: h for h in p["history"]}
         self.assertEqual((hist["buy"]["jbm"], hist["buy"]["price"]), ("pickup", 500))
         self.assertEqual((hist["moneyop"]["op"], hist["moneyop"]["amount"], hist["moneyop"]["by"]), ("give", 50, "owner"))
@@ -869,7 +869,7 @@ class Looks(Base):
                                                 ("o", "Ann", "colour", "c", 1, 0, "gift"), ("w", "Ann", "drifter", "6", 1)]))
         p = D.player_profile("ann")
         self.assertEqual(p["money"], {"balance": 0, "cars": 0, "from_play": 0, "from_games": 0, "from_owner": 0, "spent": 0,
-                                      "looks": {"title": "Drifter", "colour": "6", "titles": 1, "colours": 2}})
+                                      "looks": {"title": "Drifter", "colour": "6", "titles": 1, "colours": 2}, "streak": 0})
         hist = {h["ev"]: h for h in p["history"]}
         self.assertEqual({k: hist["buylook"][k] for k in ("look", "id", "text", "price")},
                          {"look": "title", "id": "drifter", "text": "Drifter", "price": 500})
@@ -1143,17 +1143,17 @@ class Page(unittest.TestCase):
         import re
         games = self.src("games.jsx")
         keys = []
-        for const in ("MONEY_EARN", "MONEY_CAPS"):
+        for const in ("MONEY_EARN", "MONEY_CAPS", "MONEY_DAILY"):          # MONEY_DAILY: the daily reward (1.27)
             m = re.search(r"const %s = \[(.*?)\];" % const, games, re.S)
             self.assertTrue(m, const)
             keys += re.findall(r'\["(\w+)", "', m.group(1))
         self.assertEqual(sorted(keys), sorted(D.MONEY_KEYS), "every key of money.txt has a box, and only those")
         self.assertEqual(len(keys), len(set(keys)))
-        for i in ('id="mo_on"', 'id="mo_free"', 'id="mo_looks"', 'id={"mo_" + k}', 'id={"mo_p_" + x.jbm}', 'id="mo_q"'):
+        for i in ('id="mo_on"', 'id="mo_free"', 'id="mo_looks"', 'id="mo_daily"', 'id={"mo_" + k}', 'id={"mo_p_" + x.jbm}', 'id="mo_q"'):
             self.assertIn(i, games)
         # each box is checked against the range the server sends, and the save sends on, admins_free and every key
         self.assertIn("d.limits[k]", games)
-        self.assertIn('{ on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks") }', games)
+        self.assertIn('{ on: chk("mo_on"), admins_free: chk("mo_free"), looks: chk("mo_looks"), daily: chk("mo_daily") }', games)
         self.assertIn('L.api("/api/money", { json: { prices } })', games)
         # saving the prices must not redraw (and so clear) settings boxes that are being typed in
         # (nor saving the title list or the colour prices, which have their own Save buttons)

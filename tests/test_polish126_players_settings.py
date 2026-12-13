@@ -2,6 +2,7 @@
 
 Nothing here starts a server: the cards are read from dashboard/ui/src and the build.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

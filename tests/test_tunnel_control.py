@@ -4,6 +4,7 @@ The dashboard may only say: install the pinned version, here is the key, start f
 remove. Nothing from a request reaches a path, an address or the unit text, the program is checked again by root
 on its own copy, and the playit.gg program never starts without the nftables fence that keeps it away from the
 dashboard and the home network. Runs without root: every command is caught by a fake, files go to a temp folder."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import copy
 import hashlib
 import json

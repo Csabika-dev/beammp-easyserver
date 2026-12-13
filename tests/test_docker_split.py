@@ -6,6 +6,7 @@ uid or kill: the functions take euid / kill / proc_dir parameters, or the os cal
 Runs on Windows and Linux. POSIX-only tests (file modes) are skipped on Windows. GitHub's runner user may be uid
 1001 (= DASH_UID): every test that compares owners patches the uids, never relies on the runner's own.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ast
 import importlib.util
 import io
@@ -1467,8 +1468,10 @@ class DashUsersCheck(unittest.TestCase):
             e.update(BEAMMP_DIR=tmp, **env)
             if IS_WIN:
                 e["LOCALAPPDATA"] = e["APPDATA"] = e["USERPROFILE"] = tmp
-            r = subprocess.run([sys.executable, "-I", "-c", code], env=e, cwd=tmp, capture_output=True, text=True,
-                               timeout=120)
+            # Windows: without -I, so this second Python loads the test guard too (tests/testguard.py refuses project
+            # code in a program that does not load it)
+            r = subprocess.run([sys.executable] + ([] if IS_WIN else ["-I"]) + ["-c", code], env=e, cwd=tmp,
+                               capture_output=True, text=True, timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
             return r.stdout.strip().splitlines()[-1]
         self.assertEqual(run(EASY_USER_SPLIT="split"), "<>")                 # not a container

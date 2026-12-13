@@ -34,6 +34,8 @@ body:
         - Debian
         - Raspberry Pi OS
         - Other Linux
+        - macOS
+        - Docker / Pterodactyl
     validations:
       required: true
   - type: textarea
@@ -41,8 +43,11 @@ body:
     attributes:
       label: Diagnostic report (recommended)
       description: |
-        Dashboard → **Health** → **Download diagnostic report**, then drag the file here.
-        Keys, passwords and addresses are removed from it automatically, but have a quick look before posting.
+        Dashboard → **Health** → **Send feedback** fills this in for you. Its short report leaves out keys,
+        passwords, addresses, player names and your computer's user name.
+        Or: Dashboard → **Health** → **Download diagnostic report**, then drag the file here. That file has keys,
+        tokens, passwords and public IPv4 addresses taken out. Home network addresses, IPv6 addresses, player names
+        and your server's name stay in it, so read it before posting.
   - type: textarea
     id: log
     attributes:

@@ -56,10 +56,27 @@ async function loadLang(code) {
         if (typeof v !== "string" || !v) continue;
         DICT[k] = v; VALS.add(v);
         if (!k.includes("{}") || !/[A-Za-z]{2}/.test(k.replace(/\{\}/g, ""))) continue;
-        const parts = k.split("{}");
-        PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre: parts[0], post: parts[parts.length - 1], len: k.length, lit: k.length - 2 * (parts.length - 1) });
+        const parts = k.split("{}"), pre = parts[0], post = parts[parts.length - 1], lit = k.length - 2 * (parts.length - 1);
+        PATS.push({ re: new RegExp("^" + parts.map(escRe).join("([\\s\\S]+?)") + "$"), v, pre, post, len: k.length, lit });
+        // (1.27) The singular. A hole right after a lower-case letter ("mod{}") is a plural ending: a second
+        // pattern lets it be empty, so "Added 1 mod ..." is translated through the same key. It is sorted as
+        // long as its singular written out ("1 mod ..."), after a real key of that length ("{} problem" and
+        // "1 problem in the settings: {}" come first), so a singular with a key of its own keeps it.
+        // Safe: when an ending is empty and a hole stands before the word ("{} mod{}", "{} map mod{}"), that
+        // hole must be "1"; without one, the key needs 3 words of its own ("Mod update{} available").
+        // Every other hole needs at least one character, as before.
+        const words = (k.replace(/\{\}/g, " ").match(/[A-Za-z]{2,}/g) || []).length;
+        let re = "^" + escRe(pre); const opt = [];
+        for (let i = 1; i < parts.length; i++) {
+          const count = i >= 2 && /^ [A-Za-z]+(?: [A-Za-z]+){0,2}$/.test(parts[i - 1]) ? i - 1 : 0;
+          const empty = /[a-z]$/.test(parts[i - 1]) && (count || words >= 3);
+          if (empty) opt.push([i, count]);
+          re += (empty ? "([\\s\\S]*?)" : "([\\s\\S]+?)") + escRe(parts[i]);
+        }
+        if (opt.length) PATS.push({ re: new RegExp(re + "$"), v, opt, pre, post, lit,
+                                    len: k.length - 2 * opt.length - opt.filter(o => o[1]).length });   // = "1 mod ..." written out
       }
-      PATS.sort((a, b) => b.len - a.len);         // the most specific text first
+      PATS.sort((a, b) => b.len - a.len || !!a.opt - !!b.opt);   // the most specific text first
       LANG = code;
     } catch (e) { DICT = null; }
   }
@@ -76,6 +93,7 @@ function tr(text, depth = 0) {
       if (!core.startsWith(p.pre) || !core.endsWith(p.post)) continue;
       const m = core.match(p.re);
       if (!m) continue;
+      if (p.opt && p.opt.some(([j, c]) => m[j] === "" && c && m[c] !== "1")) continue;   // "2 mod" is not a singular
       // A short template ("{} players{}") must not swallow a whole English sentence that simply has no
       // translation yet: that would give half-translated nonsense. Then the sentence stays English.
       if (p.lit * 3 < core.length && m.slice(1).some(x => (x.match(/ /g) || []).length >= 4 && (depth >= 2 || tr(x, depth + 1) === x))) continue;

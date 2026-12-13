@@ -56,7 +56,10 @@ EXTRA = ["left the game", "left the server", "Your badges", "{}'s badges", "a ra
          "bounty", "Put credits on a player's head", "Open bounties", "name credits",
          # roleplay (1.25): the credits line's "what" of an arrest reward, and the command list
          "arrest", "Go on or off police duty", "Your wanted level and resets left", "Speed zones on this map",
-         "Admin: make a speed zone where you are", "new name kmh"]
+         "Admin: make a speed zone where you are", "new name kmh",
+         # high-ping kick (1.27): the leave text goes to MP.DropPlayer, not through say(...)
+         "Your ping was over {} ms for too long, so you left the server. This is not a ban - you can join again any "
+         "time."]
 # The helper mod's on-screen text lives in the dashboard (GAME_HUD_TEXT), which sends it to the mod.
 DASHBOARD = os.path.join(ROOT, "dashboard", "dashboard.py")
 

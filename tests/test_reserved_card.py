@@ -1,6 +1,7 @@
 """Reserved places (1.23), the card: the UI source and the built dashboard/webui.html carry the card, the Overview
 "+N reserved" and the player profile label, and the card is drawn for moderators only. (The dashboard routes
 are tested in test_reserved_settings.py; the card was rendered by hand with sample data.)"""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

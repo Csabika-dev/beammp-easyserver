@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import harness  # noqa: F401  (sets up a throw-away server folder first)
+import testguard
 from harness import D
 
 
@@ -40,6 +41,41 @@ class Redaction(unittest.TestCase):
         t = D.redact("hook https://discord.com/api/webhooks/123/abcDEF token " + fake)
         self.assertNotIn("abcDEF", t)
         self.assertNotIn("aBcDeFgHiJ", t)
+
+
+class RedactPublicIp(unittest.TestCase):
+    """1.27: a public IPv4 is hidden in the diagnostic report also at the end of a sentence, after dots and with
+    leading zeros. Private addresses look the same as before. Made-up documentation addresses only: Python counts
+    192.0.2.x, 198.51.100.x and 203.0.113.x as private, so here they count as public (like a real home address)."""
+
+    def setUp(self):
+        import ipaddress
+        nets = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")]
+        real = ipaddress.IPv4Address.is_private
+        p = mock.patch.object(ipaddress.IPv4Address, "is_private",
+                              property(lambda a: False if any(a in n for n in nets) else real.fget(a)))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_public_ip_hidden_everywhere(self):
+        for text in ("connection from 203.0.113.9.", "from 198.51.100.7. Then it stopped", "...203.0.113.44",
+                     "at 203.0.113.9", "203.0.113.9:30814 refused", "(198.51.100.20)", "ip=203.000.113.009",
+                     "peer 198.51.100.7, 203.0.113.8."):
+            out = D.redact(text)
+            self.assertNotIn("203.", out, text)
+            self.assertNotIn("198.", out, text)
+            self.assertIn("[public ip]", out, text)
+        self.assertEqual(D.redact("connection from 203.0.113.9."), "connection from [public ip].")
+        self.assertEqual(D.redact("...203.0.113.44"), "...[public ip]")
+
+    def test_private_addresses_unchanged(self):
+        for text in ("lan 192.168.1.5. ok", "bind 0.0.0.0:30814", "local 127.0.0.1.", "10.0.0.7",
+                     "router 192.168.001.010 up", "172.16.0.3:8080"):
+            self.assertEqual(D.redact(text), text)
+
+    def test_no_address_stays(self):
+        for text in ("1.2.3.4.5", "999.1.1.1", "203.0.113.256", "version 1.26.0", "v2.3.4", "12.203.0.113.9"):
+            self.assertEqual(D.redact(text), text)
 
 
 class Names(unittest.TestCase):
@@ -81,8 +117,11 @@ class Webhook(unittest.TestCase):
 
     def test_internal_targets_refused(self):
         for h in ("127.0.0.1", "localhost", "169.254.169.254", "192.168.1.1", "10.0.0.1", "::1",
-                  "0x7f000001", "100.64.0.1", "::ffff:127.0.0.1", "0.0.0.0"):
+                  "100.64.0.1", "::ffff:127.0.0.1", "0.0.0.0"):
             self.assertFalse(D.public_host(h), h)
+        # a number written in hex is this computer too (what the C library makes of it; no DNS in tests)
+        with self._resolve({"0x7f000001": ["127.0.0.1"]}):
+            self.assertFalse(D.public_host("0x7f000001"))
 
     def test_public_targets_allowed(self):
         with self._resolve({"hooks.example": ["34.236.124.18"], "v6.example": ["2606:4700::1111"]}):
@@ -192,14 +231,16 @@ class WindowsSleep(unittest.TestCase):
             def __init__(self, result):
                 self.SetSuspendState = FakeFn(result)
 
+        # the guard's win_sleep refuses; the real one runs only while ctypes.WinDLL is replaced (tests/testguard.py)
+        win_sleep = testguard.real("dashboard.win_sleep")
         for result, ok in ((1, True), (0, False)):
             asked.clear()
             with mock.patch.object(ctypes, "WinDLL", lambda name, **kw: FakePowrprof(result) if name == "powrprof" else real(name, **kw)):
                 if ok:
-                    D.win_sleep()
+                    win_sleep()
                 else:
                     with self.assertRaises(OSError):
-                        D.win_sleep()
+                        win_sleep()
             self.assertEqual(asked, [(False, False, False)])
 
 
@@ -213,6 +254,13 @@ class WindowsStartOnce(unittest.TestCase):
         os.makedirs(os.path.join(self.tmp, "BeamMP-EasyServer"))
         self.procs = []                     # (pid, name, command line) that Windows "has" right now
         self.started = []
+        # the real look-up and start (the guard's refuse, or answer only made-up rows): every call below goes
+        # through run_patched, which replaces subprocess.run and Popen with made-up ones (tests/testguard.py)
+        for obj, name, real in ((D, "win_server_pids", "dashboard.win_server_pids"),
+                                (D.ServerManager, "_win_start", "dashboard.ServerManager._win_start")):
+            p = mock.patch.object(obj, name, testguard.real(real))
+            p.start()
+            self.addCleanup(p.stop)
         self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp))
 
     def cim(self, *a, **k):

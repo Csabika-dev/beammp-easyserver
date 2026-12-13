@@ -202,7 +202,8 @@ class CardAnswers(Base):
         D.APP.upnp_state = {"t": D.now(), "ports": [], "error": None, "router": "R", "external_ip": "203.0.113.9", "local_ip": None}
         D.use_server("main")
         D.APP.settings.update({"relay_enabled": True, "relay_host": "relay.example.net"})
-        with mock.patch.object(D, "listening", return_value=(True, True)),                 mock.patch.object(D, "tcp_open", return_value=True),                 mock.patch.object(D, "public_ip", return_value="198.51.100.7"):
+        with mock.patch.object(D, "listening", return_value=(True, True)),                 mock.patch.object(D, "tcp_open", return_value=True),                 mock.patch.object(D, "public_ip", return_value="198.51.100.7"), \
+                mock.patch.object(D, "public_addr", return_value=None):     # the made-up relay name finds no address (no DNS in tests)
             r = D.network_check({"General": {"Port": 30814, "Private": True}}, RUNNING, False)
         self.assertEqual(r["nat_tip"], "")
         self.assertIsNone(r["public_ip"])

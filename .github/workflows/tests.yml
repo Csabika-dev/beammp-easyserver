@@ -43,6 +43,8 @@ jobs:
         run: node tests/login_service.test.mjs
       - name: Website mod pack codes (site/src/packcode.js)
         run: node tests/modpacks_code.test.mjs
+      - name: Website demo answers (dashboard/ui/demo/mock-core.js)
+        run: node tests/demo_mock.test.mjs
 
   docker:
     name: Docker image (smoke test)

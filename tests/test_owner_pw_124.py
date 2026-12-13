@@ -432,7 +432,8 @@ class LongRule(Base):
                 mock.patch.object(D, "control", lambda *a, **k: {"ok": True, "msg": ""}), \
                 mock.patch.object(D, "restart_dashboard", lambda *a, **k: restarts.append(1)), \
                 mock.patch.object(D.APP.notifier, "add", lambda *a, **k: None), \
-                mock.patch.object(D, "on_mac", lambda: False):
+                mock.patch.object(D, "on_mac", lambda: False), \
+                mock.patch.object(D, "public_ip", lambda: None):       # no internet in tests (tests/testguard.py)
             st, r, _ = self.owner.call("/api/remote", {"remote_enabled": True})
             time.sleep(0.2)
         return st, r

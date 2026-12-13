@@ -4,6 +4,7 @@ import * as L from "./legacy.js";
 import { Blur, Ip } from "./pages.jsx";
 import { ask, cacheGet, cachedApi, Oops, Skel, SkelCard } from "./ui.jsx";
 import { Performance } from "./extras.jsx";
+import { openFeedback } from "./feedback.jsx";
 
 const MARK = { pass: ["ok", "✓"], ok: ["ok", "✓"], fail: ["bad", "✕"], bad: ["bad", "✕"], warn: ["warn", "!"], info: ["info", "i"] };
 const Check = ({ state, children }) => { const k = MARK[state] || MARK.info; return <div className="check"><span className={"mark " + k[0]}>{k[1]}</span><div>{children}</div></div>; };
@@ -200,7 +201,8 @@ function HealthReport({ tick }) {
     <div className="row"><h2 style={{ margin: 0 }}>Server health report {pill}</h2><span className="spacer" />
       <button className="btn sm" onClick={() => load(false)}>Check again</button>
       <button className="btn sm" disabled={deep} onClick={() => load(true)}>{deep ? "Checking…" : "Full check"}</button>
-      <a className={"btn sm" + (h.failed ? " primary" : "")} href={"/api/health/report?srv=" + srv()} download>Download diagnostic report</a></div>
+      <a className={"btn sm" + (h.failed ? " primary" : "")} href={"/api/health/report?srv=" + srv()} download>Download diagnostic report</a>
+      {h.failed > 0 && <button type="button" className="btn sm" onClick={() => openFeedback({ kind: "bug", failed: h.checks.filter(c => c.state === "fail").map(c => c.title) })}>Report this problem</button>}</div>
     <div style={{ marginTop: 8 }}>{h.checks.map((c, i) => <Check key={i} state={c.state}>
       <b>{c.title}</b> <span className="small muted">{word(c.state)}</span>
       <div className="small muted">{String(c.detail ?? "").split("\n").map((l, j) => <div key={j}><Blur text={l} /></div>)}</div>
@@ -333,11 +335,18 @@ function NetworkCheck({ tick }) {
   </div>);
 }
 
+/* ---------------- 1.27: send feedback (every role sees the Health page, so everyone can reach it) */
+const FeedbackCard = () => <div className="card" id="feedback-card" data-place="Send feedback" style={{ marginTop: 16 }}>
+  <h2>Send feedback</h2>
+  <p className="small muted">Stuck, found a bug, or missing something? Tell us. You see everything before it leaves this computer.</p>
+  <button type="button" className="btn primary" onClick={() => openFeedback({})}>Send feedback</button></div>;
+
 export function Health({ reload }) {
   const [net, setNet] = useState(0);
   return (<>
     <div className="row"><div><h1>Health</h1><p className="sub">Is everything working? What's wrong, and what to do about it.</p></div></div>
     <HealthReport tick={reload} />
+    <FeedbackCard />
     {L.state().SESSION.container ? <PanelPorts key={reload} /> : <PortForward key={reload} onChange={() => setNet(n => n + 1)} />}
     <Tunnel key={"t" + reload} />
     <JoinDoctor />

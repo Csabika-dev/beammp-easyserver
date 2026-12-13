@@ -1785,9 +1785,10 @@ print("ok")
         def run(cmd, **kw):
             calls.append((cmd, kw))
             return types.SimpleNamespace(stdout=raw, returncode=0)
+        import testguard        # the real query (the guard's _tg_procs answers only made-up rows): subprocess.run is faked
         with mock.patch.object(D, "IS_WIN", True), mock.patch.object(D.subprocess, "run", run), \
                 mock.patch.object(D, "_win_proc_info", lambda pid: {4100: (la, 11), 4101: (game, 12)}.get(pid)):
-            got = D._tg_procs()
+            got = testguard.real("dashboard._tg_procs")()
         self.assertEqual([r["pid"] for r in got], [4100, 4101])
         (cmd, kw), = calls
         self.assertTrue(cmd[-1].startswith(D.TG_PS_UTF8), cmd[-1])

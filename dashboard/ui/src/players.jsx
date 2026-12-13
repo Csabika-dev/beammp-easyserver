@@ -247,6 +247,15 @@ function Chat() {
 }
 
 /* ---------------- online now, moderation, bans */
+/* high-ping kick (1.27): the player's ping from online.json (up to 30 s old) after the name; nothing without a car.
+   Over the limit (only while High-ping kick is on) it has the warning colour. Old answers without "pings" still work. */
+function PingTag({ ms, limit }) {
+  if (typeof ms !== "number") return null;
+  const over = typeof limit === "number" && ms > limit;
+  return <span className="small muted" style={{ marginLeft: 8, ...(over ? { color: "var(--warn-ink)" } : {}) }}
+    title={over ? "Over this server's ping limit" : undefined}>{`${ms} ms`}</span>;
+}
+
 function Moderation({ d, bn, ban, setBan, reload }) {
   const reasonRef = useRef(null), [say, setSay] = useState("");
   const act = async body => { try { const r = await L.api("/api/players/act", { json: body }); L.toast(r.note); } catch (e) { L.toast(e.message); } };
@@ -259,7 +268,7 @@ function Moderation({ d, bn, ban, setBan, reload }) {
   const send = async () => { const t = say.trim(); if (!t) return; await act({ action: "say", name: "x", text: t }); setSay(""); };
   return (<div className="card" style={{ marginBottom: 16 }}>
     <div className="row"><h2 style={{ margin: 0 }}>Online now &amp; moderation</h2><span className="spacer" /><span className="small muted">Takes a second to reach the game</span></div>
-    {bn.online.length ? <table style={{ marginTop: 8 }}><tbody>{bn.online.map(n => <tr key={n}><td><Who name={n} /></td><td className="num"><div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+    {bn.online.length ? <table style={{ marginTop: 8 }}><tbody>{bn.online.map(n => <tr key={n}><td><Who name={n} /><PingTag ms={(bn.pings || {})[n]} limit={bn.ping_limit} /></td><td className="num"><div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
       <button className="btn sm" onClick={() => act({ action: "mute", name: n, minutes: 10 })}>Mute 10 min</button>
       <button className="btn sm" onClick={() => act({ action: "unmute", name: n })}>Unmute</button>
       <button className="btn sm" onClick={() => act({ action: "kick", name: n, minutes: 10 })}>Kick</button>

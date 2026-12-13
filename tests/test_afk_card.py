@@ -1,6 +1,7 @@
 """AFK kick (1.24), the card and the profile line: the UI source and the built dashboard/webui.html carry every text,
 the card sits between Moderation and Cars & chat, every role sees it, and an afkkick event is plain information in
 the player's profile. (The routes are tested in test_afk.py; the card was also looked at by hand with sample data.)"""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest
@@ -61,7 +62,9 @@ class AfkCard(unittest.TestCase):
     def test_placed_between_moderation_and_cars_chat_for_every_role(self):
         src = read("dashboard", "ui", "src", "config.jsx")
         # 1.26: the cards are in groups; AFK kick ends "Rules and moderation", Cars & chat starts "Cars"
-        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<Group title=\"Cars\" />\s*<CarsChat />")
+        # 1.27: High-ping kick sits right after AFK kick
+        self.assertRegex(src, r"<Moderation />\s*<AfkKick />\{/\* AFK kick \(1\.24\) \*/\}\s*<PingKick />\{/\* high-ping kick \(1\.27\) \*/\}"
+                              r"\s*<Group title=\"Cars\" />\s*<CarsChat />")
         self.assertEqual(src.count('useLoad("/api/afk")'), 1)
         self.assertNotIn("canModerate", card())          # viewers see it too (no names in it)
 

@@ -6,6 +6,7 @@ The installer can't be run in a test (it needs admin rights and changes the PC),
   - the rest is checked by reading the script.
 Nothing here touches the real firewall, scheduled tasks or the installed server.
 """
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import json
 import os
 import re
@@ -69,6 +70,11 @@ def ps(script, *args, timeout=120):
 # Loads the installer's own functions (by name, through the PowerShell parser) without running the installer.
 LOADER = r'''
 $ErrorActionPreference = 'Stop'
+# Stop-EsSelfUpdate (loaded below) looks for processes on the whole PC and ends them. No test may reach the real
+# commands: these two stand in for them until a test puts its own fakes in their place (tests/testguard.py refuses
+# to start this script without them).
+function Get-CimInstance { throw 'Get-CimInstance: this test has no fake for it' }
+function Stop-Process { throw 'Stop-Process: this test has no fake for it' }
 $e = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Install, [ref]$null, [ref]$e)
 if ($e) { throw "install.ps1 does not parse: $e" }
@@ -807,8 +813,15 @@ class StartScriptKey(unittest.TestCase):
         self.assertRegex(text, r'(?m)^AuthKey = "" # wiped')
         self.assertFalse(os.path.exists(os.path.join(self.local, "BeamMP-EasyServer", "starting.t1")))
 
+    def stand_in_allowed(self):
+        """A stand-in program named BeamMP-Server.exe would really run: a real dashboard on this PC could take it for
+        a server of its own. Only on GitHub's test machines (tests/testguard.py refuses it everywhere else)."""
+        if not testguard.may_start_stand_in_server():
+            self.skipTest("runs a program named BeamMP-Server.exe: only on GitHub's test machines")
+
     def test_key_is_wiped_after_a_normal_start(self):
         # a real Windows program that exits at once (it does not understand --config) stands in for the server
+        self.stand_in_allowed()
         with open(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "where.exe"), "rb") as f:
             self.exe(f.read())
         r = self.start()
@@ -818,6 +831,7 @@ class StartScriptKey(unittest.TestCase):
     def test_the_server_gets_the_key_and_then_it_is_wiped(self):
         """The start when everything is fine: a stand-in server (built here from a few lines of C#) keeps a copy of
         the config it was started with, rewrites the config like BeamMP does, and runs on for a moment."""
+        self.stand_in_allowed()
         src = os.path.join(self.tmp, "fake.cs")
         with open(src, "w", encoding="ascii") as f:
             f.write('using System; using System.IO;\n'
@@ -873,6 +887,10 @@ SCANNER = r'''
 param($Common, $Work)
 $ErrorActionPreference = 'Stop'
 . $Common
+# only the built-in checks run here: nothing may be sent to VirusTotal (tests/testguard.py refuses to start this
+# script without these stand-ins, which come after the line that loads the real functions)
+function Invoke-EsVtRequest { throw 'Invoke-EsVtRequest: not in this test' }
+function Invoke-EsVirusTotalCheck { throw 'Invoke-EsVirusTotalCheck: not in this test' }
 function Check($zip) { $r = New-EsResult; Invoke-EsBuiltinCheck $zip $r; return @{ verdict = $r.Verdict; reasons = @($r.Reasons) } }
 '''
 

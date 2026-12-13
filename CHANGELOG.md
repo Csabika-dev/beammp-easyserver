@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.27.0 - Send feedback, a live demo on the website, high-ping kick, daily reward
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+Send feedback: Health → Send feedback opens a filled-in GitHub issue in your own browser, with a short report you see and can change first. The dashboard itself sends nothing.
+Live demo: The website now has a live demo of the dashboard with made-up data. Click around before you install: nothing there changes anything or reaches a game server.
+High-ping kick: Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server. It's not a ban, and it's off until you turn it on.
+Daily reward: Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak. Off until you turn it on.
+-->
+
+Four new things. **Send feedback** in the dashboard, a **live demo** on the website, and two settings that are off until you turn them on: **High-ping kick** and the **daily reward**.
+
+**What you need to do:** press Update (Docker: pull the new image). The game plugin is updated with it; the helper mod players download is unchanged. Your settings stay as they are, and nothing new is turned on by itself. The high-ping kick and the daily reward were not tried in a real game by the makers yet.
+
+- **Send feedback** (Health → Send feedback; also in the quick search, **Report a problem** on every error box, and **Report this problem** when a health check fails): write what went wrong or what you miss. For a problem, the dialog can add a short report: version and system, the features that are on, health warnings and recent error lines. Keys, passwords, addresses, player names and your computer's user name are taken out, and you see and can change every part first. **Open on GitHub** opens GitHub's form for a new issue in your own browser, with the text filled in. The text travels in the address of that page, so GitHub gets it at that moment. It becomes a public issue only when you press send on GitHub. **Copy text** copies it all for a forum or Discord. The dashboard itself sends nothing. Only the owner and admins can add the full report; other accounts add only the version and system. The login page has a **Report a problem** link too.
+- **Live demo** on the website ([try it](https://csabika-dev.github.io/beammp-easyserver/demo/)): click through the real dashboard with made-up data before you install. Nothing you do there changes anything or reaches a game server. The home page has a **Try the demo** button.
+- **High-ping kick** (Config → High-ping kick, off by default): a player whose car is moving and whose ping stays over your limit (300 ms by default, 150 to 700) for the time you set gets warnings in the chat (2 by default), then leaves the server. It's not a ban. Players whose car stands still, or who have no car, are never judged. A tabbed-out player's car can still move (it rolls, or another car pushes it), and then it is judged. In-game admins and, if you like, people with a reserved place are never dropped, and nobody is dropped while many players have high ping at once. BeamMP reports no ping above 800 ms, so a player with a line that bad looks fine to this check. The **Players** page now shows each online player's ping.
+- **Daily reward** (Games → Credits and garage → Daily reward, off by default): players get credits once a day after 5 minutes of driving. 50 credits on day 1, 10 more for each day in a row, up to day 7; you can change all three numbers. It needs credits on. Missing a day starts the streak again. Guests never get it. Players type `/streak` to see theirs, and the player profile shows the streak.
+- **For translators:** `tools/i18n.py missing <code>` now also lists the texts the server sends (errors, notifications, health checks), and `tools/i18n.py server <code>` lists only those. A test catches a new server text that has no translation.
+- **Fixed:** the diagnostic report kept a public IP address when it stood at the end of a sentence or had leading zeros. It is taken out now. The website, the README and the bug report form said the diagnostic report removes "addresses". It removes public IPv4 addresses only (home network addresses, IPv6 addresses and player names stay in it), and now they say so.
+
+### Good to know
+
+- The high-ping kick uses the ping each player's own game sends. Someone with a changed game can fake a low ping and stay. A very slow game also looks like high ping.
+- The daily reward starts a new day at midnight on the game server's clock. In Docker that is UTC unless you set `TZ`.
+
+### After updating
+
+- Nothing to do. To use the new settings, open **Config → High-ping kick** or **Games → Credits and garage → Daily reward**.
+
 ## 1.26.0 - Polish: the dashboard's own dialogs, a phone bar, a working Back button, shorter pages, clearer words
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

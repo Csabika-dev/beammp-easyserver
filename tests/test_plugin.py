@@ -1,4 +1,5 @@
 """Runs tests/plugin_test.lua against the game plugin with whichever Lua 5.3+ is installed."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import shutil
