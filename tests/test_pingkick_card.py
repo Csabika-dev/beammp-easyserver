@@ -3,6 +3,7 @@ dashboard/webui.html carry every text, the card sits right after AFK kick, every
 field and asks before turning it on, the Players page shows each ping (warning colour over the limit), the quick
 search finds the card, and a pingkick event is plain information in the player's profile.
 (The routes are tested in test_pingkick.py.)"""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import os
 import re
 import unittest

@@ -9583,7 +9583,9 @@ def _fb_literal(values, edges, min_len):
     vals = sorted({v for v in values if isinstance(v, str) and len(v.strip()) >= min_len}, key=lambda v: (-len(v), v))
     if not vals:
         return None
-    body = "|".join(re.escape(v) for v in vals)
+    # a value of digits only (a Discord server id, a PIN) counts only as a whole number: inside a longer number it is
+    # not that value, and taking it out there would leave the rest of the other number standing in the report
+    body = "|".join(r"(?<!\d)%s(?!\d)" % re.escape(v) if v.isdigit() else re.escape(v) for v in vals)
     if edges:
         body = r"(?<!\w)(?:%s)(?!\w)" % body
     return re.compile(r"(%s)|%s" % (_FB_TOKEN_RX, body), re.I)

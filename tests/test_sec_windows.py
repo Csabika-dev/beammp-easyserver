@@ -70,6 +70,11 @@ def ps(script, *args, timeout=120):
 # Loads the installer's own functions (by name, through the PowerShell parser) without running the installer.
 LOADER = r'''
 $ErrorActionPreference = 'Stop'
+# Stop-EsSelfUpdate (loaded below) looks for processes on the whole PC and ends them. No test may reach the real
+# commands: these two stand in for them until a test puts its own fakes in their place (tests/testguard.py refuses
+# to start this script without them).
+function Get-CimInstance { throw 'Get-CimInstance: this test has no fake for it' }
+function Stop-Process { throw 'Stop-Process: this test has no fake for it' }
 $e = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($Install, [ref]$null, [ref]$e)
 if ($e) { throw "install.ps1 does not parse: $e" }
@@ -882,6 +887,10 @@ SCANNER = r'''
 param($Common, $Work)
 $ErrorActionPreference = 'Stop'
 . $Common
+# only the built-in checks run here: nothing may be sent to VirusTotal (tests/testguard.py refuses to start this
+# script without these stand-ins, which come after the line that loads the real functions)
+function Invoke-EsVtRequest { throw 'Invoke-EsVtRequest: not in this test' }
+function Invoke-EsVirusTotalCheck { throw 'Invoke-EsVirusTotalCheck: not in this test' }
 function Check($zip) { $r = New-EsResult; Invoke-EsBuiltinCheck $zip $r; return @{ verdict = $r.Verdict; reasons = @($r.Reasons) } }
 '''
 

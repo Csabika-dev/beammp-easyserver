@@ -443,6 +443,16 @@ class SecFix(Base):
         self.assertEqual(self.scrub("after ...123456789012345678 here"), "after ...[hidden] here")
         self.assertEqual(self.scrub("pi 0.12345678901234567890 here"), "pi 0.12345678901234567890 here")
 
+    def test_a_saved_number_inside_a_longer_number(self):
+        # a saved value of digits only (the Discord server id) is taken out as a whole number only: inside another
+        # id it used to be cut out, and the rest of that id stayed in the report
+        before = D.APP.settings.get("discord_bot_guild")
+        self.addCleanup(lambda: D.APP.settings.update({"discord_bot_guild": before}))
+        D.APP.settings.update({"discord_bot_guild": "123456"})
+        self.assertEqual(self.scrub("not found: 123456789012345678."), "not found: [hidden].")
+        self.assertEqual(self.scrub("server 123456, port 30814"), "server [hidden], port 30814")
+        self.assertEqual(self.scrub("id=123456;"), "id=[hidden];")
+
     def test_discord_invites_in_every_form(self):
         # feedback-4
         for t in ("discord.gg/abcDEF12", "http://discord.gg/abcDEF12", "https://discordapp.com/invite/abcDEF12",

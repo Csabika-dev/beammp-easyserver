@@ -5,6 +5,7 @@ Most of it is read from the source, like test_polish126_shared.py. Where Node an
 (dashboard/ui/node_modules), the dialog is also drawn for real (react-dom/server, legacy.js and ui.jsx replaced by
 small stand-ins), with the e-mail address empty and with one, and the link builders are run. Nothing is written
 into the repository: the bundle goes to a temp folder."""
+import testguard  # noqa: F401  (first: see tests/testguard.py)
 import json
 import os
 import re

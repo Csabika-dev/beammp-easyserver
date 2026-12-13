@@ -2160,7 +2160,9 @@ class Packer(_Pack):
 @unittest.skipUnless(D.IS_WIN and not POSIX_FD, "the packer's choices, on Windows CI (Linux runs the real thing: Packer)")
 class PackerOnWindows(_Pack):
     """Windows has no dir_fd: folders are stood in for by numbers, so what the packer picks and the zip it writes
-    (to a pipe) are still checked here. Links and FIFOs are only checked by Packer on Linux."""
+    (to a pipe) are still checked here. Links and FIFOs are only checked by Packer on Linux.
+    The packer runs without -I here (install.sh uses -I): so this second Python loads the test guard too, which
+    refuses text from standard input in a program that does not load it (tests/testguard.py)."""
 
     SHIM = r'''
 import os, sys
@@ -2190,7 +2192,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
         root = old_server(os.path.join(self.tmp, "old"), res="Resources")
         old_server(root, res="MyRes")
         before = tree_state(root)
-        r = subprocess.run([sys.executable, "-I", "-", root], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", root], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn(b"Packing 1 mods, 1 plugins...", r.stderr)
@@ -2203,7 +2205,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
 
     def test_hard_links_as_root(self):
         self.hard_links(lambda root, pre, env: subprocess.run(
-            [sys.executable, "-I", "-", root], input=(self.SHIM + pre + pack_text()).encode(), stdout=subprocess.PIPE,
+            [sys.executable, "-", root], input=(self.SHIM + pre + pack_text()).encode(), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, timeout=60, env=env))
 
     def test_single_quoted_resource_folder(self):
@@ -2214,7 +2216,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
             t = f.read()
         with open(cfg, "w") as f:
             f.write(t.replace('ResourceFolder = "MyRes"', "ResourceFolder = 'MyRes'"))
-        r = subprocess.run([sys.executable, "-I", "-", root], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", root], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.check_zip(r.stdout, res="MyRes"), self.expected("MyRes"))
@@ -2225,7 +2227,7 @@ os.scandir = lambda p=".": real_scandir(V[p] if isinstance(p, int) else p)
         root = old_server(os.path.join(self.tmp, "old"))
         os.utime(os.path.join(root, "Resources", "Server", "Race", "main.lua"), (7258118400, 7258118400))   # 2200
         os.utime(os.path.join(root, "Resources", "Client", "a.zip"), (86400, 86400))                       # 1970
-        r = subprocess.run([sys.executable, "-I", "-", "/old"], input=(self.SHIM + pack_text()).encode(),
+        r = subprocess.run([sys.executable, "-", "/old"], input=(self.SHIM + pack_text()).encode(),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60,
                            env=dict(os.environ, ES_FAKE_ROOT=self.tmp))
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -26,6 +26,20 @@ What it does (W = Windows only; the GitHub Linux jobs keep today's behaviour exc
 
 A test that needs a guarded function on purpose takes it with real("dashboard.<name>") and replaces what is
 below it (as test_units.py does). A test that needs made-up processes puts them in FEED (see fed()).
+
+Added by the sceptic's check (13 Dec 2026):
+7. A second Python must load the guard too. -I, -E, -S or an environment without the guard's PYTHONPATH switch it
+   off: such a program may only run text of the test's own that loads no project code (W).
+8. PowerShell and batch files are read further: a batch file's own text, the script next to it that it starts, and
+   project code a test's script loads while it runs (as an argument, or from its own folder) need fakes for every
+   stop/start/task/network command, in the test's own text, before anything starts (W).
+9. The backstop also refuses the Windows calls that end, limit or start a process or stop the PC when they are
+   looked up through ctypes (whatever the Python function around them is called), and _winapi's (W).
+10. No proxy is used (W), and a refusal inside a second Python fails the test that started it.
+
+What the guard can NOT do (see harness-guard-check.md): it reads PowerShell, batch and bash text, it does not run
+it in a cage. A script that hides a command (builds its name from pieces, runs a program by its full path that
+this file does not know) gets past the reading. Node and Lua programs are not checked inside at all.
 """
 import atexit
 import contextlib
@@ -75,16 +89,46 @@ ROOT = ""               # this run's own folder
 _ORIG = {}
 
 
+_CHILD = False          # True in a Python program a test started (it shares the test's folders)
+_CHILD_LOG = "child-refusals.txt"
+
+
 def refuse(what):
     msg = "testguard refused: %s" % what
     with _LOCK:
         _REFUSALS.append(msg)
+    if _CHILD and ROOT:
+        # the test that started this program must fail too, even when it never looks at the exit code
+        try:
+            with open(os.path.join(ROOT, _CHILD_LOG), "a", encoding="utf-8") as f:
+                f.write(msg.replace("\r", " ").replace("\n", " ") + "\n")
+        except OSError:
+            pass
     raise GuardRefused(msg)
 
 
+def _from_children():
+    """Refusals that happened inside Python programs this run started (they write them into the run's folder)."""
+    if _CHILD or not ROOT:
+        return []
+    path = os.path.join(ROOT, _CHILD_LOG)
+    try:
+        if not os.path.exists(path):
+            return []
+        mine = "%s.%d" % (path, time.time_ns())
+        os.replace(path, mine)
+        with open(mine, encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+        os.remove(mine)
+    except OSError:
+        return []
+    return ["in a Python program this run started: " + line for line in lines]
+
+
 def _take():
+    more = _from_children()
     with _LOCK:
-        out = list(_REFUSALS)
+        out = list(_REFUSALS) + more
         del _REFUSALS[:]
     return out
 
@@ -184,13 +228,14 @@ def _real_markers():
 
 # ----------------------------------------------------------------------------- 1. folders and switches
 def _move_folders():
-    global ROOT
+    global ROOT, _CHILD
     parent = os.environ.get("TESTGUARD_PARENT", "")
     if IS_WIN and parent:
         # a Python program a test started: it keeps the folders and switches the test gave it (the test's own
         # process already checked them, see _check_env), and knows the real folders only to refuse them
         import json
         ROOT = parent
+        _CHILD = True
         _ORIG["tempdir"] = tempfile.gettempdir()
         try:
             REAL_ENV.update(json.loads(os.environ.get("TESTGUARD_REAL", "{}")))
@@ -224,6 +269,12 @@ def _move_folders():
         d = os.path.join(ROOT, sub)
         os.makedirs(d, exist_ok=True)
         os.environ[var] = d
+    # No proxy: with a proxy on this PC (a variable, or Windows' own setting) a request for an outside address
+    # would be a connection to 127.0.0.1 for the network rule below, and the proxy would send it on.
+    for k in list(os.environ):
+        if k.upper().endswith("_PROXY"):
+            del os.environ[k]
+    os.environ["NO_PROXY"] = "*"
     tempfile.tempdir = None
     # Python programs a test starts load this guard too (python -I and -E ignore PYTHONPATH: see check_command)
     pg = os.path.join(ROOT, "pyguard")
@@ -249,7 +300,16 @@ _PS_DANGER = [r"Stop-Process", r"Start-Process", r"Get-Process", r"Win32_Process
               r"regedit", r"(Set|New|Remove)-ItemProperty", r"wmic", r"rundll32", r"-Verb\s+RunAs", r"msiexec",
               r"Invoke-WebRequest", r"Invoke-RestMethod", r"Start-BitsTransfer", r"WebClient", r"curl(\.exe)?", r"wget(\.exe)?",
               r"bcdedit", r"diskpart", r"Format-Volume", r"Clear-Disk", r"Initialize-Disk", r"(Set|Add|Remove)-MpPreference",
-              r"Set-ExecutionPolicy", r"Enable-PSRemoting"]
+              r"Set-ExecutionPolicy", r"Enable-PSRemoting",
+              # the short names and the .NET ways of the same things
+              r"kill", r"spps", r"gps", r"saps", r"iwr", r"irm", r"CIM_Process", r"Diagnostics\.Process", r"GetProcess\w*",
+              r"HttpClient", r"HttpWebRequest", r"Net\.WebRequest", r"TcpClient", r"UdpClient", r"Net\.Sockets",
+              r"Test-NetConnection", r"Test-Connection", r"Resolve-DnsName", r"Send-MailMessage", r"SetSuspendState",
+              r"Schedule\.Service", r"HNetCfg\.\w+", r"logoff", r"TerminateProcess",
+              # text made while the script runs (the check can't read it), and Windows' own answer to "where are the
+              # user's folders" (the real ones: the moved variables do not change it), shortcuts and "run this"
+              r"Invoke-Expression", r"iex", r"Invoke-Command", r"icm", r"GetFolderPath", r"WScript\.Shell",
+              r"Shell\.Application"]
 _PS_RE = re.compile(r"(?<![\w$-])(%s)(?![\w-])" % "|".join(_PS_DANGER), re.I)
 _WIN_TOOLS_RE = re.compile(r"(?<![\w$-])(taskkill|tskill|schtasks|wmic|netsh|powercfg|rundll32|msiexec|bcdedit|diskpart|"
                            r"shutdown\.exe|sc\.exe|reg\.exe|regedit|powershell|pwsh|Stop-Process)(?![\w-])", re.I)
@@ -303,22 +363,92 @@ def _read(path, limit=4 * 1024 * 1024):
         return ""
 
 
-def _danger(text, allowed=()):
+def _danger(text, allowed=(), fakes=None):
     """The first stop/start/task/service/network/look-up word in PowerShell or cmd text, or "". A word is fine when
-    the same text defines a function of that name (the tests' fakes, e.g. "function Stop-Process { ... }")."""
+    the same text defines a function of that name (the tests' fakes, e.g. "function Stop-Process { ... }").
+    fakes: the text that holds the fakes when it is not `text` itself (code the test's script loads while it runs)."""
+    where = text if fakes is None else fakes
     for m in _PS_RE.finditer(text):
         word = m.group(0)
         if any(word.lower() == a.lower() for a in allowed):
             continue
         # a class or method name counts as faked when the command that takes it is faked
         names = [word] + list(_CARRIERS.get(word.lower(), ()))
-        if any(re.search(r"(?im)\bfunction\s+(global:|script:)?%s\b" % re.escape(n), text) for n in names):
+        if any(re.search(r"(?im)\bfunction\s+(global:|script:)?%s(?![\w-])" % re.escape(n), where) for n in names):
             continue
         return word
     return ""
 
 
-_CARRIERS = {"win32_process": ("Get-CimInstance", "Get-WmiObject"), "terminate": ("Invoke-CimMethod", "Invoke-WmiMethod")}
+_CARRIERS = {"win32_process": ("Get-CimInstance", "Get-WmiObject"), "cim_process": ("Get-CimInstance", "Get-WmiObject"),
+             "terminate": ("Invoke-CimMethod", "Invoke-WmiMethod")}
+_PS_FUNC_RE = re.compile(r"(?im)^[ \t]*function\s+(?:global:|script:)?([\w-]+)")
+
+
+def _ps_function(src, name):
+    """The text of one PowerShell function of a script (brace counting, as the tests do it), or ""."""
+    m = re.search(r"(?im)^[ \t]*function\s+(?:global:|script:)?%s(?![\w-])[^\n{]*\{" % re.escape(name), src)
+    if not m:
+        return ""
+    depth, i = 0, m.end() - 1
+    while i < len(src):
+        if src[i] == "{":
+            depth += 1
+        elif src[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[m.start():i + 1]
+        i += 1
+    return src[m.start():]
+
+
+def _named_next_to(text, folder, skip=""):
+    """The .ps1 files in `folder` whose names stand in `text` (a script loads or starts them from its own folder)."""
+    low, out = text.lower(), []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for n in sorted(names):
+        if n.lower().endswith(".ps1") and n.lower() != skip.lower() and n.lower() in low:
+            out.append(os.path.join(folder, n))
+    return out
+
+
+def _check_ps_loaded(top, path, rest, show):
+    """Project code a test's PowerShell script loads while it runs: a script it gets as an argument, or one that lies
+    next to it and is named in it. The check of the test's own text can't see that code. So before anything starts:
+    every stop/start/task/network word in a function of that code needs a fake in the test's own text (a function
+    of the same name as the command), or the test's text replaces that whole function. A test that picks single
+    functions through the PowerShell parser (ParseFile) needs this only for the functions it names."""
+    files = [a for a in rest if a.lower().endswith(".ps1") and os.path.isfile(a)]
+    files += _named_next_to(top, os.path.dirname(os.path.abspath(path)), os.path.basename(path))
+    # a name in a comment loads nothing, and a fake in a comment fakes nothing
+    top = re.sub(r"(?s)<#.*?#>", " ", top)
+    top = re.sub(r"(?m)(^|\s)#.*$", r"\1", top)
+    by_name = "parsefile" in top.lower()
+    for f in files:
+        if not (inside_temp(f) or inside_repo(f)):
+            refuse("a PowerShell script from outside the test's folders and the work copy (%s): %s" % (f, show))
+        src = _read(f)
+        names = sorted(set(_PS_FUNC_RE.findall(src)))
+        if by_name:
+            parts = [(n, _ps_function(src, n)) for n in names if re.search(r"(?i)(?<![\w-])%s(?![\w-])" % re.escape(n), top)]
+        else:
+            parts, outside = [], src
+            for n in names:
+                text = _ps_function(src, n)
+                parts.append((n, text))
+                outside = outside.replace(text, "\n")
+            parts.append(("", outside))
+        for name, text in parts:
+            word = _danger(text, fakes=top)
+            if not word:
+                continue
+            if name and re.search(r"(?im)\bfunction\s+(global:|script:)?%s(?![\w-])" % re.escape(name), top):
+                continue                    # the test's text replaces this whole function
+            refuse("a PowerShell script that loads %s (%s), which uses %s, without a fake for it in the test's own text: %s"
+                   % (os.path.basename(f), "function " + name if name else "its own lines", word, show))
 
 
 def check_command(args, executable=None, cwd=None, env=None, shell=False):
@@ -342,7 +472,7 @@ def check_command(args, executable=None, cwd=None, env=None, shell=False):
         refuse("starting a program named BeamMP-Server.exe (a real dashboard would take it for its server): %s" % show)
     _check_env(env, show)
     if stem in ("python", "pythonw") or _norm(prog) == _norm(sys.executable):
-        return _check_python(prog, argv, show)
+        return _check_python(prog, argv, env, show)
     if stem == "node":
         return
     if stem in _LUA or stem in _LUAC:
@@ -372,33 +502,113 @@ def check_command(args, executable=None, cwd=None, env=None, shell=False):
 def _check_env(env, show):
     if env is None:
         return
+    markers = _real_markers()
     for k, v in env.items():
         if str(k).upper() in ("LOCALAPPDATA", "APPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "USERPROFILE") and v \
                 and not inside_temp(v):
             refuse("a program started with the real %s (%s): %s" % (k, v, show))
+        if str(k).upper() in ("PATH", "PATHEXT", "PSMODULEPATH", "TESTGUARD_REAL"):
+            continue
+        low = str(v).lower()
+        for mk in markers:
+            if mk in low:
+                refuse("a program started with %s pointing at a real install or real user folder (%s): %s" % (k, mk, show))
 
 
-def _check_python(prog, argv, show):
+def _guard_reaches(env):
+    """True when a Python program started with this environment loads the guard at its start (sitecustomize.py on
+    PYTHONPATH, see _move_folders)."""
+    if not ROOT:
+        return False
+    src = os.environ if env is None else env
+    paths = ""
+    for k, v in src.items():
+        if str(k).upper() == "PYTHONPATH":
+            paths = str(v)
+    want = _norm(os.path.join(ROOT, "pyguard"))
+    return any(_norm(p) == want for p in paths.split(os.pathsep) if p)
+
+
+def _project_import_re():
+    names = set()
+    for d in ("dashboard", "linux", "tools", "docker", "wake"):
+        try:
+            names |= {f[:-3] for f in os.listdir(os.path.join(REPO, d)) if f.endswith(".py")}
+        except OSError:
+            pass
+    names |= {"runner", "easy_supervisor"}
+    return re.compile(r"\b(?:import|from)\s+(?:[\w.]+\s*,\s*)*(?:%s)\b|\b(?:runpy|importlib|__import__)\b|"
+                      r"\bexec\s*\(" % "|".join(sorted(re.escape(n) for n in names)))
+
+
+_PROJECT_IMPORT = None
+
+
+def _runs_project_code(code):
+    """True when Python text loads a project module (dashboard, selfupdate, control, supervisor...), names the
+    work copy, or loads code in a way this check can't follow."""
+    global _PROJECT_IMPORT
+    if _PROJECT_IMPORT is None:
+        _PROJECT_IMPORT = _project_import_re()
+    low = code.lower().replace("\\\\", "\\").replace("/", "\\")
+    return (bool(_PROJECT_IMPORT.search(code)) or os.path.normcase(REPO).replace("/", "\\") in low
+            or "easyserver" in low or "beammp" in low)
+
+
+def _check_python(prog, argv, env, show):
+    """This Python only, never "-m", never a real dashboard/updater/root helper. And the program must load the
+    guard itself: -I, -E and -S (or an environment without the guard's PYTHONPATH) switch that off, so such a
+    program may only run text the test wrote that loads no project code."""
     if _norm(prog) != _norm(sys.executable):
         refuse("a Python that is not this one (%s): %s" % (prog, show))
-    i = 1
-    while i < len(argv):
+    guarded = _guard_reaches(env)
+    i, mode, value = 1, "", ""
+    while i < len(argv) and not mode:
         a = argv[i]
-        if a in ("-c", "-"):
-            return                          # code written by the test itself
-        if a == "-m":
-            refuse("python -m in a test (start a script from the test's folder instead): %s" % show)
-        if a in ("-W", "-X"):
-            i += 2
-            continue
-        if a.startswith("-"):
+        if a == "-":
+            mode = "-"
+        elif a.startswith("--"):
             i += 1
-            continue
-        name = os.path.basename(a).lower()
-        if name in _PY_REFUSED and not (name == "selfupdate.py" and argv[i + 1:] == ["--help"]):
+        elif a.startswith("-"):
+            j = 1
+            while j < len(a):                   # a group of one-letter switches, as Python reads it (-Ic, -IB, -Wd)
+                ch = a[j]
+                if ch in "cm":
+                    mode = ch
+                    value = a[j + 1:] or (argv[i + 1] if i + 1 < len(argv) else "")
+                    break
+                if ch in "WX":
+                    if not a[j + 1:]:
+                        i += 1
+                    break
+                if ch in "IES":
+                    guarded = False
+                j += 1
+            i += 1
+        else:
+            mode, value = "script", a
+    if mode == "m":
+        refuse("python -m in a test (start a script from the test's folder instead): %s" % show)
+    if mode == "c":
+        if not guarded and _runs_project_code(value):
+            refuse("project code in a Python program that does not load the test guard (-I, -E, -S, or an environment "
+                   "without the guard's PYTHONPATH): %s" % show)
+        return                                  # code written by the test itself
+    if mode == "-":
+        if not guarded:
+            refuse("Python text from standard input in a program that does not load the test guard (-I, -E, -S, or an "
+                   "environment without the guard's PYTHONPATH): the guard can't read it: %s" % show)
+        return
+    if mode == "script":
+        name = os.path.basename(value).lower()
+        help_only = name == "selfupdate.py" and argv[i + 1:] == ["--help"]
+        if name in _PY_REFUSED and not help_only:
             refuse("starting %s (a real dashboard, updater or root helper): %s" % (name, show))
-        if not (inside_temp(a) or inside_repo(a)):
+        if not (inside_temp(value) or inside_repo(value)):
             refuse("a Python script outside the test's folders and the work copy: %s" % show)
+        if not guarded and not help_only and (inside_repo(value) or _runs_project_code(_read(value))):
+            refuse("a project script in a Python program that does not load the test guard (-I, -E, -S, or an "
+                   "environment without the guard's PYTHONPATH): %s" % show)
         return
     refuse("python without a script (it would wait for input): %s" % show)
 
@@ -449,6 +659,8 @@ def _check_powershell(argv, env, show):
             refuse("a PowerShell switch the tests do not use (%s): %s" % (argv[i], show))
     else:
         refuse("PowerShell without -File or -Command: %s" % show)
+    if text.strip() in ("", "-"):
+        refuse("PowerShell that reads its commands from standard input (hidden text): %s" % show)
     word = _danger(text)
     if word:
         refuse("PowerShell text that stops, starts, changes or lists processes, tasks, services or the network (%s): %s"
@@ -463,8 +675,11 @@ def _check_ps_file(path, rest, env, show):
         refuse("a PowerShell script outside the test's temp folders: %s" % show)
     body = _read(path)
     name = os.path.basename(path).lower()
-    if name == "start-server.ps1":
-        return _check_start_script(path, rest, env, show)
+    if name == "start-server.ps1" and _same_text(body, _read(os.path.join(REPO, "windows", name))):
+        # an unchanged copy of the real start script: its own rules. Any other script of that name is checked
+        # like every script (below) and then by the same rules.
+        _check_start_script(path, rest, env, show)
+        return _check_ps_loaded(body, path, rest, show)
     low = body.lower()
     for mk in _real_markers():
         if mk in low:
@@ -473,6 +688,13 @@ def _check_ps_file(path, rest, env, show):
     if word:
         refuse("a PowerShell script that stops, starts, changes or lists processes, tasks, services or the network "
                "without a fake of its own (%s): %s" % (word, show))
+    if name == "start-server.ps1":
+        _check_start_script(path, rest, env, show)
+    _check_ps_loaded(body, path, rest, show)
+
+
+def _same_text(a, b):
+    return bool(a) and a.replace("\r\n", "\n").strip() == b.replace("\r\n", "\n").strip()
 
 
 def _check_start_script(path, rest, env, show):
@@ -517,8 +739,26 @@ def _check_cmd(argv, text, show):
         refuse("mklink outside the test's temp folders: %s" % show)
     bat = re.match(r'"*([^"]+?\.(?:bat|cmd))"?', rest, re.I)
     if bat and inside_temp(bat.group(1)):
-        return
+        return _check_batch(bat.group(1), show)
     refuse("cmd that runs something other than mklink or a batch file in a temp folder: %s" % show)
+
+
+_BAT_TOOLS_RE = re.compile(r"(?<![\w$-])(taskkill|tskill|schtasks|wmic|netsh|powercfg|rundll32|msiexec|bcdedit|diskpart|shutdown|"
+                           r"sc(\.exe)?\s+(stop|start|delete|create|config)|net(\.exe)?\s+(stop|start|user|localgroup)|"
+                           r"reg(\.exe)?\s+(add|delete|import|load|restore|copy|unload)|regedit|Stop-Process|logoff|"
+                           r"BeamMP-Server(\.exe)?|start-server\.ps1|curl(\.exe)?|wget(\.exe)?|bitsadmin|certutil)(?![\w-])", re.I)
+
+
+def _check_batch(path, show):
+    """A batch file in a temp folder: its own text may run none of the Windows tools, and a PowerShell script it
+    names that lies next to it is checked like a script the test starts itself (the installer's batch files start
+    install.ps1 or add-mods.ps1 from their own folder)."""
+    body = _read(path)
+    m = _BAT_TOOLS_RE.search(body)
+    if m:
+        refuse("a batch file that runs %s: %s" % (m.group(0), show))
+    for script in _named_next_to(body, os.path.dirname(os.path.abspath(path))):
+        _check_ps_file(script, [], None, show)
 
 
 def _guarded_execute_child(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env, *rest):
@@ -577,6 +817,17 @@ def _wrap_os():
             own_or_refuse(pid, "os.kill(%s, %s)" % (pid, sig))
             return _ORIG["os.kill"](pid, sig)
         os.kill = kill
+
+
+@contextlib.contextmanager
+def _may_end():
+    """While the guard's own wrappers run the product's "end a process" code (after own_or_refuse), the ctypes
+    backstop lets TerminateProcess through."""
+    _TLS.may_end = getattr(_TLS, "may_end", 0) + 1
+    try:
+        yield
+    finally:
+        _TLS.may_end -= 1
 
 
 def own_or_refuse(pid, what):
@@ -773,11 +1024,14 @@ def _after_dashboard(D):
     def _win_proc(pid, exe, kill):
         if kill:
             own_or_refuse(pid, "ending process %s (%s)" % (pid, exe))
-        return real_win_proc(pid, exe, kill)
+        with _may_end():
+            return real_win_proc(pid, exe, kill)
 
     def _tg_end(pid, exe, created):
         if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
             own_or_refuse(pid, "ending traffic game process %s (%s)" % (pid, exe))
+            with _may_end():
+                return real_tg_end(pid, exe, created)
         return real_tg_end(pid, exe, created)
 
     def refused(what):
@@ -806,7 +1060,8 @@ def _after_selfupdate(S):
 
     def _kill(pid):
         own_or_refuse(pid, "selfupdate._kill(%s)" % pid)
-        return real_kill(pid)
+        with _may_end():
+            return real_kill(pid)
 
     def apply_windows(run_id, base=None, *a, **k):
         if not base or not inside_temp(base):
@@ -853,10 +1108,24 @@ class _Finder(importlib.abc.MetaPathFinder):
 # ----------------------------------------------------------------------------- 6. the backstop: Python's audit hook
 # An audit hook can't be removed or replaced by a test. It sees file access, program starts and connections inside
 # Python itself, so it still holds when a test (or a mistake) put the original of a function above back.
-_FS_EVENTS = ("open", "os.listdir", "os.scandir", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod",
-              "os.chown", "os.utime", "os.symlink", "os.link", "os.truncate", "os.chdir", "shutil.copyfile",
-              "shutil.copymode", "shutil.copystat", "shutil.copytree", "shutil.rmtree", "shutil.move",
-              "shutil.make_archive", "shutil.unpack_archive", "glob.glob", "os.startfile")
+_FS_EVENTS = frozenset((
+    "open", "os.listdir", "os.scandir", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.chmod",
+    "os.chown", "os.utime", "os.symlink", "os.link", "os.truncate", "os.chdir", "shutil.copyfile",
+    "shutil.copymode", "shutil.copystat", "shutil.copytree", "shutil.rmtree", "shutil.move",
+    "shutil.make_archive", "shutil.unpack_archive", "glob.glob", "os.startfile", "_winapi.CreateJunction",
+    "_winapi.CreateFile", "sqlite3.connect"))
+# Windows calls that end, limit or start a process, or stop the PC: never through ctypes in a test run. The product
+# reaches them in win_apply_limits, win_sleep, _win_proc, _tg_end and selfupdate._kill. The guard replaces those
+# five, but only by name: a copy of the dashboard loaded under another name, or new product code, would get past
+# that. This list does not depend on names. TerminateProcess passes only inside the guard's own wrappers.
+_DLL_NEVER = frozenset((
+    "TerminateProcess", "NtTerminateProcess", "ZwTerminateProcess", "TerminateJobObject", "AssignProcessToJobObject",
+    "SetSuspendState", "SetSystemPowerState", "NtInitiatePowerAction", "NtSetSystemPowerState", "ExitWindowsEx",
+    "InitiateSystemShutdownW", "InitiateSystemShutdownA", "InitiateSystemShutdownExW", "InitiateSystemShutdownExA",
+    "InitiateShutdownW", "InitiateShutdownA", "NtShutdownSystem", "LockWorkStation", "CreateProcessW", "CreateProcessA",
+    "CreateProcessAsUserW", "CreateProcessAsUserA", "CreateProcessWithLogonW", "CreateProcessWithTokenW",
+    "ShellExecuteW", "ShellExecuteA", "ShellExecuteExW", "ShellExecuteExA", "WinExec", "DebugActiveProcess",
+    "NtSuspendProcess", "CreateRemoteThread"))
 
 
 def forbidden_roots():
@@ -872,6 +1141,24 @@ def forbidden_roots():
 _FORBIDDEN = []
 
 
+_LOCAL_SHARE_RE = re.compile(r"\\\\(?:localhost|127\.0\.0\.1|\.|[^\\]+)\\([a-z])\$(\\.*)?$")
+
+
+def _plain_path(s):
+    """A (lower case) Windows path without the device prefix and without the share form of a local drive:
+    \\\\?\\C:\\x and \\\\localhost\\C$\\x are C:\\x."""
+    for pre in ("\\\\?\\unc\\", "\\\\.\\unc\\"):
+        if s.startswith(pre):
+            s = "\\\\" + s[len(pre):]
+    for pre in ("\\\\?\\", "\\\\.\\"):
+        if s.startswith(pre):
+            s = s[len(pre):]
+    m = _LOCAL_SHARE_RE.match(s)
+    if m:
+        s = m.group(1) + ":" + (m.group(2) or "\\")
+    return s
+
+
 def _path_forbidden(p):
     if isinstance(p, int) or p is None:
         return False
@@ -879,7 +1166,10 @@ def _path_forbidden(p):
         s = os.path.normcase(os.path.abspath(os.fsdecode(p)))
     except (TypeError, ValueError):
         return False
-    return any(s == r or s.startswith(r + os.sep) for r in _FORBIDDEN)
+    if s.startswith("\\\\"):
+        s = os.path.normcase(os.path.abspath(_plain_path(s)))
+    # (r + ":" is a named stream of the folder itself)
+    return any(s == r or s.startswith(r + os.sep) or s.startswith(r + ":") for r in _FORBIDDEN)
 
 
 def _audit(event, args):
@@ -906,6 +1196,16 @@ def _audit(event, args):
         _check_bind(args[0], args[1])
     elif IS_WIN and event == "os.kill":
         own_or_refuse(args[0], "os.kill(%s, %s)" % tuple(args[:2]))
+    elif IS_WIN and event == "ctypes.dlsym":
+        name = args[1] if len(args) > 1 else None
+        if isinstance(name, str) and name in _DLL_NEVER and not (name == "TerminateProcess" and getattr(_TLS, "may_end", 0)):
+            refuse("the Windows call %s through ctypes (it ends, limits or starts a process, or stops the PC): replace "
+                   "ctypes.WinDLL in the test" % name)
+    elif IS_WIN and event == "_winapi.OpenProcess":
+        if len(args) > 1 and isinstance(args[1], int) and args[1] & 0x0001:           # PROCESS_TERMINATE
+            own_or_refuse(args[0], "_winapi.OpenProcess(%s) with the right to end it" % (args[0],))
+    elif IS_WIN and event == "_winapi.CreateProcess":
+        check_command(args[1] if args[1] else args[0], executable=args[0])
     elif IS_WIN and event in ("socket.getaddrinfo", "socket.gethostbyname"):
         if not _name_ok(args[0]):
             refuse("a name look-up of %r (no DNS in tests)" % (args[0],))

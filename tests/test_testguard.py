@@ -7,6 +7,7 @@ nothing: the recorder would only write it down (and the test would fail).
 import testguard  # noqa: F401  (first: see tests/testguard.py)
 import ast
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -26,7 +27,7 @@ MADE_UP_PID = 2147483632            # far above any real process id
 START = "start-serv" + "er.ps1"     # the start script's name (never written whole into a command line here)
 # Files other helpers are changing on 12 Dec 2026: they get "import testguard" as their first import once those
 # helpers are done (the main session adds it). Until then they are guarded only inside a whole-suite run.
-PENDING = {"test_feedback_ui.py", "test_pingkick_card.py"}
+PENDING = set()
 
 
 class Recorder:
@@ -59,6 +60,14 @@ class Folders(unittest.TestCase):
             self.assertNotEqual(G._norm(os.environ[var]), G._norm(G.REAL_ENV[var] or NOWHERE), var)
         self.assertTrue(G._under(tempfile.gettempdir(), G.ROOT))
         self.assertTrue(G._under(harness.TMP, G.ROOT), "the harness folder is made after the move")
+
+    @unittest.skipUnless(WIN, "Windows")
+    def test_no_proxy_is_used(self):
+        """With a proxy on this PC, a request for an outside address would look like a connection to 127.0.0.1."""
+        import urllib.request
+        self.assertEqual([k for k in os.environ if k.upper().endswith("_PROXY") and k.upper() != "NO_PROXY"], [])
+        self.assertEqual(urllib.request.getproxies(), {"no": "*"})
+        self.assertTrue(urllib.request.proxy_bypass("backend.beammp.com"))
 
     def test_product_switches_are_gone(self):
         for var in ("DASHBOARD_PORT", "VT_API_KEY", "SERVER_PORT", "EASY_CONTAINER", "ES_LOGIN_SERVICE"):
@@ -110,6 +119,29 @@ class Programs(unittest.TestCase):
         ["git", "push"],
         ["git", "-C", ROOT, "reset", "--hard"],
         ["python", r"C:\BeamMP-Server\EasyServer\dashboard\dashboard.py"],
+        # (the sceptic's round) project code in a Python that does not load the guard, however the switch is written
+        [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, 'made-up'); import dashboard as D"],
+        [sys.executable, "-S", "-c", "import selfupdate"],
+        [sys.executable, "-E", "-c", "from control import main"],
+        [sys.executable, "-Ic", "import dashboard"],
+        [sys.executable, "-Im", "made_up_module"],
+        [sys.executable, "-I", "-c", "import runpy; runpy.run_path('made-up.py')"],
+        [sys.executable, "-I", "-c", "open(r'%s').read()" % os.path.join(ROOT, "dashboard", "dashboard.py")],
+        [sys.executable, "-I", "-", "made-up"],
+        [sys.executable, "-E", os.path.join(ROOT, "tools", "i18n.py"), "server", "de"],
+        # PowerShell: text from standard input, and the short names and .NET ways of the refused commands
+        ["powershell.exe", "-NoProfile", "-Command", "-"],
+        ["powershell.exe", "-NoProfile", "-Command", "kill -Id %d -Force" % MADE_UP_PID],
+        ["powershell.exe", "-NoProfile", "-Command", "spps -Id %d" % MADE_UP_PID],
+        ["powershell.exe", "-NoProfile", "-Command", "[Diagnostics.Process]::GetProcessById(%d).Kill()" % MADE_UP_PID],
+        ["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance CIM_Process"],
+        ["powershell.exe", "-NoProfile", "-Command", "irm http://example.invalid/"],
+        ["powershell.exe", "-NoProfile", "-Command", "[Net.Sockets.TcpClient]::new('192.0.2.1', 80)"],
+        ["powershell.exe", "-NoProfile", "-Command", "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"],
+        ["powershell.exe", "-NoProfile", "-Command", "iex ('Stop' + '-Process -Id %d')" % MADE_UP_PID],
+        ["powershell.exe", "-NoProfile", "-Command",
+         "Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'made-up.lnk')"],
+        ["powershell.exe", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).Run('made-up.exe')"],
     ]
 
     @unittest.skipUnless(WIN, "the Windows allow-list")
@@ -133,7 +165,10 @@ class Programs(unittest.TestCase):
         bat = os.path.join(tmp, "Made-Up.bat")
         with open(bat, "w", encoding="ascii") as f:
             f.write("@echo off\n")
-        allowed = [[sys.executable, "-c", "pass"], [sys.executable, "-I", "-", "x"],
+        allowed = [[sys.executable, "-c", "pass"], [sys.executable, "-", "x"],
+                   [sys.executable, "-I", "-c", "import time; time.sleep(1)"],      # no project code: fine without the guard
+                   [sys.executable, "-I", os.path.join(ROOT, "dashboard", "selfupdate.py"), "--help"],
+                   [sys.executable, "-c", "import sys; sys.path.insert(0, 'made-up'); import dashboard as D"],   # loads the guard
                    [sys.executable, os.path.join(ROOT, "dashboard", "selfupdate.py"), "--help"],
                    ["node", "-e", "1"], ["lua", os.path.join(HERE, "plugin_test.lua")], ["luac", "-p", "x.lua"],
                    ["git", "-C", ROOT, "show", "HEAD:README.md"],
@@ -184,6 +219,103 @@ class Programs(unittest.TestCase):
         env = dict(os.environ, LOCALAPPDATA=G.REAL_ENV["LOCALAPPDATA"] or NOWHERE)
         with G.expect_refused():
             G.check_command([sys.executable, "-c", "pass"], env=env)
+
+    @unittest.skipUnless(WIN, "Windows")
+    def test_a_python_without_the_guard_runs_no_project_code(self):
+        """The guard reaches a second Python through PYTHONPATH. An environment without it switches the guard off
+        like -I does: then only text of the test's own that loads no project module may run."""
+        bare = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
+        self.assertTrue(G._guard_reaches(None))
+        self.assertTrue(G._guard_reaches(dict(os.environ)))
+        self.assertFalse(G._guard_reaches(bare))
+        tmp = tempfile.mkdtemp()
+        plain, loads = os.path.join(tmp, "plain.py"), os.path.join(tmp, "loads.py")
+        with open(plain, "w", encoding="ascii") as f:
+            f.write("import json, os, sys, time\ntime.sleep(1)\n")
+        with open(loads, "w", encoding="ascii") as f:
+            f.write("import sys\nsys.path.insert(0, sys.argv[1])\nimport dashboard\n")
+        G.check_command([sys.executable, "-c", "import time"], env=bare)
+        G.check_command([sys.executable, plain], env=bare)
+        G.check_command([sys.executable, loads, "made-up"], env=dict(os.environ))      # with the guard inside: fine
+        for cmd in ([sys.executable, "-c", "import dashboard"], [sys.executable, loads, "made-up"],
+                    [sys.executable, "-", "made-up"], [sys.executable, os.path.join(ROOT, "tools", "i18n.py")]):
+            with self.subTest(cmd=cmd[1:2]), G.expect_refused() as why:
+                G.check_command(cmd, env=bare)
+            self.assertIn("does not load the test guard", why[0])
+
+    @unittest.skipUnless(WIN, "Windows")
+    def test_a_child_pointed_at_a_real_install_is_refused(self):
+        with G.expect_refused() as why:
+            G.check_command([sys.executable, "-c", "pass"], env=dict(os.environ, BEAMMP_DIR=r"C:\BeamMP-Server"))
+        self.assertIn("BEAMMP_DIR", why[0])
+
+    @unittest.skipUnless(WIN, "batch files are Windows")
+    def test_a_batch_file_is_read_and_so_is_the_script_next_to_it(self):
+        tmp = tempfile.mkdtemp()
+        bad = os.path.join(tmp, "Made-Up-Stop.bat")
+        with open(bad, "w", encoding="ascii") as f:
+            f.write("@echo off\r\ntaskkill /IM made-up.exe /F\r\n")
+        with G.expect_refused() as why:
+            G.check_command(["cmd", "/c", bad])
+        self.assertIn("taskkill", why[0])
+        # the installer's own batch file next to a stand-in script: fine. Next to the real installer: refused
+        # (the real one would ask for admin rights and work on the default folder, a real install)
+        bat = os.path.join(tmp, "Install-BeamMP-Server.bat")
+        shutil.copy(os.path.join(ROOT, "windows", "Install-BeamMP-Server.bat"), bat)
+        script = os.path.join(tmp, "install.ps1")
+        with open(script, "w", encoding="ascii") as f:
+            f.write("[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'got.txt'), 'ran')\n")
+        G.check_command('cmd.exe /c ""%s" made-up"' % bat)
+        shutil.copy(os.path.join(ROOT, "windows", "install.ps1"), script)
+        with G.expect_refused():
+            G.check_command('cmd.exe /c ""%s" made-up"' % bat)
+
+    @unittest.skipUnless(WIN, "PowerShell")
+    def test_installer_code_loaded_while_the_script_runs_needs_fakes(self):
+        """The check of a test's PowerShell text can't see what the script loads later. So the functions it names
+        (loaded through the parser), or the whole script it gets as an argument, are read too."""
+        tmp = tempfile.mkdtemp()
+        install = os.path.join(ROOT, "windows", "install.ps1")
+        cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]
+        loader = ("param($Install)\n$ast = [System.Management.Automation.Language.Parser]::ParseFile($Install, [ref]$null, [ref]$null)\n"
+                  "foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {\n"
+                  "    if ('Stop-Dashboard', 'Get-InstallDir' -contains $f.Name) { . ([scriptblock]::Create($f.Extent.Text)) } }\n")
+        fakes = ("function Get-CimInstance { }\nfunction Stop-Process { }\nfunction Stop-ScheduledTask { }\n")
+
+        def script(name, text):
+            path = os.path.join(tmp, name)
+            with open(path, "w", encoding="ascii") as f:
+                f.write(text)
+            return path
+        with G.expect_refused() as why:                         # Stop-Dashboard would end every dashboard on the PC
+            G.check_command(cmd + [script("a.ps1", loader + "Stop-Dashboard\n"), install])
+        self.assertIn("Stop-Dashboard", why[0])
+        with G.expect_refused():                                # one fake missing (the scheduled task)
+            G.check_command(cmd + [script("b.ps1", "function Get-CimInstance { }\nfunction Stop-Process { }\n" + loader), install])
+        G.check_command(cmd + [script("c.ps1", fakes + loader + "Stop-Dashboard\n"), install])
+        G.check_command(cmd + [script("d.ps1", loader.replace("'Stop-Dashboard', ", "'Get-EsTrusted', ")), install])   # harmless functions
+        # a whole script given as an argument (as the firewall task's script is): every command needs its fake
+        guard = os.path.join(tmp, "guard.ps1")
+        shutil.copy(os.path.join(ROOT, "windows", "guard.ps1"), guard)
+        with G.expect_refused():
+            G.check_command(cmd + [script("e.ps1", "param($Guard)\n& $Guard -DataDir 'made-up'\n"), guard])
+        with G.expect_refused():
+            G.check_command(cmd + [script("f.ps1", "param($Guard)\nfunction Get-Process { }\n& $Guard\n"), guard])
+        G.check_command(cmd + [script("g.ps1", "param($Guard)\nfunction Get-Process { }\nfunction Get-NetFirewallRule { }\n"
+                                               "function Remove-NetFirewallRule { }\nfunction New-NetFirewallRule { }\n& $Guard\n"), guard])
+        # ... or the test replaces the whole function that uses the command
+        common = os.path.join(ROOT, "windows", "easyserver-common.ps1")
+        with G.expect_refused():
+            G.check_command(cmd + [script("h.ps1", "param($Common)\n. $Common\n"), common])
+        G.check_command(cmd + [script("i.ps1", "param($Common)\n. $Common\nfunction Invoke-EsVtRequest { throw 'no' }\n"
+                                               "function Invoke-EsVirusTotalCheck { throw 'no' }\n"), common])
+        # a script that only has the start script's name is checked like any script
+        other = os.path.join(tmp, "srv", "EasyServer")
+        os.makedirs(other)
+        with open(os.path.join(other, START), "w", encoding="ascii") as f:
+            f.write("Stop-Process -Id %d\n" % MADE_UP_PID)
+        with G.expect_refused():
+            G.check_command(cmd + [os.path.join(other, START), "-Server", "t1"], env=dict(os.environ, LOCALAPPDATA=tmp))
 
     def test_programs_that_change_the_pc_are_refused_everywhere(self):
         r, p = recorded()
@@ -368,6 +500,13 @@ class Backstop(unittest.TestCase):
             with self.subTest(event=event), G.expect_refused():
                 sys.audit(event, *args)
         sys.audit("open", os.path.join(harness.TMP, "x.txt"), "r", 0)          # the test's own folder: fine
+        # other ways to write the same folder
+        for path in (r"\\?\C:\BeamMP-Server\ServerConfig.toml", r"\\localhost\C$\BeamMP-Server\x", r"\\127.0.0.1\c$\beammp-server",
+                     r"C:\BeamMP-Server:made-up", "C:/Windows/../BeamMP-Server/x", r"C:\BeamMP-Server.\x"):
+            with self.subTest(path=path), G.expect_refused():
+                sys.audit("open", path, "r", 0)
+        sys.audit("open", r"\\.\pipe\made-up-pipe", "r", 0)                    # a pipe name is not a folder
+        sys.audit("open", r"C:\BeamMP-Server-made-up\x", "r", 0)                # another folder that starts the same
 
     def test_programs_and_connections_are_checked_again(self):
         with G.expect_refused():
@@ -387,7 +526,63 @@ class Backstop(unittest.TestCase):
                 sys.audit("os.kill", MADE_UP_PID, 9)
 
 
+@unittest.skipUnless(WIN, "the Windows calls")
+class WindowsCalls(unittest.TestCase):
+    """The product ends, limits and starts processes and puts the PC to sleep through ctypes too. The guard replaces
+    those functions by name; this backstop does not depend on names. Only the NAME of a Windows call is looked up
+    here (that calls nothing): with a broken guard the look-up would simply work and the test would fail."""
+
+    def test_ending_limiting_and_sleeping_through_ctypes_is_refused(self):
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name in ("TerminateProcess", "AssignProcessToJobObject", "CreateProcessW", "TerminateJobObject"):
+            with self.subTest(name=name), G.expect_refused() as why:
+                getattr(k, name)
+            self.assertIn(name, why[0])
+        with G.expect_refused():
+            ctypes.WinDLL("powrprof", use_last_error=True).SetSuspendState
+        with G.expect_refused():
+            ctypes.WinDLL("shell32").ShellExecuteW
+        with G.expect_refused():
+            ctypes.WinDLL("user32").ExitWindowsEx
+        self.assertTrue(k.GetTickCount, "other calls still work")
+        self.assertTrue(k.OpenProcess)
+
+    def test_the_guards_own_wrappers_may_end_this_runs_programs(self):
+        import ctypes
+        with G._may_end():
+            self.assertTrue(ctypes.WinDLL("kernel32").TerminateProcess)           # looked up, never called
+            with G.expect_refused():
+                ctypes.WinDLL("powrprof").SetSuspendState                           # sleep stays refused
+        with G.expect_refused():
+            ctypes.WinDLL("kernel32").TerminateProcess
+        self.assertFalse(D.win_proc_alive(MADE_UP_PID, r"D:\made-up.exe"), "the look (not the end) still works")
+
+    def test_winapi_is_checked_too(self):
+        with G.expect_refused():
+            sys.audit("_winapi.OpenProcess", MADE_UP_PID, 0x0001)
+        with G.expect_refused():
+            sys.audit("_winapi.OpenProcess", MADE_UP_PID, 0x1F0FFF)
+        sys.audit("_winapi.OpenProcess", MADE_UP_PID, 0x1000)                       # only looking
+        with G.expect_refused():
+            sys.audit("_winapi.CreateProcess", None, NOWHERE + r"\taskkill.exe /PID %d /F" % MADE_UP_PID, None)
+        with G.expect_refused():
+            sys.audit("_winapi.CreateJunction", r"C:\BeamMP-Server", os.path.join(harness.TMP, "made-up-link"))
+
+
 class FailsLoudly(unittest.TestCase):
+    @unittest.skipUnless(WIN, "second Pythons load the guard on Windows")
+    def test_a_refusal_in_a_second_python_fails_the_test_that_started_it(self):
+        """The second Python only calls the guard's refuse() with a made-up text: nothing else happens in it."""
+        code = ("import sys\nG = sys.modules.get('testguard')\nif G is None or not G.installed():\n    sys.exit(3)\n"
+                "try:\n    G.refuse('a made-up refusal in a second Python')\nexcept Exception:\n    pass\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 70, r.stderr[-1000:])
+        got = G._take()
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("in a Python program this run started", got[0])
+        self.assertIn("a made-up refusal in a second Python", got[0])
+
     def test_a_refusal_that_product_code_swallowed_still_fails_the_test(self):
         class Inner(unittest.TestCase):
             def test_swallowed(self):
