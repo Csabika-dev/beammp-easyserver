@@ -1,0 +1,6 @@
+# Managed by the dashboard
+mode=on
+Demo_Lena
+Demo_Kofi
+
+  Démo Ünal  

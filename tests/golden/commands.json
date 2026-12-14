@@ -1,0 +1,3409 @@
+{
+ "_about": "commands that start, stop, look at and update the game server, on Windows, Linux and Docker",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "C-1": {
+   "empty limits": {
+    "answer": {
+     "answer": null
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "no limits": {
+    "answer": {
+     "answer": null
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "powershell is missing": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "with limits": {
+    "answer": {
+     "answer": null
+    },
+    "limits_for": [
+     "main"
+    ],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   }
+  },
+  "C-10": {
+   "2.5 s later": {
+    "asked Windows": 0,
+    "servers": {
+     "_other": {
+      "path": "D:\\Old server\\BeamMP-Server.exe",
+      "pid": 7000
+     },
+     "main": {
+      "cpu_ns": 3125000000,
+      "mem": 209715200,
+      "pid": 4242
+     },
+     "s2": {
+      "cpu_ns": 10000,
+      "mem": 4096,
+      "pid": 4243
+     }
+    }
+   },
+   "2.5 s later, at most 2 s old": {
+    "asked Windows": 1,
+    "servers": {
+     "main": {
+      "cpu_ns": 0,
+      "mem": 0,
+      "pid": 4999
+     }
+    }
+   },
+   "3.5 s later": {
+    "asked Windows": 1,
+    "servers": {}
+   },
+   "at once, at most 0 s old": {
+    "asked Windows": 1,
+    "servers": {
+     "main": {
+      "cpu_ns": 0,
+      "mem": 0,
+      "pid": 4999
+     }
+    }
+   },
+   "docker": {
+    "asked Windows": 0,
+    "servers": {}
+   },
+   "first": {
+    "asked Windows": 1,
+    "servers": {
+     "_other": {
+      "path": "D:\\Old server\\BeamMP-Server.exe",
+      "pid": 7000
+     },
+     "main": {
+      "cpu_ns": 3125000000,
+      "mem": 209715200,
+      "pid": 4242
+     },
+     "s2": {
+      "cpu_ns": 10000,
+      "mem": 4096,
+      "pid": 4243
+     }
+    }
+   },
+   "launchers": {
+    "main": [
+     900,
+     901
+    ],
+    "s3": [
+     903
+    ]
+   },
+   "linux": {
+    "asked Windows": 0,
+    "servers": {}
+   },
+   "no PowerShell": {
+    "asked Windows": 1,
+    "servers": {}
+   },
+   "no answer in time": {
+    "asked Windows": 1,
+    "servers": {}
+   },
+   "question": {
+    "argv": [
+     "powershell.exe",
+     "-NoProfile",
+     "-Command",
+     "Get-CimInstance Win32_Process -Filter \"Name='BeamMP-Server.exe' OR Name='powershell.exe' OR Name='pwsh.exe'\" | Where-Object { $_.Name -eq 'BeamMP-Server.exe' -or ($_.CommandLine -and $_.CommandLine -match 'start-server\\.ps1') } | ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.ProcessId, ($_.KernelModeTime + $_.UserModeTime), $_.WorkingSetSize, $_.Name, $_.ExecutablePath, $_.CommandLine }"
+    ],
+    "capture_output": true,
+    "creationflags": 134217728,
+    "text": true,
+    "timeout": 20
+   }
+  },
+  "C-11": {
+   "all": {
+    "launchers": {
+     "averylongser": [
+      904
+     ],
+     "drift2": [
+      901
+     ],
+     "main": [
+      900,
+      902,
+      903
+     ]
+    },
+    "servers": {
+     "_other": {
+      "path": "D:\\Old server\\BeamMP-Server.exe",
+      "pid": 4247
+     },
+     "abc123": {
+      "cpu_ns": null,
+      "mem": null,
+      "pid": 4251
+     },
+     "main": {
+      "cpu_ns": 3125000000,
+      "mem": 209715200,
+      "pid": 4242
+     },
+     "s2": {
+      "cpu_ns": 1500000000,
+      "mem": 104857600,
+      "pid": 4243
+     },
+     "s3": {
+      "cpu_ns": null,
+      "mem": null,
+      "pid": 4250
+     },
+     "s4": {
+      "cpu_ns": 60000,
+      "mem": 24576,
+      "pid": 4249
+     }
+    }
+   },
+   "each": [
+    [
+     "4242|31250000|209715200|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|\"C:\\Games\\EasyServer\\BeamMP-Server.exe\" --config=\"C:\\Games\\EasyServer\\ServerConfig.run.toml\"",
+     {
+      "launchers": {},
+      "servers": {
+       "main": {
+        "cpu_ns": 3125000000,
+        "mem": 209715200,
+        "pid": 4242
+       }
+      }
+     }
+    ],
+    [
+     "4243|15000000|104857600|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|\"C:\\Games\\EasyServer\\BeamMP-Server.exe\" --config=\"C:\\Games\\EasyServer\\servers\\s2\\ServerConfig.run.s2.toml\"",
+     {
+      "launchers": {},
+      "servers": {
+       "s2": {
+        "cpu_ns": 1500000000,
+        "mem": 104857600,
+        "pid": 4243
+       }
+      }
+     }
+    ],
+    [
+     "4244|100|4096|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|\"C:\\Games\\EasyServer\\BeamMP-Server.exe\"",
+     {
+      "launchers": {},
+      "servers": {
+       "main": {
+        "cpu_ns": 10000,
+        "mem": 4096,
+        "pid": 4244
+       }
+      }
+     }
+    ],
+    [
+     "4245|200|8192|beammp-server.EXE|c:/games/other/../EASYSERVER/beammp-server.exe|beammp-server.exe",
+     {
+      "launchers": {},
+      "servers": {
+       "main": {
+        "cpu_ns": 20000,
+        "mem": 8192,
+        "pid": 4245
+       }
+      }
+     }
+    ],
+    [
+     "4246|300|12288|BeamMP-Server.exe||",
+     {
+      "launchers": {},
+      "servers": {
+       "main": {
+        "cpu_ns": 30000,
+        "mem": 12288,
+        "pid": 4246
+       }
+      }
+     }
+    ],
+    [
+     "4247|400|16384|BeamMP-Server.exe|D:\\Old server\\BeamMP-Server.exe|\"D:\\Old server\\BeamMP-Server.exe\"",
+     {
+      "launchers": {},
+      "servers": {
+       "_other": {
+        "path": "D:\\Old server\\BeamMP-Server.exe",
+        "pid": 4247
+       }
+      }
+     }
+    ],
+    [
+     "4248|500|20480|BeamMP-Server.exe|E:\\Second old one\\BeamMP-Server.exe|BeamMP-Server.exe --port=30999",
+     {
+      "launchers": {},
+      "servers": {
+       "_other": {
+        "path": "E:\\Second old one\\BeamMP-Server.exe",
+        "pid": 4248
+       }
+      }
+     }
+    ],
+    [
+     "4249|600|24576|BeamMP-Server.exe|D:\\Old server\\BeamMP-Server.exe|BeamMP-Server.exe --config=SERVERCONFIG.RUN.S4.TOML",
+     {
+      "launchers": {},
+      "servers": {
+       "s4": {
+        "cpu_ns": 60000,
+        "mem": 24576,
+        "pid": 4249
+       }
+      }
+     }
+    ],
+    [
+     "4250|x|y|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|BeamMP-Server.exe --config=\"ServerConfig.run.s3.toml\"",
+     {
+      "launchers": {},
+      "servers": {
+       "s3": {
+        "cpu_ns": null,
+        "mem": null,
+        "pid": 4250
+       }
+      }
+     }
+    ],
+    [
+     "4251|||BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|BeamMP-Server.exe --config=\"ServerConfig.run.abc123.toml\" | more | words",
+     {
+      "launchers": {},
+      "servers": {
+       "abc123": {
+        "cpu_ns": null,
+        "mem": null,
+        "pid": 4251
+       }
+      }
+     }
+    ],
+    [
+     "4252|700|28672|BeamMP-Server.exe|D:\\Old server\\BeamMP-Server.exe|BeamMP-Server.exe --config=\"ServerConfig.run.averylongservername.toml\"",
+     {
+      "launchers": {},
+      "servers": {
+       "_other": {
+        "path": "D:\\Old server\\BeamMP-Server.exe",
+        "pid": 4252
+       }
+      }
+     }
+    ],
+    [
+     "900|800|32768|powershell.exe|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\\Games\\EasyServer\\EasyServer\\start-server.ps1 -Auto -Server main",
+     {
+      "launchers": {
+       "main": [
+        900
+       ]
+      },
+      "servers": {}
+     }
+    ],
+    [
+     "901|800|32768|powershell.exe|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|powershell -File C:\\Games\\EasyServer\\EasyServer\\start-server.ps1 -Auto -Server \"Drift2\"",
+     {
+      "launchers": {
+       "drift2": [
+        901
+       ]
+      },
+      "servers": {}
+     }
+    ],
+    [
+     "902|800|32768|pwsh.exe|C:\\Program Files\\PowerShell\\7\\pwsh.exe|pwsh -File \"C:\\Games\\EasyServer\\EasyServer\\START-SERVER.PS1\"",
+     {
+      "launchers": {
+       "main": [
+        902
+       ]
+      },
+      "servers": {}
+     }
+    ],
+    [
+     "903|800|32768|powershell.exe|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|powershell -File C:\\Games\\EasyServer\\EasyServer\\start-server.ps1 -server 's2'",
+     {
+      "launchers": {
+       "main": [
+        903
+       ]
+      },
+      "servers": {}
+     }
+    ],
+    [
+     "904|800|32768|powershell.exe|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|powershell -File C:\\Games\\EasyServer\\EasyServer\\start-server.ps1 -Server AVeryLongServerName",
+     {
+      "launchers": {
+       "averylongser": [
+        904
+       ]
+      },
+      "servers": {}
+     }
+    ],
+    [
+     "905|800|32768|powershell.exe|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|powershell -File C:\\Games\\EasyServer\\EasyServer\\add-mods.ps1 -Server s2",
+     {
+      "launchers": {},
+      "servers": {}
+     }
+    ],
+    [
+     "  4253  |900|36864|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|BeamMP-Server.exe --config=\"ServerConfig.run.s5.toml\"",
+     {
+      "launchers": {},
+      "servers": {}
+     }
+    ],
+    [
+     "4254|900|36864|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe",
+     {
+      "launchers": {},
+      "servers": {}
+     }
+    ],
+    [
+     "not-a-pid|900|36864|BeamMP-Server.exe|C:\\Games\\EasyServer\\BeamMP-Server.exe|BeamMP-Server.exe",
+     {
+      "launchers": {},
+      "servers": {}
+     }
+    ],
+    [
+     "Get-CimInstance : Access denied",
+     {
+      "launchers": {},
+      "servers": {}
+     }
+    ]
+   ],
+   "launcher_server": [
+    [
+     null,
+     null
+    ],
+    [
+     "",
+     null
+    ],
+    [
+     "powershell.exe",
+     null
+    ],
+    [
+     "C:\\x\\start-server.ps1",
+     "main"
+    ],
+    [
+     "powershell -File C:\\x\\start-server.ps1 -Auto",
+     "main"
+    ],
+    [
+     "powershell -File C:\\x\\start-server.ps1 -Server s2",
+     "s2"
+    ],
+    [
+     "powershell -File C:\\x\\start-server.ps1 -server \"Drift2\"",
+     "main"
+    ],
+    [
+     "powershell -File C:\\x\\start-server.ps1 -Server 's3' -Auto",
+     "s3"
+    ],
+    [
+     "powershell -File C:\\x\\start-server.ps1 -Server",
+     "main"
+    ],
+    [
+     "powershell -File C:\\X\\START-SERVER.PS1 -SERVER S4",
+     "main"
+    ],
+    [
+     "powershell -File C:\\x\\add-mods.ps1 -Server s2",
+     null
+    ]
+   ],
+   "nothing": {
+    "launchers": {},
+    "servers": {}
+   },
+   "windows line ends": true
+  },
+  "C-12": {
+   "1 s later: the last look still counts": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "Windows hides the numbers": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "after the restart": {
+    "cpu_cores": 0.1,
+    "mem_mb": null
+   },
+   "first look": {
+    "cpu_cores": null,
+    "mem_mb": 200
+   },
+   "half a core": {
+    "cpu_cores": 0.5,
+    "mem_mb": 201
+   },
+   "no work": {
+    "cpu_cores": 0.0,
+    "mem_mb": 1024
+   },
+   "not running": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "numbers again, 20 s after the last ones": {
+    "cpu_cores": 0.1,
+    "mem_mb": 1
+   },
+   "restarted: less CPU time than before": {
+    "cpu_cores": null,
+    "mem_mb": 100
+   },
+   "s2, a third of a core": {
+    "cpu_cores": 0.33,
+    "mem_mb": 50
+   },
+   "s2, first look": {
+    "cpu_cores": null,
+    "mem_mb": 50
+   },
+   "two and a quarter cores": {
+    "cpu_cores": 2.25,
+    "mem_mb": 1024
+   }
+  },
+  "C-13": {
+   "can't be started": {
+    "again": null,
+    "programs started": 1,
+    "version": null
+   },
+   "command": {
+    "argv": [
+     "<EXE>",
+     "--version"
+    ],
+    "capture_output": true,
+    "creationflags": 134217728,
+    "text": true,
+    "timeout": 15
+   },
+   "hangs": {
+    "again": null,
+    "programs started": 1,
+    "version": null
+   },
+   "no program": [
+    null,
+    0
+   ],
+   "on the error output": {
+    "again": "3.6.2",
+    "programs started": 1,
+    "version": "3.6.2"
+   },
+   "plain": {
+    "again": "3.4.1",
+    "programs started": 1,
+    "version": "3.4.1"
+   },
+   "s2 asks for itself": [
+    "9.9.9",
+    1
+   ],
+   "says nothing": {
+    "again": null,
+    "programs started": 1,
+    "version": null
+   },
+   "the first number wins": {
+    "again": "3.4.1",
+    "programs started": 1,
+    "version": "3.4.1"
+   },
+   "too far down": {
+    "again": null,
+    "programs started": 1,
+    "version": null
+   },
+   "two parts only": {
+    "again": null,
+    "programs started": 1,
+    "version": null
+   },
+   "without v": {
+    "again": "3.5.0",
+    "programs started": 1,
+    "version": "3.5.0"
+   }
+  },
+  "C-14": {
+   "main and s3 run": {
+    "answer": {
+     "msg": "updated",
+     "ok": true
+    },
+    "left": false,
+    "program": "MZ new program",
+    "steps": [
+     {
+      "download there": false,
+      "headers": {
+       "User-agent": "BeamMP-EasyServer/<EASY_VERSION>"
+      },
+      "method": "GET",
+      "program": "MZ old program",
+      "step": "download",
+      "timeout": 120,
+      "url": "https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe"
+     },
+     {
+      "download there": true,
+      "program": "MZ old program",
+      "server": "main",
+      "step": "stop"
+     },
+     {
+      "download there": true,
+      "program": "MZ old program",
+      "server": "s3",
+      "step": "stop"
+     },
+     {
+      "download there": false,
+      "program": "MZ new program",
+      "server": "main",
+      "step": "start"
+     },
+     {
+      "download there": false,
+      "program": "MZ new program",
+      "server": "s3",
+      "step": "start"
+     }
+    ]
+   },
+   "nothing runs": {
+    "answer": {
+     "msg": "updated",
+     "ok": true
+    },
+    "left": false,
+    "program": "MZ new program",
+    "steps": [
+     {
+      "download there": false,
+      "headers": {
+       "User-agent": "BeamMP-EasyServer/<EASY_VERSION>"
+      },
+      "method": "GET",
+      "program": "MZ old program",
+      "step": "download",
+      "timeout": 120,
+      "url": "https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe"
+     }
+    ]
+   },
+   "s2 and s4 run, asked through s4": {
+    "answer": {
+     "msg": "updated",
+     "ok": true
+    },
+    "left": false,
+    "program": "MZ new program",
+    "steps": [
+     {
+      "download there": false,
+      "headers": {
+       "User-agent": "BeamMP-EasyServer/<EASY_VERSION>"
+      },
+      "method": "GET",
+      "program": "MZ old program",
+      "step": "download",
+      "timeout": 120,
+      "url": "https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe"
+     },
+     {
+      "download there": true,
+      "program": "MZ old program",
+      "server": "s2",
+      "step": "stop"
+     },
+     {
+      "download there": true,
+      "program": "MZ old program",
+      "server": "s4",
+      "step": "stop"
+     },
+     {
+      "download there": false,
+      "program": "MZ new program",
+      "server": "s2",
+      "step": "start"
+     },
+     {
+      "download there": false,
+      "program": "MZ new program",
+      "server": "s4",
+      "step": "start"
+     }
+    ]
+   },
+   "the download is missing": {
+    "code": 404,
+    "left": false,
+    "program": "MZ old program",
+    "raised": "HTTPError",
+    "steps": [
+     {
+      "download there": false,
+      "headers": {
+       "User-agent": "BeamMP-EasyServer/<EASY_VERSION>"
+      },
+      "method": "GET",
+      "program": "MZ old program",
+      "step": "download",
+      "timeout": 120,
+      "url": "https://github.com/BeamMP/BeamMP-Server/releases/latest/download/BeamMP-Server.exe"
+     }
+    ]
+   }
+  },
+  "C-15": {
+   "a web page": {
+    "answer": {
+     "msg": "download was not a Windows program",
+     "ok": false
+    },
+    "program": "MZ old program",
+    "removed": [
+     "<EXE>.download"
+    ],
+    "steps": [
+     "download"
+    ]
+   },
+   "nothing": {
+    "answer": {
+     "msg": "download was not a Windows program",
+     "ok": false
+    },
+    "program": "MZ old program",
+    "removed": [
+     "<EXE>.download"
+    ],
+    "steps": [
+     "download"
+    ]
+   },
+   "one letter": {
+    "answer": {
+     "msg": "download was not a Windows program",
+     "ok": false
+    },
+    "program": "MZ old program",
+    "removed": [
+     "<EXE>.download"
+    ],
+    "steps": [
+     "download"
+    ]
+   },
+   "small letters": {
+    "answer": {
+     "msg": "download was not a Windows program",
+     "ok": false
+    },
+    "program": "MZ old program",
+    "removed": [
+     "<EXE>.download"
+    ],
+    "steps": [
+     "download"
+    ]
+   }
+  },
+  "C-15w": {
+   "a web page": {
+    "code": null,
+    "left": true,
+    "program": "MZ old program",
+    "raised": "PermissionError",
+    "steps": [
+     "download"
+    ]
+   }
+  },
+  "C-16": {
+   "docker: restart main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "docker: restart main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "docker: start main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "docker: start main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "docker: stop main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "docker: stop main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: restart main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: restart main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: restart s2": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: restart s2, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "restart",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: start main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "linux: start main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "linux: start s2": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "linux: start s2, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "start",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     }
+    ]
+   },
+   "linux: stop main": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: stop main, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "main",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: stop s2": {
+    "answer": {
+     "msg": "helper says done",
+     "ok": true
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "linux: stop s2, the helper says no": {
+    "answer": {
+     "msg": "timed out",
+     "ok": false
+    },
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "action": "stop",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 60
+      }
+     },
+     {
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   }
+  },
+  "C-17": {
+   "a word it does not know": {
+    "pid": 4242,
+    "restarts": 0,
+    "state": "reloading",
+    "uptime": 0
+   },
+   "activating": {
+    "pid": 4300,
+    "restarts": 0,
+    "state": "starting",
+    "uptime": 0
+   },
+   "active": {
+    "pid": 4242,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 1000
+   },
+   "active after two crashes": {
+    "pid": 4250,
+    "restarts": 2,
+    "state": "running",
+    "uptime": 1
+   },
+   "active, started after the uptime was read": {
+    "pid": 4242,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "command for main": {
+    "argv": [
+     "systemctl",
+     "show",
+     "beammp-server",
+     "-p",
+     "ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,LoadState"
+    ],
+    "capture_output": true,
+    "step": "run",
+    "text": true,
+    "timeout": 10
+   },
+   "crashed, waits for the next try": {
+    "pid": 0,
+    "restarts": 3,
+    "state": "restarting",
+    "uptime": 0
+   },
+   "deactivating": {
+    "pid": 4242,
+    "restarts": 1,
+    "state": "stopping",
+    "uptime": 0
+   },
+   "empty numbers": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "failed": {
+    "pid": 0,
+    "restarts": 5,
+    "state": "failed",
+    "uptime": 0
+   },
+   "inactive": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "stopped",
+    "uptime": 0
+   },
+   "no /proc/uptime": {
+    "pid": 4243,
+    "restarts": 1,
+    "state": "running",
+    "uptime": 0
+   },
+   "no answer": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "no systemctl": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "noise": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "not installed": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "stopped",
+    "uptime": 0
+   },
+   "s2": {
+    "command": [
+     "systemctl",
+     "show",
+     "beammp-server@s2",
+     "-p",
+     "ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,LoadState"
+    ],
+    "status": {
+     "pid": 4243,
+     "restarts": 1,
+     "state": "running",
+     "uptime": 100000
+    }
+   },
+   "systemctl hangs": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   }
+  },
+  "C-18": {
+   "command for main": {
+    "argv": [
+     "systemctl",
+     "show",
+     "beammp-server",
+     "-p",
+     "CPUUsageNSec,MemoryCurrent"
+    ],
+    "capture_output": true,
+    "step": "run",
+    "text": true,
+    "timeout": 10
+   },
+   "command for s2": [
+    "systemctl",
+    "show",
+    "beammp-server@s2",
+    "-p",
+    "CPUUsageNSec,MemoryCurrent"
+   ],
+   "first look": {
+    "cpu_cores": null,
+    "mem_mb": 200
+   },
+   "half a core": {
+    "cpu_cores": 0.5,
+    "mem_mb": 300
+   },
+   "no answer": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "no systemctl": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "not running": {
+    "cpu_cores": null,
+    "mem_mb": null
+   },
+   "not running, old systemd": {
+    "cpu_cores": 922247139.69,
+    "mem_mb": 17592186044416
+   },
+   "one and a half cores": {
+    "cpu_cores": 1.5,
+    "mem_mb": 100
+   },
+   "restarted": {
+    "cpu_cores": null,
+    "mem_mb": 100
+   },
+   "s2, first look": {
+    "cpu_cores": null,
+    "mem_mb": 50
+   },
+   "systemctl hangs": {
+    "cpu_cores": null,
+    "mem_mb": null
+   }
+  },
+  "C-19": {
+   "docker, main": {
+    "answer": {
+     "msg": "updated",
+     "ok": true,
+     "version": "3.4.1"
+    },
+    "downloads": 0,
+    "program": "ELF old program",
+    "steps": [
+     {
+      "action": "update-server",
+      "step": "control",
+      "with": {
+       "timeout": 600
+      }
+     }
+    ]
+   },
+   "docker, s2": {
+    "answer": {
+     "msg": "no internet",
+     "ok": false
+    },
+    "downloads": 0,
+    "program": "ELF old program",
+    "steps": [
+     {
+      "action": "update-server",
+      "step": "control",
+      "with": {
+       "timeout": 600
+      }
+     }
+    ]
+   },
+   "linux, main": {
+    "answer": {
+     "msg": "updated",
+     "ok": true,
+     "version": "3.4.1"
+    },
+    "downloads": 0,
+    "program": "ELF old program",
+    "steps": [
+     {
+      "action": "update-server",
+      "step": "control",
+      "with": {
+       "timeout": 600
+      }
+     }
+    ]
+   },
+   "linux, s2": {
+    "answer": {
+     "msg": "no internet",
+     "ok": false
+    },
+    "downloads": 0,
+    "program": "ELF old program",
+    "steps": [
+     {
+      "action": "update-server",
+      "step": "control",
+      "with": {
+       "timeout": 600
+      }
+     }
+    ]
+   }
+  },
+  "C-2": {
+   "s2, main is selected": {
+    "answer": {
+     "answer": null
+    },
+    "limits_for": [
+     "s2"
+    ],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "s2"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>/servers/s2",
+      "expected_stop": false,
+      "step": "popen"
+     }
+    ]
+   },
+   "s4, s2 is selected, main and s2 run": {
+    "answer": {
+     "answer": null
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "s4"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>/servers/s4",
+      "expected_stop": false,
+      "step": "popen"
+     }
+    ]
+   }
+  },
+  "C-20": {
+   "a plugin's line that looks like one": "5.5.5",
+   "an empty log": null,
+   "kept": "3.4.1",
+   "kept, newer log": "3.9.9",
+   "kept, newer program": null,
+   "kept, same times": "3.4.1",
+   "long log, start line at the end": "3.4.1",
+   "long log, start line at the top": "3.4.1",
+   "long log, start line in the middle": null,
+   "no log": null,
+   "no program": null,
+   "no start line": null,
+   "one start, chat lines that look like one": "3.4.1",
+   "programs started": [],
+   "s2 has its own log": "3.2.0",
+   "the log is as old as the program": "3.4.1",
+   "the log is older than the program": null,
+   "two starts in one log: the last one": "3.5.0",
+   "windows line ends": "3.4.1"
+  },
+  "C-21": {
+   "again": {
+    "page": [
+     400,
+     {
+      "error": "This server can't be deleted here"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "no name": {
+    "page": [
+     400,
+     {
+      "error": "Type the server's name to confirm"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "no such server": {
+    "page": [
+     400,
+     {
+      "error": "This server can't be deleted here"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "right name": {
+    "page": [
+     200,
+     {
+      "note": "Golden two was deleted.",
+      "ok": true
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "steps": [
+     {
+      "action": "delete-server",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 180
+      }
+     }
+    ]
+   },
+   "the helper says no": {
+    "page": [
+     500,
+     {
+      "error": "the folder is busy"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": [
+     {
+      "action": "delete-server",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 180
+      }
+     }
+    ]
+   },
+   "the helper says no without a reason": {
+    "page": [
+     500,
+     {
+      "error": "Could not delete the server"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": [
+     {
+      "action": "delete-server",
+      "step": "control",
+      "with": {
+       "server": "s2",
+       "timeout": 180
+      }
+     }
+    ]
+   },
+   "the main server": {
+    "page": [
+     400,
+     {
+      "error": "This server can't be deleted here"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "wrong name": {
+    "page": [
+     400,
+     {
+      "error": "Type the server's name to confirm"
+     }
+    ],
+    "s2 folder": true,
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   }
+  },
+  "C-22": {
+   "a word it does not know": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "an empty entry": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "failed": {
+    "pid": 0,
+    "restarts": 5,
+    "state": "failed",
+    "uptime": 0
+   },
+   "no entry": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "no state": {
+    "pid": 0,
+    "restarts": 3,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "odd numbers": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "restarting": {
+    "pid": 0,
+    "restarts": 4,
+    "state": "restarting",
+    "uptime": 0
+   },
+   "running": {
+    "pid": 42,
+    "restarts": 1,
+    "state": "running",
+    "uptime": 3600
+   },
+   "running without a start time": {
+    "pid": 42,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "running, clock behind": {
+    "pid": 42,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "s2, the entry is main's": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "unknown",
+    "uptime": 0
+   },
+   "starting": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "starting",
+    "uptime": 0
+   },
+   "stopped": {
+    "pid": 0,
+    "restarts": 2,
+    "state": "stopped",
+    "uptime": 0
+   },
+   "stopping": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "stopping",
+    "uptime": 0
+   },
+   "texts for numbers": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 0
+   },
+   "usage": {
+    "first look": {
+     "cpu_cores": null,
+     "mem_mb": 200
+    },
+    "no process number": {
+     "cpu_cores": null,
+     "mem_mb": null
+    },
+    "not running": {
+     "cpu_cores": null,
+     "mem_mb": null
+    },
+    "the process is gone": {
+     "cpu_cores": null,
+     "mem_mb": null
+    },
+    "three quarters of a core": {
+     "cpu_cores": 0.75,
+     "mem_mb": 300
+    }
+   }
+  },
+  "C-3": {
+   "a damaged mark": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "a foreign server runs": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "a mark of a script that is gone": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "a script without a mark": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "an empty mark": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "launched 14 s ago": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@-14",
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   },
+   "launched 15 s ago": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "main runs": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   },
+   "main runs without a run config": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   },
+   "main runs, but Windows does not answer": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "only main runs, start s2": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "s2"
+     ]
+    ]
+   },
+   "only s2 runs, start main": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "s2 runs": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   },
+   "the mark names another script": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "the start script of s2 works": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   },
+   "the start script of s2 works, start main": {
+    "answer": null,
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": true,
+     "started_at": "@+0"
+    },
+    "starts": [
+     [
+      "-Server",
+      "main"
+     ]
+    ]
+   },
+   "the start script works": {
+    "answer": false,
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "starts": []
+   }
+  },
+  "C-4": {
+   "Windows refuses to end it": {
+    "after": {
+     "pid": 4242,
+     "restarts": 0,
+     "state": "running",
+     "uptime": 0
+    },
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "started a moment after the last look": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4299",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "stop main": {
+    "after": {
+     "pid": 0,
+     "restarts": 0,
+     "state": "stopped",
+     "uptime": 0
+    },
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "before": {
+     "pid": 4242,
+     "restarts": 0,
+     "state": "running",
+     "uptime": 0
+    },
+    "left": [
+     "4243",
+     "7000"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "stop s2": {
+    "after": {
+     "pid": 0,
+     "restarts": 0,
+     "state": "stopped",
+     "uptime": 0
+    },
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "before": {
+     "pid": 4243,
+     "restarts": 0,
+     "state": "running",
+     "uptime": 0
+    },
+    "left": [
+     "4242",
+     "7000"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4243",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   }
+  },
+  "C-5": {
+   "a script without a mark stays": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "900"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "main": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "900",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "s2, the script of main works too": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "900"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "901",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "the server runs already: the server, not the script": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "900"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   }
+  },
+  "C-6": {
+   "nothing runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "only a foreign server runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "7000"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "only an old mark": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "s2",
+      "step": "stop the traffic game"
+     }
+    ]
+   },
+   "only s2 runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     }
+    ]
+   }
+  },
+  "C-7": {
+   "restart 5 s after a start": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+6",
+     "restart_needed": false,
+     "started_at": "@+6"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart main while it is stopped": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart main while it runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+1",
+     "restart_needed": false,
+     "started_at": "@+1"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart main, Windows refuses to end it": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     }
+    ]
+   },
+   "restart s2 while it runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [
+     "s2"
+    ],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+1",
+     "restart_needed": false,
+     "started_at": "@+1"
+    },
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4243",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "s2",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "s2"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>/servers/s2",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "start main while it is stopped": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": "@+0"
+    },
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": false,
+      "step": "popen"
+     }
+    ]
+   },
+   "start main while it runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     }
+    ]
+   },
+   "start twice": {
+    "first": {
+     "answer": {
+      "answer": {
+       "msg": "done",
+       "ok": true
+      }
+     },
+     "limits_for": [],
+     "server": {
+      "expected_stop": false,
+      "launched_at": "@+0",
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "steps": [
+      {
+       "expected_stop": false,
+       "step": "look at the processes"
+      },
+      {
+       "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "<ES_DIR>/start-server.ps1",
+        "-Auto",
+        "-Server",
+        "main"
+       ],
+       "creationflags": 16,
+       "cwd": "<SRV>",
+       "expected_stop": false,
+       "step": "popen"
+      }
+     ]
+    },
+    "second": {
+     "answer": {
+      "answer": {
+       "msg": "done",
+       "ok": true
+      }
+     },
+     "limits_for": [],
+     "server": {
+      "expected_stop": false,
+      "launched_at": "@+0",
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "steps": [
+      {
+       "expected_stop": false,
+       "step": "look at the processes"
+      }
+     ]
+    }
+   }
+  },
+  "C-8": {
+   "linux": {
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "steps": [],
+    "words": [
+     [
+      "bogus",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      null,
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "START",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "stop ",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "kill",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ]
+    ]
+   },
+   "windows": {
+    "server": {
+     "expected_stop": true,
+     "launched_at": 0,
+     "restart_needed": true,
+     "started_at": null
+    },
+    "steps": [],
+    "words": [
+     [
+      "bogus",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      null,
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "START",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "stop ",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ],
+     [
+      "kill",
+      {
+       "raised": "ValueError",
+       "text": "bad action"
+      }
+     ]
+    ]
+   }
+  },
+  "C-9": {
+   "Windows does not answer": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "stopped",
+    "uptime": 0
+   },
+   "four servers at once": {
+    "main": {
+     "pid": 4242,
+     "restarts": 0,
+     "state": "running",
+     "uptime": 0
+    },
+    "s2": {
+     "pid": 4243,
+     "restarts": 0,
+     "state": "running",
+     "uptime": 0
+    },
+    "s3": {
+     "pid": 0,
+     "restarts": 0,
+     "state": "starting",
+     "uptime": 0
+    },
+    "s4": {
+     "pid": 0,
+     "restarts": 0,
+     "state": "stopped",
+     "uptime": 0
+    }
+   },
+   "launched 14 s ago": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "starting",
+    "uptime": 0
+   },
+   "launched 15 s ago": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "stopped",
+    "uptime": 0
+   },
+   "one server's life": [
+    {
+     "moment": "before",
+     "started_at": null,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "moment": "just started",
+     "started_at": null,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "moment": "the start script checks the mods",
+     "started_at": null,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "moment": "the server is there",
+     "started_at": "@+94",
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "moment": "100 s later",
+     "started_at": "@+94",
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 100
+     }
+    },
+    {
+     "moment": "a day later",
+     "started_at": "@+94",
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 86500
+     }
+    },
+    {
+     "moment": "it is gone",
+     "started_at": null,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    }
+   ],
+   "the dashboard knows the start": {
+    "pid": 4242,
+    "restarts": 0,
+    "state": "running",
+    "uptime": 3600
+   }
+  }
+ }
+}

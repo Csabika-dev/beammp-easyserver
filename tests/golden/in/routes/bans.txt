@@ -1,0 +1,5 @@
+Demo_Spammer	0	Spam in the chat	owner	{T-432000}
+Demo_Rammer	{T+172800}	Crashing into others on purpose	Demo_Admin	{T-86400}
+Demo_Gone	{T-10}	This ban is over	owner	{T-90000}
+Demo_Short	{T+3600}
+no number here	forever	x	y	1

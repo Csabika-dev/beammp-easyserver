@@ -1,0 +1,5200 @@
+{
+ "_about": "who starts, stops, restarts or updates which server, and when",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "K-1": {
+   "a server that is gone": {
+    "answer": {
+     "error": "That server doesn't exist (any more)",
+     "ok": false
+    },
+    "code": 404,
+    "steps": []
+   },
+   "a wrong word": {
+    "answer": {
+     "error": "bad action",
+     "ok": false
+    },
+    "code": 400,
+    "steps": [
+     "action bogus main"
+    ]
+   },
+   "activity log": [
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: stop",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: restart",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: start",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: stop",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: restart",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "s2",
+     "Server: start",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "s2",
+     "Server: stop",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "s2",
+     "Server: restart",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: restart",
+     false
+    ],
+    [
+     "owner",
+     "dashboard",
+     "main",
+     "Server: restart",
+     false
+    ],
+    [
+     "owner",
+     "dashboard",
+     "s2",
+     "Server: stop",
+     true
+    ],
+    [
+     "owner",
+     "dashboard",
+     "s2",
+     "Server: start",
+     true
+    ]
+   ],
+   "moved away: restart": {
+    "answer": {
+     "error": "Golden two was moved to pi5 (192.168.0.61). Start it on this computer too? Use the same AuthKey on only one of them.",
+     "moved": true,
+     "ok": false
+    },
+    "code": 409,
+    "steps": []
+   },
+   "moved away: restart anyway": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again s2",
+     "action restart s2"
+    ]
+   },
+   "moved away: start": {
+    "answer": {
+     "error": "Golden two was moved to pi5 (192.168.0.61). Start it on this computer too? Use the same AuthKey on only one of them.",
+     "moved": true,
+     "ok": false
+    },
+    "code": 409,
+    "steps": []
+   },
+   "moved away: start anyway": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again s2",
+     "action start s2"
+    ]
+   },
+   "moved away: stop": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "action stop s2"
+    ]
+   },
+   "moved_to after anyway": null,
+   "no word": {
+    "answer": {
+     "error": "bad action",
+     "ok": false
+    },
+    "code": 400,
+    "steps": [
+     "action None main"
+    ]
+   },
+   "restart": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again main",
+     "action restart main"
+    ]
+   },
+   "restart fails": {
+    "answer": {
+     "error": "the helper is busy",
+     "ok": false
+    },
+    "code": 500,
+    "steps": [
+     "background game may try again main",
+     "action restart main"
+    ]
+   },
+   "restart fails without a reason": {
+    "answer": {
+     "error": "failed",
+     "ok": false
+    },
+    "code": 500,
+    "steps": [
+     "background game may try again main",
+     "action restart main"
+    ]
+   },
+   "restart s2": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again s2",
+     "action restart s2"
+    ]
+   },
+   "restart, settings never looked at": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again main",
+     "action restart main"
+    ]
+   },
+   "start": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again main",
+     "action start main"
+    ]
+   },
+   "start s2": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "background game may try again s2",
+     "action start s2"
+    ]
+   },
+   "start s2, only main was looked at": {
+    "answer": {
+     "error": "Look over the settings first - open the dashboard and press Start again.",
+     "ok": false
+    },
+    "code": 409,
+    "steps": []
+   },
+   "start, settings never looked at": {
+    "answer": {
+     "error": "Look over the settings first - open the dashboard and press Start again.",
+     "ok": false
+    },
+    "code": 409,
+    "steps": []
+   },
+   "stop": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "action stop main"
+    ]
+   },
+   "stop s2": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "action stop s2"
+    ]
+   },
+   "stop, settings never looked at": {
+    "answer": {
+     "ok": true
+    },
+    "code": 200,
+    "steps": [
+     "action stop main"
+    ]
+   }
+  },
+  "K-10": {
+   "linux": {
+    "main while s4 is busy": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/stop Golden main",
+       true
+      ]
+     ],
+     "busy": [
+      "s4"
+     ],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden main** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "restart, failed": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, moved away": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s3",
+       "/restart Golden three",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s3",
+       "restart",
+       "info",
+       "[Golden three] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden three** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s3",
+      "helper restart server=s3 timeout=60",
+      "background game told s3",
+      "sleep 1.5"
+     ]
+    },
+    "restart, off, an old list of players": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/restart Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden main** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main",
+      "sleep 1.5"
+     ]
+    },
+    "restart, people play": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/restart Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden main** is back up (by Dani\\_1).",
+     "steps": [
+      "say main: Server restart requested from Discord by Dani_1",
+      "sleep 3",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main",
+      "sleep 1.5"
+     ]
+    },
+    "restart, running": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, settings never looked at": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, stopped": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "sleep 1.5"
+     ]
+    },
+    "s4 is busy": {
+     "activity": [],
+     "busy": [
+      "s4"
+     ],
+     "notes": [],
+     "reply": "⏳ **Golden four** is already being started or stopped - try again in a minute.",
+     "steps": []
+    },
+    "start fails": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "❌ Couldn't start **Golden four**: port\\_in\\_use",
+     "steps": [
+      "action start s4"
+     ]
+    },
+    "start, a relay address": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1) - join at `relay.example.com:31000`.",
+     "steps": [
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "sleep 1.5"
+     ]
+    },
+    "start, failed": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1).",
+     "steps": [
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "sleep 1.5"
+     ]
+    },
+    "start, it does not come up": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/start Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟡 **Golden main** is starting (by Dani\\_1) - it can take a minute. Check with /status.",
+     "steps": [
+      "action start main",
+      "helper start server=main timeout=60",
+      "sleep 1.5 (20 times)"
+     ]
+    },
+    "start, moved away": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🚚 Golden three was moved to pi5 (192.168.0.61) - start it on this computer from the dashboard if you really want it here too.",
+     "steps": []
+    },
+    "start, running": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🟢 **Golden \\*two\\*** is already running.",
+     "steps": []
+    },
+    "start, settings never looked at": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "⚠️ **Golden \\*two\\*** has never been started. Open the dashboard once, check its settings and press Start there - after that you can start it from Discord.",
+     "steps": []
+    },
+    "start, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1).",
+     "steps": [
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "sleep 1.5"
+     ]
+    },
+    "start, stopped": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1).",
+     "steps": [
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "sleep 1.5"
+     ]
+    },
+    "stop breaks": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "raises RuntimeError",
+     "steps": [
+      "action stop s4"
+     ]
+    },
+    "stop fails without a reason": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "❌ Couldn't stop **Golden four**: unknown error",
+     "steps": [
+      "action stop s4"
+     ]
+    },
+    "stop, failed": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🔴 **Golden \\*two\\*** is already stopped.",
+     "steps": []
+    },
+    "stop, people play": {
+     "activity": [
+      [
+       "A very long Discord name with more than forty letters",
+       "discord",
+       "main",
+       "/stop Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server stopped from Discord",
+       "A very long Discord name with more than forty letters used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden main** stopped (by A very long Discord name with more than forty letters).",
+     "steps": [
+      "say main: Server stop requested from Discord by A very long Discord name with more than ",
+      "sleep 3",
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "stop, running": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/stop Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden \\*two\\*** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2"
+     ]
+    },
+    "stop, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/stop Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden \\*two\\*** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2"
+     ]
+    },
+    "stop, stopped": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🔴 **Golden \\*two\\*** is already stopped.",
+     "steps": []
+    }
+   },
+   "windows": {
+    "main while s4 is busy": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/stop Golden main",
+       true
+      ]
+     ],
+     "busy": [
+      "s4"
+     ],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden main** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main"
+     ]
+    },
+    "restart, failed": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, moved away": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s3",
+       "/restart Golden three",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s3",
+       "restart",
+       "info",
+       "[Golden three] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden three** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s3",
+      "background game told s3",
+      "win_start s3",
+      "program start s3",
+      "sleep 1.5"
+     ]
+    },
+    "restart, off, an old list of players": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/restart Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden main** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart main",
+      "background game told main",
+      "win_start main",
+      "program start main",
+      "sleep 1.5"
+     ]
+    },
+    "restart, people play": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/restart Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden main** is back up (by Dani\\_1).",
+     "steps": [
+      "say main: Server restart requested from Discord by Dani_1",
+      "sleep 3",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main",
+      "sleep 1.5"
+     ]
+    },
+    "restart, running": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, settings never looked at": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "taskkill 5243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "restart, stopped": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/restart Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server restarted from Discord",
+       "Dani_1 used /restart in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is back up (by Dani\\_1).",
+     "steps": [
+      "action restart s2",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "s4 is busy": {
+     "activity": [],
+     "busy": [
+      "s4"
+     ],
+     "notes": [],
+     "reply": "⏳ **Golden four** is already being started or stopped - try again in a minute.",
+     "steps": []
+    },
+    "start fails": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "❌ Couldn't start **Golden four**: port\\_in\\_use",
+     "steps": [
+      "action start s4"
+     ]
+    },
+    "start, a relay address": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1) - join at `relay.example.com:31000`.",
+     "steps": [
+      "action start s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "start, failed": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1).",
+     "steps": [
+      "action start s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "start, it does not come up": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "main",
+       "/start Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟡 **Golden main** is starting (by Dani\\_1) - it can take a minute. Check with /status.",
+     "steps": [
+      "action start main",
+      "win_start main",
+      "program start main",
+      "sleep 1.5 (20 times)"
+     ]
+    },
+    "start, moved away": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🚚 Golden three was moved to pi5 (192.168.0.61) - start it on this computer from the dashboard if you really want it here too.",
+     "steps": []
+    },
+    "start, running": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🟢 **Golden \\*two\\*** is already running.",
+     "steps": []
+    },
+    "start, settings never looked at": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "⚠️ **Golden \\*two\\*** has never been started. Open the dashboard once, check its settings and press Start there - after that you can start it from Discord.",
+     "steps": []
+    },
+    "start, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟡 **Golden \\*two\\*** is starting (by Dani\\_1) - it can take a minute. Check with /status.",
+     "steps": [
+      "action start s2",
+      "win_start s2",
+      "sleep 1.5 (20 times)"
+     ]
+    },
+    "start, stopped": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/start Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server started from Discord",
+       "Dani_1 used /start in Discord."
+      ]
+     ],
+     "reply": "🟢 **Golden \\*two\\*** is running (by Dani\\_1).",
+     "steps": [
+      "action start s2",
+      "win_start s2",
+      "program start s2",
+      "sleep 1.5"
+     ]
+    },
+    "stop breaks": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "raises RuntimeError",
+     "steps": [
+      "action stop s4"
+     ]
+    },
+    "stop fails without a reason": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "❌ Couldn't stop **Golden four**: unknown error",
+     "steps": [
+      "action stop s4"
+     ]
+    },
+    "stop, failed": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🔴 **Golden \\*two\\*** is already stopped.",
+     "steps": []
+    },
+    "stop, people play": {
+     "activity": [
+      [
+       "A very long Discord name with more than forty letters",
+       "discord",
+       "main",
+       "/stop Golden main",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "main",
+       "restart",
+       "info",
+       "[Golden main] Server stopped from Discord",
+       "A very long Discord name with more than forty letters used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden main** stopped (by A very long Discord name with more than forty letters).",
+     "steps": [
+      "say main: Server stop requested from Discord by A very long Discord name with more than ",
+      "sleep 3",
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main"
+     ]
+    },
+    "stop, running": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/stop Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden \\*two\\*** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2"
+     ]
+    },
+    "stop, starting": {
+     "activity": [
+      [
+       "Dani_1",
+       "discord",
+       "s2",
+       "/stop Golden *two*",
+       true
+      ]
+     ],
+     "busy": [],
+     "notes": [
+      [
+       "s2",
+       "restart",
+       "info",
+       "[Golden *two*] Server stopped from Discord",
+       "Dani_1 used /stop in Discord."
+      ]
+     ],
+     "reply": "🔴 **Golden \\*two\\*** stopped (by Dani\\_1).",
+     "steps": [
+      "action stop s2",
+      "taskkill 5243",
+      "sleep 1.5",
+      "background game told s2"
+     ]
+    },
+    "stop, stopped": {
+     "activity": [],
+     "busy": [],
+     "notes": [],
+     "reply": "🔴 **Golden \\*two\\*** is already stopped.",
+     "steps": []
+    }
+   }
+  },
+  "K-11": {
+   "linux": {
+    "no list of players, the computer slept through it": [
+     {
+      "next_at": "@+104400",
+      "notes": [
+       [
+        "s4",
+        "restart",
+        "info",
+        "[Golden four] Scheduled restart: Golden four restarted",
+        "Next one: Fri 05:00."
+       ]
+      ],
+      "raises": null,
+      "second": 4000,
+      "steps": [
+       "action restart s4",
+       "helper restart server=s4 timeout=60",
+       "background game told s4"
+      ]
+     }
+    ],
+    "nobody plays": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "helper restart server=s2 timeout=60",
+        "background game told s2"
+       ]
+      }
+     ]
+    },
+    "off at that time": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ]
+    },
+    "only when empty, nobody plays": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s3",
+        "helper restart server=s3 timeout=60",
+        "background game told s3"
+       ]
+      }
+     ]
+    },
+    "only when empty, people play on": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart skipped",
+         "Players were online for 2 hours after the restart time of Golden three."
+        ]
+       ],
+       "raises": null,
+       "second": 7200,
+       "steps": []
+      }
+     ]
+    },
+    "only when empty, the last one leaves after an hour": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 3600,
+       "steps": [
+        "action restart s3",
+        "helper restart server=s3 timeout=60",
+        "background game told s3"
+       ]
+      }
+     ]
+    },
+    "people play": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -600,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 10 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -300,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 5 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -120,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 2 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -60,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -30,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -10,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 10 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ]
+    },
+    "people play, 1 minute warning, every 6 hours": {
+     "first pass": {
+      "at": "@+21600",
+      "key": {
+       "at": "00:00",
+       "every": 6,
+       "on": true,
+       "warn": 1,
+       "when": "countdown"
+      },
+      "last_left": 21600
+     },
+     "then": [
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3540,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3570,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3590,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 10 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+43200",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Thu 12:00."
+        ]
+       ],
+       "raises": null,
+       "second": 3600,
+       "steps": [
+        "action restart s2",
+        "helper restart server=s2 timeout=60",
+        "background game told s2"
+       ]
+      }
+     ]
+    },
+    "people play, no warning": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 0,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "helper restart server=s2 timeout=60",
+        "background game told s2"
+       ]
+      }
+     ]
+    },
+    "starting at that time": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ]
+    },
+    "switched off": {
+     "first pass": null,
+     "then": []
+    },
+    "the plan changes": {
+     "after it is switched off": {},
+     "then": [
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": -5,
+       "steps": []
+      },
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": 5,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": 50,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+104460",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:01."
+        ]
+       ],
+       "raises": null,
+       "second": 60,
+       "steps": [
+        "action restart s2",
+        "helper restart server=s2 timeout=60",
+        "background game told s2"
+       ]
+      }
+     ]
+    }
+   },
+   "windows": {
+    "no list of players, the computer slept through it": [
+     {
+      "next_at": "@+104400",
+      "notes": [
+       [
+        "s4",
+        "restart",
+        "info",
+        "[Golden four] Scheduled restart: Golden four restarted",
+        "Next one: Fri 05:00."
+       ]
+      ],
+      "raises": null,
+      "second": 4000,
+      "steps": [
+       "action restart s4",
+       "taskkill 4245",
+       "sleep 1.5",
+       "background game told s4",
+       "win_start s4",
+       "program start s4"
+      ]
+     }
+    ],
+    "nobody plays": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "taskkill 4243",
+        "sleep 1.5",
+        "background game told s2",
+        "win_start s2",
+        "program start s2"
+       ]
+      }
+     ]
+    },
+    "off at that time": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ]
+    },
+    "only when empty, nobody plays": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s3",
+        "taskkill 4244",
+        "sleep 1.5",
+        "background game told s3",
+        "win_start s3",
+        "program start s3"
+       ]
+      }
+     ]
+    },
+    "only when empty, people play on": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart skipped",
+         "Players were online for 2 hours after the restart time of Golden three."
+        ]
+       ],
+       "raises": null,
+       "second": 7200,
+       "steps": []
+      }
+     ]
+    },
+    "only when empty, the last one leaves after an hour": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "empty"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 3600,
+       "steps": [
+        "action restart s3",
+        "taskkill 4244",
+        "sleep 1.5",
+        "background game told s3",
+        "win_start s3",
+        "program start s3"
+       ]
+      }
+     ]
+    },
+    "people play": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -600,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 10 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -300,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 5 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -120,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 2 minutes. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -60,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -30,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": null,
+       "second": -10,
+       "steps": [
+        "say main: Scheduled restart: the server restarts in 10 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ]
+    },
+    "people play, 1 minute warning, every 6 hours": {
+     "first pass": {
+      "at": "@+21600",
+      "key": {
+       "at": "00:00",
+       "every": 6,
+       "on": true,
+       "warn": 1,
+       "when": "countdown"
+      },
+      "last_left": 21600
+     },
+     "then": [
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3540,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3570,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+21600",
+       "notes": [],
+       "raises": null,
+       "second": 3590,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 10 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+43200",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Thu 12:00."
+        ]
+       ],
+       "raises": null,
+       "second": 3600,
+       "steps": [
+        "action restart s2",
+        "taskkill 4243",
+        "sleep 1.5",
+        "background game told s2",
+        "win_start s2",
+        "program start s2"
+       ]
+      }
+     ]
+    },
+    "people play, no warning": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 0,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "taskkill 4243",
+        "sleep 1.5",
+        "background game told s2",
+        "win_start s2",
+        "program start s2"
+       ]
+      }
+     ]
+    },
+    "starting at that time": {
+     "first pass": {
+      "at": "@+18000",
+      "key": {
+       "at": "05:00",
+       "every": 24,
+       "on": true,
+       "warn": 10,
+       "when": "countdown"
+      },
+      "last_left": 18000
+     },
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ]
+    },
+    "switched off": {
+     "first pass": null,
+     "then": []
+    },
+    "the plan changes": {
+     "after it is switched off": {},
+     "then": [
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": -5,
+       "steps": []
+      },
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": 5,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 1 minute. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+18060",
+       "notes": [],
+       "raises": null,
+       "second": 50,
+       "steps": [
+        "say s2: Scheduled restart: the server restarts in 30 seconds. You can rejoin right after."
+       ]
+      },
+      {
+       "next_at": "@+104460",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:01."
+        ]
+       ],
+       "raises": null,
+       "second": 60,
+       "steps": [
+        "action restart s2",
+        "taskkill 4243",
+        "sleep 1.5",
+        "background game told s2",
+        "win_start s2",
+        "program start s2"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "K-12": {
+   "linux": {
+    "back after a restart": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "main",
+         "stopped",
+         "warning",
+         "[Golden main] Server stopped",
+         "The BeamMP server stopped (not from the dashboard)."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself, no automatic restart": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "main",
+         "stopped",
+         "warning",
+         "[Golden main] Server stopped",
+         "The BeamMP server stopped (not from the dashboard)."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself, s2": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "s2",
+         "stopped",
+         "warning",
+         "[Golden two] Server stopped",
+         "The BeamMP server stopped (not from the dashboard)."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "failed": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed and is down",
+         "The server keeps crashing and was stopped. Check the Logs page."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "failed, restarted before": {
+     "crashes counted": {
+      "s2": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [
+        [
+         "s2",
+         "crash",
+         "error",
+         "[Golden two] Server crashed",
+         "The BeamMP server crashed and was restarted automatically. Check the Logs page for the reason."
+        ],
+        [
+         "s2",
+         "crash",
+         "error",
+         "[Golden two] Server crashed and is down",
+         "The server keeps crashing and was stopped. Check the Logs page."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 3
+    },
+    "going down": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopping",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "restarted by systemd": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed",
+         "The BeamMP server crashed and was restarted automatically. Check the Logs page for the reason."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 3
+    },
+    "stopped on purpose": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "stopped on purpose, failed": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed and is down",
+         "The server keeps crashing and was stopped. Check the Logs page."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was failed before": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was off": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": true,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": true,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was starting": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    }
+   },
+   "windows": {
+    "back after a restart": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed",
+         "The BeamMP server closed unexpectedly. Restarting it..."
+        ]
+       ],
+       "steps": [
+        "win_start main",
+        "program start main"
+       ]
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself, no automatic restart": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed",
+         "The BeamMP server closed unexpectedly."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "closed by itself, s2": {
+     "crashes counted": {
+      "s2": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "s2",
+         "crash",
+         "error",
+         "[Golden two] Server crashed",
+         "The BeamMP server closed unexpectedly. Restarting it..."
+        ]
+       ],
+       "steps": [
+        "win_start s2",
+        "program start s2"
+       ]
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "failed": {
+     "crashes counted": {
+      "main": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [
+        [
+         "main",
+         "crash",
+         "error",
+         "[Golden main] Server crashed",
+         "The BeamMP server closed unexpectedly. Restarting it..."
+        ]
+       ],
+       "steps": [
+        "win_start main",
+        "program start main"
+       ]
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "failed, restarted before": {
+     "crashes counted": {
+      "s2": 1
+     },
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [
+        [
+         "s2",
+         "crash",
+         "error",
+         "[Golden two] Server crashed",
+         "The BeamMP server closed unexpectedly. Restarting it..."
+        ]
+       ],
+       "steps": [
+        "win_start s2",
+        "program start s2"
+       ]
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 1
+    },
+    "going down": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopping",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "restarted by systemd": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 2
+    },
+    "stopped on purpose": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "stopped on purpose, failed": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was failed before": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "failed",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was off": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": true,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": true,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    },
+    "was starting": {
+     "crashes counted": {},
+     "passes": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restarts seen": 0
+    }
+   }
+  },
+  "K-13": {
+   "linux": {
+    "a newer one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main updated to BeamMP 3.9.1 and restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main"
+       ]
+      }
+     ],
+     "version cache": "emptied",
+     "web addresses asked": 3
+    },
+    "a newer one, people play": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main updated to BeamMP 3.9.1 and restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      }
+     ],
+     "version cache": "emptied",
+     "web addresses asked": 3
+    },
+    "a newer one, the update breaks": {
+     "then": [
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": "OSError",
+       "second": 0,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": "OSError",
+       "second": 10,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 6
+    },
+    "a newer one, the update fails": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main couldn't be updated (download was not a Windows program) - restarted instead",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main",
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "a newer one, the update fails without a reason": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main couldn't be updated (error) - restarted instead",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main",
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "a tag without a version": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "an older one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "main is off": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    },
+    "no answer from GitHub": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "s2 never updates": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "helper restart server=s2 timeout=60",
+        "background game told s2"
+       ]
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    },
+    "the same one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "the switch is off": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "helper restart server=main timeout=60",
+        "background game told main"
+       ]
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    }
+   },
+   "web addresses": [
+    "https://api.github.com/repos/BeamMP/BeamMP-Server/releases/latest",
+    "https://api.github.com/repos/Csabika-dev/beammp-easyserver/releases/latest",
+    "https://raw.githubusercontent.com/Csabika-dev/beammp-easyserver/stable/dashboard/dashboard.py"
+   ],
+   "windows": {
+    "a newer one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main updated to BeamMP 3.9.1 and restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main"
+       ]
+      }
+     ],
+     "version cache": "emptied",
+     "web addresses asked": 3
+    },
+    "a newer one, people play": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main updated to BeamMP 3.9.1 and restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      }
+     ],
+     "version cache": "emptied",
+     "web addresses asked": 3
+    },
+    "a newer one, the update breaks": {
+     "then": [
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": "OSError",
+       "second": 0,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      },
+      {
+       "next_at": "@+18000",
+       "notes": [],
+       "raises": "OSError",
+       "second": 10,
+       "steps": [
+        "say main: Updating the server now - rejoin in a minute.",
+        "update main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 6
+    },
+    "a newer one, the update fails": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main couldn't be updated (download was not a Windows program) - restarted instead",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main",
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "a newer one, the update fails without a reason": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main couldn't be updated (error) - restarted instead",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "update main",
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "a tag without a version": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "an older one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "main is off": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [],
+       "raises": null,
+       "second": 0,
+       "steps": []
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    },
+    "no answer from GitHub": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "s2 never updates": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "s2",
+         "restart",
+         "info",
+         "[Golden two] Scheduled restart: Golden two restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart s2",
+        "taskkill 4243",
+        "sleep 1.5",
+        "background game told s2",
+        "win_start s2",
+        "program start s2"
+       ]
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    },
+    "the same one": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      false,
+      "3.8.0"
+     ],
+     "web addresses asked": 3
+    },
+    "the switch is off": {
+     "then": [
+      {
+       "next_at": "@+104400",
+       "notes": [
+        [
+         "main",
+         "restart",
+         "info",
+         "[Golden main] Scheduled restart: Golden main restarted",
+         "Next one: Fri 05:00."
+        ]
+       ],
+       "raises": null,
+       "second": 0,
+       "steps": [
+        "action restart main",
+        "taskkill 4242",
+        "sleep 1.5",
+        "background game told main",
+        "win_start main",
+        "program start main"
+       ]
+      }
+     ],
+     "version cache": [
+      true,
+      "0.0.1"
+     ],
+     "web addresses asked": 0
+    }
+   }
+  },
+  "K-2": {
+   "a copy of s2, start not said": {
+    "answer": {
+     "id": "s9",
+     "note": "Server created. Copied the settings, moderation, bans and messages from Golden two (1 files). Remember to forward port 31105 (TCP + UDP) on your router for internet play.",
+     "ok": true
+    },
+    "code": 200,
+    "new": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "id": "s9",
+      "key saved": true,
+      "meta": {
+       "autostart": true,
+       "has_authkey": true,
+       "limits": {
+        "cpu_cores": 1
+       },
+       "name": "Copy",
+       "restart": {
+        "at": "04:00",
+        "on": true
+       }
+      }
+     }
+    ],
+    "steps": [
+     "win_start s9",
+     "program start s9",
+     "action restart s9",
+     "taskkill 4250",
+     "sleep 1.5",
+     "background game told s9",
+     "win_start s9",
+     "program start s9"
+    ]
+   },
+   "limits put on": [
+    "s9",
+    "s9"
+   ],
+   "no name": {
+    "answer": {
+     "error": "Give the new server a name",
+     "ok": false
+    },
+    "code": 400,
+    "new": [],
+    "steps": []
+   },
+   "no start, a key": {
+    "answer": {
+     "id": "s7",
+     "note": "Server created. Remember to forward port 31102 (TCP + UDP) on your router for internet play.",
+     "ok": true
+    },
+    "code": 200,
+    "new": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "id": "s7",
+      "key saved": true,
+      "meta": {
+       "autostart": true,
+       "has_authkey": true,
+       "name": "Parked"
+      }
+     }
+    ],
+    "steps": []
+   },
+   "servers.json": [
+    "main",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
+    "s9"
+   ],
+   "start and a key": {
+    "answer": {
+     "id": "s5",
+     "note": "Server created. Remember to forward port 31100 (TCP + UDP) on your router for internet play.",
+     "ok": true
+    },
+    "code": 200,
+    "new": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "id": "s5",
+      "key saved": true,
+      "meta": {
+       "autostart": true,
+       "has_authkey": true,
+       "name": "Drift two"
+      }
+     }
+    ],
+    "steps": [
+     "win_start s5",
+     "program start s5",
+     "action restart s5",
+     "taskkill 4246",
+     "sleep 1.5",
+     "background game told s5",
+     "win_start s5",
+     "program start s5"
+    ]
+   },
+   "start and a wrong key": {
+    "answer": {
+     "id": "s8",
+     "note": "Server created. The AuthKey looked wrong, so it wasn't saved.",
+     "ok": true
+    },
+    "code": 200,
+    "new": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "id": "s8",
+      "key saved": false,
+      "meta": {
+       "autostart": true,
+       "name": "Wrong key"
+      }
+     }
+    ],
+    "steps": [
+     "win_start s8",
+     "program start s8"
+    ]
+   },
+   "start, no key": {
+    "answer": {
+     "id": "s6",
+     "note": "Server created. Remember to forward port 31101 (TCP + UDP) on your router for internet play.",
+     "ok": true
+    },
+    "code": 200,
+    "new": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "id": "s6",
+      "key saved": false,
+      "meta": {
+       "autostart": true,
+       "name": "Race"
+      }
+     }
+    ],
+    "steps": [
+     "win_start s6",
+     "program start s6"
+    ]
+   },
+   "states": {
+    "main": "stopped",
+    "s2": "stopped",
+    "s3": "stopped",
+    "s4": "stopped",
+    "s5": "running",
+    "s6": "running",
+    "s8": "running",
+    "s9": "running"
+   },
+   "the port of s2": {
+    "answer": {
+     "error": "Port 31000 is already used - every server needs its own port",
+     "ok": false
+    },
+    "code": 400,
+    "new": [],
+    "steps": []
+   }
+  },
+  "K-3": {
+   "main": {
+    "answer": {
+     "error": "This server can't be deleted here",
+     "ok": false
+    },
+    "code": 400,
+    "folder there": false,
+    "keys": [
+     "s2",
+     "s4"
+    ],
+    "left": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "no such server": {
+    "answer": {
+     "error": "This server can't be deleted here",
+     "ok": false
+    },
+    "code": 400,
+    "folder there": false,
+    "keys": [
+     "s2",
+     "s4"
+    ],
+    "left": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   },
+   "s2, running": {
+    "answer": {
+     "note": "Drift park was deleted.",
+     "ok": true
+    },
+    "code": 200,
+    "folder there": false,
+    "keys": [
+     "s4"
+    ],
+    "left": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s3",
+     "s4"
+    ],
+    "steps": [
+     "action stop s2",
+     "taskkill 4243",
+     "sleep 1.5",
+     "background game told s2"
+    ]
+   },
+   "s3, running, with an upload limit": {
+    "answer": {
+     "note": "Server s3 was deleted.",
+     "ok": true
+    },
+    "code": 200,
+    "folder there": false,
+    "keys": [
+     "s4"
+    ],
+    "left": [
+     "main",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s4"
+    ],
+    "steps": [
+     "action stop s3",
+     "taskkill 4244",
+     "sleep 1.5",
+     "background game told s3",
+     "asks Windows for: Get-NetQosPolicy -Name 'BeamMP EasyServer s3' -ErrorAction SilentlyContinue | Remove-NetQosPolicy -Confirm:$false"
+    ]
+   },
+   "s4, off, the stop says no": {
+    "answer": {
+     "note": "Server s4 was deleted.",
+     "ok": true
+    },
+    "code": 200,
+    "folder there": false,
+    "keys": [],
+    "left": [
+     "main"
+    ],
+    "servers.json": [
+     "main"
+    ],
+    "steps": [
+     "action stop s4"
+    ]
+   },
+   "wrong name typed": {
+    "answer": {
+     "error": "Type the server's name to confirm",
+     "ok": false
+    },
+    "code": 400,
+    "folder there": true,
+    "keys": [
+     "s2",
+     "s4"
+    ],
+    "left": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "servers.json": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "steps": []
+   }
+  },
+  "K-4": {
+   "main, running": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "has key": true,
+    "meta": true,
+    "steps": [
+     "action restart main",
+     "taskkill 4242",
+     "sleep 1.5",
+     "background game told main",
+     "win_start main",
+     "program start main"
+    ]
+   },
+   "main, running, a wrong key": {
+    "answer": {
+     "error": "That doesn't look like an AuthKey",
+     "ok": false
+    },
+    "code": 400,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": true
+    },
+    "has key": true,
+    "meta": true,
+    "steps": []
+   },
+   "main, running, key taken away": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "has key": false,
+    "meta": false,
+    "steps": [
+     "action restart main",
+     "taskkill 4242",
+     "sleep 1.5",
+     "background game told main",
+     "win_start main",
+     "program start main"
+    ]
+   },
+   "s2, off, key taken away": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": true
+    },
+    "has key": false,
+    "meta": false,
+    "steps": []
+   },
+   "s2, running": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "has key": true,
+    "meta": true,
+    "steps": [
+     "action restart s2",
+     "taskkill 4243",
+     "sleep 1.5",
+     "background game told s2",
+     "win_start s2",
+     "program start s2"
+    ]
+   },
+   "s3, off": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": true
+    },
+    "has key": true,
+    "meta": true,
+    "steps": []
+   },
+   "s3, starting": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": true
+    },
+    "has key": true,
+    "meta": true,
+    "steps": []
+   },
+   "s4, running, no key before and after": {
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "code": 200,
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "has key": false,
+    "meta": false,
+    "steps": [
+     "action restart s4",
+     "taskkill 4245",
+     "sleep 1.5",
+     "background game told s4",
+     "win_start s4",
+     "program start s4"
+    ]
+   }
+  },
+  "K-5": {
+   "linux": {
+    "main failed": {
+     "config": [
+      "Map = \"/levels/west_coast_usa/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "west_coast_usa",
+     "note": "Map set to west_coast_usa. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main restarting": {
+     "config": [
+      "Map = \"/levels/industrial/info.json\""
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "history": "industrial",
+     "note": "Switching to industrial - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "main running": {
+     "config": [
+      "Map = \"/levels/utah/info.json\""
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "history": "utah",
+     "note": "Switching to utah - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "main starting": {
+     "config": [
+      "Map = \"/levels/italy/info.json\""
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "history": "italy",
+     "note": "Switching to italy - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "main stopped": {
+     "config": [
+      "Map = \"/levels/small_island/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "small_island",
+     "note": "Map set to small_island. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main stopping": {
+     "config": [
+      "Map = \"/levels/derby/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "derby",
+     "note": "Map set to derby. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main unknown": {
+     "config": [
+      "Map = \"/levels/johnson_valley/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "johnson_valley",
+     "note": "Map set to johnson_valley. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "s2, empty": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Pick a valid map",
+     "ok": false,
+     "steps": []
+    },
+    "s2, no map name": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Pick a valid map",
+     "ok": false,
+     "steps": []
+    },
+    "s2, the map of a mod": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Switching to ring_road - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2"
+     ]
+    },
+    "s2, the map of a mod that is off": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Map 'hidden_valley' is not built in and no enabled mod contains it",
+     "ok": false,
+     "steps": []
+    },
+    "s2, the restart fails": {
+     "config": [
+      "Map = \"/levels/utah/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "utah",
+     "note": "the helper is busy",
+     "ok": false,
+     "steps": [
+      "action restart s2"
+     ]
+    },
+    "s2, the restart fails without a reason": {
+     "config": [
+      "Map = \"/levels/italy/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "italy",
+     "note": "Map saved, but the restart failed",
+     "ok": false,
+     "steps": [
+      "action restart s2"
+     ]
+    },
+    "s2, the same map again": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Switching to ring_road - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2"
+     ]
+    }
+   },
+   "windows": {
+    "main failed": {
+     "config": [
+      "Map = \"/levels/west_coast_usa/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "west_coast_usa",
+     "note": "Map set to west_coast_usa. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main restarting": {
+     "config": [
+      "Map = \"/levels/industrial/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "industrial",
+     "note": "Switching to industrial - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "main running": {
+     "config": [
+      "Map = \"/levels/utah/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "utah",
+     "note": "Switching to utah - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "main starting": {
+     "config": [
+      "Map = \"/levels/italy/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "italy",
+     "note": "Switching to italy - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart main",
+      "taskkill 5242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "main stopped": {
+     "config": [
+      "Map = \"/levels/small_island/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "small_island",
+     "note": "Map set to small_island. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main stopping": {
+     "config": [
+      "Map = \"/levels/derby/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "derby",
+     "note": "Map set to derby. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "main unknown": {
+     "config": [
+      "Map = \"/levels/johnson_valley/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "johnson_valley",
+     "note": "Map set to johnson_valley. It's used the next time the server starts.",
+     "ok": true,
+     "steps": []
+    },
+    "s2, empty": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Pick a valid map",
+     "ok": false,
+     "steps": []
+    },
+    "s2, no map name": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Pick a valid map",
+     "ok": false,
+     "steps": []
+    },
+    "s2, the map of a mod": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Switching to ring_road - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "s2, the map of a mod that is off": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Map 'hidden_valley' is not built in and no enabled mod contains it",
+     "ok": false,
+     "steps": []
+    },
+    "s2, the restart fails": {
+     "config": [
+      "Map = \"/levels/utah/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "history": "utah",
+     "note": "the helper is busy",
+     "ok": false,
+     "steps": [
+      "action restart s2"
+     ]
+    },
+    "s2, the restart fails without a reason": {
+     "config": [
+      "Map = \"/levels/italy/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "history": "italy",
+     "note": "Map saved, but the restart failed",
+     "ok": false,
+     "steps": [
+      "action restart s2"
+     ]
+    },
+    "s2, the same map again": {
+     "config": [
+      "Map = \"/levels/ring_road/info.json\""
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "history": "ring_road",
+     "note": "Switching to ring_road - the server is restarting.",
+     "ok": true,
+     "steps": [
+      "action restart s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    }
+   }
+  },
+  "K-6": {
+   "linux": {
+    "asked again": {
+     "current": "main",
+     "log": [],
+     "steps": [],
+     "still wanted": false
+    },
+    "nobody plays": {
+     "current": "main",
+     "log": [],
+     "steps": [
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ],
+     "still wanted": false
+    },
+    "not asked for": {
+     "current": "s4",
+     "log": [],
+     "steps": [],
+     "still wanted": false
+    },
+    "servers": [
+     "s3",
+     "s4",
+     "s2",
+     "main"
+    ],
+    "someone plays": {
+     "current": "s4",
+     "log": [],
+     "steps": [],
+     "still wanted": true
+    },
+    "the first restart fails": {
+     "current": "main",
+     "log": [
+      "easyserver update, restart s2: RuntimeError: made up",
+      "easyserver update, restart main: RuntimeError: made up"
+     ],
+     "steps": [
+      "action restart s2",
+      "action restart main"
+     ],
+     "still wanted": false
+    }
+   },
+   "windows": {
+    "asked again": {
+     "current": "main",
+     "log": [],
+     "steps": [],
+     "still wanted": false
+    },
+    "nobody plays": {
+     "current": "main",
+     "log": [],
+     "steps": [
+      "action restart s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ],
+     "still wanted": false
+    },
+    "not asked for": {
+     "current": "s4",
+     "log": [],
+     "steps": [],
+     "still wanted": false
+    },
+    "servers": [
+     "s3",
+     "s4",
+     "s2",
+     "main"
+    ],
+    "someone plays": {
+     "current": "s4",
+     "log": [],
+     "steps": [],
+     "still wanted": true
+    },
+    "the first restart fails": {
+     "current": "main",
+     "log": [
+      "easyserver update, restart s2: RuntimeError: made up",
+      "easyserver update, restart main: RuntimeError: made up"
+     ],
+     "steps": [
+      "action restart s2",
+      "action restart main"
+     ],
+     "still wanted": false
+    }
+   }
+  },
+  "K-7": {
+   "docker": [
+    "sleep 10"
+   ],
+   "linux": [
+    "sleep 10"
+   ],
+   "shown on the Servers page": {
+    "main": true,
+    "s2": true,
+    "s3": true,
+    "s4": true,
+    "s5": false,
+    "s6": true,
+    "s7": true,
+    "s8": false
+   },
+   "windows": [
+    "win_start s2",
+    "program start s2",
+    "win_start s6",
+    "win_start s7",
+    "program start s7",
+    "sleep 10"
+   ]
+  },
+  "K-8": {
+   "linux": {
+    "main, moved, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "stopped",
+        "info",
+        "[Golden main] Server kept off",
+        "Golden main was moved to pi5 (192.168.0.61), so it was stopped here again. To run it on this computer, press Start in the dashboard."
+       ]
+      ],
+      "steps": [
+       "action stop main",
+       "helper stop server=main timeout=60",
+       "background game told main"
+      ]
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s2, moved, runs, no host name": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "s2",
+        "stopped",
+        "info",
+        "[Golden two] Server kept off",
+        "Golden two was moved to 192.168.0.62 (192.168.0.62), so it was stopped here again. To run it on this computer, press Start in the dashboard."
+       ]
+      ],
+      "steps": [
+       "action stop s2",
+       "helper stop server=s2 timeout=60",
+       "background game told s2"
+      ]
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s3, moved, off": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s3, moved, starting": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s4, a damaged note, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s4, not moved, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    ]
+   },
+   "windows": {
+    "main, moved, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "stopped",
+        "info",
+        "[Golden main] Server kept off",
+        "Golden main was moved to pi5 (192.168.0.61), so it was stopped here again. To run it on this computer, press Start in the dashboard."
+       ]
+      ],
+      "steps": [
+       "action stop main",
+       "taskkill 4242",
+       "sleep 1.5",
+       "background game told main"
+      ]
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s2, moved, runs, no host name": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "s2",
+        "stopped",
+        "info",
+        "[Golden two] Server kept off",
+        "Golden two was moved to 192.168.0.62 (192.168.0.62), so it was stopped here again. To run it on this computer, press Start in the dashboard."
+       ]
+      ],
+      "steps": [
+       "action stop s2",
+       "taskkill 4243",
+       "sleep 1.5",
+       "background game told s2"
+      ]
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s3, moved, off": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "stopped",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s3, moved, starting": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s4, a damaged note, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    ],
+    "s4, not moved, runs": [
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     },
+     {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    ]
+   }
+  },
+  "K-9": {
+   "linux": {
+    "failed": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "restarting": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "running": {
+     "log": [],
+     "steps": [
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2"
+     ],
+     "stopped": true
+    },
+    "running main": {
+     "log": [],
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ],
+     "stopped": true
+    },
+    "running, the stop breaks": {
+     "log": [
+      "import stop s2: RuntimeError: made up"
+     ],
+     "steps": [
+      "action stop s2"
+     ],
+     "stopped": false
+    },
+    "running, the stop says no": {
+     "log": [],
+     "steps": [
+      "action stop s2"
+     ],
+     "stopped": false
+    },
+    "starting": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "stopped": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "stopping": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "unknown": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    }
+   },
+   "windows": {
+    "failed": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "restarting": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "running": {
+     "log": [],
+     "steps": [
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2"
+     ],
+     "stopped": true
+    },
+    "running main": {
+     "log": [],
+     "steps": [
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main"
+     ],
+     "stopped": true
+    },
+    "running, the stop breaks": {
+     "log": [
+      "import stop s2: RuntimeError: made up"
+     ],
+     "steps": [
+      "action stop s2"
+     ],
+     "stopped": false
+    },
+    "running, the stop says no": {
+     "log": [],
+     "steps": [
+      "action stop s2"
+     ],
+     "stopped": false
+    },
+    "starting": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "stopped": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "stopping": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    },
+    "unknown": {
+     "log": [],
+     "steps": [],
+     "stopped": false
+    }
+   }
+  }
+ }
+}

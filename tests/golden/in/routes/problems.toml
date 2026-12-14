@@ -1,0 +1,10 @@
+[General]
+Name = ""
+Port = 31010
+AuthKey = "example1-made-upkey-000000000001"
+MaxPlayers = 40
+MaxCars = "two"
+Map = "/levels/gridmap_v2/info.json"
+Private = false
+Description = "a line without its end
+Debug = maybe

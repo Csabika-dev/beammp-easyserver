@@ -1,0 +1,4 @@
+4242|123000000000|734003200|BeamMP-Server.exe|{EXE}|"{EXE}" ServerConfig.run.toml
+4310|1|90000000|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell.exe -NoProfile -File "{ES_DIR}\start-server.ps1" -Auto -Server s2
+4404|5000000|104857600|BeamMP-Server.exe|{EXE}|"{EXE}" --config=ServerConfig.run.s4.toml
+4999|7|8|BeamMP-Server.exe|D:\Games\Plain\BeamMP-Server.exe|BeamMP-Server.exe

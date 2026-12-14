@@ -1,0 +1,19 @@
+# hand edited moderation file
+admins=Root, Ann ,,  Bob  
+filter=ON
+words=bad, worse,,worst
+spam=off
+spam_limit=101
+antibot=On
+verify=maybe
+per_ip=7
+join_flood=abc
+guests=BLOCK
+report=off
+votekick=on
+votekick_min=2
+chatlog=off
+kickwords=oops,  ouch
+kickwords_action=ban60
+unknown_key=1
+not a setting line

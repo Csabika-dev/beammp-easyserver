@@ -1,0 +1,4891 @@
+{
+ "_about": "answers of the main API routes, and what a POST leaves behind",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "GET-allowlist": {
+   "main": {
+    "answer": {
+     "denied": [
+      {
+       "guest": false,
+       "name": "demo_stranger",
+       "t": "@-600"
+      },
+      {
+       "guest": true,
+       "name": "guest1234567",
+       "t": "@-90000"
+      }
+     ],
+     "enabled": true,
+     "names": [
+      "Demo_Lena",
+      "Demo_Kofi",
+      "Démo Ünal"
+     ],
+     "plugin": true
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "denied": [],
+     "enabled": false,
+     "names": [],
+     "plugin": false
+    },
+    "http": 200
+   }
+  },
+  "GET-bans": {
+   "main": {
+    "answer": {
+     "bans": [
+      {
+       "at": "@-432000",
+       "by": "owner",
+       "name": "Demo_Spammer",
+       "reason": "Spam in the chat",
+       "until": 0
+      },
+      {
+       "at": "@-86400",
+       "by": "Demo_Admin",
+       "name": "Demo_Rammer",
+       "reason": "Crashing into others on purpose",
+       "until": "@+172800"
+      },
+      {
+       "at": 0,
+       "by": "",
+       "name": "Demo_Short",
+       "reason": "",
+       "until": "@+3600"
+      }
+     ],
+     "online": [
+      "Demo_Lena",
+      "Demo_Kofi",
+      "Démo Ünal"
+     ],
+     "ping_limit": 250,
+     "pings": {
+      "Demo_Kofi": 0,
+      "Demo_Lena": 48,
+      "Démo Ünal": 312
+     }
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "bans": [],
+     "online": [],
+     "ping_limit": null,
+     "pings": {}
+    },
+    "http": 200
+   }
+  },
+  "GET-checklist": {
+   "main": {
+    "answer": {
+     "done": 6,
+     "hidden": false,
+     "items": [
+      {
+       "done": true,
+       "go": "config",
+       "id": "name",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "config",
+       "id": "authkey",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "mods",
+       "id": "mods",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "network",
+       "id": "reach",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "invite",
+       "id": "invite",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "settings",
+       "id": "alerts",
+       "skipped": true
+      }
+     ],
+     "total": 6
+    },
+    "http": 200
+   },
+   "s2": {
+    "answer": {
+     "done": 2,
+     "hidden": false,
+     "items": [
+      {
+       "done": true,
+       "go": "config",
+       "id": "name",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "config",
+       "id": "authkey",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "mods",
+       "id": "mods",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "network",
+       "id": "reach",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "invite",
+       "id": "invite",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "settings",
+       "id": "alerts",
+       "skipped": false
+      }
+     ],
+     "total": 6
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "done": 1,
+     "hidden": false,
+     "items": [
+      {
+       "done": true,
+       "go": "config",
+       "id": "name",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "config",
+       "id": "authkey",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "mods",
+       "id": "mods",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "network",
+       "id": "reach",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "invite",
+       "id": "invite",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "settings",
+       "id": "alerts",
+       "skipped": false
+      }
+     ],
+     "total": 6
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "done": 2,
+     "hidden": true,
+     "items": [
+      {
+       "done": true,
+       "go": "config",
+       "id": "name",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "config",
+       "id": "authkey",
+       "skipped": false
+      },
+      {
+       "done": true,
+       "go": "mods",
+       "id": "mods",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "network",
+       "id": "reach",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "invite",
+       "id": "invite",
+       "skipped": false
+      },
+      {
+       "done": false,
+       "go": "settings",
+       "id": "alerts",
+       "skipped": false
+      }
+     ],
+     "total": 6
+    },
+    "http": 200
+   }
+  },
+  "GET-config": {
+   "main": {
+    "answer": {
+     "fields": [
+      {
+       "advanced": false,
+       "help": "Shown in the server list",
+       "key": "Name",
+       "label": "Server name",
+       "max": 120,
+       "min": null,
+       "section": "General",
+       "type": "str",
+       "value": "^1Harbour ^lRaces^r and #drift"
+      },
+      {
+       "advanced": false,
+       "help": "Shown when players look at the server",
+       "key": "Description",
+       "label": "Description",
+       "max": 500,
+       "min": null,
+       "section": "General",
+       "type": "str",
+       "value": "Evening races.^pPlease drive on the right side."
+      },
+      {
+       "advanced": false,
+       "help": "Built-in map or a map mod",
+       "key": "Map",
+       "label": "Map",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "map",
+       "value": "west_coast_usa"
+      },
+      {
+       "advanced": false,
+       "help": "",
+       "key": "MaxPlayers",
+       "label": "Max players",
+       "max": 100,
+       "min": 1,
+       "section": "General",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "advanced": false,
+       "help": "",
+       "key": "MaxCars",
+       "label": "Cars per player",
+       "max": 50,
+       "min": 1,
+       "section": "General",
+       "type": "int",
+       "value": 2
+      },
+      {
+       "advanced": false,
+       "help": "Forward this port (TCP + UDP) for internet play",
+       "key": "Port",
+       "label": "Port",
+       "max": 65535,
+       "min": 1024,
+       "section": "General",
+       "type": "int",
+       "value": 30814
+      },
+      {
+       "advanced": false,
+       "help": "Hide it from the public server list",
+       "key": "Private",
+       "label": "Private server",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "bool",
+       "value": false
+      },
+      {
+       "advanced": false,
+       "help": "Players without a BeamMP account",
+       "key": "AllowGuests",
+       "label": "Allow guests",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "bool",
+       "value": true
+      },
+      {
+       "advanced": false,
+       "help": "Comma separated, e.g. Freeroam,Racing",
+       "key": "Tags",
+       "label": "Tags",
+       "max": 200,
+       "min": null,
+       "section": "General",
+       "type": "str",
+       "value": "Freeroam,Racing"
+      },
+      {
+       "advanced": false,
+       "help": "Write chat messages to the server log",
+       "key": "LogChat",
+       "label": "Log chat",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "bool",
+       "value": true
+      },
+      {
+       "advanced": false,
+       "help": "Answer server info requests from the launcher",
+       "key": "InformationPacket",
+       "label": "Information packet",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "bool",
+       "value": null
+      },
+      {
+       "advanced": false,
+       "help": "Very detailed log - only for troubleshooting",
+       "key": "Debug",
+       "label": "Debug logging",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "bool",
+       "value": false
+      },
+      {
+       "advanced": true,
+       "help": ":: = all addresses (recommended)",
+       "key": "IP",
+       "label": "Listen address",
+       "max": null,
+       "min": null,
+       "section": "General",
+       "type": "ip",
+       "value": null
+      },
+      {
+       "advanced": true,
+       "help": "Leave as Resources",
+       "key": "ResourceFolder",
+       "label": "Resource folder",
+       "max": 200,
+       "min": null,
+       "section": "General",
+       "type": "str",
+       "value": "Resources"
+      },
+      {
+       "advanced": true,
+       "help": "The dashboard tells you about updates anyway",
+       "key": "ImScaredOfUpdates",
+       "label": "Hide update reminders",
+       "max": null,
+       "min": null,
+       "section": "Misc",
+       "type": "bool",
+       "value": null
+      },
+      {
+       "advanced": true,
+       "help": "e.g. 30s, 5min",
+       "key": "UpdateReminderTime",
+       "label": "Update reminder interval",
+       "max": 20,
+       "min": null,
+       "section": "Misc",
+       "type": "str",
+       "value": null
+      }
+     ],
+     "has_authkey": true,
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      }
+     ],
+     "map_titles": {
+      "automation_test_track": "Automation Test Track",
+      "derby": "Derby Arenas",
+      "driver_training": "Driver Training",
+      "east_coast_usa": "East Coast, USA",
+      "gridmap_v2": "Grid Map",
+      "hirochi_raceway": "Hirochi Raceway",
+      "industrial": "Industrial Site",
+      "italy": "Italy",
+      "johnson_valley": "Johnson Valley",
+      "jungle_rock_island": "Jungle Rock Island",
+      "small_island": "Small Island, USA",
+      "utah": "Utah, USA",
+      "west_coast_usa": "West Coast, USA"
+     },
+     "maps": {
+      "builtin": [
+       "gridmap_v2",
+       "west_coast_usa",
+       "east_coast_usa",
+       "utah",
+       "italy",
+       "jungle_rock_island",
+       "industrial",
+       "small_island",
+       "automation_test_track",
+       "hirochi_raceway",
+       "johnson_valley",
+       "derby",
+       "driver_training"
+      ],
+      "mods": [
+       "demo_coastal_roads"
+      ]
+     },
+     "raw": "# Settings of the made-up main server (golden input)\n[General]\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 12\nMaxCars = 2\nMap = \"/levels/west_coast_usa/info.json\"\nPrivate = false\nDescription = \"Evening races.^pPlease drive on the right side.\"\nTags = \"Freeroam,Racing\"\nLogChat = true\nDebug = false\nResourceFolder = \"Resources\"\nSteerHelp = true\n\n[Misc]\nSendErrors = true\n"
+    },
+    "http": 200
+   },
+   "s2": {
+    "has_authkey": true,
+    "http": 200,
+    "issues": [
+     {
+      "field": "Description",
+      "level": "error",
+      "line": 9,
+      "message": "Description: text value is missing its closing quote"
+     },
+     {
+      "field": "Debug",
+      "level": "error",
+      "line": 10,
+      "message": "Debug: can't read the value 'maybe' (text needs \"quotes\")"
+     },
+     {
+      "field": "Name",
+      "level": "error",
+      "line": 2,
+      "message": "Server name can't be empty"
+     },
+     {
+      "field": "MaxCars",
+      "level": "error",
+      "line": 6,
+      "message": "Cars per player must be a whole number"
+     },
+     {
+      "field": "Port",
+      "level": "error",
+      "line": 3,
+      "message": "Port 31010 is already used by your server \"Golden four\" - every server needs its own port"
+     },
+     {
+      "field": "AuthKey",
+      "level": "warning",
+      "line": 4,
+      "message": "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage"
+     },
+     {
+      "field": "MaxPlayers",
+      "level": "info",
+      "line": 5,
+      "message": "More than 24 players needs a strong PC and fast upload speed"
+     }
+    ],
+    "mod maps": [],
+    "raw": "[General]\nName = \"\"\nPort = 31010\nAuthKey = \"example1-made-upkey-000000000001\"\nMaxPlayers = 40\nMaxCars = \"two\"\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = false\nDescription = \"a line without its end\nDebug = maybe\n",
+    "values": [
+     "General.Name = ''",
+     "General.Description = None",
+     "General.Map = 'gridmap_v2'",
+     "General.MaxPlayers = 40",
+     "General.MaxCars = 'two'",
+     "General.Port = 31010",
+     "General.Private = False",
+     "General.AllowGuests = None",
+     "General.Tags = None",
+     "General.LogChat = None",
+     "General.InformationPacket = None",
+     "General.Debug = None",
+     "General.IP = None",
+     "General.ResourceFolder = None",
+     "Misc.ImScaredOfUpdates = None",
+     "Misc.UpdateReminderTime = None"
+    ]
+   },
+   "s3": {
+    "has_authkey": false,
+    "http": 200,
+    "issues": [],
+    "mod maps": [],
+    "raw": "[General]\nName = \"Golden three\"\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 8\nMaxCars = 1\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = true\nDescription = \"golden\"\nLogChat = true\nDebug = false\n",
+    "values": [
+     "General.Name = 'Golden three'",
+     "General.Description = 'golden'",
+     "General.Map = 'gridmap_v2'",
+     "General.MaxPlayers = 8",
+     "General.MaxCars = 1",
+     "General.Port = None",
+     "General.Private = True",
+     "General.AllowGuests = True",
+     "General.Tags = None",
+     "General.LogChat = True",
+     "General.InformationPacket = None",
+     "General.Debug = False",
+     "General.IP = None",
+     "General.ResourceFolder = None",
+     "Misc.ImScaredOfUpdates = None",
+     "Misc.UpdateReminderTime = None"
+    ]
+   },
+   "s4": {
+    "has_authkey": false,
+    "http": 200,
+    "issues": [
+     {
+      "field": "Map",
+      "level": "warning",
+      "line": 8,
+      "message": "Map 'no_such_map' isn't a built-in map and no enabled mod contains it"
+     },
+     {
+      "field": "Port",
+      "level": "error",
+      "line": 3,
+      "message": "Port 31010 is already used by your server \"Second one\" - every server needs its own port"
+     },
+     {
+      "field": "Private",
+      "level": "warning",
+      "line": 9,
+      "message": "No AuthKey yet. The server can't start without one."
+     }
+    ],
+    "mod maps": [],
+    "raw": "[General]\nName = \"Golden four\"\nPort = 31010\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 8\nMaxCars = 1\nMap = \"/levels/no_such_map/info.json\"\nPrivate = false\nDescription = \"golden\"\nLogChat = true\nDebug = false\n",
+    "values": [
+     "General.Name = 'Golden four'",
+     "General.Description = 'golden'",
+     "General.Map = 'no_such_map'",
+     "General.MaxPlayers = 8",
+     "General.MaxCars = 1",
+     "General.Port = 31010",
+     "General.Private = False",
+     "General.AllowGuests = True",
+     "General.Tags = None",
+     "General.LogChat = True",
+     "General.InformationPacket = None",
+     "General.Debug = False",
+     "General.IP = None",
+     "General.ResourceFolder = None",
+     "Misc.ImScaredOfUpdates = None",
+     "Misc.UpdateReminderTime = None"
+    ]
+   }
+  },
+  "GET-health": {
+   "main": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "1 Lua error in the log, e.g.: [31/12/25 21:40:00] [LUA ERROR] my_plugin/main.lua:12: attempt to index a nil value (global 'foo')",
+       "fix": "A server plugin in Resources/Server has an error. Fix or remove that plugin, then restart.",
+       "go": "logs",
+       "id": "plugin",
+       "state": "warn",
+       "title": "Plugin loading"
+      },
+      {
+       "detail": "Couldn't confirm from inside your home - many routers block this test even when it works.",
+       "fix": "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+       "go": "network",
+       "id": "external",
+       "state": "warn",
+       "title": "External connectivity"
+      },
+      {
+       "detail": "The backups are only on this computer - if its disk dies, they're gone too.",
+       "fix": "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+       "go": "settings",
+       "id": "backups",
+       "state": "warn",
+       "title": "Backups"
+      },
+      {
+       "detail": "This computer is online.",
+       "fix": "",
+       "go": "",
+       "id": "internet",
+       "state": "pass",
+       "title": "Internet connectivity"
+      },
+      {
+       "detail": "BeamMP's server list and login service answer.",
+       "fix": "",
+       "go": "",
+       "id": "backend",
+       "state": "pass",
+       "title": "BeamMP services"
+      },
+      {
+       "detail": "Running for 90 minutes.",
+       "fix": "",
+       "go": "overview",
+       "id": "process",
+       "state": "pass",
+       "title": "BeamMP server process"
+      },
+      {
+       "detail": "Open for TCP and UDP.",
+       "fix": "",
+       "go": "logs",
+       "id": "port",
+       "state": "pass",
+       "title": "Game port 30814"
+      },
+      {
+       "detail": "The server settings are valid.",
+       "fix": "",
+       "go": "config",
+       "id": "config",
+       "state": "pass",
+       "title": "Server settings"
+      },
+      {
+       "detail": "Set (stored encrypted).",
+       "fix": "",
+       "go": "config",
+       "id": "authkey",
+       "state": "pass",
+       "title": "AuthKey"
+      },
+      {
+       "detail": "2 mods on, 2.9 MB to download, map OK.",
+       "fix": "",
+       "go": "mods",
+       "id": "mods",
+       "state": "pass",
+       "title": "Mod configuration"
+      },
+      {
+       "detail": "300.0 GB free.",
+       "fix": "",
+       "go": "",
+       "id": "disk",
+       "state": "pass",
+       "title": "Disk space"
+      },
+      {
+       "detail": "50% free (4.0 GB of 8.0 GB).",
+       "fix": "",
+       "go": "",
+       "id": "memory",
+       "state": "pass",
+       "title": "Memory"
+      },
+      {
+       "detail": "A new player waits about 1 seconds for the mods (2.9 MB at 20.0 Mbit/s).",
+       "fix": "",
+       "go": "mods",
+       "id": "join",
+       "state": "pass",
+       "title": "Joining time"
+      },
+      {
+       "detail": "2 places for 3 people. Used 0 times in the last 7 days.",
+       "fix": "",
+       "go": "config",
+       "id": "reserved",
+       "state": "pass",
+       "title": "Reserved places"
+      }
+     ],
+     "deep": false,
+     "failed": 0,
+     "overall": "warn",
+     "server": "Harbour Races and #drift",
+     "t": "@+0",
+     "warned": 3
+    },
+    "http": 200
+   },
+   "s2": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+       "fix": "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+       "go": "logs",
+       "id": "plugin",
+       "state": "fail",
+       "title": "Plugin loading"
+      },
+      {
+       "detail": "The server is stopped.",
+       "fix": "Press Start on the Overview page.",
+       "go": "overview",
+       "id": "process",
+       "state": "warn",
+       "title": "BeamMP server process"
+      },
+      {
+       "detail": "The backups are only on this computer - if its disk dies, they're gone too.",
+       "fix": "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+       "go": "settings",
+       "id": "backups",
+       "state": "warn",
+       "title": "Backups"
+      },
+      {
+       "detail": "This computer is online.",
+       "fix": "",
+       "go": "",
+       "id": "internet",
+       "state": "pass",
+       "title": "Internet connectivity"
+      },
+      {
+       "detail": "BeamMP's server list and login service answer.",
+       "fix": "",
+       "go": "",
+       "id": "backend",
+       "state": "pass",
+       "title": "BeamMP services"
+      },
+      {
+       "detail": "The server settings are valid.",
+       "fix": "",
+       "go": "config",
+       "id": "config",
+       "state": "pass",
+       "title": "Server settings"
+      },
+      {
+       "detail": "Set (stored encrypted).",
+       "fix": "",
+       "go": "config",
+       "id": "authkey",
+       "state": "pass",
+       "title": "AuthKey"
+      },
+      {
+       "detail": "0 mods on, 0 B to download, map OK.",
+       "fix": "",
+       "go": "mods",
+       "id": "mods",
+       "state": "pass",
+       "title": "Mod configuration"
+      },
+      {
+       "detail": "300.0 GB free.",
+       "fix": "",
+       "go": "",
+       "id": "disk",
+       "state": "pass",
+       "title": "Disk space"
+      },
+      {
+       "detail": "50% free (4.0 GB of 8.0 GB).",
+       "fix": "",
+       "go": "",
+       "id": "memory",
+       "state": "pass",
+       "title": "Memory"
+      }
+     ],
+     "deep": false,
+     "failed": 1,
+     "overall": "fail",
+     "server": "Second one",
+     "t": "@+0",
+     "warned": 2
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "No AuthKey yet. The server can't start without one.",
+       "fix": "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+       "go": "config",
+       "id": "authkey",
+       "state": "fail",
+       "title": "AuthKey"
+      },
+      {
+       "detail": "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+       "fix": "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+       "go": "logs",
+       "id": "plugin",
+       "state": "fail",
+       "title": "Plugin loading"
+      },
+      {
+       "detail": "The server is stopped.",
+       "fix": "Press Start on the Overview page.",
+       "go": "overview",
+       "id": "process",
+       "state": "warn",
+       "title": "BeamMP server process"
+      },
+      {
+       "detail": "The backups are only on this computer - if its disk dies, they're gone too.",
+       "fix": "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+       "go": "settings",
+       "id": "backups",
+       "state": "warn",
+       "title": "Backups"
+      },
+      {
+       "detail": "This computer is online.",
+       "fix": "",
+       "go": "",
+       "id": "internet",
+       "state": "pass",
+       "title": "Internet connectivity"
+      },
+      {
+       "detail": "BeamMP's server list and login service answer.",
+       "fix": "",
+       "go": "",
+       "id": "backend",
+       "state": "pass",
+       "title": "BeamMP services"
+      },
+      {
+       "detail": "The server settings are valid.",
+       "fix": "",
+       "go": "config",
+       "id": "config",
+       "state": "pass",
+       "title": "Server settings"
+      },
+      {
+       "detail": "0 mods on, 0 B to download, map OK.",
+       "fix": "",
+       "go": "mods",
+       "id": "mods",
+       "state": "pass",
+       "title": "Mod configuration"
+      },
+      {
+       "detail": "300.0 GB free.",
+       "fix": "",
+       "go": "",
+       "id": "disk",
+       "state": "pass",
+       "title": "Disk space"
+      },
+      {
+       "detail": "50% free (4.0 GB of 8.0 GB).",
+       "fix": "",
+       "go": "",
+       "id": "memory",
+       "state": "pass",
+       "title": "Memory"
+      }
+     ],
+     "deep": false,
+     "failed": 2,
+     "overall": "fail",
+     "server": "Golden three",
+     "t": "@+0",
+     "warned": 2
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "TCP open, UDP closed.",
+       "fix": "Another program may use the port, or the server is still starting. Check Logs.",
+       "go": "logs",
+       "id": "port",
+       "state": "fail",
+       "title": "Game port 31010"
+      },
+      {
+       "detail": "No AuthKey yet. The server can't start without one.",
+       "fix": "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+       "go": "config",
+       "id": "authkey",
+       "state": "fail",
+       "title": "AuthKey"
+      },
+      {
+       "detail": "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+       "fix": "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+       "go": "logs",
+       "id": "plugin",
+       "state": "fail",
+       "title": "Plugin loading"
+      },
+      {
+       "detail": "Damaged zip files: demo_damaged.zip.\nThe map \"no_such_map\" isn't built in and no enabled mod contains it.",
+       "fix": "Open Mods: remove or replace the listed files, or pick another map under Config.",
+       "go": "mods",
+       "id": "mods",
+       "state": "fail",
+       "title": "Mod configuration"
+      },
+      {
+       "detail": "Couldn't confirm from inside your home - many routers block this test even when it works.",
+       "fix": "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+       "go": "network",
+       "id": "external",
+       "state": "warn",
+       "title": "External connectivity"
+      },
+      {
+       "detail": "The backups are only on this computer - if its disk dies, they're gone too.",
+       "fix": "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+       "go": "settings",
+       "id": "backups",
+       "state": "warn",
+       "title": "Backups"
+      },
+      {
+       "detail": "This computer is online.",
+       "fix": "",
+       "go": "",
+       "id": "internet",
+       "state": "pass",
+       "title": "Internet connectivity"
+      },
+      {
+       "detail": "BeamMP's server list and login service answer.",
+       "fix": "",
+       "go": "",
+       "id": "backend",
+       "state": "pass",
+       "title": "BeamMP services"
+      },
+      {
+       "detail": "Running for 1 minute.",
+       "fix": "",
+       "go": "overview",
+       "id": "process",
+       "state": "pass",
+       "title": "BeamMP server process"
+      },
+      {
+       "detail": "The server settings are valid.",
+       "fix": "",
+       "go": "config",
+       "id": "config",
+       "state": "pass",
+       "title": "Server settings"
+      },
+      {
+       "detail": "300.0 GB free.",
+       "fix": "",
+       "go": "",
+       "id": "disk",
+       "state": "pass",
+       "title": "Disk space"
+      },
+      {
+       "detail": "50% free (4.0 GB of 8.0 GB).",
+       "fix": "",
+       "go": "",
+       "id": "memory",
+       "state": "pass",
+       "title": "Memory"
+      },
+      {
+       "detail": "A new player waits about 0 seconds for the mods (20 B at 4.0 Mbit/s).",
+       "fix": "",
+       "go": "mods",
+       "id": "join",
+       "state": "pass",
+       "title": "Joining time"
+      }
+     ],
+     "deep": false,
+     "failed": 4,
+     "overall": "fail",
+     "server": "Golden four",
+     "t": "@+0",
+     "warned": 2
+    },
+    "http": 200
+   }
+  },
+  "GET-invite": {
+   "main": {
+    "answer": {
+     "base": "**Join my BeamNG.drive multiplayer server: Harbour Races and #drift**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `30814`\nOr search **Harbour Races and #drift** in the BeamMP server list.\nMap: west_coast_usa - 3/12 players online\nMods: 2 (3 MB, downloaded when you join)",
+     "credit": true,
+     "credit_line": "Server hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "footer": "Need BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "host": "203.0.113.7",
+     "internet": true,
+     "lan": "192.168.1.50:30814",
+     "lan_text": "Join **Harbour Races and #drift** on our Wi-Fi: BeamMP → Direct Connect → IP `192.168.1.50` port `30814`",
+     "note": "Voice chat: ask an admin",
+     "port": 30814,
+     "public": true,
+     "relay": false,
+     "text": "**Join my BeamNG.drive multiplayer server: Harbour Races and #drift**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `30814`\nOr search **Harbour Races and #drift** in the BeamMP server list.\nMap: west_coast_usa - 3/12 players online\nMods: 2 (3 MB, downloaded when you join)\n\nVoice chat: ask an admin\n\nNeed BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/"
+    },
+    "http": 200
+   },
+   "s2": {
+    "answer": {
+     "base": "**Join my BeamNG.drive multiplayer server: Golden two**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `31000`\nMap: gridmap_v2 - 0/8 players online",
+     "credit": true,
+     "credit_line": "Server hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "footer": "Need BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "host": "203.0.113.7",
+     "internet": true,
+     "lan": "192.168.1.50:31000",
+     "lan_text": "Join **Golden two** on our Wi-Fi: BeamMP → Direct Connect → IP `192.168.1.50` port `31000`",
+     "note": "Voice chat: ask an admin",
+     "port": 31000,
+     "public": false,
+     "relay": false,
+     "text": "**Join my BeamNG.drive multiplayer server: Golden two**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `31000`\nMap: gridmap_v2 - 0/8 players online\n\nVoice chat: ask an admin\n\nNeed BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/"
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "base": "**Join my BeamNG.drive multiplayer server: Golden three**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `30814`\nMap: gridmap_v2 - 0/8 players online",
+     "credit": true,
+     "credit_line": "Server hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "footer": "Need BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "host": "203.0.113.7",
+     "internet": true,
+     "lan": "192.168.1.50:30814",
+     "lan_text": "Join **Golden three** on our Wi-Fi: BeamMP → Direct Connect → IP `192.168.1.50` port `30814`",
+     "note": "Voice chat: ask an admin",
+     "port": 30814,
+     "public": false,
+     "relay": false,
+     "text": "**Join my BeamNG.drive multiplayer server: Golden three**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `30814`\nMap: gridmap_v2 - 0/8 players online\n\nVoice chat: ask an admin\n\nNeed BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/"
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "base": "**Join my BeamNG.drive multiplayer server: Golden four**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `31010`\nMap: no_such_map - 0/8 players online\nMods: 1 (1 MB, downloaded when you join)",
+     "credit": true,
+     "credit_line": "Server hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "footer": "Need BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/",
+     "host": "203.0.113.7",
+     "internet": true,
+     "lan": "192.168.1.50:31010",
+     "lan_text": "Join **Golden four** on our Wi-Fi: BeamMP → Direct Connect → IP `192.168.1.50` port `31010`",
+     "note": "Voice chat: ask an admin",
+     "port": 31010,
+     "public": false,
+     "relay": false,
+     "text": "**Join my BeamNG.drive multiplayer server: Golden four**\n\nIn BeamMP: **Direct Connect** -> IP `203.0.113.7` port `31010`\nMap: no_such_map - 0/8 players online\nMods: 1 (1 MB, downloaded when you join)\n\nVoice chat: ask an admin\n\nNeed BeamMP? https://beammp.com\nServer hosted with BeamMP EasyServer (free): https://csabika-dev.github.io/beammp-easyserver/"
+    },
+    "http": 200
+   }
+  },
+  "GET-logs": {
+   "main": {
+    "answer": {
+     "hints": [
+      {
+       "line": "[31/12/25 21:30:06] [ERROR] Invalid AuthKey: [hidden]",
+       "text": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time. Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+       "title": "The AuthKey was refused"
+      },
+      {
+       "line": "[31/12/25 21:33:00] [WARN] Heartbeat to the backend failed: timed out",
+       "text": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works. Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+       "title": "Can't reach the BeamMP backend"
+      },
+      {
+       "line": "[31/12/25 21:40:00] [LUA ERROR] my_plugin/main.lua:12: attempt to index a nil value (global 'foo')",
+       "text": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running. Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+       "title": "A server plugin crashed"
+      }
+     ],
+     "lines": [
+      "[31/12/25 21:30:00] [INFO] BeamMP Server v3.9.1",
+      "[31/12/25 21:30:00] [DEBUG] Starting the made-up server for the golden test",
+      "[31/12/25 21:30:01] [INFO] Loaded 2 Mods",
+      "[31/12/25 21:30:01] [INFO] Vehicle data network online on port 30814 with a Max of 12 Clients",
+      "[31/12/25 21:30:02] [INFO] [LUA] EasyServerStats ready",
+      "[31/12/25 21:30:02] [WARN] ip_v6_only could not be turned off",
+      "[31/12/25 21:30:05] [ERROR] Backend system refused server! Server will not show in the public server list.",
+      "[31/12/25 21:30:06] [ERROR] Invalid AuthKey: [hidden]",
+      "[31/12/25 21:31:00] [INFO] Identifying new ClientConnection...",
+      "[31/12/25 21:31:02] [INFO] Client connected: Demo_Lena from 203.0.113.44",
+      "[31/12/25 21:32:00] [CHAT] (0) <Demo_Lena> [ERROR] address already in use, haha",
+      "[31/12/25 21:33:00] [WARN] Heartbeat to the backend failed: timed out",
+      "[31/12/25 21:33:30] [WARN] Heartbeat to the backend failed: timed out",
+      "[31/12/25 21:40:00] [LUA ERROR] my_plugin/main.lua:12: attempt to index a nil value (global 'foo')",
+      "[31/12/25 21:41:00] [ERROR] File /demo_rally_hatch.zip could not be accessed!",
+      "[31/12/25 21:42:00] [INFO] Server full, Demo_Priya was turned away",
+      "[31/12/25 21:43:00] [WARN] something the dashboard has no rule for",
+      "[31/12/25 21:44:00] [ERROR] an error the dashboard has no rule for, token=[hidden]",
+      "a line without a time stamp: Grüße, 北京",
+      "",
+      "[31/12/25 21:45:00] [INFO] Client disconnected: Demo_Priya (connection reset)"
+     ]
+    },
+    "http": 200
+   },
+   "s3, no log": {
+    "answer": {
+     "hints": [],
+     "lines": []
+    },
+    "http": 200
+   }
+  },
+  "GET-logs-explain": {
+   "main": {
+    "answer": {
+     "groups": [
+      {
+       "count": 3,
+       "example": "[31/12/25 21:44:00] [ERROR] an error the dashboard has no rule for, token=[hidden]",
+       "first": "31/12/25 21:30:05",
+       "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+       "id": "unknown_error",
+       "last": "31/12/25 21:44:00",
+       "level": "error",
+       "line_no": 18,
+       "title": "Unknown error",
+       "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:30:06] [ERROR] Invalid AuthKey: [hidden]",
+       "first": "31/12/25 21:30:06",
+       "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+       "id": "authkey_bad",
+       "last": "31/12/25 21:30:06",
+       "level": "error",
+       "line_no": 8,
+       "title": "The AuthKey was refused",
+       "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:40:00] [LUA ERROR] my_plugin/main.lua:12: attempt to index a nil value (global 'foo')",
+       "first": "31/12/25 21:40:00",
+       "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+       "id": "lua_error",
+       "last": "31/12/25 21:40:00",
+       "level": "error",
+       "line_no": 14,
+       "title": "A server plugin crashed",
+       "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+      },
+      {
+       "count": 2,
+       "example": "[31/12/25 21:33:30] [WARN] Heartbeat to the backend failed: timed out",
+       "first": "31/12/25 21:33:00",
+       "fix": "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+       "id": "backend_down",
+       "last": "31/12/25 21:33:30",
+       "level": "warning",
+       "line_no": 13,
+       "title": "Can't reach the BeamMP backend",
+       "what": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:43:00] [WARN] something the dashboard has no rule for",
+       "first": "31/12/25 21:43:00",
+       "fix": "Only worth a look if it repeats a lot.",
+       "id": "unknown_warn",
+       "last": "31/12/25 21:43:00",
+       "level": "warning",
+       "line_no": 17,
+       "title": "Warning",
+       "what": "A warning from BeamMP-Server - usually not serious on its own."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:30:02] [WARN] ip_v6_only could not be turned off",
+       "first": "31/12/25 21:30:02",
+       "fix": "Nothing to do.",
+       "id": "ipv6",
+       "last": "31/12/25 21:30:02",
+       "level": "info",
+       "line_no": 6,
+       "title": "IPv6 notice",
+       "what": "Harmless: this system can't share one connection for IPv4 and IPv6."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:42:00] [INFO] Server full, Demo_Priya was turned away",
+       "first": "31/12/25 21:42:00",
+       "fix": "Raise Max players under Config if the computer and upload can handle it.",
+       "id": "full",
+       "last": "31/12/25 21:42:00",
+       "level": "info",
+       "line_no": 16,
+       "title": "The server was full",
+       "what": "A player couldn't join because all slots were taken."
+      },
+      {
+       "count": 1,
+       "example": "[31/12/25 21:45:00] [INFO] Client disconnected: Demo_Priya (connection reset)",
+       "first": "31/12/25 21:45:00",
+       "fix": "Only a problem if it happens to many players: then check your upload speed (Settings → Computer load) and the mod size.",
+       "id": "timeout",
+       "last": "31/12/25 21:45:00",
+       "level": "info",
+       "line_no": 21,
+       "title": "A player lost the connection",
+       "what": "A player's connection dropped (slow internet, Wi-Fi or a mod download that took too long)."
+      }
+     ],
+     "lines": 21,
+     "note": "Looked at the last 1 KB of the log.",
+     "size": 1444
+    },
+    "http": 200
+   },
+   "s3, no log": {
+    "answer": {
+     "groups": [],
+     "lines": 0,
+     "note": "There's no server log yet - start the server once."
+    },
+    "http": 200
+   }
+  },
+  "GET-moderation": {
+   "main": {
+    "answer": {
+     "admins": [
+      "Demo_Lena",
+      "Demo_Admin"
+     ],
+     "antibot": true,
+     "chatlog": true,
+     "filter": true,
+     "guests": false,
+     "join_flood": 8,
+     "kickwords": [
+      "veryBad"
+     ],
+     "kickwords_action": "kick",
+     "per_ip": 3,
+     "report": true,
+     "spam": true,
+     "spam_limit": 7,
+     "verified": 2,
+     "verify": false,
+     "votekick": true,
+     "votekick_min": 4,
+     "words": [
+      "badword",
+      "other word"
+     ]
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "admins": [],
+     "antibot": false,
+     "chatlog": true,
+     "filter": false,
+     "guests": true,
+     "join_flood": 8,
+     "kickwords": [],
+     "kickwords_action": "kick",
+     "per_ip": 3,
+     "report": true,
+     "spam": false,
+     "spam_limit": 5,
+     "verified": 0,
+     "verify": true,
+     "votekick": false,
+     "votekick_min": 4,
+     "words": []
+    },
+    "http": 200
+   }
+  },
+  "GET-network": {
+   "main": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "The BeamMP server is running",
+       "name": "Server running",
+       "state": "ok"
+      },
+      {
+       "detail": "TCP and UDP are open on this computer",
+       "name": "Listening on port 30814",
+       "state": "ok"
+      },
+      {
+       "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+       "name": "Reachable on your home network",
+       "state": "ok"
+      },
+      {
+       "detail": "Your internet address is 203.0.113.7:30814. Friends can join here when the port is open (see the next line).",
+       "name": "Public IP address",
+       "state": "ok"
+      },
+      {
+       "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+       "name": "Reachable from the internet (quick test)",
+       "state": "warn"
+      }
+     ],
+     "lan_ip": "192.168.1.50",
+     "nat": null,
+     "nat_tip": "",
+     "port": 30814,
+     "public_ip": "203.0.113.7",
+     "relay": null,
+     "tips": [
+      "Forward port 30814 (TCP and UDP) on your router to 192.168.1.50. Search for \"<your router model> port forwarding\"."
+     ],
+     "tunnel": false
+    },
+    "http": 200
+   },
+   "s2": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "The server isn't running - start it first",
+       "name": "Server running",
+       "state": "bad"
+      },
+      {
+       "detail": "Nothing else is using the port",
+       "name": "Port 31000 free",
+       "state": "ok"
+      },
+      {
+       "detail": "Friends over the internet connect to 203.0.113.7:31000",
+       "name": "Public IP address",
+       "state": "ok"
+      }
+     ],
+     "lan_ip": "192.168.1.50",
+     "nat": null,
+     "nat_tip": "",
+     "port": 31000,
+     "public_ip": "203.0.113.7",
+     "relay": null,
+     "tips": [],
+     "tunnel": false
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "The server isn't running - start it first",
+       "name": "Server running",
+       "state": "bad"
+      },
+      {
+       "detail": "Another program is using port 30814 - change the port or close it",
+       "name": "Port 30814 free",
+       "state": "bad"
+      },
+      {
+       "detail": "Friends over the internet connect to 203.0.113.7:30814",
+       "name": "Public IP address",
+       "state": "ok"
+      }
+     ],
+     "lan_ip": "192.168.1.50",
+     "nat": null,
+     "nat_tip": "",
+     "port": 30814,
+     "public_ip": "203.0.113.7",
+     "relay": null,
+     "tips": [],
+     "tunnel": false
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "checks": [
+      {
+       "detail": "The BeamMP server is running",
+       "name": "Server running",
+       "state": "ok"
+      },
+      {
+       "detail": "TCP open, UDP closed - check the server log",
+       "name": "Listening on port 31010",
+       "state": "bad"
+      },
+      {
+       "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:31010",
+       "name": "Reachable on your home network",
+       "state": "ok"
+      },
+      {
+       "detail": "Your internet address is 203.0.113.7:31010. Friends can join here when the port is open (see the next line).",
+       "name": "Public IP address",
+       "state": "ok"
+      },
+      {
+       "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+       "name": "Reachable from the internet (quick test)",
+       "state": "warn"
+      }
+     ],
+     "lan_ip": "192.168.1.50",
+     "nat": null,
+     "nat_tip": "",
+     "port": 31010,
+     "public_ip": "203.0.113.7",
+     "relay": null,
+     "tips": [
+      "Forward port 31010 (TCP and UDP) on your router to 192.168.1.50. Search for \"<your router model> port forwarding\"."
+     ],
+     "tunnel": false
+    },
+    "http": 200
+   }
+  },
+  "GET-overview": {
+   "main": {
+    "answer": {
+     "config_errors": 0,
+     "config_warnings": 2,
+     "has_authkey": true,
+     "installed_version": "3.9.1",
+     "lan_ip": "192.168.1.50",
+     "map": "west_coast_usa",
+     "map_titles": {
+      "automation_test_track": "Automation Test Track",
+      "derby": "Derby Arenas",
+      "driver_training": "Driver Training",
+      "east_coast_usa": "East Coast, USA",
+      "gridmap_v2": "Grid Map",
+      "hirochi_raceway": "Hirochi Raceway",
+      "industrial": "Industrial Site",
+      "italy": "Italy",
+      "johnson_valley": "Johnson Valley",
+      "jungle_rock_island": "Jungle Rock Island",
+      "small_island": "Small Island, USA",
+      "utah": "Utah, USA",
+      "west_coast_usa": "West Coast, USA"
+     },
+     "maps": {
+      "builtin": [
+       "gridmap_v2",
+       "west_coast_usa",
+       "east_coast_usa",
+       "utah",
+       "italy",
+       "jungle_rock_island",
+       "industrial",
+       "small_island",
+       "automation_test_track",
+       "hirochi_raceway",
+       "johnson_valley",
+       "derby",
+       "driver_training"
+      ],
+      "mods": [
+       "demo_coastal_roads"
+      ]
+     },
+     "max_players": 12,
+     "mod_updates": 1,
+     "mods": 2,
+     "name": "Harbour Races and #drift",
+     "online": [
+      "Demo_Lena",
+      "Demo_Kofi",
+      "Démo Ünal"
+     ],
+     "platform": "windows",
+     "port": 30814,
+     "private": false,
+     "quarantined": 1,
+     "relay": null,
+     "reserved": 2,
+     "restart_needed": false,
+     "reviewed": true,
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 5400
+     },
+     "unread": 0,
+     "update_available": true,
+     "update_checked": true
+    },
+    "http": 200
+   },
+   "s2": {
+    "answer": {
+     "config_errors": 0,
+     "config_warnings": 0,
+     "has_authkey": true,
+     "installed_version": "3.9.1",
+     "lan_ip": "192.168.1.50",
+     "map": "gridmap_v2",
+     "map_titles": "<as main>",
+     "maps": {
+      "builtin": "<as main>",
+      "mods": []
+     },
+     "max_players": 8,
+     "mod_updates": 0,
+     "mods": 0,
+     "name": "Golden two",
+     "online": [],
+     "platform": "windows",
+     "port": 31000,
+     "private": true,
+     "quarantined": 0,
+     "relay": null,
+     "reserved": 0,
+     "restart_needed": false,
+     "reviewed": false,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     },
+     "unread": 0,
+     "update_available": true,
+     "update_checked": true
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "config_errors": 0,
+     "config_warnings": 0,
+     "has_authkey": false,
+     "installed_version": "3.9.1",
+     "lan_ip": "192.168.1.50",
+     "map": "gridmap_v2",
+     "map_titles": "<as main>",
+     "maps": {
+      "builtin": "<as main>",
+      "mods": []
+     },
+     "max_players": 8,
+     "mod_updates": 0,
+     "mods": 0,
+     "name": "Golden three",
+     "online": [],
+     "platform": "windows",
+     "port": null,
+     "private": true,
+     "quarantined": 0,
+     "relay": null,
+     "reserved": 0,
+     "restart_needed": false,
+     "reviewed": false,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     },
+     "unread": 0,
+     "update_available": true,
+     "update_checked": true
+    },
+    "http": 200
+   },
+   "s4": {
+    "answer": {
+     "config_errors": 0,
+     "config_warnings": 2,
+     "has_authkey": false,
+     "installed_version": "3.9.1",
+     "lan_ip": "192.168.1.50",
+     "map": "no_such_map",
+     "map_titles": "<as main>",
+     "maps": {
+      "builtin": "<as main>",
+      "mods": []
+     },
+     "max_players": 8,
+     "mod_updates": 0,
+     "mods": 1,
+     "name": "Golden four",
+     "online": [],
+     "platform": "windows",
+     "port": 31010,
+     "private": false,
+     "quarantined": 0,
+     "relay": null,
+     "reserved": 0,
+     "restart_needed": false,
+     "reviewed": false,
+     "status": {
+      "pid": 4404,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 90
+     },
+     "unread": 0,
+     "update_available": true,
+     "update_checked": true
+    },
+    "http": 200
+   }
+  },
+  "GET-players": {
+   "main": {
+    "answer": {
+     "days": [
+      {
+       "date": "2025-12-03",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-04",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-05",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-06",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-07",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-08",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-09",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-10",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-11",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-12",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-13",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-14",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-15",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-16",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-17",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-18",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-19",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-20",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-21",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-22",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-23",
+       "hours": 1.0,
+       "peak": 1,
+       "players": 1
+      },
+      {
+       "date": "2025-12-24",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-25",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-26",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-27",
+       "hours": 3.8,
+       "peak": 2,
+       "players": 2
+      },
+      {
+       "date": "2025-12-28",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-29",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-30",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-31",
+       "hours": 2.6,
+       "peak": 2,
+       "players": 3
+      },
+      {
+       "date": "2026-01-01",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 3
+      }
+     ],
+     "has_data": true,
+     "heatmap": [
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       1.0,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       2.0
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       2.0,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "hourly": [
+      2.0,
+      1.0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2.0
+     ],
+     "online": {
+      "fresh": true,
+      "players": [
+       "Demo_Lena",
+       "Demo_Kofi",
+       "Démo Ünal"
+      ]
+     },
+     "recent": [
+      {
+       "end": "@+0",
+       "minutes": 15,
+       "name": "Démo Ünal",
+       "start": "@-900"
+      },
+      {
+       "end": "@+0",
+       "minutes": 60,
+       "name": "Demo_Kofi",
+       "start": "@-3600"
+      },
+      {
+       "end": "@+0",
+       "minutes": 83,
+       "name": "Demo_Lena",
+       "start": "@-5000"
+      },
+      {
+       "end": "@-424800",
+       "minutes": 103,
+       "name": "Demo_Kofi",
+       "start": "@-431000"
+      },
+      {
+       "end": "@-424700",
+       "minutes": 122,
+       "name": "Demo_Lena",
+       "start": "@-432000"
+      },
+      {
+       "end": "@-773400",
+       "minutes": 60,
+       "name": "Demo_Lena",
+       "start": "@-777000"
+      }
+     ],
+     "records": {
+      "dist": [
+       {
+        "dist": 1520.25,
+        "name": "Demo_Lena",
+        "speed": 231.5,
+        "streak": 7
+       },
+       {
+        "dist": 88.1,
+        "name": "Démo Ünal",
+        "speed": 0.0,
+        "streak": 0
+       }
+      ],
+      "speed": [
+       {
+        "dist": 1520.25,
+        "name": "Demo_Lena",
+        "speed": 231.5,
+        "streak": 7
+       },
+       {
+        "dist": 0.0,
+        "name": "Demo_Kofi",
+        "speed": 198.0,
+        "streak": 3
+       }
+      ],
+      "streak": [
+       {
+        "dist": 1520.25,
+        "name": "Demo_Lena",
+        "speed": 231.5,
+        "streak": 7
+       },
+       {
+        "dist": 0.0,
+        "name": "Demo_Kofi",
+        "speed": 198.0,
+        "streak": 3
+       }
+      ]
+     },
+     "records_on": true,
+     "retention": {
+      "came_back": 1,
+      "came_back_of": 1,
+      "came_back_pct": 100,
+      "new_30d": 3,
+      "returning_30d": 0,
+      "weeks": [
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-10"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-17"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-24"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-01"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-08"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-15"
+       },
+       {
+        "active": 2,
+        "new": 2,
+        "returning": 0,
+        "week": "2025-12-22"
+       },
+       {
+        "active": 3,
+        "new": 1,
+        "returning": 2,
+        "week": "2025-12-29"
+       }
+      ]
+     },
+     "summary": {
+      "avg_players": 1.67,
+      "avg_session_min": 73.9,
+      "busiest_hour": 0,
+      "hours_30d": 7.4,
+      "peak": 2,
+      "peak_at": "@-430900",
+      "sessions_30d": 6,
+      "unique_30d": 3,
+      "unique_7d": 3,
+      "utilization": 13.9
+     },
+     "top": [
+      {
+       "last_seen": "@+0",
+       "name": "Demo_Lena",
+       "seconds": 15900,
+       "sessions": 3
+      },
+      {
+       "last_seen": "@+0",
+       "name": "Demo_Kofi",
+       "seconds": 9800,
+       "sessions": 2
+      },
+      {
+       "last_seen": "@+0",
+       "name": "Démo Ünal",
+       "seconds": 900,
+       "sessions": 1
+      }
+     ]
+    },
+    "http": 200
+   },
+   "s3, nobody yet": {
+    "answer": {
+     "days": [
+      {
+       "date": "2025-12-03",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-04",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-05",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-06",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-07",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-08",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-09",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-10",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-11",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-12",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-13",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-14",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-15",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-16",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-17",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-18",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-19",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-20",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-21",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-22",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-23",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-24",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-25",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-26",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-27",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-28",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-29",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-30",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2025-12-31",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      },
+      {
+       "date": "2026-01-01",
+       "hours": 0.0,
+       "peak": 0,
+       "players": 0
+      }
+     ],
+     "has_data": false,
+     "heatmap": [
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null,
+       null
+      ]
+     ],
+     "hourly": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "online": {
+      "fresh": false,
+      "players": []
+     },
+     "recent": [],
+     "records": {},
+     "records_on": false,
+     "retention": {
+      "came_back": 0,
+      "came_back_of": 0,
+      "came_back_pct": null,
+      "new_30d": 0,
+      "returning_30d": 0,
+      "weeks": [
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-10"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-17"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-11-24"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-01"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-08"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-15"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-22"
+       },
+       {
+        "active": 0,
+        "new": 0,
+        "returning": 0,
+        "week": "2025-12-29"
+       }
+      ]
+     },
+     "summary": {
+      "avg_players": 0,
+      "avg_session_min": 0,
+      "busiest_hour": null,
+      "hours_30d": 0.0,
+      "peak": 0,
+      "peak_at": null,
+      "sessions_30d": 0,
+      "unique_30d": 0,
+      "unique_7d": 0,
+      "utilization": 0.0
+     },
+     "top": []
+    },
+    "http": 200
+   }
+  },
+  "GET-review": {
+   "main": {
+    "answer": {
+     "cars": {
+      "afk": true,
+      "at": "05:30",
+      "clear": true,
+      "every": 6
+     },
+     "game": {
+      "allowlist": true,
+      "authkey": true,
+      "description": "Evening races.^pPlease drive on the right side.",
+      "map": "west_coast_usa",
+      "max_cars": 2,
+      "max_players": 12,
+      "name": "^1Harbour ^lRaces^r and #drift",
+      "port": 30814,
+      "private": false
+     },
+     "protection": {
+      "admins": [
+       "Demo_Lena",
+       "Demo_Admin"
+      ],
+      "antibot": true,
+      "filter": true,
+      "flood": false,
+      "relay": false
+     },
+     "restarts": {
+      "at": "04:30",
+      "every": 12,
+      "on": true
+     },
+     "reviewed": true,
+     "security": {
+      "alerts": true,
+      "discord": false,
+      "https": false,
+      "remote": false,
+      "totp": false
+     },
+     "server": "Harbour Races and #drift"
+    },
+    "http": 200
+   },
+   "s3": {
+    "answer": {
+     "cars": {
+      "afk": false,
+      "at": "04:00",
+      "clear": true,
+      "every": 24
+     },
+     "game": {
+      "allowlist": false,
+      "authkey": false,
+      "description": "golden",
+      "map": "gridmap_v2",
+      "max_cars": 1,
+      "max_players": 8,
+      "name": "Golden three",
+      "port": null,
+      "private": true
+     },
+     "protection": {
+      "admins": [],
+      "antibot": false,
+      "filter": false,
+      "flood": false,
+      "relay": false
+     },
+     "restarts": {
+      "at": "05:00",
+      "every": 24,
+      "on": false
+     },
+     "reviewed": false,
+     "security": {
+      "alerts": true,
+      "discord": false,
+      "https": false,
+      "remote": false,
+      "totp": false
+     },
+     "server": "Golden three"
+    },
+    "http": 200
+   }
+  },
+  "GET-servers": {
+   "answer": {
+    "map_titles": {
+     "automation_test_track": "Automation Test Track",
+     "derby": "Derby Arenas",
+     "driver_training": "Driver Training",
+     "east_coast_usa": "East Coast, USA",
+     "gridmap_v2": "Grid Map",
+     "hirochi_raceway": "Hirochi Raceway",
+     "industrial": "Industrial Site",
+     "italy": "Italy",
+     "johnson_valley": "Johnson Valley",
+     "jungle_rock_island": "Jungle Rock Island",
+     "small_island": "Small Island, USA",
+     "utah": "Utah, USA",
+     "west_coast_usa": "West Coast, USA"
+    },
+    "maps": [
+     "gridmap_v2",
+     "west_coast_usa",
+     "east_coast_usa",
+     "utah",
+     "italy",
+     "jungle_rock_island",
+     "industrial",
+     "small_island",
+     "automation_test_track",
+     "hirochi_raceway",
+     "johnson_valley",
+     "derby",
+     "driver_training"
+    ],
+    "platform": "windows",
+    "servers": [
+     {
+      "autostart": true,
+      "has_authkey": true,
+      "id": "main",
+      "limits": {},
+      "map": "west_coast_usa",
+      "max_players": 12,
+      "name": "Harbour Races and #drift",
+      "online": 3,
+      "port": 30814,
+      "status": {
+       "pid": 4242,
+       "restarts": 0,
+       "state": "running",
+       "uptime": 5400
+      },
+      "usage": {
+       "cpu_cores": null,
+       "mem_mb": 700
+      }
+     },
+     {
+      "autostart": false,
+      "has_authkey": true,
+      "id": "s2",
+      "limits": {},
+      "map": "gridmap_v2",
+      "max_players": 8,
+      "name": "Second one",
+      "online": 0,
+      "port": 31000,
+      "status": {
+       "pid": 0,
+       "restarts": 0,
+       "state": "starting",
+       "uptime": 0
+      },
+      "usage": {
+       "cpu_cores": null,
+       "mem_mb": null
+      }
+     },
+     {
+      "autostart": true,
+      "has_authkey": false,
+      "id": "s3",
+      "limits": {},
+      "map": "gridmap_v2",
+      "max_players": 8,
+      "name": "Golden three",
+      "online": 0,
+      "port": null,
+      "status": {
+       "pid": 0,
+       "restarts": 0,
+       "state": "stopped",
+       "uptime": 0
+      },
+      "usage": {
+       "cpu_cores": null,
+       "mem_mb": null
+      }
+     },
+     {
+      "autostart": true,
+      "has_authkey": false,
+      "id": "s4",
+      "limits": {
+       "cpu_cores": 1.5,
+       "ram_mb": 2048,
+       "upload_kbps": 4000
+      },
+      "map": "no_such_map",
+      "max_players": 8,
+      "name": "Golden four",
+      "online": 0,
+      "port": 31010,
+      "status": {
+       "pid": 4404,
+       "restarts": 0,
+       "state": "running",
+       "uptime": 90
+      },
+      "usage": {
+       "cpu_cores": null,
+       "mem_mb": 100
+      }
+     }
+    ],
+    "system": {
+     "cpu_cores": 4,
+     "ram_mb": 8192
+    }
+   },
+   "http": 200
+  },
+  "GET-session": {
+   "owner": {
+    "answer": {
+     "authkey_from_panel": false,
+     "container": "",
+     "csrf": "<SECRET len=32>",
+     "discord_login": false,
+     "easy_auto": {
+      "last_result": null,
+      "next_window": null,
+      "on": false
+     },
+     "easy_required": null,
+     "first_version": "1.26.0",
+     "https": false,
+     "license_ok": true,
+     "logged_in": true,
+     "mac": false,
+     "needs_setup": false,
+     "platform": "windows",
+     "role": "owner",
+     "server_roles": null,
+     "setup_allowed": true,
+     "supporter": false,
+     "totp": false,
+     "user": "owner",
+     "version": "<EASY_VERSION>"
+    },
+    "http": 200
+   },
+   "owner, old install, required update": {
+    "answer": {
+     "authkey_from_panel": false,
+     "container": "",
+     "csrf": "<SECRET len=32>",
+     "discord_login": false,
+     "easy_auto": {
+      "last_result": null,
+      "next_window": null,
+      "on": false
+     },
+     "easy_required": {
+      "text": "made up",
+      "version": "99.0.0"
+     },
+     "first_version": null,
+     "https": false,
+     "license_ok": true,
+     "logged_in": true,
+     "mac": false,
+     "needs_setup": false,
+     "platform": "windows",
+     "role": "owner",
+     "server_roles": null,
+     "setup_allowed": true,
+     "supporter": false,
+     "totp": false,
+     "user": "owner",
+     "version": "<EASY_VERSION>"
+    },
+    "http": 200
+   },
+   "stranger": {
+    "answer": {
+     "authkey_from_panel": false,
+     "container": "",
+     "csrf": null,
+     "discord_login": false,
+     "easy_auto": null,
+     "easy_required": null,
+     "first_version": null,
+     "https": false,
+     "license_ok": false,
+     "logged_in": false,
+     "mac": false,
+     "needs_setup": false,
+     "platform": "windows",
+     "role": null,
+     "server_roles": null,
+     "setup_allowed": true,
+     "supporter": false,
+     "totp": false,
+     "user": null,
+     "version": "<EASY_VERSION>"
+    },
+    "http": 200
+   }
+  },
+  "GET-updates": {
+   "asked the program": [
+    [
+     "<EXE>",
+     "--version"
+    ]
+   ],
+   "checked": {
+    "answer": {
+     "auto": {
+      "hour": 4,
+      "last": null,
+      "next_window": null,
+      "on": false,
+      "owner": true,
+      "pending": null,
+      "reason": "old_installer",
+      "soak_until": "@+169200",
+      "supported": false
+     },
+     "channel": "stable",
+     "checked_at": "@-1800",
+     "easy_installed": "<EASY_VERSION>",
+     "easy_latest": "99.1.0",
+     "easy_release": {
+      "published": 1767222000,
+      "tag": "v99.1.0"
+     },
+     "easy_required": null,
+     "installed": "3.9.1",
+     "latest": "3.9.2",
+     "paid": false,
+     "repo": "Csabika-dev/beammp-easyserver",
+     "supporter": false
+    },
+    "http": 200
+   },
+   "never checked, rolling": {
+    "answer": {
+     "auto": {
+      "hour": 4,
+      "last": null,
+      "next_window": null,
+      "on": false,
+      "owner": true,
+      "pending": null,
+      "reason": "rolling",
+      "soak_until": null,
+      "supported": false
+     },
+     "channel": "experimental",
+     "easy_installed": "<EASY_VERSION>",
+     "installed": "3.9.1",
+     "paid": false,
+     "repo": "Csabika-dev/beammp-easyserver",
+     "supporter": false
+    },
+    "http": 200
+   }
+  },
+  "POST-authkey-bad": {
+   "empty": {
+    "activity": [
+     {
+      "action": "Changed the AuthKey",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/servers.json"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "has a key": false,
+   "odd characters": {
+    "activity": [
+     {
+      "action": "Changed the AuthKey",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "s2",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "That doesn't look like an AuthKey",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "still has a key": true,
+   "too short": {
+    "activity": [
+     {
+      "action": "Changed the AuthKey",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "s2",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "That doesn't look like an AuthKey",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   }
+  },
+  "POST-authkey-good": {
+   "key name": "BEAMMP_AUTH_KEY",
+   "main, running": {
+    "activity": [
+     {
+      "action": "Changed the AuthKey",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "did": {
+     "popen": [
+      {
+       "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "<ES_DIR>/start-server.ps1",
+        "-Auto",
+        "-Server",
+        "main"
+       ],
+       "creationflags": 16,
+       "cwd": "<SRV>"
+      }
+     ],
+     "run": [
+      {
+       "argv": [
+        "taskkill",
+        "/PID",
+        "4242",
+        "/T",
+        "/F"
+       ],
+       "capture_output": true,
+       "creationflags": 134217728
+      }
+     ],
+     "sleep": [
+      1.5
+     ],
+     "tg_server_stopping": [
+      "main"
+     ]
+    },
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/secrets.dat"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "s3, off": {
+    "activity": [
+     {
+      "action": "Changed the AuthKey",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "AuthKey saved encrypted. The server was restarted.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/servers.json",
+     "<ES_DIR>/secrets.dat"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "stored": [
+    "example1-made-upkey-000000000001",
+    "BEAMMP_AUTH_KEY_S3",
+    true
+   ]
+  },
+  "POST-bans-add": {
+   "an hour, known name in other letters": {
+    "actions.txt": "1\t1767225600\tban\tDemo_New\t\tBanned: bad language\n2\t1767225600\tban\tdemo_RAMMER\t\tBanned\n",
+    "activity": [
+     {
+      "action": "Banned demo_RAMMER",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "demo_RAMMER is banned.",
+     "ok": true
+    },
+    "bans.txt": "demo_RAMMER\t1767229200\t\tdashboard\t1767225600\nDemo_New\t0\tbad language\tdashboard\t1767225600\nDemo_Spammer\t0\tSpam in the chat\towner\t1766793600\nDemo_Short\t1767229200\t\t\t0\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt",
+     "<SRV>/Resources/Server/EasyServerStats/bans.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "bad time": {
+    "actions.txt": "1\t1767225600\tban\tDemo_New\t\tBanned: bad language\n2\t1767225600\tban\tdemo_RAMMER\t\tBanned\n",
+    "activity": [
+     {
+      "action": "Banned Demo_New",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "bad duration",
+     "ok": false
+    },
+    "bans.txt": "demo_RAMMER\t1767229200\t\tdashboard\t1767225600\nDemo_New\t0\tbad language\tdashboard\t1767225600\nDemo_Spammer\t0\tSpam in the chat\towner\t1766793600\nDemo_Short\t1767229200\t\t\t0\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "forever": {
+    "actions.txt": "1\t1767225600\tban\tDemo_New\t\tBanned: bad language\n",
+    "activity": [
+     {
+      "action": "Banned Demo_New",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_New is banned forever.",
+     "ok": true
+    },
+    "bans.txt": "Demo_New\t0\tbad language\tdashboard\t1767225600\nDemo_Spammer\t0\tSpam in the chat\towner\t1766793600\nDemo_Rammer\t1767398400\tCrashing into others on purpose\tDemo_Admin\t1767139200\nDemo_Short\t1767229200\t\t\t0\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt",
+     "<SRV>/Resources/Server/EasyServerStats/bans.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-bans-remove": {
+   "banned": {
+    "actions.txt": "1\t1767225600\tunban\tDemo_Spammer\t\t\n",
+    "activity": [
+     {
+      "action": "Unbanned demo_spammer",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_Spammer can join again.",
+     "ok": true
+    },
+    "bans.txt": "Demo_Rammer\t1767398400\tCrashing into others on purpose\tDemo_Admin\t1767139200\nDemo_Short\t1767229200\t\t\t0\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt",
+     "<SRV>/Resources/Server/EasyServerStats/bans.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "not banned": {
+    "actions.txt": "1\t1767225600\tunban\tDemo_Spammer\t\t\n2\t1767225600\tunban\tDemo_Nobody\t\t\n",
+    "activity": [
+     {
+      "action": "Unbanned Demo_Nobody",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_Nobody can join again.",
+     "ok": true
+    },
+    "bans.txt": "Demo_Rammer\t1767398400\tCrashing into others on purpose\tDemo_Admin\t1767139200\nDemo_Short\t1767229200\t\t\t0\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-config-save-fields": {
+   "bad map name": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Pick a valid map",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "history": [
+    {
+     "file": "1767225599-0.json",
+     "t": "@-1",
+     "text": "# Settings of the made-up main server (golden input)\n[General]\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 12\nMaxCars = 2\nMap = \"/levels/west_coast_usa/info.json\"\nPrivate = false\nDescription = \"Evening races.^pPlease drive on the right side.\"\nTags = \"Freeroam,Racing\"\nLogChat = true\nDebug = false\nResourceFolder = \"Resources\"\nSteerHelp = true\n\n[Misc]\nSendErrors = true\n",
+     "who": "before",
+     "why": "original"
+    },
+    {
+     "file": "1767225600-<HEX6>.json",
+     "t": "@+0",
+     "text": "# Settings of the made-up main server (golden input)\n[General]\nName = \"Nächtliche \\\"Runde\\\" \\\\o/\" # colour codes and a # inside the text\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 30\nMaxCars = 2\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = true\nDescription = \"Evening races.^pPlease drive on the right side.\"\nTags = \"\"\nLogChat = true\nDebug = false\nResourceFolder = \"Resources\"\nSteerHelp = true\nInformationPacket = false\n\n[Misc]\nSendErrors = true\nUpdateReminderTime = \"30s\"\n",
+     "who": "owner",
+     "why": ""
+    }
+   ],
+   "map log": [
+    [
+     1767225600,
+     "gridmap_v2"
+    ]
+   ],
+   "not a number": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "MaxCars must be a whole number",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "out of range": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Fix the errors first",
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 20,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      },
+      {
+       "field": "MaxCars",
+       "level": "error",
+       "line": 8,
+       "message": "Cars per player must be between 1 and 50"
+      },
+      {
+       "field": "MaxPlayers",
+       "level": "info",
+       "line": 7,
+       "message": "More than 24 players needs a strong PC and fast upload speed"
+      }
+     ],
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "restart needed": true,
+   "same again": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 20,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      },
+      {
+       "field": "MaxPlayers",
+       "level": "info",
+       "line": 7,
+       "message": "More than 24 players needs a strong PC and fast upload speed"
+      }
+     ],
+     "network": "",
+     "note": "Saved. Restart the server to apply.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "saved": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 20,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      },
+      {
+       "field": "MaxPlayers",
+       "level": "info",
+       "line": 7,
+       "message": "More than 24 players needs a strong PC and fast upload speed"
+      }
+     ],
+     "network": "",
+     "note": "Saved. Restart the server to apply.",
+     "ok": true
+    },
+    "config file": "# Settings of the made-up main server (golden input)\r\n[General]\r\nName = \"Nächtliche \\\"Runde\\\" \\\\o/\" # colour codes and a # inside the text\r\nPort = 30814\r\nAuthKey = \"\"\r\nAllowGuests = true\r\nMaxPlayers = 30\r\nMaxCars = 2\r\nMap = \"/levels/gridmap_v2/info.json\"\r\nPrivate = true\r\nDescription = \"Evening races.^pPlease drive on the right side.\"\r\nTags = \"\"\r\nLogChat = true\r\nDebug = false\r\nResourceFolder = \"Resources\"\r\nSteerHelp = true\r\nInformationPacket = false\r\n\r\n[Misc]\r\nSendErrors = true\r\nUpdateReminderTime = \"30s\"\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/config-history/main/1767225599-0.json",
+     "<ES_DIR>/config-history/main/1767225600-<HEX6>.json",
+     "<ES_DIR>/maps-main.json",
+     "<SRV>/ServerConfig.toml"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-config-save-port": {
+   "another server's": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Fix the errors first",
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      },
+      {
+       "field": "Port",
+       "level": "error",
+       "line": 4,
+       "message": "Port 31010 is already used by your server \"Golden four\" - every server needs its own port"
+      }
+     ],
+     "ok": false
+    },
+    "config file": "# Settings of the made-up main server (golden input)\r\n[General]\r\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\r\nPort = 30999\r\nAuthKey = \"\"\r\nAllowGuests = true\r\nMaxPlayers = 12\r\nMaxCars = 2\r\nMap = \"/levels/west_coast_usa/info.json\"\r\nPrivate = false\r\nDescription = \"Evening races.^pPlease drive on the right side.\"\r\nTags = \"Freeroam,Racing\"\r\nLogChat = true\r\nDebug = false\r\nResourceFolder = \"Resources\"\r\nSteerHelp = true\r\n\r\n[Misc]\r\nSendErrors = true\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "main, running": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      }
+     ],
+     "network": "Windows firewall: the BeamMP server program is already allowed on any port. Remember to forward port 30999 (TCP + UDP) on your router instead of 30814.",
+     "note": "Saved. Restart the server to apply.",
+     "ok": true
+    },
+    "config file": "# Settings of the made-up main server (golden input)\r\n[General]\r\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\r\nPort = 30999\r\nAuthKey = \"\"\r\nAllowGuests = true\r\nMaxPlayers = 12\r\nMaxCars = 2\r\nMap = \"/levels/west_coast_usa/info.json\"\r\nPrivate = false\r\nDescription = \"Evening races.^pPlease drive on the right side.\"\r\nTags = \"Freeroam,Racing\"\r\nLogChat = true\r\nDebug = false\r\nResourceFolder = \"Resources\"\r\nSteerHelp = true\r\n\r\n[Misc]\r\nSendErrors = true\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/config-history/main/1767225599-0.json",
+     "<ES_DIR>/config-history/main/1767225600-<HEX6>.json",
+     "<ES_DIR>/maps-main.json",
+     "<ES_DIR>/notifications.json",
+     "<SRV>/ServerConfig.toml"
+    ],
+    "http": 200,
+    "notifications": [
+     {
+      "delivery": [],
+      "kind": "network",
+      "level": "info",
+      "message": "Port 30814 -> 30999. Windows firewall: the BeamMP server program is already allowed on any port. Remember to forward port 30999 (TCP + UDP) on your router instead of 30814.",
+      "read": false,
+      "server": "main",
+      "server_name": "Harbour Races and #drift",
+      "t": "@+0",
+      "title": "[Harbour Races and #drift] Server port changed"
+     }
+    ]
+   },
+   "s3, no Port line": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [],
+     "network": "Windows firewall: the BeamMP server program is already allowed on any port. Remember to forward port 31005 (TCP + UDP) on your router instead of None.",
+     "note": "Saved.",
+     "ok": true
+    },
+    "config file": "[General]\r\nName = \"Golden three\"\r\nAuthKey = \"\"\r\nAllowGuests = true\r\nMaxPlayers = 8\r\nMaxCars = 1\r\nMap = \"/levels/gridmap_v2/info.json\"\r\nPrivate = true\r\nDescription = \"golden\"\r\nLogChat = true\r\nDebug = false\r\nPort = 31005\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/config-history/s3/1767225599-0.json",
+     "<ES_DIR>/config-history/s3/1767225600-<HEX6>.json",
+     "<ES_DIR>/maps-s3.json",
+     "<ES_DIR>/notifications.json",
+     "<SRV>/servers/s3/ServerConfig.toml"
+    ],
+    "http": 200,
+    "notifications": [
+     {
+      "delivery": [],
+      "kind": "network",
+      "level": "info",
+      "message": "Port None -> 31005. Windows firewall: the BeamMP server program is already allowed on any port. Remember to forward port 31005 (TCP + UDP) on your router instead of None.",
+      "read": false,
+      "server": "s3",
+      "server_name": "Golden three",
+      "t": "@+0",
+      "title": "[Golden three] Server port changed"
+     }
+    ]
+   },
+   "the dashboard's": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Fix the errors first",
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      },
+      {
+       "field": "Port",
+       "level": "error",
+       "line": 4,
+       "message": "Port 30815 is already used by this dashboard - pick another"
+      }
+     ],
+     "ok": false
+    },
+    "config file": "# Settings of the made-up main server (golden input)\r\n[General]\r\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\r\nPort = 30999\r\nAuthKey = \"\"\r\nAllowGuests = true\r\nMaxPlayers = 12\r\nMaxCars = 2\r\nMap = \"/levels/west_coast_usa/info.json\"\r\nPrivate = false\r\nDescription = \"Evening races.^pPlease drive on the right side.\"\r\nTags = \"Freeroam,Racing\"\r\nLogChat = true\r\nDebug = false\r\nResourceFolder = \"Resources\"\r\nSteerHelp = true\r\n\r\n[Misc]\r\nSendErrors = true\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   }
+  },
+  "POST-config-save-raw": {
+   "errors": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Fix the errors first",
+     "issues": [
+      {
+       "field": "Description",
+       "level": "error",
+       "line": 9,
+       "message": "Description: text value is missing its closing quote"
+      },
+      {
+       "field": "Debug",
+       "level": "error",
+       "line": 10,
+       "message": "Debug: can't read the value 'maybe' (text needs \"quotes\")"
+      },
+      {
+       "field": "Name",
+       "level": "error",
+       "line": 2,
+       "message": "Server name can't be empty"
+      },
+      {
+       "field": "MaxCars",
+       "level": "error",
+       "line": 6,
+       "message": "Cars per player must be a whole number"
+      },
+      {
+       "field": "Port",
+       "level": "error",
+       "line": 3,
+       "message": "Port 31010 is already used by your server \"Golden four\" - every server needs its own port"
+      },
+      {
+       "field": "AuthKey",
+       "level": "warning",
+       "line": 4,
+       "message": "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage"
+      },
+      {
+       "field": "MaxPlayers",
+       "level": "info",
+       "line": 5,
+       "message": "More than 24 players needs a strong PC and fast upload speed"
+      }
+     ],
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "history": [
+    {
+     "file": "1767225599-0.json",
+     "t": "@-1",
+     "text": "# Settings of the made-up main server (golden input)\n[General]\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 12\nMaxCars = 2\nMap = \"/levels/west_coast_usa/info.json\"\nPrivate = false\nDescription = \"Evening races.^pPlease drive on the right side.\"\nTags = \"Freeroam,Racing\"\nLogChat = true\nDebug = false\nResourceFolder = \"Resources\"\nSteerHelp = true\n\n[Misc]\nSendErrors = true\n",
+     "who": "before",
+     "why": "original"
+    },
+    {
+     "file": "1767225600-<HEX6>.json",
+     "t": "@+0",
+     "text": "# Settings of the made-up main server (golden input)\n[General]\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\nPort = 30814\nAuthKey = \"\" # pasted\nAllowGuests = true\nMaxPlayers = 12\nMaxCars = 3\nMap = \"/levels/west_coast_usa/info.json\"\nPrivate = false\nDescription = \"Evening races.^pPlease drive on the right side.\"\nTags = \"Freeroam,Racing\"\nLogChat = true\nDebug = false\nResourceFolder = \"Resources\"\nSteerHelp = true\n\n[Misc]\nSendErrors = true\n",
+     "who": "owner",
+     "why": ""
+    }
+   ],
+   "odd key": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "The AuthKey in the file has unexpected characters",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "off server, CR LF": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [],
+     "network": "",
+     "note": "Saved.",
+     "ok": true
+    },
+    "config file": "[General]\r\r\nName = \"Golden three\"\r\r\nAuthKey = \"\"\r\r\nAllowGuests = true\r\r\nMaxPlayers = 8\r\r\nMaxCars = 1\r\r\nMap = \"/levels/gridmap_v2/info.json\"\r\r\nPrivate = true\r\r\nDescription = \"golden\"\r\r\nLogChat = true\r\r\nDebug = false\r\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/config-history/s3/1767225599-0.json",
+     "<ES_DIR>/config-history/s3/1767225600-<HEX6>.json",
+     "<ES_DIR>/maps-s3.json",
+     "<SRV>/servers/s3/ServerConfig.toml"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "restart needed": {
+    "main": true,
+    "s3": false
+   },
+   "stored key": "example1-made-upkey-000000000001",
+   "too large": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Config is too large",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "with a key": {
+    "activity": [
+     {
+      "action": "Changed the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      }
+     ],
+     "network": "",
+     "note": "Saved. Restart the server to apply.",
+     "ok": true
+    },
+    "config file": "# Settings of the made-up main server (golden input)\r\n[General]\r\nName = \"^1Harbour ^lRaces^r and #drift\"   # colour codes and a # inside the text\r\nPort = 30814\r\nAuthKey = \"\" # pasted\r\nAllowGuests = true\r\nMaxPlayers = 12\r\nMaxCars = 3\r\nMap = \"/levels/west_coast_usa/info.json\"\r\nPrivate = false\r\nDescription = \"Evening races.^pPlease drive on the right side.\"\r\nTags = \"Freeroam,Racing\"\r\nLogChat = true\r\nDebug = false\r\nResourceFolder = \"Resources\"\r\nSteerHelp = true\r\n\r\n[Misc]\r\nSendErrors = true\r\n",
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/config-history/main/1767225599-0.json",
+     "<ES_DIR>/config-history/main/1767225600-<HEX6>.json",
+     "<ES_DIR>/maps-main.json",
+     "<ES_DIR>/servers.json",
+     "<ES_DIR>/secrets.dat",
+     "<SRV>/ServerConfig.toml"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-config-validate": {
+   "good": {
+    "activity": [
+     {
+      "action": "Checked the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "SteerHelp",
+       "level": "warning",
+       "line": 16,
+       "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+      },
+      {
+       "field": "SendErrors",
+       "level": "warning",
+       "line": 19,
+       "message": "Unknown setting SendErrors in [Misc] - BeamMP will ignore it"
+      }
+     ]
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "nothing": {
+    "activity": [
+     {
+      "action": "Checked the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": null,
+       "level": "error",
+       "line": null,
+       "message": "The [General] section is missing"
+      }
+     ]
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "problems": {
+    "activity": [
+     {
+      "action": "Checked the server settings",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "issues": [
+      {
+       "field": "Description",
+       "level": "error",
+       "line": 9,
+       "message": "Description: text value is missing its closing quote"
+      },
+      {
+       "field": "Debug",
+       "level": "error",
+       "line": 10,
+       "message": "Debug: can't read the value 'maybe' (text needs \"quotes\")"
+      },
+      {
+       "field": "Name",
+       "level": "error",
+       "line": 2,
+       "message": "Server name can't be empty"
+      },
+      {
+       "field": "MaxCars",
+       "level": "error",
+       "line": 6,
+       "message": "Cars per player must be a whole number"
+      },
+      {
+       "field": "Port",
+       "level": "error",
+       "line": 3,
+       "message": "Port 31010 is already used by your server \"Golden four\" - every server needs its own port"
+      },
+      {
+       "field": "AuthKey",
+       "level": "warning",
+       "line": 4,
+       "message": "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage"
+      },
+      {
+       "field": "MaxPlayers",
+       "level": "info",
+       "line": 5,
+       "message": "More than 24 players needs a strong PC and fast upload speed"
+      }
+     ]
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-logs-explain": [
+   {
+    "activity": [
+     {
+      "action": "Asked to explain the log",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "explain": {
+      "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "id": "authkey_bad",
+      "level": "error",
+      "title": "The AuthKey was refused",
+      "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+     }
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "line": "[31/12/25 21:30:06] [ERROR] Invalid AuthKey",
+    "notifications": []
+   },
+   {
+    "activity": [
+     {
+      "action": "Asked to explain the log",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "explain": {
+      "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+      "id": "unknown_error",
+      "level": "error",
+      "title": "Unknown error",
+      "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+     }
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "line": "[31/12/25 21:30:06] [ERROR] something new",
+    "notifications": []
+   },
+   {
+    "activity": [
+     {
+      "action": "Asked to explain the log",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "explain": null
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "line": "[31/12/25 21:30:06] [INFO] all is well",
+    "notifications": []
+   },
+   {
+    "activity": [
+     {
+      "action": "Asked to explain the log",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "explain": null
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "line": "[31/12/25 21:32:00] [CHAT] (0) <Demo> address already in use",
+    "notifications": []
+   },
+   {
+    "activity": [
+     {
+      "action": "Asked to explain the log",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "explain": null
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "line": "",
+    "notifications": []
+   }
+  ],
+  "POST-players-kick": {
+   "kick": {
+    "actions.txt": "41\t1767225595\tmsg\t\t\told line\n42\t1767225600\tkick\tDemo_Kofi\t\tKicked by an admin: ram ming 2x\n43\t1767225600\tkick\tDémo Ünal\t\tKicked by an admin\n",
+    "activity": [
+     {
+      "action": "Player kick: Démo Ünal",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Démo Ünal will be kicked in a second.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "kick with a reason": {
+    "actions.txt": "41\t1767225595\tmsg\t\t\told line\n42\t1767225600\tkick\tDemo_Kofi\t\tKicked by an admin: ram ming 2x\n",
+    "activity": [
+     {
+      "action": "Player kick: Demo_Kofi",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_Kofi will be kicked in a second.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "no name": {
+    "actions.txt": "41\t1767225595\tmsg\t\t\told line\n42\t1767225600\tkick\tDemo_Kofi\t\tKicked by an admin: ram ming 2x\n43\t1767225600\tkick\tDémo Ünal\t\tKicked by an admin\n",
+    "activity": [],
+    "answer": {
+     "error": "Enter a player name (no tabs or commas)",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 400,
+    "notifications": []
+   }
+  },
+  "POST-players-say": {
+   "empty": {
+    "actions.txt": "1\t1767225600\tsay\t\t\tRace in 5 min! Ä ^1red\n",
+    "activity": [
+     {
+      "action": "Player say: x",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "Type a message",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "mute": {
+    "actions.txt": "1\t1767225600\tsay\t\t\tRace in 5 min! Ä ^1red\n2\t1767225600\tmute\tDemo_Kofi\t15\t\n",
+    "activity": [
+     {
+      "action": "Player mute: Demo_Kofi",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_Kofi is muted for 15 minutes.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/servers/s4/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "odd action": {
+    "activity": [
+     {
+      "action": "Player teleport: Demo_Kofi",
+      "ip": "127.0.0.1",
+      "ok": false,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "error": "bad action",
+     "ok": false
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 400,
+    "notifications": []
+   },
+   "say": {
+    "actions.txt": "1\t1767225600\tsay\t\t\tRace in 5 min! Ä ^1red\n",
+    "activity": [
+     {
+      "action": "Player say: x",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Sent to the chat.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/servers/s4/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "unmute": {
+    "actions.txt": "1\t1767225600\tsay\t\t\tRace in 5 min! Ä ^1red\n2\t1767225600\tmute\tDemo_Kofi\t15\t\n3\t1767225600\tunmute\tDemo_Kofi\t\t\n",
+    "activity": [
+     {
+      "action": "Player unmute: Demo_Kofi",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "note": "Demo_Kofi can chat again.",
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<SRV>/servers/s4/Resources/Server/EasyServerStats/actions.txt"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "without a name": {
+    "actions.txt": "1\t1767225600\tsay\t\t\tRace in 5 min! Ä ^1red\n",
+    "activity": [],
+    "answer": {
+     "error": "Enter a player name (no tabs or commas)",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 400,
+    "notifications": []
+   }
+  },
+  "POST-server-restart": {
+   "flags": [
+    false,
+    false
+   ],
+   "main": {
+    "activity": [
+     {
+      "action": "Server: restart",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "popen": [
+      {
+       "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "<ES_DIR>/start-server.ps1",
+        "-Auto",
+        "-Server",
+        "main"
+       ],
+       "creationflags": 16,
+       "cwd": "<SRV>"
+      }
+     ],
+     "run": [
+      {
+       "argv": [
+        "taskkill",
+        "/PID",
+        "4242",
+        "/T",
+        "/F"
+       ],
+       "capture_output": true,
+       "creationflags": 134217728
+      }
+     ],
+     "sleep": [
+      1.5
+     ],
+     "tg_server_stopping": [
+      "main"
+     ]
+    },
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-server-start": {
+   "after it": {
+    "pid": 0,
+    "restarts": 0,
+    "state": "starting",
+    "uptime": 0
+   },
+   "already running": {
+    "activity": [
+     {
+      "action": "Server: start",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "main",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "no such action": {
+    "activity": [],
+    "answer": {
+     "error": "bad action",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 400,
+    "notifications": []
+   },
+   "not looked over yet": {
+    "activity": [],
+    "answer": {
+     "error": "Look over the settings first - open the dashboard and press Start again.",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 409,
+    "notifications": []
+   },
+   "start": {
+    "activity": [
+     {
+      "action": "Server: start",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "popen": [
+      {
+       "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "<ES_DIR>/start-server.ps1",
+        "-Auto",
+        "-Server",
+        "s3"
+       ],
+       "creationflags": 16,
+       "cwd": "<SRV>/servers/s3"
+      }
+     ]
+    },
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "start again": {
+    "activity": [
+     {
+      "action": "Server: start",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {},
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-server-start-moved": {
+   "anyway": {
+    "activity": [
+     {
+      "action": "Server: start",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "popen": [
+      {
+       "argv": [
+        "powershell.exe",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "<ES_DIR>/start-server.ps1",
+        "-Auto",
+        "-Server",
+        "s3"
+       ],
+       "creationflags": 16,
+       "cwd": "<SRV>/servers/s3"
+      }
+     ]
+    },
+    "files": [
+     "<ES_DIR>/activity.jsonl",
+     "<ES_DIR>/servers.json"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "asks": {
+    "activity": [],
+    "answer": {
+     "error": "Golden three was moved to demo-laptop (192.168.1.60). Start it on this computer too? Use the same AuthKey on only one of them.",
+     "moved": true,
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 409,
+    "notifications": []
+   },
+   "moved_to after": null
+  },
+  "POST-server-stop": {
+   "s2": {
+    "activity": [
+     {
+      "action": "Server: stop",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s2",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "run": [
+      {
+       "argv": [
+        "taskkill",
+        "/PID",
+        "4310",
+        "/T",
+        "/F"
+       ],
+       "capture_output": true,
+       "creationflags": 134217728
+      }
+     ],
+     "sleep": [
+      1.5
+     ],
+     "tg_server_stopping": [
+      "s2"
+     ]
+    },
+    "expected": true,
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "s3": {
+    "activity": [
+     {
+      "action": "Server: stop",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s3",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "tg_server_stopping": [
+      "s3"
+     ]
+    },
+    "expected": true,
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   },
+   "s4": {
+    "activity": [
+     {
+      "action": "Server: stop",
+      "ip": "127.0.0.1",
+      "ok": true,
+      "server": "s4",
+      "t": "@+0",
+      "via": "dashboard",
+      "who": "owner"
+     }
+    ],
+    "answer": {
+     "ok": true
+    },
+    "did": {
+     "run": [
+      {
+       "argv": [
+        "taskkill",
+        "/PID",
+        "4404",
+        "/T",
+        "/F"
+       ],
+       "capture_output": true,
+       "creationflags": 134217728
+      }
+     ],
+     "sleep": [
+      1.5
+     ],
+     "tg_server_stopping": [
+      "s4"
+     ]
+    },
+    "expected": true,
+    "files": [
+     "<ES_DIR>/activity.jsonl"
+    ],
+    "http": 200,
+    "notifications": []
+   }
+  },
+  "POST-without-csrf": {
+   "no login": {
+    "activity": [],
+    "answer": {
+     "error": "Please log in",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 401,
+    "notifications": []
+   },
+   "no token": {
+    "activity": [],
+    "answer": {
+     "error": "Security check failed - reload the page",
+     "ok": false
+    },
+    "did": {},
+    "files": [],
+    "http": 403,
+    "notifications": []
+   }
+  }
+ }
+}

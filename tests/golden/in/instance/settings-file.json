@@ -1,0 +1,10 @@
+{
+ "port": 31999,
+ "notify": {"crash": false, "bogus": true, "player_join": 1, "network": 0},
+ "unknown_key": 5,
+ "tunnel_on": true,
+ "https": "yes",
+ "relay_ports": {"s2": 40000},
+ "weekly_report": {"on": true},
+ "backup_at": "04:45"
+}

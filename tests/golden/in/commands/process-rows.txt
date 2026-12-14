@@ -1,0 +1,22 @@
+4242|31250000|209715200|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|"C:\Games\EasyServer\BeamMP-Server.exe" --config="C:\Games\EasyServer\ServerConfig.run.toml"
+4243|15000000|104857600|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|"C:\Games\EasyServer\BeamMP-Server.exe" --config="C:\Games\EasyServer\servers\s2\ServerConfig.run.s2.toml"
+4244|100|4096|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|"C:\Games\EasyServer\BeamMP-Server.exe"
+4245|200|8192|beammp-server.EXE|c:/games/other/../EASYSERVER/beammp-server.exe|beammp-server.exe
+4246|300|12288|BeamMP-Server.exe||
+4247|400|16384|BeamMP-Server.exe|D:\Old server\BeamMP-Server.exe|"D:\Old server\BeamMP-Server.exe"
+4248|500|20480|BeamMP-Server.exe|E:\Second old one\BeamMP-Server.exe|BeamMP-Server.exe --port=30999
+4249|600|24576|BeamMP-Server.exe|D:\Old server\BeamMP-Server.exe|BeamMP-Server.exe --config=SERVERCONFIG.RUN.S4.TOML
+4250|x|y|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|BeamMP-Server.exe --config="ServerConfig.run.s3.toml"
+4251|||BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|BeamMP-Server.exe --config="ServerConfig.run.abc123.toml" | more | words
+4252|700|28672|BeamMP-Server.exe|D:\Old server\BeamMP-Server.exe|BeamMP-Server.exe --config="ServerConfig.run.averylongservername.toml"
+900|800|32768|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Games\EasyServer\EasyServer\start-server.ps1 -Auto -Server main
+901|800|32768|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell -File C:\Games\EasyServer\EasyServer\start-server.ps1 -Auto -Server "Drift2"
+902|800|32768|pwsh.exe|C:\Program Files\PowerShell\7\pwsh.exe|pwsh -File "C:\Games\EasyServer\EasyServer\START-SERVER.PS1"
+903|800|32768|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell -File C:\Games\EasyServer\EasyServer\start-server.ps1 -server 's2'
+904|800|32768|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell -File C:\Games\EasyServer\EasyServer\start-server.ps1 -Server AVeryLongServerName
+905|800|32768|powershell.exe|C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe|powershell -File C:\Games\EasyServer\EasyServer\add-mods.ps1 -Server s2
+  4253  |900|36864|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|BeamMP-Server.exe --config="ServerConfig.run.s5.toml"
+4254|900|36864|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe
+not-a-pid|900|36864|BeamMP-Server.exe|C:\Games\EasyServer\BeamMP-Server.exe|BeamMP-Server.exe
+
+Get-CimInstance : Access denied

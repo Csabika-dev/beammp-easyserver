@@ -1,0 +1,932 @@
+{
+ "_about": "what build_export() puts into the export zip",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "E-1": {
+   "another server (s2), mods asked for but it has none": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "games/records.tsv",
+    "games/laps.txt",
+    "easyserver-data.json"
+   ],
+   "another server without a config file": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "games/records.tsv",
+    "games/laps.txt",
+    "easyserver-data.json"
+   ],
+   "settings only": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "extras.txt",
+    "moderation.txt",
+    "bans.txt",
+    "messages.txt",
+    "easyserver-data.json"
+   ],
+   "settings, games": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "extras.txt",
+    "moderation.txt",
+    "bans.txt",
+    "messages.txt",
+    "games/tiny.txt",
+    "games/tie-a.txt",
+    "games/tie-b.txt",
+    "games/laps.txt",
+    "games/credits.tsv",
+    "games/stats.json",
+    "games/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt",
+    "games/records.tsv",
+    "games/chat.log",
+    "games/events.log",
+    "games/weights.json",
+    "easyserver-data.json"
+   ],
+   "with mods, games": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "extras.txt",
+    "moderation.txt",
+    "bans.txt",
+    "messages.txt",
+    "games/tiny.txt",
+    "games/tie-a.txt",
+    "games/tie-b.txt",
+    "games/laps.txt",
+    "games/credits.tsv",
+    "games/stats.json",
+    "games/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt",
+    "games/records.tsv",
+    "games/chat.log",
+    "games/events.log",
+    "games/weights.json",
+    "easyserver-data.json",
+    "mods/alpha_map.zip",
+    "mods/bad.zip",
+    "mods/Bravo-car.zip",
+    "mods-disabled/parked_map.zip",
+    "mods-disabled/z-last.zip"
+   ],
+   "with mods, no games": [
+    "ServerConfig.toml",
+    "easyserver-export.json",
+    "allowlist.txt",
+    "extras.txt",
+    "moderation.txt",
+    "bans.txt",
+    "messages.txt",
+    "easyserver-data.json",
+    "mods/alpha_map.zip",
+    "mods/bad.zip",
+    "mods/Bravo-car.zip",
+    "mods-disabled/parked_map.zip",
+    "mods-disabled/z-last.zip"
+   ]
+  },
+  "E-2": {
+   "s2": {
+    "easy_version": "<EASY_VERSION>",
+    "exported_at": "@+0",
+    "format": "beammp-easyserver-export",
+    "includes_data": true,
+    "includes_games": true,
+    "includes_mods": false,
+    "mods": [],
+    "server_meta": {
+     "restart": {
+      "on": false
+     },
+     "rotation": {
+      "on": false
+     }
+    },
+    "server_name": "Golden two",
+    "settings": {
+     "auto_restart": false,
+     "discord_enabled": true,
+     "email_enabled": true,
+     "notify": {
+      "backup": true,
+      "crash": true,
+      "login_failed": true,
+      "mod_blocked": true,
+      "mod_update": true,
+      "moderation": true,
+      "network": true,
+      "player_denied": true,
+      "player_join": false,
+      "report": true,
+      "resources": true,
+      "restart": false,
+      "rotation": false,
+      "sleep": false,
+      "stopped": true,
+      "update": true
+     },
+     "smtp_from": "dash@example.test",
+     "smtp_host": "mail.example.test",
+     "smtp_port": 2525,
+     "smtp_security": "ssl",
+     "smtp_to": "owner@example.test",
+     "smtp_user": "mailer",
+     "update_check": false
+    },
+    "version": 1
+   },
+   "settings, games": {
+    "easy_version": "<EASY_VERSION>",
+    "exported_at": "@+0",
+    "format": "beammp-easyserver-export",
+    "includes_data": true,
+    "includes_games": true,
+    "includes_mods": false,
+    "mods": [
+     {
+      "enabled": true,
+      "name": "alpha_map.zip",
+      "size": 278
+     },
+     {
+      "enabled": true,
+      "name": "bad.zip",
+      "size": 17
+     },
+     {
+      "enabled": true,
+      "name": "Bravo-car.zip",
+      "size": 148
+     },
+     {
+      "enabled": false,
+      "name": "parked_map.zip",
+      "size": 146
+     },
+     {
+      "enabled": false,
+      "name": "z-last.zip",
+      "size": 109
+     }
+    ],
+    "server_meta": {
+     "restart": {
+      "on": true,
+      "times": [
+       "04:00"
+      ]
+     },
+     "rotation": {
+      "at": "00:00",
+      "empty_only": false,
+      "every": 4,
+      "maps": [
+       "gridmap_v2",
+       "west_coast_usa"
+      ],
+      "on": true,
+      "warn": 5
+     }
+    },
+    "server_name": "Export Test Server",
+    "settings": {
+     "auto_restart": false,
+     "discord_enabled": true,
+     "email_enabled": true,
+     "notify": {
+      "backup": true,
+      "crash": true,
+      "login_failed": true,
+      "mod_blocked": true,
+      "mod_update": true,
+      "moderation": true,
+      "network": true,
+      "player_denied": true,
+      "player_join": false,
+      "report": true,
+      "resources": true,
+      "restart": false,
+      "rotation": false,
+      "sleep": false,
+      "stopped": true,
+      "update": true
+     },
+     "smtp_from": "dash@example.test",
+     "smtp_host": "mail.example.test",
+     "smtp_port": 2525,
+     "smtp_security": "ssl",
+     "smtp_to": "owner@example.test",
+     "smtp_user": "mailer",
+     "update_check": false
+    },
+    "version": 1
+   },
+   "settings, games (the text)": "{\n \"format\": \"beammp-easyserver-export\",\n \"version\": 1,\n \"easy_version\": \"<EASY_VERSION>\",\n \"exported_at\": 1767225600,\n \"server_name\": \"Export Test Server\",\n \"settings\": {\n  \"notify\": {\n   \"crash\": true,\n   \"stopped\": true,\n   \"update\": true,\n   \"mod_blocked\": true,\n   \"login_failed\": true,\n   \"player_join\": false,\n   \"player_denied\": true,\n   \"moderation\": true,\n   \"network\": true,\n   \"restart\": false,\n   \"resources\": true,\n   \"backup\": true,\n   \"rotation\": false,\n   \"mod_update\": true,\n   \"report\": true,\n   \"sleep\": false\n  },\n  \"discord_enabled\": true,\n  \"email_enabled\": true,\n  \"smtp_host\": \"mail.example.test\",\n  \"smtp_port\": 2525,\n  \"smtp_security\": \"ssl\",\n  \"smtp_user\": \"mailer\",\n  \"smtp_from\": \"dash@example.test\",\n  \"smtp_to\": \"owner@example.test\",\n  \"auto_restart\": false,\n  \"update_check\": false\n },\n \"server_meta\": {\n  \"restart\": {\n   \"on\": true,\n   \"times\": [\n    \"04:00\"\n   ]\n  },\n  \"rotation\": {\n   \"on\": true,\n   \"maps\": [\n    \"gridmap_v2\",\n    \"west_coast_usa\"\n   ],\n   \"every\": 4,\n   \"at\": \"00:00\",\n   \"warn\": 5,\n   \"empty_only\": false\n  }\n },\n \"mods\": [\n  {\n   \"name\": \"alpha_map.zip\",\n   \"enabled\": true,\n   \"size\": 278\n  },\n  {\n   \"name\": \"bad.zip\",\n   \"enabled\": true,\n   \"size\": 17\n  },\n  {\n   \"name\": \"Bravo-car.zip\",\n   \"enabled\": true,\n   \"size\": 148\n  },\n  {\n   \"name\": \"parked_map.zip\",\n   \"enabled\": false,\n   \"size\": 146\n  },\n  {\n   \"name\": \"z-last.zip\",\n   \"enabled\": false,\n   \"size\": 109\n  }\n ],\n \"includes_mods\": false,\n \"includes_games\": true,\n \"includes_data\": true\n}",
+   "with mods, no games": {
+    "easy_version": "<EASY_VERSION>",
+    "exported_at": "@+0",
+    "format": "beammp-easyserver-export",
+    "includes_data": true,
+    "includes_games": false,
+    "includes_mods": true,
+    "mods": [
+     {
+      "enabled": true,
+      "name": "alpha_map.zip",
+      "size": 278
+     },
+     {
+      "enabled": true,
+      "name": "bad.zip",
+      "size": 17
+     },
+     {
+      "enabled": true,
+      "name": "Bravo-car.zip",
+      "size": 148
+     },
+     {
+      "enabled": false,
+      "name": "parked_map.zip",
+      "size": 146
+     },
+     {
+      "enabled": false,
+      "name": "z-last.zip",
+      "size": 109
+     }
+    ],
+    "server_meta": {
+     "restart": {
+      "on": true,
+      "times": [
+       "04:00"
+      ]
+     },
+     "rotation": {
+      "at": "00:00",
+      "empty_only": false,
+      "every": 4,
+      "maps": [
+       "gridmap_v2",
+       "west_coast_usa"
+      ],
+      "on": true,
+      "warn": 5
+     }
+    },
+    "server_name": "Export Test Server",
+    "settings": {
+     "auto_restart": false,
+     "discord_enabled": true,
+     "email_enabled": true,
+     "notify": {
+      "backup": true,
+      "crash": true,
+      "login_failed": true,
+      "mod_blocked": true,
+      "mod_update": true,
+      "moderation": true,
+      "network": true,
+      "player_denied": true,
+      "player_join": false,
+      "report": true,
+      "resources": true,
+      "restart": false,
+      "rotation": false,
+      "sleep": false,
+      "stopped": true,
+      "update": true
+     },
+     "smtp_from": "dash@example.test",
+     "smtp_host": "mail.example.test",
+     "smtp_port": 2525,
+     "smtp_security": "ssl",
+     "smtp_to": "owner@example.test",
+     "smtp_user": "mailer",
+     "update_check": false
+    },
+    "version": 1
+   },
+   "with mods, no games (the text)": "{\n \"format\": \"beammp-easyserver-export\",\n \"version\": 1,\n \"easy_version\": \"<EASY_VERSION>\",\n \"exported_at\": 1767225600,\n \"server_name\": \"Export Test Server\",\n \"settings\": {\n  \"notify\": {\n   \"crash\": true,\n   \"stopped\": true,\n   \"update\": true,\n   \"mod_blocked\": true,\n   \"login_failed\": true,\n   \"player_join\": false,\n   \"player_denied\": true,\n   \"moderation\": true,\n   \"network\": true,\n   \"restart\": false,\n   \"resources\": true,\n   \"backup\": true,\n   \"rotation\": false,\n   \"mod_update\": true,\n   \"report\": true,\n   \"sleep\": false\n  },\n  \"discord_enabled\": true,\n  \"email_enabled\": true,\n  \"smtp_host\": \"mail.example.test\",\n  \"smtp_port\": 2525,\n  \"smtp_security\": \"ssl\",\n  \"smtp_user\": \"mailer\",\n  \"smtp_from\": \"dash@example.test\",\n  \"smtp_to\": \"owner@example.test\",\n  \"auto_restart\": false,\n  \"update_check\": false\n },\n \"server_meta\": {\n  \"restart\": {\n   \"on\": true,\n   \"times\": [\n    \"04:00\"\n   ]\n  },\n  \"rotation\": {\n   \"on\": true,\n   \"maps\": [\n    \"gridmap_v2\",\n    \"west_coast_usa\"\n   ],\n   \"every\": 4,\n   \"at\": \"00:00\",\n   \"warn\": 5,\n   \"empty_only\": false\n  }\n },\n \"mods\": [\n  {\n   \"name\": \"alpha_map.zip\",\n   \"enabled\": true,\n   \"size\": 278\n  },\n  {\n   \"name\": \"bad.zip\",\n   \"enabled\": true,\n   \"size\": 17\n  },\n  {\n   \"name\": \"Bravo-car.zip\",\n   \"enabled\": true,\n   \"size\": 148\n  },\n  {\n   \"name\": \"parked_map.zip\",\n   \"enabled\": false,\n   \"size\": 146\n  },\n  {\n   \"name\": \"z-last.zip\",\n   \"enabled\": false,\n   \"size\": 109\n  }\n ],\n \"includes_mods\": true,\n \"includes_games\": false,\n \"includes_data\": true\n}"
+  },
+  "E-3": {
+   "s2 (no meta, the team sees other roles)": {
+    "format": "beammp-easyserver-data",
+    "server_meta": {},
+    "team": {
+     "roles": [
+      {
+       "id": "c_abc123",
+       "name": "Helper",
+       "perms": [
+        "players",
+        "mods"
+       ]
+      }
+     ],
+     "users": [
+      {
+       "name": "alice.admin",
+       "role": "admin"
+      },
+      {
+       "name": "mod-mike",
+       "role": "viewer"
+      },
+      {
+       "name": "gone",
+       "role": "admin"
+      },
+      {
+       "name": "no.discord",
+       "role": "admin"
+      },
+      {
+       "name": "bob.only.s2",
+       "role": "admin"
+      },
+      {
+       "name": "helper.h",
+       "role": "c_abc123"
+      }
+     ]
+    },
+    "version": 1
+   },
+   "team can not be read": {
+    "format": "beammp-easyserver-data",
+    "server_meta": {
+     "afk": {
+      "minutes": 10,
+      "on": true
+     },
+     "appeals": {
+      "contact": "mail",
+      "on": true
+     },
+     "chat_lang": "hu",
+     "desc_modsize": true,
+     "discord_gate": {
+      "on": true,
+      "role": "555555555555555555"
+     },
+     "event_discord": {
+      "channel": "123"
+     },
+     "event_signup": {
+      "on": false
+     },
+     "events": [
+      {
+       "days": [
+        0
+       ],
+       "id": "e1",
+       "name": "Sunday race"
+      }
+     ],
+     "join_alerts": {
+      "mention": "@here",
+      "on": true
+     },
+     "light_maps": true,
+     "maintenance": {
+      "message": "later",
+      "on": false
+     },
+     "mod_sets": [
+      {
+       "mods": [
+        "a.zip"
+       ],
+       "name": "Drift pack"
+      }
+     ],
+     "parked_maps": [
+      "old_map.zip"
+     ],
+     "ping": {
+      "on": false
+     },
+     "player_notes": {
+      "Alice": "short"
+     },
+     "profiles": {
+      "on": true
+     },
+     "recap": {
+      "on": false
+     },
+     "reserved": {
+      "on": true,
+      "places": 2
+     },
+     "restart": {
+      "on": true,
+      "times": [
+       "04:00"
+      ]
+     },
+     "results_post": {
+      "on": false
+     },
+     "rotation": {
+      "at": "00:00",
+      "empty_only": false,
+      "every": 4,
+      "maps": [
+       "gridmap_v2",
+       "west_coast_usa"
+      ],
+      "on": true,
+      "warn": 5
+     },
+     "rules": {
+      "lines": [
+       "Be nice"
+      ],
+      "on": true,
+      "v": 2
+     },
+     "timed_msgs": [
+      {
+       "at": "20:00",
+       "days": [
+        0,
+        6
+       ],
+       "discord": false,
+       "on": true,
+       "text": "Happy hour"
+      }
+     ]
+    },
+    "version": 1
+   },
+   "team can not be read: stderr": "export team: ValueError: boom\n",
+   "too big: player notes left out": {
+    "format": "beammp-easyserver-data",
+    "left_out": [
+     "player_notes"
+    ],
+    "server_meta": {
+     "afk": {
+      "minutes": 10,
+      "on": true
+     },
+     "appeals": {
+      "contact": "mail",
+      "on": true
+     },
+     "chat_lang": "hu",
+     "desc_modsize": true,
+     "discord_gate": {
+      "on": true,
+      "role": "555555555555555555"
+     },
+     "event_discord": {
+      "channel": "123"
+     },
+     "event_signup": {
+      "on": false
+     },
+     "events": [
+      {
+       "days": [
+        0
+       ],
+       "id": "e1",
+       "name": "Sunday race"
+      }
+     ],
+     "join_alerts": {
+      "mention": "@here",
+      "on": true
+     },
+     "light_maps": true,
+     "maintenance": {
+      "message": "later",
+      "on": false
+     },
+     "mod_sets": [
+      {
+       "mods": [
+        "a.zip"
+       ],
+       "name": "Drift pack"
+      }
+     ],
+     "parked_maps": [
+      "old_map.zip"
+     ],
+     "ping": {
+      "on": false
+     },
+     "profiles": {
+      "on": true
+     },
+     "recap": {
+      "on": false
+     },
+     "reserved": {
+      "on": true,
+      "places": 2
+     },
+     "restart": {
+      "on": true,
+      "times": [
+       "04:00"
+      ]
+     },
+     "results_post": {
+      "on": false
+     },
+     "rotation": {
+      "at": "00:00",
+      "empty_only": false,
+      "every": 4,
+      "maps": [
+       "gridmap_v2",
+       "west_coast_usa"
+      ],
+      "on": true,
+      "warn": 5
+     },
+     "rules": {
+      "lines": [
+       "Be nice"
+      ],
+      "on": true,
+      "v": 2
+     },
+     "timed_msgs": [
+      {
+       "at": "20:00",
+       "days": [
+        0,
+        6
+       ],
+       "discord": false,
+       "on": true,
+       "text": "Happy hour"
+      }
+     ]
+    },
+    "team": {
+     "roles": [
+      {
+       "id": "c_abc123",
+       "name": "Helper",
+       "perms": [
+        "players",
+        "mods"
+       ]
+      }
+     ],
+     "users": [
+      {
+       "name": "alice.admin",
+       "role": "admin"
+      },
+      {
+       "name": "mod-mike",
+       "role": "moderator"
+      },
+      {
+       "name": "gone",
+       "role": "admin"
+      },
+      {
+       "name": "no.discord",
+       "role": "admin"
+      },
+      {
+       "name": "helper.h",
+       "role": "c_abc123"
+      }
+     ]
+    },
+    "version": 1
+   },
+   "with team": {
+    "format": "beammp-easyserver-data",
+    "server_meta": {
+     "afk": {
+      "minutes": 10,
+      "on": true
+     },
+     "appeals": {
+      "contact": "mail",
+      "on": true
+     },
+     "chat_lang": "hu",
+     "desc_modsize": true,
+     "discord_gate": {
+      "on": true,
+      "role": "555555555555555555"
+     },
+     "event_discord": {
+      "channel": "123"
+     },
+     "event_signup": {
+      "on": false
+     },
+     "events": [
+      {
+       "days": [
+        0
+       ],
+       "id": "e1",
+       "name": "Sunday race"
+      }
+     ],
+     "join_alerts": {
+      "mention": "@here",
+      "on": true
+     },
+     "light_maps": true,
+     "maintenance": {
+      "message": "later",
+      "on": false
+     },
+     "mod_sets": [
+      {
+       "mods": [
+        "a.zip"
+       ],
+       "name": "Drift pack"
+      }
+     ],
+     "parked_maps": [
+      "old_map.zip"
+     ],
+     "ping": {
+      "on": false
+     },
+     "player_notes": {
+      "Alice": "likes drifting"
+     },
+     "profiles": {
+      "on": true
+     },
+     "recap": {
+      "on": false
+     },
+     "reserved": {
+      "on": true,
+      "places": 2
+     },
+     "restart": {
+      "on": true,
+      "times": [
+       "04:00"
+      ]
+     },
+     "results_post": {
+      "on": false
+     },
+     "rotation": {
+      "at": "00:00",
+      "empty_only": false,
+      "every": 4,
+      "maps": [
+       "gridmap_v2",
+       "west_coast_usa"
+      ],
+      "on": true,
+      "warn": 5
+     },
+     "rules": {
+      "lines": [
+       "Be nice"
+      ],
+      "on": true,
+      "v": 2
+     },
+     "timed_msgs": [
+      {
+       "at": "20:00",
+       "days": [
+        0,
+        6
+       ],
+       "discord": false,
+       "on": true,
+       "text": "Happy hour"
+      }
+     ]
+    },
+    "team": {
+     "roles": [
+      {
+       "id": "c_abc123",
+       "name": "Helper",
+       "perms": [
+        "players",
+        "mods"
+       ]
+      }
+     ],
+     "users": [
+      {
+       "name": "alice.admin",
+       "role": "admin"
+      },
+      {
+       "name": "mod-mike",
+       "role": "moderator"
+      },
+      {
+       "name": "gone",
+       "role": "admin"
+      },
+      {
+       "name": "no.discord",
+       "role": "admin"
+      },
+      {
+       "name": "helper.h",
+       "role": "c_abc123"
+      }
+     ]
+    },
+    "version": 1
+   }
+  },
+  "E-4": {
+   "a UTF-8 mark and no line feed at the end": "﻿[General]\nAuthKey = \"\"",
+   "already empty": "[General]\nAuthKey = \"\"\nName = \"x\"\n",
+   "bare value and a comment": "[General]\nAuthKey = \"\" # my key\nName = \"x\"\n",
+   "empty file": "",
+   "indented, tab before the equals sign": "[General]\n   AuthKey\t= \"\"\n",
+   "mixed line ends": "[General]\nName = \"x\"\nAuthKey = \"\"\n",
+   "no AuthKey line": "[General]\nName = \"x\"\n",
+   "no config file": "[General]\n",
+   "not UTF-8": "[General]\nName = \"caf�\"\nAuthKey = \"\"\n",
+   "single quotes, upper case name, no spaces": "[General]\nAUTHKEY=\"\"\nName = 'x'\n",
+   "the config of the inputs (CRLF, two keys, a Description that says AuthKey)": "# BeamMP Server Configuration (made-up key: this is a test)\n[General]\nName = \"^6Export ^rTest Server\"\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 12\nDescription = \"Authkey = not a key\"\nDebug = false\n\n[Misc]\n  authkey   =   \"\"  \n",
+   "triple quotes over two lines": "[General]\nAuthKey = \"\"\nName = \"x\"\n"
+  },
+  "E-5": {
+   "bytes of games/ files equal the files": true,
+   "constants": {
+    "EXPORT_DATA_MAX": 16777216,
+    "EXPORT_GAMES_TOTAL": 268435456,
+    "GAMES_MAX": 67108864,
+    "GAMES_SKIP": [
+     "actions.txt",
+     "afk.txt",
+     "appeals.txt",
+     "bridge.txt",
+     "chatlang.tsv",
+     "discord.txt",
+     "linkcodes.txt",
+     "livemap.json",
+     "livemap.txt",
+     "online.json",
+     "ping.txt",
+     "reserved.txt",
+     "rules.txt",
+     "signup.txt"
+    ],
+    "STATS_EXPORT": [
+     "allowlist.txt",
+     "extras.txt",
+     "moderation.txt",
+     "bans.txt",
+     "messages.txt"
+    ]
+   },
+   "data json games_left_out": null,
+   "games_name_ok": {
+    "": false,
+    "-.txt": true,
+    ".txt": false,
+    "A.TXT": false,
+    "BANS.txt": false,
+    "Bans.TXT": false,
+    "Online.JSON": false,
+    "a b.txt": false,
+    "a..txt": true,
+    "a.json": true,
+    "a.log": true,
+    "a.md": false,
+    "a.tsv.txt": true,
+    "a.txt": true,
+    "actions.txt": false,
+    "afk.txt": false,
+    "appeals.txt": false,
+    "bans.txt": false,
+    "chatlang.tsv": false,
+    "größe.txt": false,
+    "online.json": false,
+    "ping.txt": false,
+    "records.tsv": true,
+    "rules.txt": false,
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt": true,
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt": false,
+    "ｂans.txt": false
+   },
+   "in games/ (in order)": [
+    "tiny.txt",
+    "tie-a.txt",
+    "tie-b.txt",
+    "laps.txt",
+    "credits.tsv",
+    "stats.json",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt",
+    "records.tsv",
+    "chat.log",
+    "events.log",
+    "weights.json"
+   ],
+   "one file at most 40 bytes: in games/": [
+    "tiny.txt",
+    "tie-a.txt",
+    "tie-b.txt",
+    "laps.txt",
+    "credits.tsv",
+    "stats.json",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt",
+    "records.tsv"
+   ],
+   "one file at most 40 bytes: left out": [
+    "chat.log",
+    "events.log",
+    "weights.json"
+   ],
+   "plain files in the folder that did not go into games/": [
+    "Online.json",
+    "Upper.TXT",
+    "a b.txt",
+    "actions.txt",
+    "afk.txt",
+    "allowlist.txt",
+    "appeals.txt",
+    "bans.txt",
+    "bridge.txt",
+    "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.txt",
+    "chatlang.tsv",
+    "discord.txt",
+    "extras.txt",
+    "größe.txt",
+    "linkcodes.txt",
+    "livemap.json",
+    "livemap.txt",
+    "main.lua",
+    "messages.txt",
+    "moderation.txt",
+    "noextension",
+    "notes.docx",
+    "ping.txt",
+    "reserved.txt",
+    "rules.txt",
+    "signup.txt"
+   ],
+   "sizes of the game files": {
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt": 34,
+    "chat.log": 43,
+    "credits.tsv": 10,
+    "events.log": 176,
+    "laps.txt": 8,
+    "records.tsv": 38,
+    "stats.json": 13,
+    "tie-a.txt": 5,
+    "tie-b.txt": 5,
+    "tiny.txt": 1,
+    "weights.json": 300
+   },
+   "total of 100 bytes: in games/": [
+    "tiny.txt",
+    "tie-a.txt",
+    "tie-b.txt",
+    "laps.txt",
+    "credits.tsv",
+    "stats.json",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.txt"
+   ],
+   "total of 100 bytes: left out": [
+    "records.tsv",
+    "chat.log",
+    "events.log",
+    "weights.json"
+   ],
+   "without games": {
+    "has games/": false,
+    "left out": null
+   }
+  }
+ }
+}

@@ -1,0 +1,51 @@
+1	1767225001	kick	Player1		
+2	1767225002	mute	Player2		
+3	1767225003	ban	Player3	60	
+4	1767225004	unban	Player4		
+5	1767225005	say			message 5
+6	1767225006	kick	Player6		
+7	1767225007	mute	Player7		
+8	1767225008	ban	Player8	60	
+9	1767225009	unban	Player9		
+10	1767225010	say			message 10
+120	1767225120	say			out of order, the biggest number
+11	1767225011	kick	Player11		
+12	1767225012	mute	Player12		
+13	1767225013	ban	Player13	60	
+14	1767225014	unban	Player14		
+15	1767225015	say			message 15
+16	1767225016	kick	Player16		
+17	1767225017	mute	Player17		
+18	1767225018	ban	Player18	60	
+19	1767225019	unban	Player19		
+1234567890123	1767225000	say			thirteen digits: dropped
+20	1767225020	say			message 20
+21	1767225021	kick	Player21		
+22	1767225022	mute	Player22		
+23	1767225023	ban	Player23	60	
+24	1767225024	unban	Player24		
+25	1767225025	say			message 25
+26	1767225026	kick	Player26		
+27	1767225027	mute	Player27		
+28	1767225028	ban	Player28	60	
+garbage without tabs
+
+7	not-a-time	kick	x		
+# a comment line
+29	1767225029	unban	Player29		
+30	1767225030	say			message 30
+31	1767225031	kick	Player31		
+32	1767225032	mute	Player32		
+33	1767225033	ban	Player33	60	
+34	1767225034	unban	Player34		
+35	1767225035	say			message 35
+36	1767225036	kick	Player36		
+37	1767225037	mute	Player37		
+38	1767225038	ban	Player38	60	
+39	1767225039	unban	Player39		
+40	1767225040	say			message 40
+41	1767225041	kick	Player41		
+42	1767225042	mute	Player42		
+43	1767225043	ban	Player43	60	
+44	1767225044	unban	Player44		
+45	1767225045	say			message 45

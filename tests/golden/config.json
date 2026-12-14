@@ -1,0 +1,811 @@
+{
+ "_about": "checking and writing ServerConfig.toml, both branches",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "F-1": {
+   "main": {
+    "file": "# a note\r\r\n[General]\r\nName = \"Ünïcode ^1name\"\r\nPort = 30814\r\r\nMap = \"/levels/utah/info.json\"\r\nMaxPlayers = 5\r\nAuthKey = \"example1-made-upkey-000000000001\"\r\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved. Restart the server to apply.",
+    "read back": "# a note\n\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\n\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": true
+   },
+   "s2": {
+    "file": "# a note\r\r\n[General]\r\nName = \"Ünïcode ^1name\"\r\nPort = 30814\r\r\nMap = \"/levels/utah/info.json\"\r\nMaxPlayers = 5\r\nAuthKey = \"example1-made-upkey-000000000001\"\r\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved.",
+    "read back": "# a note\n\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\n\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": false
+   },
+   "s3": {
+    "file": "# a note\r\r\n[General]\r\nName = \"Ünïcode ^1name\"\r\nPort = 30814\r\r\nMap = \"/levels/utah/info.json\"\r\nMaxPlayers = 5\r\nAuthKey = \"example1-made-upkey-000000000001\"\r\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved.",
+    "read back": "# a note\n\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\n\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": false
+   },
+   "s4": {
+    "file": "# a note\r\r\n[General]\r\nName = \"Ünïcode ^1name\"\r\nPort = 30814\r\r\nMap = \"/levels/utah/info.json\"\r\nMaxPlayers = 5\r\nAuthKey = \"example1-made-upkey-000000000001\"\r\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved.",
+    "read back": "# a note\n\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\n\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": false
+   }
+  },
+  "F-2": {
+   "main": {
+    "file": "# a note\r\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\r\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved. The server restarts by itself in about 15 seconds.",
+    "read back": "# a note\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": null
+   },
+   "s2": {
+    "file": "# a note\r\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\r\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved. The server restarts by itself in about 15 seconds.",
+    "read back": "# a note\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": null
+   },
+   "s3": {
+    "file": "# a note\r\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\r\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved. The server restarts by itself in about 15 seconds.",
+    "read back": "# a note\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": null
+   },
+   "s4": {
+    "file": "# a note\r\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\r\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "left over": [],
+    "map log": [
+     [
+      1767225600,
+      "utah"
+     ]
+    ],
+    "note": "Saved. The server restarts by itself in about 15 seconds.",
+    "read back": "# a note\n[General]\nName = \"Ünïcode ^1name\"\nPort = 30814\nMap = \"/levels/utah/info.json\"\nMaxPlayers = 5\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "restart_needed": null
+   }
+  },
+  "F-3": {
+   "0 players": [
+    {
+     "field": "MaxPlayers",
+     "level": "error",
+     "line": 6,
+     "message": "Max players must be between 1 and 100"
+    }
+   ],
+   "101 players": [
+    {
+     "field": "MaxPlayers",
+     "level": "error",
+     "line": 6,
+     "message": "Max players must be between 1 and 100"
+    },
+    {
+     "field": "MaxPlayers",
+     "level": "info",
+     "line": 6,
+     "message": "More than 24 players needs a strong PC and fast upload speed"
+    }
+   ],
+   "25 players": [
+    {
+     "field": "MaxPlayers",
+     "level": "info",
+     "line": 6,
+     "message": "More than 24 players needs a strong PC and fast upload speed"
+    }
+   ],
+   "broken TOML": [
+    {
+     "field": "Name",
+     "level": "error",
+     "line": 2,
+     "message": "Name: text value is missing its closing quote"
+    },
+    {
+     "field": null,
+     "level": "error",
+     "line": 7,
+     "message": "Line 7 isn't a valid setting (expected: Name = value)"
+    },
+    {
+     "field": null,
+     "level": "error",
+     "line": 13,
+     "message": "Line 13 isn't a valid setting (expected: Name = value)"
+    },
+    {
+     "field": null,
+     "level": "error",
+     "line": 14,
+     "message": "Line 14 isn't a valid setting (expected: Name = value)"
+    },
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 15,
+     "message": "Port is set twice in [General]"
+    },
+    {
+     "field": "Name",
+     "level": "error",
+     "line": null,
+     "message": "Server name is missing"
+    }
+   ],
+   "empty": [
+    {
+     "field": null,
+     "level": "error",
+     "line": null,
+     "message": "The [General] section is missing"
+    }
+   ],
+   "good": [],
+   "good, public, with a key": [],
+   "key in the file": [
+    {
+     "field": "AuthKey",
+     "level": "warning",
+     "line": 4,
+     "message": "Your AuthKey is in the file as plain text - saving here moves it to encrypted storage"
+    }
+   ],
+   "listen address and folder": [
+    {
+     "field": "IP",
+     "level": "error",
+     "line": 13,
+     "message": "Listen address must be an IP address like :: or 0.0.0.0"
+    },
+    {
+     "field": "ResourceFolder",
+     "level": "error",
+     "line": 14,
+     "message": "Resource folder must be a simple folder name next to the server (normally Resources)"
+    }
+   ],
+   "map without its path": [
+    {
+     "field": "Map",
+     "level": "error",
+     "line": 8,
+     "message": "Map must look like \"/levels/NAME/info.json\""
+    }
+   ],
+   "no AuthKey line and no key": [
+    {
+     "field": "Private",
+     "level": "warning",
+     "line": 8,
+     "message": "No AuthKey yet. The server can't start without one."
+    }
+   ],
+   "no [General]": [
+    {
+     "field": "Port",
+     "level": "warning",
+     "line": 1,
+     "message": "Unknown setting Port in [top] - BeamMP will ignore it"
+    },
+    {
+     "field": null,
+     "level": "error",
+     "line": null,
+     "message": "The [General] section is missing"
+    }
+   ],
+   "no name": [
+    {
+     "field": "Name",
+     "level": "error",
+     "line": null,
+     "message": "Server name is missing"
+    }
+   ],
+   "no port": [],
+   "port as text": [
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 3,
+     "message": "Port must be a whole number"
+    }
+   ],
+   "port of another server": [
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 3,
+     "message": "Port 31000 is already used by your server \"Golden two\" - every server needs its own port"
+    }
+   ],
+   "port of the dashboard": [
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 3,
+     "message": "Port 30815 is already used by this dashboard - pick another"
+    }
+   ],
+   "port of the dashboard, moved": [
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 3,
+     "message": "Port 30814 is already used by this dashboard - pick another"
+    }
+   ],
+   "port too small": [
+    {
+     "field": "Port",
+     "level": "error",
+     "line": 3,
+     "message": "Port must be between 1024 and 65535"
+    }
+   ],
+   "public and no key stored": [
+    {
+     "field": "Private",
+     "level": "warning",
+     "line": 9,
+     "message": "No AuthKey yet. The server can't start without one."
+    }
+   ],
+   "reminder": [
+    {
+     "field": "ImScaredOfUpdates",
+     "level": "error",
+     "line": 15,
+     "message": "Hide update reminders must be true or false"
+    },
+    {
+     "field": "UpdateReminderTime",
+     "level": "warning",
+     "line": 14,
+     "message": "Update reminder interval should look like 30s or 5min"
+    }
+   ],
+   "unknown map": [
+    {
+     "field": "Map",
+     "level": "warning",
+     "line": 8,
+     "message": "Map 'no_such_map' isn't a built-in map and no enabled mod contains it"
+    }
+   ],
+   "unknown settings": [
+    {
+     "field": "SteerHelp",
+     "level": "warning",
+     "line": 13,
+     "message": "Unknown setting SteerHelp in [General] - BeamMP will ignore it"
+    },
+    {
+     "field": "Port",
+     "level": "warning",
+     "line": 15,
+     "message": "Unknown setting Port in [Extra] - BeamMP will ignore it"
+    }
+   ]
+  },
+  "F-4": {
+   "known": [
+    [
+     "General",
+     "AllowGuests"
+    ],
+    [
+     "General",
+     "AuthKey"
+    ],
+    [
+     "General",
+     "Debug"
+    ],
+    [
+     "General",
+     "Description"
+    ],
+    [
+     "General",
+     "IP"
+    ],
+    [
+     "General",
+     "InformationPacket"
+    ],
+    [
+     "General",
+     "LogChat"
+    ],
+    [
+     "General",
+     "Map"
+    ],
+    [
+     "General",
+     "MaxCars"
+    ],
+    [
+     "General",
+     "MaxPlayers"
+    ],
+    [
+     "General",
+     "Name"
+    ],
+    [
+     "General",
+     "Port"
+    ],
+    [
+     "General",
+     "Private"
+    ],
+    [
+     "General",
+     "ResourceFolder"
+    ],
+    [
+     "General",
+     "Tags"
+    ],
+    [
+     "Misc",
+     "ImScaredOfUpdates"
+    ],
+    [
+     "Misc",
+     "UpdateReminderTime"
+    ]
+   ],
+   "schema": [
+    [
+     "General",
+     "Name",
+     "str",
+     "Server name",
+     "Shown in the server list",
+     {
+      "max": 120,
+      "required": true
+     }
+    ],
+    [
+     "General",
+     "Description",
+     "str",
+     "Description",
+     "Shown when players look at the server",
+     {
+      "max": 500
+     }
+    ],
+    [
+     "General",
+     "Map",
+     "map",
+     "Map",
+     "Built-in map or a map mod",
+     {}
+    ],
+    [
+     "General",
+     "MaxPlayers",
+     "int",
+     "Max players",
+     "",
+     {
+      "max": 100,
+      "min": 1
+     }
+    ],
+    [
+     "General",
+     "MaxCars",
+     "int",
+     "Cars per player",
+     "",
+     {
+      "max": 50,
+      "min": 1
+     }
+    ],
+    [
+     "General",
+     "Port",
+     "int",
+     "Port",
+     "Forward this port (TCP + UDP) for internet play",
+     {
+      "max": 65535,
+      "min": 1024
+     }
+    ],
+    [
+     "General",
+     "Private",
+     "bool",
+     "Private server",
+     "Hide it from the public server list",
+     {}
+    ],
+    [
+     "General",
+     "AllowGuests",
+     "bool",
+     "Allow guests",
+     "Players without a BeamMP account",
+     {}
+    ],
+    [
+     "General",
+     "Tags",
+     "str",
+     "Tags",
+     "Comma separated, e.g. Freeroam,Racing",
+     {
+      "max": 200
+     }
+    ],
+    [
+     "General",
+     "LogChat",
+     "bool",
+     "Log chat",
+     "Write chat messages to the server log",
+     {}
+    ],
+    [
+     "General",
+     "InformationPacket",
+     "bool",
+     "Information packet",
+     "Answer server info requests from the launcher",
+     {}
+    ],
+    [
+     "General",
+     "Debug",
+     "bool",
+     "Debug logging",
+     "Very detailed log - only for troubleshooting",
+     {}
+    ],
+    [
+     "General",
+     "IP",
+     "ip",
+     "Listen address",
+     ":: = all addresses (recommended)",
+     {
+      "advanced": true
+     }
+    ],
+    [
+     "General",
+     "ResourceFolder",
+     "str",
+     "Resource folder",
+     "Leave as Resources",
+     {
+      "advanced": true,
+      "max": 200
+     }
+    ],
+    [
+     "Misc",
+     "ImScaredOfUpdates",
+     "bool",
+     "Hide update reminders",
+     "The dashboard tells you about updates anyway",
+     {
+      "advanced": true
+     }
+    ],
+    [
+     "Misc",
+     "UpdateReminderTime",
+     "str",
+     "Update reminder interval",
+     "e.g. 30s, 5min",
+     {
+      "advanced": true,
+      "max": 20
+     }
+    ]
+   ]
+  },
+  "F-5": [
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey = \"example1-made-upkey-000000000001\"\n",
+    "line": "AuthKey = \"example1-made-upkey-000000000001\"",
+    "moved": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "stored": [
+     [
+      "BEAMMP_AUTH_KEY",
+      "example1-made-upkey-000000000001",
+      true
+     ]
+    ]
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = 'example1-made-upkey-000000000001'\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey = 'example1-made-upkey-000000000001'\n",
+    "line": "AuthKey = 'example1-made-upkey-000000000001'",
+    "moved": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "stored": [
+     [
+      "BEAMMP_AUTH_KEY",
+      "example1-made-upkey-000000000001",
+      true
+     ]
+    ]
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey='example1-made-upkey-000000000001'\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey='example1-made-upkey-000000000001'\n",
+    "line": "AuthKey='example1-made-upkey-000000000001'",
+    "moved": "[General]\nName = \"x\"\nAuthKey=\"\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey=\"\"\nPort = 30814\n",
+    "stored": [
+     [
+      "BEAMMP_AUTH_KEY",
+      "example1-made-upkey-000000000001",
+      true
+     ]
+    ]
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"\"\"example1-made-upkey-000000000001\"\"\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey = \"\"\"example1-made-upkey-000000000001\"\"\"\n",
+    "line": "AuthKey = \"\"\"example1-made-upkey-000000000001\"\"\"",
+    "moved": "[General]\nName = \"x\"\nAuthKey = \"\"\"example1-made-upkey-000000000001\"\"\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = '''example1-made-upkey-000000000001'''\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey = '''example1-made-upkey-000000000001'''\n",
+    "line": "AuthKey = '''example1-made-upkey-000000000001'''",
+    "moved": "[General]\nName = \"x\"\nAuthKey = '''example1-made-upkey-000000000001'''\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\n  authkey = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\n  authkey = \"example1-made-upkey-000000000001\"\n",
+    "line": "  authkey = \"example1-made-upkey-000000000001\"",
+    "moved": "[General]\nName = \"x\"\n  authkey = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\n  authkey = \"\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAUTHKEY = example1-made-upkey-000000000001\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAUTHKEY = example1-made-upkey-000000000001\n",
+    "line": "AUTHKEY = example1-made-upkey-000000000001",
+    "moved": "[General]\nName = \"x\"\nAUTHKEY = example1-made-upkey-000000000001\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAUTHKEY = \"\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey=\"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\nAuthKey=\"example1-made-upkey-000000000001\"\n",
+    "line": "AuthKey=\"example1-made-upkey-000000000001\" # comment",
+    "moved": "[General]\nName = \"x\"\nAuthKey=\"\" # comment\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey=\"\" # comment\nPort = 30814\n",
+    "stored": [
+     [
+      "BEAMMP_AUTH_KEY",
+      "example1-made-upkey-000000000001",
+      true
+     ]
+    ]
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\n",
+    "line": "AuthKey = \"\"",
+    "moved": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKey = \"\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\n",
+    "line": "",
+    "moved": "[General]\nName = \"x\"\n\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\n\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\n",
+    "line": "AuthKeyOld = \"example1-made-upkey-000000000001\"",
+    "moved": "[General]\nName = \"x\"\nAuthKeyOld = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\nAuthKeyOld = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "keep_authkey_line": "[General]\nName = \"from the page\"\nAuthKey = \"\"\nPort = 30814\n",
+    "kept in a text without the line": "[General]\nPort = 1\n",
+    "line": "#AuthKey = \"example1-made-upkey-000000000001\"",
+    "moved": "[General]\nName = \"x\"\n#AuthKey = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "redact_key": "[General]\nName = \"x\"\n#AuthKey = \"example1-made-upkey-000000000001\"\nPort = 30814\n",
+    "stored": []
+   },
+   {
+    "line": "short",
+    "moved": "ValueError: The AuthKey in the file has unexpected characters",
+    "stored": []
+   },
+   {
+    "line": "spaces in a key",
+    "moved": "ValueError: The AuthKey in the file has unexpected characters",
+    "stored": []
+   },
+   {
+    "line": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "moved": "ValueError: The AuthKey in the file has unexpected characters",
+    "stored": []
+   },
+   {
+    "s2 has a key": true,
+    "s2 stores under": [
+     [
+      "BEAMMP_AUTH_KEY_S2",
+      "example1-made-upkey-000000000001",
+      true
+     ]
+    ]
+   },
+   {
+    "nothing": [
+     "",
+     "",
+     ""
+    ]
+   }
+  ],
+  "F-6": {
+   "after 45 more": [
+    40,
+    {
+     "file": "1767226020-<HEX6>.json",
+     "t": "@+420",
+     "text": "[General]\nMaxPlayers = 5\n",
+     "who": "Demo_Admin",
+     "why": ""
+    },
+    {
+     "file": "1767228360-<HEX6>.json",
+     "t": "@+2760",
+     "text": "[General]\nMaxPlayers = 44\n",
+     "who": "Demo_Admin",
+     "why": ""
+    }
+   ],
+   "nothing changed": [],
+   "two changes": [
+    {
+     "file": "1767225599-0.json",
+     "t": "@-1",
+     "text": "[General]\nName = \"Golden main\"\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 8\nMaxCars = 1\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = true\nDescription = \"golden\"\nLogChat = true\nDebug = false\n",
+     "who": "before",
+     "why": "original"
+    },
+    {
+     "file": "1767225600-<HEX6>.json",
+     "t": "@+0",
+     "text": "[General]\nName = \"Golden main\"\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 8\nMaxCars = 1\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = true\nDescription = \"golden\"\nLogChat = true\nDebug = false\n",
+     "who": "dashboard",
+     "why": "golden golden golden golden golden golden golden golden golden golden golden golden golden golden golden golden golden g"
+    },
+    {
+     "file": "1767225660-<HEX6>.json",
+     "t": "@+60",
+     "text": "[General]\nName = \"Golden main\"\nPort = 30814\nAuthKey = \"\"\nAllowGuests = true\nMaxPlayers = 9\nMaxCars = 1\nMap = \"/levels/gridmap_v2/info.json\"\nPrivate = true\nDescription = \"golden\"\nLogChat = true\nDebug = false\n",
+     "who": "Demo_Admin",
+     "why": "preset"
+    }
+   ]
+  },
+  "F-7": {
+   "0": 8,
+   "12": 12,
+   "6.5": 8,
+   "minus": 8,
+   "no file": 8,
+   "no line": 8,
+   "s4": 21,
+   "text": 8,
+   "true": 8
+  },
+  "F-set": [
+   [
+    "General",
+    "Name",
+    "b \"q\" \\ ^1",
+    "# top\n[General]\nName = \"b \\\"q\\\" \\\\ ^1\" # why\nPort=1\n\n[Misc]\nX = 1\n"
+   ],
+   [
+    "General",
+    "Port",
+    31000,
+    "# top\n[General]\nName = \"a\"  # why\nPort=31000\n\n[Misc]\nX = 1\n"
+   ],
+   [
+    "General",
+    "Debug",
+    true,
+    "# top\n[General]\nName = \"a\"  # why\nPort=1\nDebug = true\n\n[Misc]\nX = 1\n"
+   ],
+   [
+    "Misc",
+    "UpdateReminderTime",
+    "30s",
+    "# top\n[General]\nName = \"a\"  # why\nPort=1\n\n[Misc]\nX = 1\nUpdateReminderTime = \"30s\"\n"
+   ],
+   [
+    "Extra",
+    "A",
+    "ä\tb",
+    "# top\n[General]\nName = \"a\"  # why\nPort=1\n\n[Misc]\nX = 1\n\n[Extra]\nA = \"ä\\tb\"\n"
+   ]
+  ]
+ }
+}

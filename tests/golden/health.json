@@ -1,0 +1,4336 @@
+{
+ "_about": "health_report, network_check, connection_doctor, diagnostic_report",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "H-1": {
+   "calls_in_a_fine_run": {
+    "listening": [
+     [
+      30814
+     ]
+    ],
+    "public_ip": 1,
+    "tcp_open": 1
+   },
+   "deep_listed": {
+    "checks": [
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "external",
+      "pass",
+      "External connectivity",
+      "The server can be reached from the internet and is in the server list.",
+      "",
+      "network"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": true,
+    "failed": 0,
+    "overall": "pass",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 0
+   },
+   "deep_lookup_fails": {
+    "checks": [
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": true,
+    "failed": 0,
+    "overall": "warn",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 1
+   },
+   "deep_not_listed": {
+    "checks": [
+     [
+      "external",
+      "fail",
+      "External connectivity",
+      "The server isn't in the BeamMP server list.",
+      "Check the port forward (TCP and UDP 30814 to 192.168.1.50) and the AuthKey. Wait 2 minutes after starting.",
+      "network"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": true,
+    "failed": 1,
+    "overall": "fail",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 0
+   },
+   "deep_without_public_ip": {
+    "checks": [
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": true,
+    "failed": 0,
+    "overall": "warn",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 1
+   },
+   "everything_fine": {
+    "checks": [
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "external",
+      "pass",
+      "External connectivity",
+      "The server can be reached from the internet.",
+      "",
+      "network"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": false,
+    "failed": 0,
+    "overall": "pass",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 0
+   },
+   "lua_errors_in_the_log": {
+    "checks": [
+     [
+      "plugin",
+      "warn",
+      "Plugin loading",
+      "2 Lua errors in the log, e.g.: [2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+      "A server plugin in Resources/Server has an error. Fix or remove that plugin, then restart.",
+      "logs"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "external",
+      "pass",
+      "External connectivity",
+      "The server can be reached from the internet.",
+      "",
+      "network"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": false,
+    "failed": 0,
+    "overall": "warn",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 1
+   },
+   "not_confirmed_from_outside": {
+    "checks": [
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded and reporting.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": false,
+    "failed": 0,
+    "overall": "warn",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 1
+   },
+   "plugin_report_119_s_old": [
+    "pass"
+   ],
+   "plugin_report_120_s_old": [
+    "warn"
+   ],
+   "plugin_report_from_the_future": [
+    "warn"
+   ],
+   "plugin_silent": {
+    "checks": [
+     [
+      "plugin",
+      "warn",
+      "Plugin loading",
+      "The server is running but the EasyServer plugin isn't reporting.",
+      "If the server just started, wait a minute. Otherwise check Logs for Lua errors - another plugin may be breaking it.",
+      "logs"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 62 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "port",
+      "pass",
+      "Game port 30814",
+      "Open for TCP and UDP.",
+      "",
+      "logs"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "2 mods on, 426 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "external",
+      "pass",
+      "External connectivity",
+      "The server can be reached from the internet.",
+      "",
+      "network"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ],
+     [
+      "backups",
+      "pass",
+      "Backups",
+      "Nightly backups, with a copy kept somewhere else.",
+      "",
+      "settings"
+     ],
+     [
+      "join",
+      "pass",
+      "Joining time",
+      "A new player waits about 0 seconds for the mods (426 B at 20.0 Mbit/s).",
+      "",
+      "mods"
+     ]
+    ],
+    "deep": false,
+    "failed": 0,
+    "overall": "warn",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 1
+   },
+   "same_answer_stored": "pass",
+   "server_list_asked": [
+    [
+     "203.0.113.7",
+     30814
+    ],
+    [
+     "203.0.113.7",
+     30814
+    ],
+    [
+     "203.0.113.7",
+     30814
+    ]
+   ],
+   "stored_for_feedback": [
+    "main"
+   ],
+   "uptime_1_day": [
+    "Running for 1500 minutes."
+   ],
+   "uptime_59_s": [
+    "Running for 59 seconds."
+   ],
+   "uptime_none": [
+    "Running."
+   ]
+  },
+  "H-2": {
+   "authkey_texts": [
+    "No AuthKey yet. The server can't start without one.",
+    "Get a free key at keymaster.beammp.com and add it under Config → AuthKey."
+   ],
+   "backend_down": [
+    [
+     "warn",
+     "BeamMP services",
+     "BeamMP's servers don't answer right now.",
+     "Usually a BeamMP outage - check beammp.com or their Discord. Your server keeps running; it may be missing from the server list until it's back."
+    ],
+    [
+     "pass",
+     "Internet connectivity",
+     "This computer is online.",
+     ""
+    ]
+   ],
+   "broken_config": [
+    [
+     "fail",
+     "Server settings",
+     "5 problems in the settings: Server name must be text in \"quotes\"; Map must look like \"/levels/NAME/info.json\"; Max players must be between 1 and 100",
+     "Open Config - the problems are marked there."
+    ]
+   ],
+   "calls_when_stopped": {
+    "listening": 0,
+    "public_ip": 0,
+    "sys_mem": 1,
+    "tcp_open": 0
+   },
+   "config_file_missing": [
+    [
+     "fail",
+     "Server settings",
+     "1 problem in the settings: Server name is missing",
+     "Open Config - the problems are marked there."
+    ]
+   ],
+   "config_port_of_s2": [
+    [
+     "fail",
+     "Server settings",
+     "2 problems in the settings: Server name is missing; Port 31000 is already used by your server \"Golden two\" - every server needs its own port",
+     "Open Config - the problems are marked there."
+    ]
+   ],
+   "key_known_from_meta": [
+    [
+     "pass",
+     "AuthKey",
+     "Set (stored encrypted)."
+    ]
+   ],
+   "no_internet": {
+    "checks": [
+     [
+      "internet",
+      "fail",
+      "Internet connectivity",
+      "This computer can't reach the internet.",
+      "Check the network cable / Wi-Fi and the router. Friends on your home network can still play.",
+      ""
+     ],
+     [
+      "authkey",
+      "fail",
+      "AuthKey",
+      "No AuthKey yet. The server can't start without one.",
+      "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+      "config"
+     ],
+     [
+      "process",
+      "warn",
+      "BeamMP server process",
+      "The server is stopped.",
+      "Press Start on the Overview page.",
+      "overview"
+     ],
+     [
+      "backups",
+      "warn",
+      "Backups",
+      "The backups are only on this computer - if its disk dies, they're gone too.",
+      "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+      "settings"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "0 mods on, 0 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ]
+    ],
+    "deep": false,
+    "failed": 2,
+    "overall": "fail",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 2
+   },
+   "plugin_missing": [
+    [
+     "fail",
+     "Plugin loading",
+     "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+     "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it."
+    ]
+   ],
+   "server_s2": {
+    "checks": [
+     [
+      "port",
+      "fail",
+      "Game port 31000",
+      "TCP open, UDP closed.",
+      "Another program may use the port, or the server is still starting. Check Logs.",
+      "logs"
+     ],
+     [
+      "plugin",
+      "fail",
+      "Plugin loading",
+      "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+      "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+      "logs"
+     ],
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "backups",
+      "warn",
+      "Backups",
+      "The backups are only on this computer - if its disk dies, they're gone too.",
+      "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+      "settings"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 2 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "authkey",
+      "pass",
+      "AuthKey",
+      "Set (stored encrypted).",
+      "",
+      "config"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "0 mods on, 0 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ]
+    ],
+    "deep": false,
+    "failed": 2,
+    "overall": "fail",
+    "server": "Golden two",
+    "t": "@+0",
+    "warned": 2
+   },
+   "server_s3": {
+    "checks": [
+     [
+      "port",
+      "fail",
+      "Game port 30814",
+      "TCP open, UDP closed.",
+      "Another program may use the port, or the server is still starting. Check Logs.",
+      "logs"
+     ],
+     [
+      "authkey",
+      "fail",
+      "AuthKey",
+      "No AuthKey yet. The server can't start without one.",
+      "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+      "config"
+     ],
+     [
+      "plugin",
+      "fail",
+      "Plugin loading",
+      "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+      "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+      "logs"
+     ],
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "backups",
+      "warn",
+      "Backups",
+      "The backups are only on this computer - if its disk dies, they're gone too.",
+      "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+      "settings"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 2 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "0 mods on, 0 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ]
+    ],
+    "deep": false,
+    "failed": 3,
+    "overall": "fail",
+    "server": "Golden three",
+    "t": "@+0",
+    "warned": 2
+   },
+   "server_s4": {
+    "checks": [
+     [
+      "port",
+      "fail",
+      "Game port 31010",
+      "TCP open, UDP closed.",
+      "Another program may use the port, or the server is still starting. Check Logs.",
+      "logs"
+     ],
+     [
+      "authkey",
+      "fail",
+      "AuthKey",
+      "No AuthKey yet. The server can't start without one.",
+      "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+      "config"
+     ],
+     [
+      "plugin",
+      "fail",
+      "Plugin loading",
+      "The EasyServer plugin is missing from Resources/Server/EasyServerStats.",
+      "Run the installer again (it puts the plugin back). Statistics, the allow-list, moderation and messages need it.",
+      "logs"
+     ],
+     [
+      "external",
+      "warn",
+      "External connectivity",
+      "Couldn't confirm from inside your home - many routers block this test even when it works.",
+      "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join.",
+      "network"
+     ],
+     [
+      "backups",
+      "warn",
+      "Backups",
+      "The backups are only on this computer - if its disk dies, they're gone too.",
+      "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+      "settings"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "process",
+      "pass",
+      "BeamMP server process",
+      "Running for 2 minutes.",
+      "",
+      "overview"
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "0 mods on, 0 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ]
+    ],
+    "deep": false,
+    "failed": 3,
+    "overall": "fail",
+    "server": "Golden four",
+    "t": "@+0",
+    "warned": 2
+   },
+   "state_failed": [
+    [
+     "process",
+     "fail",
+     "The server crashed or couldn't start."
+    ],
+    [
+     "plugin",
+     "pass",
+     "The EasyServer plugin is loaded."
+    ]
+   ],
+   "state_restarting": [
+    [
+     "process",
+     "warn",
+     "The server is stopped."
+    ],
+    [
+     "plugin",
+     "pass",
+     "The EasyServer plugin is loaded."
+    ]
+   ],
+   "state_starting": [
+    [
+     "process",
+     "warn",
+     "The server is stopped."
+    ],
+    [
+     "plugin",
+     "pass",
+     "The EasyServer plugin is loaded."
+    ]
+   ],
+   "state_stopping": [
+    [
+     "process",
+     "warn",
+     "The server is stopped."
+    ],
+    [
+     "plugin",
+     "pass",
+     "The EasyServer plugin is loaded."
+    ]
+   ],
+   "state_unknown": [
+    [
+     "process",
+     "warn",
+     "The server is stopped."
+    ],
+    [
+     "plugin",
+     "pass",
+     "The EasyServer plugin is loaded."
+    ]
+   ],
+   "stopped_no_key": {
+    "checks": [
+     [
+      "authkey",
+      "fail",
+      "AuthKey",
+      "No AuthKey yet. The server can't start without one.",
+      "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.",
+      "config"
+     ],
+     [
+      "process",
+      "warn",
+      "BeamMP server process",
+      "The server is stopped.",
+      "Press Start on the Overview page.",
+      "overview"
+     ],
+     [
+      "backups",
+      "warn",
+      "Backups",
+      "The backups are only on this computer - if its disk dies, they're gone too.",
+      "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+      "settings"
+     ],
+     [
+      "internet",
+      "pass",
+      "Internet connectivity",
+      "This computer is online.",
+      "",
+      ""
+     ],
+     [
+      "backend",
+      "pass",
+      "BeamMP services",
+      "BeamMP's server list and login service answer.",
+      "",
+      ""
+     ],
+     [
+      "config",
+      "pass",
+      "Server settings",
+      "The server settings are valid.",
+      "",
+      "config"
+     ],
+     [
+      "plugin",
+      "pass",
+      "Plugin loading",
+      "The EasyServer plugin is loaded.",
+      "",
+      "logs"
+     ],
+     [
+      "mods",
+      "pass",
+      "Mod configuration",
+      "0 mods on, 0 B to download, map OK.",
+      "",
+      "mods"
+     ],
+     [
+      "disk",
+      "pass",
+      "Disk space",
+      "300.0 GB free.",
+      "",
+      ""
+     ],
+     [
+      "memory",
+      "pass",
+      "Memory",
+      "50% free (4.0 GB of 8.0 GB).",
+      "",
+      ""
+     ]
+    ],
+    "deep": false,
+    "failed": 1,
+    "overall": "fail",
+    "server": "Golden main",
+    "t": "@+0",
+    "warned": 2
+   },
+   "stored_for_feedback": [
+    "main",
+    "s2",
+    "s3",
+    "s4"
+   ]
+  },
+  "H-3": {
+   "deep_list_broken": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't download the server list (OSError)",
+      "name": "Public server list",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "deep_listed": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Listed as \"Golden main\" (3/8 players) - players can find and join it",
+      "name": "Public server list",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "deep_not_listed": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Not in the BeamMP server list. Check your AuthKey and port forwarding.",
+      "name": "Public server list",
+      "state": "bad"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [
+     "If you just started the server, wait 1-2 minutes and check again."
+    ],
+    "tunnel": false
+   },
+   "deep_private": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Your server is private, so it's hidden from the list on purpose",
+      "name": "Public server list",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "docker_branch_closed": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Your internet address is 203.0.113.7:30814. Friends can join here when the port is open (see the next line).",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+      "name": "Reachable from the internet (quick test)",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open."
+    ],
+    "tunnel": false
+   },
+   "docker_branch_open": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "linux_branch": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "no_public_ip": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't find your public IP (no internet?)",
+      "name": "Public IP address",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "public_ip_in_cgnat_range": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 100.64.3.4:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "100.64.3.4",
+    "relay": null,
+    "tips": [
+     "Your provider uses CGNAT (shared IP) - port forwarding won't work. Use a tunnel (Health → Join without port forwarding) or ask them for a public IPv4 address."
+    ],
+    "tunnel": false
+   },
+   "reach_ok_noted": [
+    "main"
+   ],
+   "relay": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "On - players join through the relay at relay.example.net:31234 instead of your home address",
+      "name": "Hide my IP",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Port 30814 is still open on your home IP 203.0.113.7 - remove the port forward on your router, otherwise attackers can still find and hit you directly.",
+      "name": "Direct access to your home",
+      "state": "warn"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "relay.example.net:31234",
+    "tips": [],
+    "tunnel": false
+   },
+   "relay_answers_home_closed": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "On - players join through the relay at relay.example.net:31234 instead of your home address",
+      "name": "Hide my IP",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Closed (or your router blocks this test) - players can only come in through the relay",
+      "name": "Direct access to your home",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "relay.example.net:31234",
+    "tips": [],
+    "tunnel": false
+   },
+   "relay_ipv6": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "On - players join through the relay at [2001:db8::5]:31234 instead of your home address",
+      "name": "Hide my IP",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Closed (or your router blocks this test) - players can only come in through the relay",
+      "name": "Direct access to your home",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "[2001:db8::5]:31234",
+    "tips": [],
+    "tunnel": false
+   },
+   "relay_stopped": {
+    "checks": [
+     {
+      "detail": "The server isn't running - start it first",
+      "name": "Server running",
+      "state": "bad"
+     },
+     {
+      "detail": "Nothing else is using the port",
+      "name": "Port 30814 free",
+      "state": "ok"
+     },
+     {
+      "detail": "On - players join through the relay at relay.example.net:31234 instead of your home address",
+      "name": "Hide my IP",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "relay.example.net:31234",
+    "tips": [],
+    "tunnel": false
+   },
+   "router_cgnat": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": "cgnat",
+    "nat_tip": "Your router's internet address (100.64.1.2) is shared by your provider with other homes (CGNAT). Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your provider for a public IPv4 address.",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [
+     "Your router's internet address (100.64.1.2) is shared by your provider with other homes (CGNAT). Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your provider for a public IPv4 address."
+    ],
+    "tunnel": false
+   },
+   "router_double_nat": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": "double",
+    "nat_tip": "Your router's internet address (192.168.0.2) is a private address. Either another router sits in front of it (forward the port there too, or put one of them in bridge mode), or your provider shares addresses (CGNAT, then port forwarding can't work). A tunnel works in both cases.",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [
+     "Your router's internet address (192.168.0.2) is a private address. Either another router sits in front of it (forward the port there too, or put one of them in bridge mode), or your provider shares addresses (CGNAT, then port forwarding can't work). A tunnel works in both cases."
+    ],
+    "tunnel": false
+   },
+   "router_mismatch": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": "mismatch",
+    "nat_tip": "Your router says its internet address is 8.8.4.4, but the internet sees 93.184.216.34. Your provider probably uses CGNAT, or this computer uses a VPN. Port forwarding may not work - a tunnel does.",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [
+     "Your router says its internet address is 8.8.4.4, but the internet sees 93.184.216.34. Your provider probably uses CGNAT, or this computer uses a VPN. Port forwarding may not work - a tunnel does."
+    ],
+    "tunnel": false
+   },
+   "router_no_address": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "router_same": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": "ok",
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "router_unconnected": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 93.184.216.34:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "93.184.216.34",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "running_but_not_listening": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP closed, UDP closed - check the server log",
+      "name": "Listening on port 30814",
+      "state": "bad"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "running_open": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "running_open_not_reachable": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "Your internet address is 203.0.113.7:30814. Friends can join here when the port is open (see the next line).",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+      "name": "Reachable from the internet (quick test)",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [
+     "Forward port 30814 (TCP and UDP) on your router to 192.168.1.50. Search for \"<your router model> port forwarding\"."
+    ],
+    "tunnel": false
+   },
+   "running_tcp_only": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP open, UDP closed - check the server log",
+      "name": "Listening on port 30814",
+      "state": "bad"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "Your internet address is 203.0.113.7:30814. Friends can join here when the port is open (see the next line).",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+      "name": "Reachable from the internet (quick test)",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [
+     "Forward port 30814 (TCP and UDP) on your router to 192.168.1.50. Search for \"<your router model> port forwarding\"."
+    ],
+    "tunnel": false
+   },
+   "s4_relay_without_own_port": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 31010",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "On - players join through the relay at [2001:db8::5]:31010 instead of your home address",
+      "name": "Hide my IP",
+      "state": "ok"
+     },
+     {
+      "detail": "Nothing answers at [2001:db8::5]:31010. Check that the relay (playit.gg, VPN or your VPS tunnel) is running and forwards TCP and UDP to port 31010 on this computer.",
+      "name": "Reachable through the relay (quick test)",
+      "state": "bad"
+     },
+     {
+      "detail": "Closed (or your router blocks this test) - players can only come in through the relay",
+      "name": "Direct access to your home",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 31010,
+    "public_ip": null,
+    "relay": "[2001:db8::5]:31010",
+    "tips": [],
+    "tunnel": false
+   },
+   "stopped_port_free": {
+    "checks": [
+     {
+      "detail": "The server isn't running - start it first",
+      "name": "Server running",
+      "state": "bad"
+     },
+     {
+      "detail": "Nothing else is using the port",
+      "name": "Port 30814 free",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "stopped_port_taken_udp": {
+    "checks": [
+     {
+      "detail": "The server isn't running - start it first",
+      "name": "Server running",
+      "state": "bad"
+     },
+     {
+      "detail": "Another program is using port 30814 - change the port or close it",
+      "name": "Port 30814 free",
+      "state": "bad"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "tunnel": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "On - players join at abc.gl.at.ply.gg:12345 through playit.gg instead of your home address",
+      "name": "Tunnel (playit.gg)",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Port 30814 is still open on your home IP 203.0.113.7 - remove the port forward on your router, otherwise attackers can still find and hit you directly.",
+      "name": "Direct access to your home",
+      "state": "warn"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "abc.gl.at.ply.gg:12345",
+    "tips": [],
+    "tunnel": true
+   },
+   "tunnel_public_server_leaks_home_address": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "On - players join at abc.gl.at.ply.gg:12345 through playit.gg instead of your home address",
+      "name": "Tunnel (playit.gg)",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Port 30814 is still open on your home IP 203.0.113.7 - remove the port forward on your router, otherwise attackers can still find and hit you directly.",
+      "name": "Direct access to your home",
+      "state": "warn"
+     },
+     {
+      "detail": "Your server is on the public list. The list shows the address the server reports from - with playit.gg and most relays that's your home IP. Make the server private (Config → Options → Private server) and give players the relay address, unless all of this computer's traffic goes through the relay.",
+      "name": "Public server list",
+      "state": "warn"
+     },
+     {
+      "detail": "The server list shows your HOME address (203.0.113.7). Make the server private, or send the server's internet traffic through the relay as well.",
+      "name": "Server list leak",
+      "state": "bad"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "abc.gl.at.ply.gg:12345",
+    "tips": [
+     "If your home IP has already been shared, restart your router - most providers then give you a new IP address."
+    ],
+    "tunnel": true
+   },
+   "tunnel_public_server_not_listed": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "On - players join at abc.gl.at.ply.gg:12345 through playit.gg instead of your home address",
+      "name": "Tunnel (playit.gg)",
+      "state": "ok"
+     },
+     {
+      "detail": "The relay forwards to this server",
+      "name": "Reachable through the relay (quick test)",
+      "state": "ok"
+     },
+     {
+      "detail": "Port 30814 is still open on your home IP 203.0.113.7 - remove the port forward on your router, otherwise attackers can still find and hit you directly.",
+      "name": "Direct access to your home",
+      "state": "warn"
+     },
+     {
+      "detail": "Your server is on the public list. The list shows the address the server reports from - with playit.gg and most relays that's your home IP. Make the server private (Config → Options → Private server) and give players the relay address, unless all of this computer's traffic goes through the relay.",
+      "name": "Public server list",
+      "state": "warn"
+     },
+     {
+      "detail": "Your home address isn't in the server list",
+      "name": "Server list leak",
+      "state": "ok"
+     },
+     {
+      "detail": "Status: active\n22/tcp ALLOW\n30814 ALLOW",
+      "name": "Firewall",
+      "state": "info"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": null,
+    "relay": "abc.gl.at.ply.gg:12345",
+    "tips": [],
+    "tunnel": true
+   },
+   "unknown_state_but_answers": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Couldn't connect via 192.168.1.50 - a firewall may be blocking it",
+      "name": "Reachable on your home network",
+      "state": "warn"
+     },
+     {
+      "detail": "Your internet address is 203.0.113.7:30814. Friends can join here when the port is open (see the next line).",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Not reachable via your public IP from here. Many routers block this test even when port forwarding works - use the server list check below to be sure.",
+      "name": "Reachable from the internet (quick test)",
+      "state": "warn"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [
+     "Forward port 30814 (TCP and UDP) on your router to 192.168.1.50. Search for \"<your router model> port forwarding\"."
+    ],
+    "tunnel": false
+   },
+   "unknown_state_silent": {
+    "checks": [
+     {
+      "detail": "The server isn't running - start it first",
+      "name": "Server running",
+      "state": "bad"
+     },
+     {
+      "detail": "Nothing else is using the port",
+      "name": "Port 30814 free",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   },
+   "windows_branch": {
+    "checks": [
+     {
+      "detail": "The BeamMP server is running",
+      "name": "Server running",
+      "state": "ok"
+     },
+     {
+      "detail": "TCP and UDP are open on this computer",
+      "name": "Listening on port 30814",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+      "name": "Reachable on your home network",
+      "state": "ok"
+     },
+     {
+      "detail": "Friends over the internet connect to 203.0.113.7:30814",
+      "name": "Public IP address",
+      "state": "ok"
+     },
+     {
+      "detail": "Your router forwards port 30814",
+      "name": "Reachable from the internet (quick test)",
+      "state": "ok"
+     }
+    ],
+    "lan_ip": "192.168.1.50",
+    "nat": null,
+    "nat_tip": "",
+    "port": 30814,
+    "public_ip": "203.0.113.7",
+    "relay": null,
+    "tips": [],
+    "tunnel": false
+   }
+  },
+  "H-4": {
+   "address_duckdns": [
+    [
+     "info",
+     "The address to give friends",
+     "goldenpc.duckdns.org:30814 (or 203.0.113.7:30814). Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "address_public_ip": [
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "big_mods": [
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "Big mod download",
+     "Players download 3.0 GB of mods before joining. On slow internet the first join can time out - they should simply try again; finished downloads are kept."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "denied_not_on_allowlist": [
+    "fail",
+    "They're not on the allow-list",
+    "Last time 1 days ago. Add them under Config → Who can join (or turn the list off)."
+   ],
+   "docker": [
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "full": [
+    [
+     "fail",
+     "The server is full",
+     "8 of 8 players are online. Raise Max players under Config or wait for a free slot."
+    ],
+    [
+     "warn",
+     "No attempt from Zed reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "full_reserved_free": [
+    [
+     "info",
+     "Public places are full, but zed has a reserved place",
+     "8 of 8 players are online. 2 of 2 reserved places are free."
+    ],
+    [
+     "warn",
+     "No attempt from zed reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "full_reserved_not_listed": [
+    [
+     "fail",
+     "The server is full",
+     "10 of 8 players are online, and 2 more places are kept for reserved players. Raise Max players under Config, wait for a free place, or add them under Config → Reserved places."
+    ],
+    [
+     "warn",
+     "No attempt from Yan reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "full_reserved_used": [
+    [
+     "warn",
+     "Public places are full, but zed has a reserved place",
+     "10 of 8 players are online. 0 of 2 reserved places are free."
+    ],
+    [
+     "warn",
+     "No attempt from zed reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "long_name_is_cut": [
+    "warn",
+    "No attempt from AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA reached the server",
+    "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+   ],
+   "maintenance": [
+    [
+     "fail",
+     "The server is full",
+     "8 of 8 players are online. Raise Max players under Config or wait for a free slot."
+    ],
+    [
+     "warn",
+     "Maintenance mode is on",
+     "Only admins and the players on the maintenance list can join."
+    ],
+    [
+     "warn",
+     "No attempt from Zed reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "no_name": [
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "no_public_ip": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "your public IP:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "nobody_saw_zed": [
+    [
+     "warn",
+     "No attempt from Zed reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "odd_name_is_cleaned": [
+    [
+     "warn",
+     "No attempt from everyone Evex reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "player_in_the_log": [
+    [
+     "warn",
+     "No attempt from Eve reached the server",
+     "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+    ],
+    [
+     "info",
+     "Server log lines about Eve",
+     "[2026/12/13 10:00:03.000] [CHAT] (3) <Eve> No AuthKey, segmentation fault, address already in use lol\n[2026/12/13 10:00:03.010] [CHAT] (3) <Eve> [ERROR] failed to bind, out of memory\n[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody\n[2026/12/13 10:00:05.000] [INFO] Player Eve left"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "port_reachable": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "public_ip_cgnat": [
+    [
+     "info",
+     "The address to give friends",
+     "100.64.9.9:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "fail",
+     "Your internet uses CGNAT",
+     "Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your provider for a public IPv4 address."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "refused_8_days_ago_is_forgotten": [
+    "warn",
+    "No attempt from Zed reached the server",
+    "The server never saw them in the last 7 days. Their connection doesn't arrive - check the address they use and the port forward (below)."
+   ],
+   "refused_banned": [
+    "fail",
+    "They're banned",
+    "Last time 50 min ago. Unban them under Players → Banned players."
+   ],
+   "refused_empty": [
+    "fail",
+    "The server refused them ()",
+    "Last time 50 min ago. "
+   ],
+   "refused_full": [
+    "fail",
+    "The server was full",
+    "Last time 50 min ago. Wait for a free place, raise Max players under Config, or add them under Config → Reserved places."
+   ],
+   "refused_guest": [
+    "fail",
+    "Guests aren't allowed",
+    "Last time 50 min ago. They have to log in with a BeamMP account (or allow guests under Config → Moderation & anti-bot)."
+   ],
+   "refused_joinflood": [
+    "fail",
+    "Join-flood protection was active",
+    "Last time 50 min ago. Lots of new players joined at once; it lifts after 2 minutes."
+   ],
+   "refused_maintenance": [
+    "fail",
+    "Maintenance mode refused them",
+    "Last time 50 min ago. Add them to the maintenance list or end maintenance."
+   ],
+   "refused_name": [
+    "fail",
+    "Their name was blocked by the chat filter",
+    "Last time 50 min ago. Their name contains a link, @everyone or a blocked word."
+   ],
+   "refused_per_ip": [
+    "fail",
+    "Too many players from the same internet connection",
+    "Last time 50 min ago. Raise 'Max players from one internet connection' under Config → Moderation & anti-bot."
+   ],
+   "refused_reserved_full": [
+    "fail",
+    "The server and its reserved places were full",
+    "Last time 50 min ago. Raise the number of reserved places under Config → Reserved places, or wait for a free place."
+   ],
+   "refused_something_new": [
+    "fail",
+    "The server refused them (something_new)",
+    "Last time 50 min ago. "
+   ],
+   "relay": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "relay.example.net:30814 (through your relay)."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "router_cgnat": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "fail",
+     "Your internet uses CGNAT",
+     "Your router's internet address (100.64.1.2) is shared by your provider with other homes (CGNAT). Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your provider for a public IPv4 address."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "router_double": [
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Two routers in a row",
+     "Your router's internet address (192.168.0.2) is a private address. Either another router sits in front of it (forward the port there too, or put one of them in bridge mode), or your provider shares addresses (CGNAT, then port forwarding can't work). A tunnel works in both cases."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "router_mismatch": [
+    [
+     "info",
+     "The address to give friends",
+     "93.184.216.34:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding may not work",
+     "Your router says its internet address is 8.8.4.4, but the internet sees 93.184.216.34. Your provider probably uses CGNAT, or this computer uses a VPN. Port forwarding may not work - a tunnel does."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "router_same_address": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "93.184.216.34:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "s2_other_port": [
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:31000. Friends at your home use 192.168.1.50:31000 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 31000 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "stopped": [
+    "fail",
+    "The server isn't running",
+    "Nobody can join until it's started (Overview → Server control)."
+   ],
+   "tunnel": [
+    [
+     "info",
+     "Server log lines about Zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "abc.gl.at.ply.gg:12345 (through the playit.gg tunnel)."
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ],
+   "zed_joined_before": [
+    [
+     "info",
+     "zed has joined before",
+     "Last join 2 h ago - the server lets them in. If they can't now, it's their connection or game (see the tips below)."
+    ],
+    [
+     "info",
+     "Server log lines about zed",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4"
+    ],
+    [
+     "info",
+     "The address to give friends",
+     "203.0.113.7:30814. Friends at your home use 192.168.1.50:30814 instead."
+    ],
+    [
+     "warn",
+     "Port forwarding not confirmed",
+     "Forward TCP and UDP port 30814 on your router to 192.168.1.50. (Some routers block this test even when it works.)"
+    ],
+    [
+     "info",
+     "On their side",
+     "Same BeamMP version as everyone (update the launcher), BeamNG.drive is up to date, and their antivirus/firewall isn't blocking BeamMP. Restarting the launcher fixes most 'stuck on loading' problems."
+    ]
+   ]
+  },
+  "H-5": {
+   "ends_with_newline": true,
+   "line_count": 113,
+   "sections": {
+    "== Dashboard settings ==": [
+     "{\"auto_restart\": true, \"auto_update\": false, \"backup_on\": true, \"discord_bot\": false, \"discord_bridge\": false, \"discord_status_msg\": false, \"easy_auto_hour\": 4, \"easy_auto_update\": false, \"flood_protect\": false, \"https\": false, \"ntfy_enabled\": false, \"port\": 30815, \"relay_enabled\": false, \"remote_enabled\": false, \"sleep_idle\": 30, \"sleep_on\": false, \"tunnel_on\": false, \"tunnel_state\": \"off\"}",
+     ""
+    ],
+    "== Health checks ==": [
+     "[WARN] Plugin loading: 2 Lua errors in the log, e.g.: [2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban') -> A server plugin in Resources/Server has an error. Fix or remove that plugin, then restart.",
+     "[WARN] Backups: The backups are only on this computer - if its disk dies, they're gone too. -> Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home.",
+     "[WARN] Joining time: Your upload speed isn't entered, so joining time and upload warnings are unknown. -> Run a speed test on this computer and enter the upload number under Settings → Computer load.",
+     "[PASS] Internet connectivity: This computer is online.",
+     "[PASS] BeamMP services: BeamMP's server list and login service answer.",
+     "[PASS] BeamMP server process: Running for 62 minutes.",
+     "[PASS] Game port 30814: Open for TCP and UDP.",
+     "[PASS] Server settings: The server settings are valid.",
+     "[PASS] AuthKey: Set (stored encrypted).",
+     "[PASS] Mod configuration: 2 mods on, 426 B to download, map OK.",
+     "[PASS] External connectivity: The server can be reached from the internet.",
+     "[PASS] Disk space: 300.0 GB free.",
+     "[PASS] Memory: 50% free (4.0 GB of 8.0 GB).",
+     ""
+    ],
+    "== Mods ==": [
+     "ON  mycar.zip 148 B (unchecked)",
+     "ON  mymap.zip 278 B (unchecked) maps: mymap",
+     "off old.zip 144 B (unchecked)",
+     ""
+    ],
+    "== Network ==": [
+     "[OK] Server running: The BeamMP server is running",
+     "[OK] Listening on port 30814: TCP and UDP are open on this computer",
+     "[OK] Reachable on your home network: Friends on your Wi-Fi can connect to 192.168.1.50:30814",
+     "[OK] Public IP address: Friends over the internet connect to 203.0.113.7:30814",
+     "[OK] Reachable from the internet (quick test): Your router forwards port 30814",
+     ""
+    ],
+    "== Recent notifications ==": [
+     "12-31 23:00 [warning] A made-up title - A made-up message",
+     ""
+    ],
+    "== Server log (last 500 lines) ==": [
+     "hint: No AuthKey - The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all). Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+     "hint: The AuthKey was refused - BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time. Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+     "hint: The port is already in use - Another program - often a second copy of the server - already uses the game port, so this server can't start. Stop the other copy, or pick another port under Config (and forward the new one on your router).",
+     "hint: Can't reach the BeamMP backend - The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works. Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+     "hint: Internet connection problem - The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list. Check the internet on this computer and any firewall or proxy. Direct connect on your network still works.",
+     "hint: Internet name lookup failed - The computer couldn't look up an internet address - the internet or DNS was down for a moment. Check the internet connection. If it lasts, set a DNS server like [public ip] on the router or the computer.",
+     "hint: Secure connection problem - A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS. Check that the date and time on the server computer are correct, then restart the server.",
+     "hint: A server plugin crashed - A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running. Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+     "hint: A plugin didn't load - A server plugin couldn't be started (missing file or a syntax error). Check the plugin's folder in Resources/Server, or remove it.",
+     "hint: A broken mod file - A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join. Delete the mod on the Mods page and upload it again.",
+     "hint: A very big mod - Players have to download a very large mod before they can join; slow connections may time out. Turn off map mods you don't play (or use light mode on the Mods page).",
+     "hint: Permission problem - The server wasn't allowed to read or write a file. Run the installer again (it fixes permissions), or check the file named in the line.",
+     "hint: The disk is full - The computer ran out of disk space. Logs, uploads and backups fail. Delete old mods or backups; the Health page shows the free space.",
+     "hint: Out of memory - The computer ran out of memory and a program was stopped. Lower Max players / Max cars, turn off big map mods, or set a RAM limit on the Servers page.",
+     "hint: The server crashed - BeamMP-Server stopped with an internal error. EasyServer restarts it automatically. If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+     "hint: The config file has an error - ServerConfig.toml couldn't be read, so the server may use defaults or not start. Open Config - it shows the problem. Or restore an earlier version under Config → What changed?",
+     "[2026/12/13 10:00:00.001] [INFO] BeamMP Server v3.4.1 starting",
+     "[2026/12/13 10:00:00.010] [INFO] Reading ServerConfig.toml",
+     "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+     "[2026/12/13 10:00:00.030] [ERROR] The AuthKey is invalid, make a new one on keymaster.beammp.com",
+     "[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use",
+     "[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again",
+     "[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused",
+     "[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com",
+     "[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend",
+     "[2026/12/13 10:00:00.090] [LUA ERROR] Resources/Server/EasyServerStats/main.lua:12: attempt to index a nil value",
+     "[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load",
+     "[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file",
+     "[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients",
+     "[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt",
+     "[2026/12/13 10:00:00.140] [ERROR] No space left on device",
+     "[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc",
+     "[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)",
+     "[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3",
+     "[2026/12/13 10:00:01.000] [INFO] Player Bob has an outdated launcher",
+     "[2026/12/13 10:00:01.010] [INFO] The server is full, Alice was refused",
+     "[2026/12/13 10:00:01.020] [INFO] Alice: connection reset by peer",
+     "[2026/12/13 10:00:01.030] [INFO] Too many cars for Carl",
+     "[2026/12/13 10:00:01.040] [INFO] IPv6Only is not supported on this system",
+     "[2026/12/13 10:00:01.050] [INFO] A new version of BeamMP-Server is available",
+     "[2026/12/13 10:00:02.000] [ERROR] Something odd happened that nobody wrote a rule for",
+     "[2026/12/13 10:00:02.010] [WARN] Something small and odd",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from [public ip]",
+     "[2026/12/13 10:00:02.030] [INFO] Player Árvíztűrő joined\twith a tab in the line",
+     "",
+     "[2026/12/13 10:00:03.000] [CHAT] (3) <Eve> No AuthKey, segmentation fault, address already in use lol",
+     "[2026/12/13 10:00:03.010] [CHAT] (3) <Eve> [ERROR] failed to bind, out of memory",
+     "[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody",
+     "[2026/12/13 10:00:04.000] [INFO] Heartbeat sent, uuid=[key]",
+     "[2026/12/13 10:00:04.010] [DEBUG] The AuthKey [key] was read",
+     "[2026/12/13 10:00:04.020] [WARN] Discord login failed with [token]",
+     "[2026/12/13 10:00:04.030] [WARN] Telegram bot [token] answered 403",
+     "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+     "[2026/12/13 10:00:05.000] [INFO] Player Eve left",
+     "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+     "[2026/12/13 10:00:05.020] [WARN] A warning with a password=[hidden] in it",
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped",
+     ""
+    ],
+    "== ServerConfig.toml ==": [
+     "[General]",
+     "Name = \"Golden main\"",
+     "Port = 30814",
+     "AuthKey = \"[hidden]\"",
+     "AllowGuests = true",
+     "MaxPlayers = 8",
+     "MaxCars = 1",
+     "Map = \"/levels/gridmap_v2/info.json\"",
+     "Private = true",
+     "Description = \"golden\"",
+     "LogChat = true",
+     "Debug = false",
+     "",
+     ""
+    ],
+    "start": [
+     "BeamMP EasyServer diagnostic report",
+     "Created: 2026-01-01 00:00:00 +0000",
+     "System: TestOS 1 (testcpu)",
+     "Server: Golden main (id main), BeamMP ?",
+     ""
+    ]
+   },
+   "titles": [
+    "== Health checks ==",
+    "== Network ==",
+    "== ServerConfig.toml ==",
+    "== Mods ==",
+    "== Dashboard settings ==",
+    "== Recent notifications ==",
+    "== Server log (last 500 lines) =="
+   ]
+  },
+  "H-6": {
+   "docker_users_panel": [
+    [
+     "fail",
+     "External connectivity",
+     "The server isn't in the BeamMP server list.",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open, and check the AuthKey. Wait 2 minutes after starting."
+    ],
+    [
+     "info",
+     "Server plugins",
+     "Your hosting panel runs everything as one user, so server plugins can read the dashboard's saved keys and your login.",
+     "Only install server plugins you trust, and only give file access in the panel to people you trust."
+    ]
+   ],
+   "docker_users_split": [
+    [
+     "fail",
+     "External connectivity",
+     "The server isn't in the BeamMP server list.",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open, and check the AuthKey. Wait 2 minutes after starting."
+    ],
+    [
+     "pass",
+     "Server plugins",
+     "Server plugins run as their own user. They can't read the dashboard's files or your login.",
+     ""
+    ]
+   ],
+   "docker_users_unknown": [
+    [
+     "fail",
+     "External connectivity",
+     "The server isn't in the BeamMP server list.",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open, and check the AuthKey. Wait 2 minutes after starting."
+    ]
+   ],
+   "docker_users_user": [
+    [
+     "fail",
+     "External connectivity",
+     "The server isn't in the BeamMP server list.",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open, and check the AuthKey. Wait 2 minutes after starting."
+    ],
+    [
+     "warn",
+     "Server plugins",
+     "The container was started as one fixed user (for example with --user), so server plugins can read the dashboard's saved keys and your login.",
+     "Start the container without --user (as in docker-compose.yml) so server plugins get their own user."
+    ]
+   ],
+   "pterodactyl": [
+    [
+     "fail",
+     "External connectivity",
+     "The server isn't in the BeamMP server list.",
+     "Check in your hosting panel or Docker that port 30814 (TCP and UDP) is open, and check the AuthKey. Wait 2 minutes after starting."
+    ],
+    [
+     "info",
+     "Server plugins",
+     "Your hosting panel runs everything as one user, so server plugins can read the dashboard's saved keys and your login.",
+     "Only install server plugins you trust, and only give file access in the panel to people you trust."
+    ]
+   ],
+   "relay_answers": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the relay.",
+     ""
+    ]
+   ],
+   "relay_inside_the_home_network": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the relay.",
+     ""
+    ]
+   ],
+   "relay_name_not_on_the_internet": [
+    [
+     "fail",
+     "External connectivity",
+     "Nothing answers at the relay address.",
+     "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details."
+    ]
+   ],
+   "relay_silent": [
+    [
+     "fail",
+     "External connectivity",
+     "Nothing answers at the relay address.",
+     "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details."
+    ]
+   ],
+   "router_cgnat": [
+    [
+     "warn",
+     "External connectivity",
+     "Couldn't confirm from inside your home - many routers block this test even when it works.",
+     "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join. Your router's internet address (100.64.1.2) is shared by your provider with other homes (CGNAT). Port forwarding can't work on this connection - use a tunnel (Health → Join without port forwarding) or ask your provider for a public IPv4 address."
+    ]
+   ],
+   "router_double": [
+    [
+     "warn",
+     "External connectivity",
+     "Couldn't confirm from inside your home - many routers block this test even when it works.",
+     "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join. Your router's internet address (192.168.0.2) is a private address. Either another router sits in front of it (forward the port there too, or put one of them in bridge mode), or your provider shares addresses (CGNAT, then port forwarding can't work). A tunnel works in both cases."
+    ]
+   ],
+   "router_mismatch": [
+    [
+     "warn",
+     "External connectivity",
+     "Couldn't confirm from inside your home - many routers block this test even when it works.",
+     "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join. Your router says its internet address is 8.8.4.4, but the internet sees 93.184.216.34. Your provider probably uses CGNAT, or this computer uses a VPN. Port forwarding may not work - a tunnel does."
+    ]
+   ],
+   "router_same": [
+    [
+     "warn",
+     "External connectivity",
+     "Couldn't confirm from inside your home - many routers block this test even when it works.",
+     "Press Full check (it looks for your server in the BeamMP list), or ask a friend to join."
+    ]
+   ],
+   "tunnel_changed": [
+    [
+     "fail",
+     "Join without port forwarding",
+     "The playit.gg program file was changed, so it wasn't started.",
+     "Press Download again under Join without port forwarding."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_changed_and_s2_without_address": [
+    [
+     "fail",
+     "Join without port forwarding",
+     "The playit.gg program file was changed, so it wasn't started.",
+     "Press Download again under Join without port forwarding."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_crashing": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "The playit.gg program keeps stopping.",
+     "Check the secret key and that your playit Premium is active, on playit.gg."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_crashing_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "The playit.gg program keeps stopping.",
+     "Check the secret key and that your playit Premium is active, on playit.gg."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_failed": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_failed_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_no_address": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_no_address_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_no_key": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_no_key_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_not_answering": [
+    [
+     "fail",
+     "External connectivity",
+     "Nothing answers at the tunnel address.",
+     "Check that the playit.gg program runs and that the tunnel points to local port 30814 - Health → Join without port forwarding."
+    ]
+   ],
+   "tunnel_off": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_off_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_running": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ],
+    [
+     "pass",
+     "Join without port forwarding",
+     "The playit.gg program runs.",
+     ""
+    ]
+   ],
+   "tunnel_running_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_server_stopped": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ]
+   ],
+   "tunnel_starting": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_starting_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_stopped": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_stopped_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_waiting": [
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ],
+   "tunnel_waiting_and_s2_without_address": [
+    [
+     "warn",
+     "Join without port forwarding",
+     "Golden two has no tunnel address, so friends need port forwarding for it.",
+     "Add a tunnel for it on playit.gg and paste the address."
+    ],
+    [
+     "pass",
+     "External connectivity",
+     "Players can reach the server through the tunnel.",
+     ""
+    ]
+   ]
+  },
+  "H-7": {
+   "backup_copy_failed": [
+    [
+     "warn",
+     "Backups",
+     "The last copy of the backups failed: the drive is missing",
+     "Check the place under Settings → Automatic backups (is the USB drive plugged in?)."
+    ]
+   ],
+   "backups_off": [
+    [
+     "warn",
+     "Backups",
+     "Nightly backups are off.",
+     "Turn on Back up every night under Settings → Automatic backups."
+    ]
+   ],
+   "backups_only_here": [
+    [
+     "warn",
+     "Backups",
+     "The backups are only on this computer - if its disk dies, they're gone too.",
+     "Settings → Automatic backups: connect Google Drive, or keep a copy on a USB drive or another computer at home."
+    ]
+   ],
+   "backups_with_copy": [
+    [
+     "pass",
+     "Backups",
+     "Nightly backups, with a copy kept somewhere else.",
+     ""
+    ]
+   ],
+   "blocked_by_the_virus_check": [
+    [
+     "fail",
+     "Mod configuration",
+     "Blocked by the virus check: mycar.zip.",
+     "Open Mods: remove or replace the listed files, or pick another map under Config."
+    ]
+   ],
+   "damaged_zip": [
+    [
+     "fail",
+     "Mod configuration",
+     "Damaged zip files: broken.zip.",
+     "Open Mods: remove or replace the listed files, or pick another map under Config."
+    ]
+   ],
+   "disk_4_gb_free": [
+    [
+     "warn",
+     "Disk space",
+     "4.0 GB free.",
+     "Free up space - logs, backups and mods need room."
+    ]
+   ],
+   "disk_nearly_full": [
+    [
+     "fail",
+     "Disk space",
+     "512.0 MB free.",
+     "Free up space - logs, backups and mods need room."
+    ]
+   ],
+   "disk_unreadable": [],
+   "gdrive_connected": [
+    [
+     "pass",
+     "Backups",
+     "Nightly backups, with a copy kept somewhere else.",
+     ""
+    ]
+   ],
+   "gdrive_failed": [
+    [
+     "warn",
+     "Backups",
+     "The last copy to Google Drive failed: token expired",
+     "Look at Settings → Google Drive - you may need to connect it again."
+    ]
+   ],
+   "gdrive_ok": [
+    [
+     "pass",
+     "Backups",
+     "Nightly backups, with a copy kept somewhere else.",
+     ""
+    ]
+   ],
+   "limit_is_the_smaller": [
+    [
+     "warn",
+     "Joining time",
+     "A new player waits about 429 minutes for the mods (6.0 GB at 2.0 Mbit/s).",
+     "Turn off mods you don't need or use light mode (Mods page) - players often give up after a few minutes."
+    ]
+   ],
+   "limit_only": [
+    [
+     "warn",
+     "Joining time",
+     "A new player waits about 429 minutes for the mods (6.0 GB at 2.0 Mbit/s).",
+     "Turn off mods you don't need or use light mode (Mods page) - players often give up after a few minutes."
+    ]
+   ],
+   "map_from_an_enabled_mod": [
+    [
+     "pass",
+     "Mod configuration",
+     "2 mods on, 426 B to download, map OK.",
+     ""
+    ]
+   ],
+   "map_nowhere": [
+    [
+     "fail",
+     "Mod configuration",
+     "The map \"nowhere\" isn't built in and no enabled mod contains it.",
+     "Open Mods: remove or replace the listed files, or pick another map under Config."
+    ],
+    [
+     "pass",
+     "Server settings",
+     "The server settings are valid.",
+     ""
+    ]
+   ],
+   "memory_just_over_10_percent": [
+    [
+     "pass",
+     "Memory",
+     "10% free (820.0 MB of 8.0 GB).",
+     ""
+    ]
+   ],
+   "memory_just_under_10_percent": [
+    [
+     "warn",
+     "Memory",
+     "9% free (819.0 MB of 8.0 GB).",
+     "Close other programs or lower the player limit."
+    ]
+   ],
+   "memory_low": [
+    [
+     "warn",
+     "Memory",
+     "4% free (400.0 MB of 8.0 GB).",
+     "Close other programs or lower the player limit."
+    ]
+   ],
+   "memory_unknown": [],
+   "memory_zero": [],
+   "mod_named_in_two_errors": [
+    [
+     "warn",
+     "Mod configuration",
+     "1 mod may be broken: mycar.zip (named in 2 errors or warnings in the server log).",
+     "Open Mods: each one says why. Turn it off, or mark it as not broken."
+    ]
+   ],
+   "moved_away": [
+    [
+     "warn",
+     "Moved to another computer",
+     "Golden main was moved to friends-pc (192.168.1.77). The dashboard keeps it off here.",
+     "Nothing to do. To run it on this computer as well, press Start and confirm."
+    ]
+   ],
+   "moved_without_host": [
+    [
+     "warn",
+     "Moved to another computer",
+     "Golden main was moved to 192.168.1.78 (192.168.1.78). The dashboard keeps it off here.",
+     "Nothing to do. To run it on this computer as well, press Start and confirm."
+    ]
+   ],
+   "no_mods": [
+    [
+     "pass",
+     "Mod configuration",
+     "0 mods on, 0 B to download, map OK.",
+     ""
+    ]
+   ],
+   "reserved_admins_count": [
+    [
+     "pass",
+     "Reserved places",
+     "1 places for 2 people. Used 2 times in the last 7 days.",
+     ""
+    ]
+   ],
+   "reserved_let_past_but_never_joined": [
+    [
+     "warn",
+     "Reserved places",
+     "A reserved player was let past the limit but didn't get in (1 h ago).",
+     "Your BeamMP-Server may be too old for reserved places. Update it on the Updates page, then try again."
+    ]
+   ],
+   "reserved_nobody_listed": [
+    [
+     "warn",
+     "Reserved places",
+     "Reserved places are on, but nobody is on the reserved list.",
+     "Tick the admins, add friends or pick a Discord role under Config → Reserved places."
+    ]
+   ],
+   "reserved_off": [],
+   "reserved_ok_never_used": [
+    [
+     "pass",
+     "Reserved places",
+     "3 places for 3 people. Used 0 times in the last 7 days.",
+     ""
+    ]
+   ],
+   "reserved_one_confirmed": [
+    [
+     "pass",
+     "Reserved places",
+     "3 places for 3 people. Used 2 times in the last 7 days.",
+     ""
+    ]
+   ],
+   "reserved_plugin_cannot_read_the_limit": [
+    [
+     "warn",
+     "Reserved places",
+     "Reserved places are on, but this BeamMP-Server doesn't tell the plugin its player limit, so they do nothing.",
+     "Update BeamMP-Server on the Updates page."
+    ]
+   ],
+   "reserved_used_twice": [
+    [
+     "pass",
+     "Reserved places",
+     "3 places for 3 people. Used 2 times in the last 7 days.",
+     ""
+    ]
+   ],
+   "three_gb_and_20_mbit": [
+    [
+     "warn",
+     "Mod configuration",
+     "2 mods, 6.0 GB to download before joining - slow connections may time out.",
+     "Turn off mods you don't need (Mods page), or tell players to be patient on the first join."
+    ],
+    [
+     "warn",
+     "Joining time",
+     "A new player waits about 43 minutes for the mods (6.0 GB at 20.0 Mbit/s).",
+     "Turn off mods you don't need or use light mode (Mods page) - players often give up after a few minutes."
+    ]
+   ],
+   "three_gb_and_slow_upload": [
+    [
+     "warn",
+     "Joining time",
+     "A new player waits about 17180 minutes for the mods (6.0 GB at 0.1 Mbit/s).",
+     "Turn off mods you don't need or use light mode (Mods page) - players often give up after a few minutes."
+    ]
+   ],
+   "three_gb_of_mods": [
+    [
+     "warn",
+     "Mod configuration",
+     "2 mods, 6.0 GB to download before joining - slow connections may time out.",
+     "Turn off mods you don't need (Mods page), or tell players to be patient on the first join."
+    ],
+    [
+     "warn",
+     "Joining time",
+     "Your upload speed isn't entered, so joining time and upload warnings are unknown.",
+     "Run a speed test on this computer and enter the upload number under Settings → Computer load."
+    ]
+   ],
+   "two_mods_map_ok": [
+    [
+     "warn",
+     "Joining time",
+     "Your upload speed isn't entered, so joining time and upload warnings are unknown.",
+     "Run a speed test on this computer and enter the upload number under Settings → Computer load."
+    ],
+    [
+     "pass",
+     "Mod configuration",
+     "2 mods on, 426 B to download, map OK.",
+     ""
+    ]
+   ],
+   "upload_is_the_smaller": [
+    [
+     "warn",
+     "Joining time",
+     "A new player waits about 17180 minutes for the mods (6.0 GB at 0.1 Mbit/s).",
+     "Turn off mods you don't need or use light mode (Mods page) - players often give up after a few minutes."
+    ]
+   ],
+   "whole_order": [
+    [
+     "internet",
+     "pass"
+    ],
+    [
+     "backend",
+     "pass"
+    ],
+    [
+     "process",
+     "pass"
+    ],
+    [
+     "port",
+     "pass"
+    ],
+    [
+     "config",
+     "pass"
+    ],
+    [
+     "authkey",
+     "pass"
+    ],
+    [
+     "plugin",
+     "pass"
+    ],
+    [
+     "mods",
+     "pass"
+    ],
+    [
+     "external",
+     "pass"
+    ],
+    [
+     "backups",
+     "pass"
+    ],
+    [
+     "join",
+     "pass"
+    ],
+    [
+     "reserved",
+     "pass"
+    ]
+   ]
+  }
+ }
+}

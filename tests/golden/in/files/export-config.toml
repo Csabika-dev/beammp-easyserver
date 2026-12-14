@@ -1,0 +1,12 @@
+# BeamMP Server Configuration (made-up key: this is a test)
+[General]
+Name = "^6Export ^rTest Server"
+Port = 30814
+AuthKey = "4f1c9e2a-0000-4000-8000-madeupkey001"
+AllowGuests = true
+MaxPlayers = 12
+Description = "Authkey = not a key"
+Debug = false
+
+[Misc]
+  authkey   =   'second-made-up-key'  

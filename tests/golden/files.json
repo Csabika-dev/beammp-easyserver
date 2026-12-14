@@ -1,0 +1,2348 @@
+{
+ "_about": "exact text of the plugin files the dashboard writes into EasyServerStats",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "L-1": {
+   "damaged_file": [
+    "3\t1767225000\tsay\t\t\tkept",
+    "4\t1767225001\tkick\tX\t\t�",
+    "5\t1767225645\tsay\t\t\tafter the damaged file",
+    ""
+   ],
+   "file": "Resources/Server/EasyServerStats/actions.txt",
+   "old_file": [
+    "7\t1767225007\tmute\tPlayer7\t\t",
+    "8\t1767225008\tban\tPlayer8\t60\t",
+    "9\t1767225009\tunban\tPlayer9\t\t",
+    "10\t1767225010\tsay\t\t\tmessage 10",
+    "120\t1767225120\tsay\t\t\tout of order, the biggest number",
+    "11\t1767225011\tkick\tPlayer11\t\t",
+    "12\t1767225012\tmute\tPlayer12\t\t",
+    "13\t1767225013\tban\tPlayer13\t60\t",
+    "14\t1767225014\tunban\tPlayer14\t\t",
+    "15\t1767225015\tsay\t\t\tmessage 15",
+    "16\t1767225016\tkick\tPlayer16\t\t",
+    "17\t1767225017\tmute\tPlayer17\t\t",
+    "18\t1767225018\tban\tPlayer18\t60\t",
+    "19\t1767225019\tunban\tPlayer19\t\t",
+    "20\t1767225020\tsay\t\t\tmessage 20",
+    "21\t1767225021\tkick\tPlayer21\t\t",
+    "22\t1767225022\tmute\tPlayer22\t\t",
+    "23\t1767225023\tban\tPlayer23\t60\t",
+    "24\t1767225024\tunban\tPlayer24\t\t",
+    "25\t1767225025\tsay\t\t\tmessage 25",
+    "26\t1767225026\tkick\tPlayer26\t\t",
+    "27\t1767225027\tmute\tPlayer27\t\t",
+    "28\t1767225028\tban\tPlayer28\t60\t",
+    "29\t1767225029\tunban\tPlayer29\t\t",
+    "30\t1767225030\tsay\t\t\tmessage 30",
+    "31\t1767225031\tkick\tPlayer31\t\t",
+    "32\t1767225032\tmute\tPlayer32\t\t",
+    "33\t1767225033\tban\tPlayer33\t60\t",
+    "34\t1767225034\tunban\tPlayer34\t\t",
+    "35\t1767225035\tsay\t\t\tmessage 35",
+    "36\t1767225036\tkick\tPlayer36\t\t",
+    "37\t1767225037\tmute\tPlayer37\t\t",
+    "38\t1767225038\tban\tPlayer38\t60\t",
+    "39\t1767225039\tunban\tPlayer39\t\t",
+    "40\t1767225040\tsay\t\t\tmessage 40",
+    "41\t1767225041\tkick\tPlayer41\t\t",
+    "42\t1767225042\tmute\tPlayer42\t\t",
+    "43\t1767225043\tban\tPlayer43\t60\t",
+    "44\t1767225044\tunban\tPlayer44\t\t",
+    "45\t1767225045\tsay\t\t\tmessage 45",
+    "121\t1767225645\tkick\tZed\t\tafter the old file",
+    ""
+   ],
+   "other_server": {
+    "file": "Resources/Server/EasyServerStats/actions.txt",
+    "lines": [
+     "1\t1767225640\tsay\t\t\thello from s2",
+     ""
+    ],
+    "main_unchanged": true
+   },
+   "steps": [
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      ""
+     ],
+     "step": "kick with a reason"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      ""
+     ],
+     "step": "ban 60 minutes"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      ""
+     ],
+     "step": "unban"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      "4\t1767225620\tmute\tCarol\t5\t",
+      ""
+     ],
+     "step": "mute for 5 minutes"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      "4\t1767225620\tmute\tCarol\t5\t",
+      "5\t1767225625\tsay\t\t\ta b c d e",
+      ""
+     ],
+     "step": "say with tab, newline, bell and a bidi mark"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      "4\t1767225620\tmute\tCarol\t5\t",
+      "5\t1767225625\tsay\t\t\ta b c d e",
+      "6\t1767225630\tkick\tDo nut Name\t\t",
+      ""
+     ],
+     "step": "name with a tab and a newline"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      "4\t1767225620\tmute\tCarol\t5\t",
+      "5\t1767225625\tsay\t\t\ta b c d e",
+      "6\t1767225630\tkick\tDo nut Name\t\t",
+      "7\t1767225635\tsay\t\t\tLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+      ""
+     ],
+     "step": "say longer than 300 characters"
+    },
+    {
+     "lines": [
+      "1\t1767225605\tkick\tAlice\t\tAFK too long",
+      "2\t1767225610\tban\tBob\t60\tspam",
+      "3\t1767225615\tunban\tBob\t\t",
+      "4\t1767225620\tmute\tCarol\t5\t",
+      "5\t1767225625\tsay\t\t\ta b c d e",
+      "6\t1767225630\tkick\tDo nut Name\t\t",
+      "7\t1767225635\tsay\t\t\tLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+      "8\t1767225640\tsay\t\t\tÁrvíztűrő ✓ 日本語",
+      ""
+     ],
+     "step": "say with unicode"
+    }
+   ]
+  },
+  "L-10": {
+   "before": [
+    "main",
+    "s2",
+    "s3",
+    "s4"
+   ],
+   "first": {
+    "config": "[General]\r\nName = \"Made\"\r\nPort = 31555\r\nAuthKey = \"\"\r\nResourceFolder = \"Resources\"\r\n",
+    "id_and_note": [
+     "s5",
+     "Server created."
+    ],
+    "main_lua_is_a_copy": true,
+    "meta": {
+     "autostart": false,
+     "name": "Made"
+    },
+    "tree": [
+     "Resources/",
+     "Resources/Client-disabled/",
+     "Resources/Client/",
+     "Resources/Quarantine/",
+     "Resources/Server/",
+     "Resources/Server/EasyServerStats/",
+     "Resources/Server/EasyServerStats/main.lua",
+     "ServerConfig.toml"
+    ]
+   },
+   "ids": [
+    [
+     "s5",
+     "Server created."
+    ],
+    [
+     "s8",
+     "Server created."
+    ],
+    [
+     "s9",
+     "Server created."
+    ]
+   ],
+   "instances_after": [
+    "main",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s8",
+    "s9"
+   ],
+   "second": {
+    "config_port_line": [
+     "Port = 31556"
+    ],
+    "id_and_note": [
+     "s8",
+     "Server created."
+    ],
+    "meta": {
+     "autostart": true,
+     "color": "red",
+     "limits": {
+      "ram_mb": 512
+     },
+     "name": "Second"
+    }
+   },
+   "servers_json": {
+    "servers": [
+     {
+      "id": "main"
+     },
+     {
+      "id": "s2"
+     },
+     {
+      "id": "s3"
+     },
+     {
+      "id": "s4"
+     },
+     {
+      "autostart": false,
+      "id": "s5",
+      "name": "Made"
+     },
+     {
+      "autostart": true,
+      "color": "red",
+      "id": "s8",
+      "limits": {
+       "ram_mb": 512
+      },
+      "name": "Second"
+     },
+     {
+      "autostart": true,
+      "id": "s9",
+      "name": "Thírd"
+     }
+    ]
+   },
+   "third_config": "[General]\r\nName = \"Ünï\""
+  },
+  "L-10b": {
+   "control_calls": [
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s5",
+      "start": true
+     },
+     "timeout": 120
+    },
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s6",
+      "start": false
+     },
+     "timeout": 120
+    },
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s7",
+      "start": true
+     },
+     "timeout": 120
+    },
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s8",
+      "start": false
+     },
+     "timeout": 120
+    },
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s8",
+      "start": false
+     },
+     "timeout": 120
+    },
+    {
+     "action": "create-server",
+     "kw": {
+      "config": "[General]\nName = \"Made\"\nPort = 31555\nAuthKey = \"\"\nResourceFolder = \"Resources\"\n",
+      "server": "s8",
+      "start": false
+     },
+     "timeout": 120
+    }
+   ],
+   "errors": [
+    {
+     "text": "helper said no",
+     "type": "RuntimeError"
+    },
+    {
+     "text": "Could not create the server",
+     "type": "RuntimeError"
+    }
+   ],
+   "instances_after": [
+    "main",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8"
+   ],
+   "made": [
+    {
+     "id": "s5",
+     "meta": {
+      "autostart": true,
+      "name": "One",
+      "x": 1
+     },
+     "note": "Server created. "
+    },
+    {
+     "id": "s6",
+     "meta": {
+      "autostart": false,
+      "name": "Two"
+     },
+     "note": "Server created. Started."
+    },
+    {
+     "id": "s7",
+     "meta": {
+      "autostart": true,
+      "name": "Three",
+      "x": 1
+     },
+     "note": "Server created. But not started: no port"
+    },
+    {
+     "id": "s8",
+     "note": "Server created. "
+    }
+   ],
+   "servers_json_ids": [
+    "main",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8"
+   ]
+  },
+  "L-2": {
+   "file": "Resources/Server/EasyServerStats/actions.txt",
+   "s3": {
+    "file": "Resources/Server/EasyServerStats/actions.txt",
+    "lines": [
+     "1\t1767225608\tsay\t\t\tto s3",
+     ""
+    ]
+   },
+   "say": [
+    {
+     "last_line": "1\t1767225601\tsay\t\t\tHello everyone",
+     "text": "plain"
+    },
+    {
+     "last_line": "2\t1767225602\tsay\t\t\ta b c",
+     "text": "tab and newline"
+    },
+    {
+     "last_line": "3\t1767225603\tsay\t\t\t",
+     "text": "empty"
+    },
+    {
+     "last_line": "4\t1767225604\tsay\t\t\tx y z  !",
+     "text": "control characters"
+    },
+    {
+     "last_line": "5\t1767225605\tsay\t\t\t12345",
+     "text": "a number"
+    },
+    {
+     "last_line": "6\t1767225606\tsay\t\t\tNone",
+     "text": "None"
+    },
+    {
+     "last_line": "7\t1767225607\tsay\t\t\tSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+     "text": "longer than 300"
+    },
+    {
+     "last_line": "8\t1767225608\tsay\t\t\tWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWX",
+     "text": "a very long word then more"
+    }
+   ],
+   "whole_file": [
+    "1\t1767225601\tsay\t\t\tHello everyone",
+    "2\t1767225602\tsay\t\t\ta b c",
+    "3\t1767225603\tsay\t\t\t",
+    "4\t1767225604\tsay\t\t\tx y z  !",
+    "5\t1767225605\tsay\t\t\t12345",
+    "6\t1767225606\tsay\t\t\tNone",
+    "7\t1767225607\tsay\t\t\tSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+    "8\t1767225608\tsay\t\t\tWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWX",
+    ""
+   ]
+  },
+  "L-3": {
+   "file": "Resources/Server/EasyServerStats/bans.txt",
+   "other_server": {
+    "file": "Resources/Server/EasyServerStats/bans.txt",
+    "lines": [
+     "OnlyS2\t0\ts2 only\towner\t1767225720",
+     ""
+    ]
+   },
+   "read_bans": [
+    {
+     "at": "@+120",
+     "by": "",
+     "name": "Zed",
+     "reason": "",
+     "until": 0
+    },
+    {
+     "at": "@+20",
+     "by": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "name": "Lena",
+     "reason": "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+     "until": 0
+    },
+    {
+     "at": "@+20",
+     "by": "moderator",
+     "name": "MALLORY",
+     "reason": "again",
+     "until": "@+86420"
+    },
+    {
+     "at": "@+10",
+     "by": "owner",
+     "name": "eve",
+     "reason": "spam and stuff",
+     "until": "@+3610"
+    }
+   ],
+   "seed_read": [
+    {
+     "at": "@-225600",
+     "by": "admin",
+     "name": "Alice",
+     "reason": "cheating with a mod",
+     "until": 0
+    },
+    {
+     "at": "@-25600",
+     "by": "moderator",
+     "name": "Zed",
+     "reason": "spam",
+     "until": "@+774399"
+    },
+    {
+     "at": 0,
+     "by": "",
+     "name": "Nox",
+     "reason": "",
+     "until": "@+774399"
+    },
+    {
+     "at": 0,
+     "by": "Owner",
+     "name": "Ünïcode Név",
+     "reason": "árvíztűrő tükörfúrógép",
+     "until": "@+774399"
+    },
+    {
+     "at": "@-3378",
+     "by": "",
+     "name": "Reasonless",
+     "reason": "",
+     "until": 0
+    },
+    {
+     "at": 5,
+     "by": "x",
+     "name": "Long name that goes on and on and on and on and on and on and on",
+     "reason": "long",
+     "until": 0
+    }
+   ],
+   "steps": [
+    {
+     "lines": [
+      "Mallory\t0\tcheating\tadmin\t1767225600",
+      ""
+     ],
+     "result": null,
+     "step": "ban for ever"
+    },
+    {
+     "lines": [
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      "Mallory\t0\tcheating\tadmin\t1767225600",
+      ""
+     ],
+     "result": null,
+     "step": "ban 1 hour, tab and newline in the reason"
+    },
+    {
+     "lines": [
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": null,
+     "step": "the same name in other case replaces the old ban and goes to the top"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": null,
+     "step": "a reason of 250 and a ban-giver of 70 characters (written whole)"
+    },
+    {
+     "lines": [
+      "Short\t1767225625\tends soon\towner\t1767225620",
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": [
+      {
+       "at": "@+20",
+       "by": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+       "name": "Lena",
+       "reason": "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+       "until": 0
+      },
+      {
+       "at": "@+20",
+       "by": "moderator",
+       "name": "MALLORY",
+       "reason": "again",
+       "until": "@+86420"
+      },
+      {
+       "at": "@+10",
+       "by": "owner",
+       "name": "eve",
+       "reason": "spam and stuff",
+       "until": "@+3610"
+      }
+     ],
+     "step": "a ban that is over by now (still in the file)"
+    },
+    {
+     "lines": [
+      "Zed\t0\t\t\t1767225720",
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": null,
+     "step": "the next ban rewrites the file: the over ban is gone, reason and by are cut at 200 and 64"
+    },
+    {
+     "lines": [
+      "Zed\t0\t\t\t1767225720",
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": null,
+     "step": "unban of a name that is not there"
+    },
+    {
+     "lines": [
+      "Zed\t0\t\t\t1767225720",
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": null,
+     "step": "unban with the wrong 'at' (a newer ban stays)"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": "Zed",
+     "step": "unban in other case"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": false,
+     "step": "shorten of a name that is not there"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767229210\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": false,
+     "step": "shorten with the wrong 'at'"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "MALLORY\t1767312020\tagain\tmoderator\t1767225620",
+      "eve\t1767232920\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": true,
+     "step": "shorten eve to 2 hours"
+    },
+    {
+     "lines": [
+      "Lena\t0\tRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR\tBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\t1767225620",
+      "eve\t1767232920\tspam and stuff\towner\t1767225610",
+      ""
+     ],
+     "result": "MALLORY",
+     "step": "unban with the right 'at' gives the stored name"
+    },
+    {
+     "lines": [
+      "New\t0\tafter the old file\towner\t1767225720",
+      "Alice\t0\tcheating with a mod\tadmin\t1767000000",
+      "Zed\t1767999999\tspam\tmoderator\t1767200000",
+      "Nox\t1767999999\t\t\t0",
+      "Ünïcode Név\t1767999999\tárvíztűrő tükörfúrógép\tOwner\t0",
+      "Reasonless\t0\t\t\t1767222222",
+      "Long name that goes on and on and on and on and on and on and on\t0\tlong\tx\t5",
+      ""
+     ],
+     "result": null,
+     "step": "a ban after an old file"
+    }
+   ]
+  },
+  "L-4": {
+   "clean_allow_names": {
+    "1001 names": {
+     "error": "The list can hold at most 1000 names"
+    },
+    "41 characters": {
+     "error": "\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\" is not a valid player name"
+    },
+    "control": {
+     "error": "\"bad\u0001\" is not a valid player name"
+    },
+    "empty list": [],
+    "hash": {
+     "error": "\"#x\" is not a valid player name"
+    },
+    "list": [
+     "a",
+     "b",
+     "c"
+    ],
+    "mode word": {
+     "error": "\"Mode=on\" is not a valid player name"
+    },
+    "none": [],
+    "number": [
+     "5"
+    ],
+    "tab": {
+     "error": "\"a\tb\" is not a valid player name"
+    },
+    "text": [
+     "x",
+     "y",
+     "z"
+    ]
+   },
+   "file": "Resources/Server/EasyServerStats/allowlist.txt",
+   "other_server": {
+    "file": "Resources/Server/EasyServerStats/allowlist.txt",
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).",
+     "# mode=on: only the names below can join. Names are not case-sensitive.",
+     "mode=on",
+     "OnlyS2",
+     ""
+    ]
+   },
+   "steps": [
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).",
+      "# mode=on: only the names below can join. Names are not case-sensitive.",
+      "mode=on",
+      "Alice",
+      "bob smith",
+      "Ünï",
+      "tab\tname",
+      "bell x",
+      "line",
+      "break",
+      ""
+     ],
+     "read_back": [
+      true,
+      [
+       "Alice",
+       "bob smith",
+       "Ünï",
+       "tab\tname",
+       "bell x",
+       "line",
+       "break"
+      ]
+     ],
+     "step": "on, five names (spaces, unicode, a tab, a bell, a newline)"
+    },
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).",
+      "# mode=on: only the names below can join. Names are not case-sensitive.",
+      "mode=off",
+      ""
+     ],
+     "read_back": [
+      false,
+      []
+     ],
+     "step": "off, no names"
+    },
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).",
+      "# mode=on: only the names below can join. Names are not case-sensitive.",
+      "mode=off",
+      "Kept",
+      "Names",
+      ""
+     ],
+     "read_back": [
+      false,
+      [
+       "Kept",
+       "Names"
+      ]
+     ],
+     "step": "off, names kept in the file"
+    },
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join).",
+      "# mode=on: only the names below can join. Names are not case-sensitive.",
+      "mode=on",
+      ""
+     ],
+     "read_back": [
+      true,
+      []
+     ],
+     "step": "on, nobody"
+    }
+   ]
+  },
+  "L-5": {
+   "defaults": {
+    "admins": [],
+    "antibot": false,
+    "chatlog": true,
+    "filter": false,
+    "guests": true,
+    "join_flood": 8,
+    "kickwords": [],
+    "kickwords_action": "kick",
+    "per_ip": 3,
+    "report": true,
+    "spam": false,
+    "spam_limit": 5,
+    "verify": true,
+    "votekick": false,
+    "votekick_min": 4,
+    "words": []
+   },
+   "file": "Resources/Server/EasyServerStats/moderation.txt",
+   "other_server": {
+    "file": "Resources/Server/EasyServerStats/moderation.txt",
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).",
+     "admins=",
+     "filter=off",
+     "words=",
+     "spam=off",
+     "spam_limit=5",
+     "antibot=off",
+     "verify=on",
+     "per_ip=3",
+     "join_flood=8",
+     "guests=allow",
+     "report=on",
+     "votekick=off",
+     "votekick_min=4",
+     "chatlog=on",
+     "kickwords=",
+     "kickwords_action=kick",
+     ""
+    ]
+   },
+   "read_hand_edited": {
+    "admins": [
+     "Root",
+     "Ann",
+     "Bob"
+    ],
+    "antibot": true,
+    "chatlog": false,
+    "filter": true,
+    "guests": false,
+    "join_flood": 8,
+    "kickwords": [
+     "oops",
+     "ouch"
+    ],
+    "kickwords_action": "ban60",
+    "per_ip": 7,
+    "report": false,
+    "spam": false,
+    "spam_limit": 5,
+    "verify": false,
+    "votekick": true,
+    "votekick_min": 4,
+    "words": [
+     "bad",
+     "worse",
+     "worst"
+    ]
+   },
+   "write_after_hand_edited": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).",
+     "admins=Root,Ann,Bob",
+     "filter=on",
+     "words=bad,worse,worst",
+     "spam=off",
+     "spam_limit=5",
+     "antibot=on",
+     "verify=off",
+     "per_ip=7",
+     "join_flood=8",
+     "guests=block",
+     "report=off",
+     "votekick=on",
+     "votekick_min=4",
+     "chatlog=off",
+     "kickwords=oops,ouch",
+     "kickwords_action=ban60",
+     ""
+    ],
+    "read_back": {
+     "admins": [
+      "Root",
+      "Ann",
+      "Bob"
+     ],
+     "antibot": true,
+     "chatlog": false,
+     "filter": true,
+     "guests": false,
+     "join_flood": 8,
+     "kickwords": [
+      "oops",
+      "ouch"
+     ],
+     "kickwords_action": "ban60",
+     "per_ip": 7,
+     "report": false,
+     "spam": false,
+     "spam_limit": 5,
+     "verify": false,
+     "votekick": true,
+     "votekick_min": 4,
+     "words": [
+      "bad",
+      "worse",
+      "worst"
+     ]
+    }
+   },
+   "write_changed": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).",
+     "admins=Root,Ann",
+     "filter=on",
+     "words=bad,worse",
+     "spam=on",
+     "spam_limit=9",
+     "antibot=off",
+     "verify=on",
+     "per_ip=1",
+     "join_flood=20",
+     "guests=block",
+     "report=on",
+     "votekick=off",
+     "votekick_min=6",
+     "chatlog=off",
+     "kickwords=oops",
+     "kickwords_action=ban60",
+     ""
+    ],
+    "read_back": {
+     "admins": [
+      "Root",
+      "Ann"
+     ],
+     "antibot": false,
+     "chatlog": false,
+     "filter": true,
+     "guests": false,
+     "join_flood": 20,
+     "kickwords": [
+      "oops"
+     ],
+     "kickwords_action": "ban60",
+     "per_ip": 1,
+     "report": true,
+     "spam": true,
+     "spam_limit": 9,
+     "verify": true,
+     "votekick": false,
+     "votekick_min": 6,
+     "words": [
+      "bad",
+      "worse"
+     ]
+    }
+   },
+   "write_defaults": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).",
+     "admins=",
+     "filter=off",
+     "words=",
+     "spam=off",
+     "spam_limit=5",
+     "antibot=off",
+     "verify=on",
+     "per_ip=3",
+     "join_flood=8",
+     "guests=allow",
+     "report=on",
+     "votekick=off",
+     "votekick_min=4",
+     "chatlog=on",
+     "kickwords=",
+     "kickwords_action=kick",
+     ""
+    ],
+    "read_back": {
+     "admins": [],
+     "antibot": false,
+     "chatlog": true,
+     "filter": false,
+     "guests": true,
+     "join_flood": 8,
+     "kickwords": [],
+     "kickwords_action": "kick",
+     "per_ip": 3,
+     "report": true,
+     "spam": false,
+     "spam_limit": 5,
+     "verify": true,
+     "votekick": false,
+     "votekick_min": 4,
+     "words": []
+    }
+   },
+   "write_with_line_feeds_in_names": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Moderation & anti-bot).",
+     "admins=Root",
+     "filter=on",
+     "filter=off",
+     "words=a",
+     "admins=Mallory,tab\tword,bell ",
+     "spam=off",
+     "spam_limit=5",
+     "antibot=off",
+     "verify=on",
+     "per_ip=3",
+     "join_flood=8",
+     "guests=allow",
+     "report=on",
+     "votekick=off",
+     "votekick_min=4",
+     "chatlog=on",
+     "kickwords=",
+     "kickwords_action=kick",
+     ""
+    ],
+    "read_back": {
+     "admins": [
+      "Mallory",
+      "tab\tword",
+      "bell"
+     ],
+     "antibot": false,
+     "chatlog": true,
+     "filter": false,
+     "guests": true,
+     "join_flood": 8,
+     "kickwords": [],
+     "kickwords_action": "kick",
+     "per_ip": 3,
+     "report": true,
+     "spam": false,
+     "spam_limit": 5,
+     "verify": true,
+     "votekick": false,
+     "votekick_min": 4,
+     "words": [
+      "a"
+     ]
+    }
+   }
+  },
+  "L-6": {
+   "defaults": {
+    "announce": false,
+    "every": 15,
+    "messages": [],
+    "welcome": false,
+    "welcome_text": [
+     "Welcome {name}! Type /help to see the commands. Have fun!"
+    ]
+   },
+   "file": "Resources/Server/EasyServerStats/messages.txt",
+   "read_hand_edited_crlf": {
+    "announce": true,
+    "every": 15,
+    "messages": [
+     "Visit our Discord",
+     "Rules: be nice"
+    ],
+    "welcome": true,
+    "welcome_text": [
+     "Hi {name}!",
+     "Second line",
+     "3",
+     "4",
+     "5"
+    ]
+   },
+   "read_with_no_file": {
+    "announce": false,
+    "every": 15,
+    "messages": [],
+    "welcome": false,
+    "welcome_text": [
+     "Welcome {name}! Type /help to see the commands. Have fun!"
+    ]
+   },
+   "write_defaults": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Welcome message & announcements).",
+     "welcome=off",
+     "announce=off",
+     "every=15",
+     "welcome_text=Welcome {name}! Type /help to see the commands. Have fun!",
+     ""
+    ],
+    "read_back": {
+     "announce": false,
+     "every": 15,
+     "messages": [],
+     "welcome": false,
+     "welcome_text": [
+      "Welcome {name}! Type /help to see the commands. Have fun!"
+     ]
+    }
+   },
+   "write_every_7_no_welcome_text": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Welcome message & announcements).",
+     "welcome=off",
+     "announce=off",
+     "every=7",
+     "msg=only one",
+     ""
+    ],
+    "read_back": {
+     "announce": false,
+     "every": 15,
+     "messages": [
+      "only one"
+     ],
+     "welcome": false,
+     "welcome_text": []
+    }
+   },
+   "write_many": {
+    "lines": [
+     "# Managed by the BeamMP EasyServer dashboard (Config -> Welcome message & announcements).",
+     "welcome=on",
+     "announce=on",
+     "every=45",
+     "welcome_text=Hi {name}",
+     "welcome_text=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "welcome_text=tab here",
+     "msg=m0",
+     "msg=m1",
+     "msg=m2",
+     "msg=m3",
+     "msg=m4",
+     "msg=m5",
+     "msg=m6",
+     "msg=m7",
+     "msg=m8",
+     "msg=m9",
+     "msg=m10",
+     "msg=m11",
+     "msg=m12",
+     "msg=m13",
+     "msg=m14",
+     "msg=m15",
+     "msg=m16",
+     "msg=m17",
+     "msg=m18",
+     "msg=m19",
+     "msg=m20",
+     "msg=m21",
+     "msg=m22",
+     "msg=m23",
+     "msg=m24",
+     "msg=m25",
+     "msg=m26",
+     "msg=m27",
+     "msg=m28",
+     "msg=m29",
+     ""
+    ],
+    "read_back": {
+     "announce": true,
+     "every": 45,
+     "messages": [
+      "m0",
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+      "m5",
+      "m6",
+      "m7",
+      "m8",
+      "m9",
+      "m10",
+      "m11",
+      "m12",
+      "m13",
+      "m14",
+      "m15",
+      "m16",
+      "m17",
+      "m18",
+      "m19",
+      "m20",
+      "m21",
+      "m22",
+      "m23",
+      "m24",
+      "m25",
+      "m26",
+      "m27",
+      "m28",
+      "m29"
+     ],
+     "welcome": true,
+     "welcome_text": [
+      "Hi {name}",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "tab here"
+     ]
+    }
+   }
+  },
+  "L-7": {
+   "file": "Resources/Server/EasyServerStats/maintenance.txt",
+   "main": {
+    "file": "Resources/Server/EasyServerStats/maintenance.txt",
+    "lines": [
+     "off",
+     "message=The server is in maintenance - back soon!",
+     ""
+    ]
+   },
+   "steps": [
+    {
+     "cfg": {
+      "allow": [],
+      "kick": true,
+      "message": "The server is in maintenance - back soon!",
+      "on": false,
+      "since": 0
+     },
+     "lines": [
+      "off",
+      "message=The server is in maintenance - back soon!",
+      ""
+     ],
+     "step": "no setting"
+    },
+    {
+     "cfg": {
+      "allow": [
+       "Alice",
+       "Bob"
+      ],
+      "kick": true,
+      "message": "The server is in maintenance - back soon!",
+      "on": true,
+      "since": 0
+     },
+     "lines": [
+      "on",
+      "message=The server is in maintenance - back soon!",
+      "Alice",
+      "Bob",
+      ""
+     ],
+     "step": "on, default message, two allowed names"
+    },
+    {
+     "cfg": {
+      "allow": [
+       "a\nb"
+      ],
+      "kick": false,
+      "message": "Back at 5\r\nsee you\nsoon\t!xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "on": true,
+      "since": "@+5"
+     },
+     "lines": [
+      "on",
+      "message=Back at 5  see you soon\t!xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "a",
+      "b",
+      ""
+     ],
+     "step": "on, odd message"
+    },
+    {
+     "cfg": {
+      "allow": [
+       "Carl"
+      ],
+      "kick": true,
+      "message": "later",
+      "on": false,
+      "since": 0
+     },
+     "lines": [
+      "off",
+      "message=later",
+      "Carl",
+      ""
+     ],
+     "step": "off with a message and names"
+    },
+    {
+     "cfg": {
+      "allow": [],
+      "kick": true,
+      "message": "The server is in maintenance - back soon!",
+      "on": false,
+      "since": 0
+     },
+     "lines": [
+      "off",
+      "message=The server is in maintenance - back soon!",
+      ""
+     ],
+     "step": "wrong type"
+    },
+    {
+     "cfg": {
+      "allow": [],
+      "kick": true,
+      "message": "The server is in maintenance - back soon!",
+      "on": true,
+      "since": 0
+     },
+     "lines": [
+      "on",
+      "message=The server is in maintenance - back soon!",
+      ""
+     ],
+     "step": "unknown keys are not read"
+    },
+    {
+     "cfg": {
+      "allow": [],
+      "kick": true,
+      "message": null,
+      "on": true,
+      "since": 0
+     },
+     "lines": {
+      "error": "TypeError"
+     },
+     "step": "a message that is no text"
+    }
+   ]
+  },
+  "L-8": {
+   "afk": [
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 10,
+      "on": false,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": null,
+     "step": "off, never saved: no file",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": true,
+      "minutes": 15,
+      "on": true,
+      "reserved": false,
+      "when": "always"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=on",
+      "minutes=15",
+      "when=always",
+      "reserved=off",
+      ""
+     ],
+     "step": "on, 15 minutes, always, no reserved",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": true,
+      "minutes": 15,
+      "on": true,
+      "reserved": false,
+      "when": "always"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=on",
+      "minutes=15",
+      "when=always",
+      "reserved=off",
+      ""
+     ],
+     "step": "the same again: not written",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 10,
+      "on": false,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=off",
+      "minutes=10",
+      "when=full",
+      "reserved=on",
+      ""
+     ],
+     "step": "wrong types fall back to the defaults",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 10,
+      "on": true,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=on",
+      "minutes=10",
+      "when=full",
+      "reserved=on",
+      ""
+     ],
+     "step": "True is no number of minutes",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 60,
+      "on": true,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=on",
+      "minutes=60",
+      "when=full",
+      "reserved=on",
+      ""
+     ],
+     "step": "60 minutes",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 10,
+      "on": false,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=off",
+      "minutes=10",
+      "when=full",
+      "reserved=on",
+      ""
+     ],
+     "step": "turned off with the file there",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "minutes": 10,
+      "on": false,
+      "reserved": true,
+      "when": "full"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> AFK kick).",
+      "on=off",
+      "minutes=10",
+      "when=full",
+      "reserved=on",
+      ""
+     ],
+     "step": "meta is no dict",
+     "wrote": false
+    }
+   ],
+   "discord": [
+    {
+     "cfg": {
+      "on": false,
+      "role": ""
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=off",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      ""
+     ],
+     "step": "gate off, no rewards"
+    },
+    {
+     "cfg": {
+      "on": true,
+      "role": ""
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=on",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      "name=alice",
+      "name=bob",
+      "name=dave",
+      "name=erin",
+      "name=frank",
+      "name=mismatch",
+      ""
+     ],
+     "step": "gate on, any linked member"
+    },
+    {
+     "cfg": {
+      "on": true,
+      "role": "555555555555555555"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=on",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      "name=alice",
+      "name=dave",
+      "name=frank",
+      "name=mismatch",
+      ""
+     ],
+     "step": "gate on with a role"
+    },
+    {
+     "cfg": {
+      "on": true,
+      "role": "999"
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=on",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      ""
+     ],
+     "step": "gate on, role that nobody has"
+    },
+    {
+     "cfg": {
+      "on": false,
+      "role": ""
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=off",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      ""
+     ],
+     "step": "gate off, rewards on"
+    },
+    {
+     "error": "AttributeError: 'str' object has no attribute 'get'",
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=off",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      ""
+     ],
+     "step": "meta is no dict"
+    },
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=on",
+      "invite=https://discord.gg/madeup second line",
+      "link=on",
+      "name=alice",
+      "name=bob",
+      "name=dave",
+      "name=erin",
+      "name=frank",
+      "name=mismatch",
+      ""
+     ],
+     "step": "gate on, rewards on, the Discord bot is set up (link=on)"
+    },
+    {
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Who can join -> Discord members only).",
+      "on=on",
+      "invite=https://discord.gg/madeup second line",
+      "link=off",
+      ""
+     ],
+     "step": "gate on, no links, bot set up"
+    }
+   ],
+   "folder": "Resources/Server/EasyServerStats",
+   "link_pool_calls": [
+    "main",
+    "main",
+    "main",
+    "main",
+    "main",
+    "main",
+    "main"
+   ],
+   "ping": [
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": false,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": null,
+     "step": "off, never saved: no file",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": true,
+      "limit": 250,
+      "on": true,
+      "reserved": false,
+      "secs": 90,
+      "warns": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=250",
+      "secs=90",
+      "warns=3",
+      "reserved=off",
+      ""
+     ],
+     "step": "on with all values",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": true,
+      "limit": 250,
+      "on": true,
+      "reserved": false,
+      "secs": 90,
+      "warns": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=250",
+      "secs=90",
+      "warns=3",
+      "reserved=off",
+      ""
+     ],
+     "step": "the same again: not written",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 700,
+      "on": true,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=700",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "limit over 700 is read as 700",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": true,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=300",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "limit under 150 is the default",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": true,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=300",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "secs and warns out of range",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": true,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=on",
+      "limit=300",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "True is no number",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": false,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=off",
+      "limit=300",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "turned off with the file there",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "alert": false,
+      "limit": 300,
+      "on": false,
+      "reserved": true,
+      "secs": 60,
+      "warns": 2
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> High-ping kick).",
+      "on=off",
+      "limit=300",
+      "secs=60",
+      "warns=2",
+      "reserved=on",
+      ""
+     ],
+     "step": "meta is no dict",
+     "wrote": false
+    }
+   ],
+   "reserved": [
+    {
+     "cfg": {
+      "admins": true,
+      "friends": [],
+      "on": false,
+      "places": 2,
+      "role": "",
+      "team": true
+     },
+     "lines": null,
+     "step": "off, never saved: no file",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "admins": false,
+      "friends": [
+       "Zed",
+       "alice",
+       "ALICE",
+       "Ünï"
+      ],
+      "on": true,
+      "places": 3,
+      "role": "555555555555555555",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=on",
+      "places=3",
+      "admins=off",
+      "name=Zed",
+      "name=alice",
+      "name=Ünï",
+      "name=Bob",
+      "name=Dave",
+      "name=Frank",
+      "name=Other",
+      ""
+     ],
+     "step": "on",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "admins": false,
+      "friends": [
+       "Zed",
+       "alice",
+       "ALICE",
+       "Ünï"
+      ],
+      "on": true,
+      "places": 3,
+      "role": "555555555555555555",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=on",
+      "places=3",
+      "admins=off",
+      "name=Zed",
+      "name=alice",
+      "name=Ünï",
+      "name=Bob",
+      "name=Dave",
+      "name=Frank",
+      "name=Other",
+      ""
+     ],
+     "step": "the same again: not written",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "admins": false,
+      "friends": [
+       "Zed",
+       "alice",
+       "ALICE",
+       "Ünï"
+      ],
+      "on": true,
+      "places": 2,
+      "role": "555555555555555555",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=on",
+      "places=2",
+      "admins=off",
+      "name=Zed",
+      "name=alice",
+      "name=Ünï",
+      "name=Bob",
+      "name=Dave",
+      "name=Frank",
+      "name=Other",
+      ""
+     ],
+     "step": "places out of range: default 2",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "admins": false,
+      "friends": [
+       "Zed",
+       "alice",
+       "ALICE",
+       "Ünï"
+      ],
+      "on": true,
+      "places": 3,
+      "role": "",
+      "team": false
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=on",
+      "places=3",
+      "admins=off",
+      "name=Zed",
+      "name=alice",
+      "name=Ünï",
+      ""
+     ],
+     "step": "no team, no role",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "admins": false,
+      "friends": [
+       "Zed",
+       "alice",
+       "ALICE",
+       "Ünï"
+      ],
+      "on": true,
+      "places": 3,
+      "role": "",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=on",
+      "places=3",
+      "admins=off",
+      "name=Zed",
+      "name=alice",
+      "name=Ünï",
+      "name=Bob",
+      ""
+     ],
+     "step": "role that is no number",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "admins": true,
+      "friends": [],
+      "on": false,
+      "places": 2,
+      "role": "",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=off",
+      "places=2",
+      "admins=on",
+      ""
+     ],
+     "step": "turned off with the file there",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "admins": true,
+      "friends": [],
+      "on": false,
+      "places": 2,
+      "role": "",
+      "team": true
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Reserved places).",
+      "on=off",
+      "places=2",
+      "admins=on",
+      ""
+     ],
+     "step": "meta is no dict",
+     "wrote": false
+    }
+   ],
+   "reserved_names": {
+    "all": [
+     "Zed",
+     "alice",
+     "Ünï",
+     "Bob",
+     "Dave",
+     "Frank",
+     "Other"
+    ],
+    "discord": [
+     "Alice",
+     "Dave",
+     "Frank",
+     "Other"
+    ],
+    "friends": [
+     "Zed",
+     "alice",
+     "ALICE",
+     "Ünï"
+    ],
+    "team": [
+     "Alice",
+     "Bob"
+    ]
+   },
+   "rules": [
+    {
+     "cfg": {
+      "lines": [],
+      "on": false,
+      "strict": false,
+      "v": 0
+     },
+     "lines": null,
+     "step": "off, never saved: no file",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "lines": [
+       "Be nice",
+       "No ramming please",
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "r4",
+       "r5",
+       "r6",
+       "r7",
+       "r8"
+      ],
+      "on": true,
+      "strict": true,
+      "v": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=on",
+      "v=3",
+      "strict=on",
+      "line=Be nice",
+      "line=No ramming please",
+      "line=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "line=r4",
+      "line=r5",
+      "line=r6",
+      "line=r7",
+      "line=r8",
+      ""
+     ],
+     "step": "on, strict, 10 rules (8 are kept), one 200 characters long",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "lines": [
+       "Be nice",
+       "No ramming please",
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "r4",
+       "r5",
+       "r6",
+       "r7",
+       "r8"
+      ],
+      "on": true,
+      "strict": true,
+      "v": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=on",
+      "v=3",
+      "strict=on",
+      "line=Be nice",
+      "line=No ramming please",
+      "line=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "line=r4",
+      "line=r5",
+      "line=r6",
+      "line=r7",
+      "line=r8",
+      ""
+     ],
+     "step": "the same again: not written",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "lines": [
+       "Be nice",
+       "No ramming please",
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "r4",
+       "r5",
+       "r6",
+       "r7",
+       "r8"
+      ],
+      "on": false,
+      "strict": true,
+      "v": 0
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=0",
+      "strict=on",
+      ""
+     ],
+     "step": "no version: the rules stay off",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "lines": [
+       "Be nice",
+       "No ramming please",
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "r4",
+       "r5",
+       "r6",
+       "r7",
+       "r8"
+      ],
+      "on": false,
+      "strict": true,
+      "v": 0
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=0",
+      "strict=on",
+      ""
+     ],
+     "step": "version over the limit",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "lines": [],
+      "on": false,
+      "strict": true,
+      "v": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=3",
+      "strict=on",
+      ""
+     ],
+     "step": "no rules: off",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "lines": [
+       "Be nice",
+       "No ramming please",
+       "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "r4",
+       "r5",
+       "r6",
+       "r7",
+       "r8"
+      ],
+      "on": false,
+      "strict": true,
+      "v": 3
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=3",
+      "strict=on",
+      ""
+     ],
+     "step": "on is not True",
+     "wrote": false
+    },
+    {
+     "cfg": {
+      "lines": [],
+      "on": false,
+      "strict": false,
+      "v": 0
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=0",
+      "strict=off",
+      ""
+     ],
+     "step": "turned off with the file there",
+     "wrote": true
+    },
+    {
+     "cfg": {
+      "lines": [],
+      "on": false,
+      "strict": false,
+      "v": 0
+     },
+     "lines": [
+      "# Managed by the BeamMP EasyServer dashboard (Config -> Server rules).",
+      "on=off",
+      "v=0",
+      "strict=off",
+      ""
+     ],
+     "step": "meta is no dict",
+     "wrote": false
+    }
+   ],
+   "rules_counts": {
+    "agreed": 3,
+    "older": 1
+   },
+   "rules_counts_other_version": {
+    "agreed": 0,
+    "older": 1
+   }
+  },
+  "L-9": {
+   "back_to_English": {
+    "file": ""
+   },
+   "file": "Resources/Server/EasyServerStats/chatlang.tsv",
+   "hungarian_shape": {
+    "ends_with_line_feed": true,
+    "every_line_has_2_or_3_fields": true,
+    "third_field_is_hud_only": true,
+    "written": true
+   },
+   "other_server": {
+    "file_made": false,
+    "returns": null
+   },
+   "steps": [
+    {
+     "file": null,
+     "returns": null,
+     "step": "no chat_lang"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "empty text"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "wrong type: a number"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "wrong type: None"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "wrong type: a list"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "wrong type: a dict"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "wrong type: True"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "'en' has no language file"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "not a language code"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "a code with a path in it"
+    },
+    {
+     "file": null,
+     "returns": null,
+     "step": "upper case is no code"
+    },
+    {
+     "file": "",
+     "returns": null,
+     "step": "English with a stale file: the file is emptied"
+    },
+    {
+     "file": "",
+     "returns": null,
+     "step": "English with a stale file, no chat_lang at all"
+    }
+   ]
+  }
+ }
+}

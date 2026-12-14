@@ -1,0 +1,1150 @@
+{
+ "_about": "Instance attributes, name/port/key, load_servers, save_servers",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "I-1": {
+   "attrs": {
+    "ACTIONS_FILE": "<SRV>/Resources/Server/EasyServerStats/actions.txt",
+    "ALLOW_FILE": "<SRV>/Resources/Server/EasyServerStats/allowlist.txt",
+    "BANS_FILE": "<SRV>/Resources/Server/EasyServerStats/bans.txt",
+    "BRIDGE_FILE": "<SRV>/Resources/Server/EasyServerStats/bridge.txt",
+    "CLIENT_DIR": "<SRV>/Resources/Client",
+    "CONFIG": "<SRV>/ServerConfig.toml",
+    "DISABLED_DIR": "<SRV>/Resources/Client-disabled",
+    "EXTRAS_FILE": "<SRV>/Resources/Server/EasyServerStats/extras.txt",
+    "MAINT_FILE": "<SRV>/Resources/Server/EasyServerStats/maintenance.txt",
+    "MOD_FILE": "<SRV>/Resources/Server/EasyServerStats/moderation.txt",
+    "MSG_FILE": "<SRV>/Resources/Server/EasyServerStats/messages.txt",
+    "QUAR_DIR": "<SRV>/Resources/Quarantine",
+    "RECORDS_FILE": "<SRV>/Resources/Server/EasyServerStats/records.tsv",
+    "RES": "<SRV>/Resources",
+    "SERVER_DIR": "<SRV>",
+    "SERVER_LOG": "<SRV>/Server.log",
+    "STATS_DIR": "<SRV>/Resources/Server/EasyServerStats",
+    "TOOLS_FILE": "<SRV>/Resources/Server/EasyServerStats/tools.txt",
+    "VERIFIED_FILE": "<SRV>/Resources/Server/EasyServerStats/verified.txt",
+    "VOTE_FILE": "<SRV>/Resources/Server/EasyServerStats/mapvote.txt",
+    "authkey_name": "BEAMMP_AUTH_KEY",
+    "id": "main",
+    "meta": {},
+    "unit": "beammp-server"
+   },
+   "meta_forms": [
+    {
+     "form": "none",
+     "meta": {},
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "empty dict",
+     "meta": {},
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "zero",
+     "meta": {},
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "empty text",
+     "meta": {},
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "empty list",
+     "meta": {},
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "game minecraft",
+     "meta": {
+      "game": "minecraft"
+     },
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "game beammp",
+     "meta": {
+      "game": "beammp"
+     },
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "game none",
+     "meta": {
+      "game": null
+     },
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "name and autostart",
+     "meta": {
+      "autostart": true,
+      "name": "Boss"
+     },
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "text",
+     "meta": "abc",
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "list",
+     "meta": [
+      1
+     ],
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "number",
+     "meta": 5,
+     "names_in_order_equal": true,
+     "other_attributes_equal_the_plain_ones": true
+    }
+   ],
+   "names_in_order": [
+    "id",
+    "meta",
+    "SERVER_DIR",
+    "RES",
+    "CLIENT_DIR",
+    "DISABLED_DIR",
+    "QUAR_DIR",
+    "STATS_DIR",
+    "ALLOW_FILE",
+    "VOTE_FILE",
+    "EXTRAS_FILE",
+    "RECORDS_FILE",
+    "MOD_FILE",
+    "BANS_FILE",
+    "ACTIONS_FILE",
+    "VERIFIED_FILE",
+    "MSG_FILE",
+    "BRIDGE_FILE",
+    "MAINT_FILE",
+    "TOOLS_FILE",
+    "CONFIG",
+    "SERVER_LOG",
+    "authkey_name",
+    "unit"
+   ],
+   "names_sorted": [
+    "ACTIONS_FILE",
+    "ALLOW_FILE",
+    "BANS_FILE",
+    "BRIDGE_FILE",
+    "CLIENT_DIR",
+    "CONFIG",
+    "DISABLED_DIR",
+    "EXTRAS_FILE",
+    "MAINT_FILE",
+    "MOD_FILE",
+    "MSG_FILE",
+    "QUAR_DIR",
+    "RECORDS_FILE",
+    "RES",
+    "SERVER_DIR",
+    "SERVER_LOG",
+    "STATS_DIR",
+    "TOOLS_FILE",
+    "VERIFIED_FILE",
+    "VOTE_FILE",
+    "authkey_name",
+    "id",
+    "meta",
+    "unit"
+   ],
+   "server_attrs": {
+    "_launched": 0,
+    "_usage_prev": null,
+    "expected_stop": false,
+    "restart_needed": false,
+    "started_at": null,
+    "version_cache": [
+     null,
+     null
+    ]
+   },
+   "server_is_cached": true,
+   "server_is_none_before_use": true,
+   "server_points_back": true
+  },
+  "I-2": {
+   "attrs": {
+    "ACTIONS_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/actions.txt",
+    "ALLOW_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/allowlist.txt",
+    "BANS_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/bans.txt",
+    "BRIDGE_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/bridge.txt",
+    "CLIENT_DIR": "<SRV>/servers/s2/Resources/Client",
+    "CONFIG": "<SRV>/servers/s2/ServerConfig.toml",
+    "DISABLED_DIR": "<SRV>/servers/s2/Resources/Client-disabled",
+    "EXTRAS_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/extras.txt",
+    "MAINT_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/maintenance.txt",
+    "MOD_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/moderation.txt",
+    "MSG_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/messages.txt",
+    "QUAR_DIR": "<SRV>/servers/s2/Resources/Quarantine",
+    "RECORDS_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/records.tsv",
+    "RES": "<SRV>/servers/s2/Resources",
+    "SERVER_DIR": "<SRV>/servers/s2",
+    "SERVER_LOG": "<SRV>/servers/s2/Server.log",
+    "STATS_DIR": "<SRV>/servers/s2/Resources/Server/EasyServerStats",
+    "TOOLS_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/tools.txt",
+    "VERIFIED_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/verified.txt",
+    "VOTE_FILE": "<SRV>/servers/s2/Resources/Server/EasyServerStats/mapvote.txt",
+    "authkey_name": "BEAMMP_AUTH_KEY_S2",
+    "id": "s2",
+    "meta": {},
+    "unit": "beammp-server@s2"
+   },
+   "meta_forms": [
+    {
+     "form": "none",
+     "meta": {},
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "game minecraft",
+     "meta": {
+      "game": "minecraft"
+     },
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "name and limits",
+     "meta": {
+      "limits": {
+       "cpu_cores": 1.5
+      },
+      "name": "Drift"
+     },
+     "other_attributes_equal_the_plain_ones": true
+    },
+    {
+     "form": "text",
+     "meta": "abc",
+     "other_attributes_equal_the_plain_ones": true
+    }
+   ],
+   "names_in_order": [
+    "id",
+    "meta",
+    "SERVER_DIR",
+    "RES",
+    "CLIENT_DIR",
+    "DISABLED_DIR",
+    "QUAR_DIR",
+    "STATS_DIR",
+    "ALLOW_FILE",
+    "VOTE_FILE",
+    "EXTRAS_FILE",
+    "RECORDS_FILE",
+    "MOD_FILE",
+    "BANS_FILE",
+    "ACTIONS_FILE",
+    "VERIFIED_FILE",
+    "MSG_FILE",
+    "BRIDGE_FILE",
+    "MAINT_FILE",
+    "TOOLS_FILE",
+    "CONFIG",
+    "SERVER_LOG",
+    "authkey_name",
+    "unit"
+   ],
+   "names_sorted": [
+    "ACTIONS_FILE",
+    "ALLOW_FILE",
+    "BANS_FILE",
+    "BRIDGE_FILE",
+    "CLIENT_DIR",
+    "CONFIG",
+    "DISABLED_DIR",
+    "EXTRAS_FILE",
+    "MAINT_FILE",
+    "MOD_FILE",
+    "MSG_FILE",
+    "QUAR_DIR",
+    "RECORDS_FILE",
+    "RES",
+    "SERVER_DIR",
+    "SERVER_LOG",
+    "STATS_DIR",
+    "TOOLS_FILE",
+    "VERIFIED_FILE",
+    "VOTE_FILE",
+    "authkey_name",
+    "id",
+    "meta",
+    "unit"
+   ],
+   "other_ids": {
+    "Main": {
+     "ACTIONS_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/actions.txt",
+     "ALLOW_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/allowlist.txt",
+     "BANS_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/bans.txt",
+     "BRIDGE_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/bridge.txt",
+     "CLIENT_DIR": "<SRV>/servers/Main/Resources/Client",
+     "CONFIG": "<SRV>/servers/Main/ServerConfig.toml",
+     "DISABLED_DIR": "<SRV>/servers/Main/Resources/Client-disabled",
+     "EXTRAS_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/extras.txt",
+     "MAINT_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/maintenance.txt",
+     "MOD_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/moderation.txt",
+     "MSG_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/messages.txt",
+     "QUAR_DIR": "<SRV>/servers/Main/Resources/Quarantine",
+     "RECORDS_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/records.tsv",
+     "RES": "<SRV>/servers/Main/Resources",
+     "SERVER_DIR": "<SRV>/servers/Main",
+     "SERVER_LOG": "<SRV>/servers/Main/Server.log",
+     "STATS_DIR": "<SRV>/servers/Main/Resources/Server/EasyServerStats",
+     "TOOLS_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/tools.txt",
+     "VERIFIED_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/verified.txt",
+     "VOTE_FILE": "<SRV>/servers/Main/Resources/Server/EasyServerStats/mapvote.txt",
+     "authkey_name": "BEAMMP_AUTH_KEY_MAIN",
+     "id": "Main",
+     "meta": {},
+     "unit": "beammp-server@Main"
+    },
+    "a1b2": {
+     "ACTIONS_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/actions.txt",
+     "ALLOW_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/allowlist.txt",
+     "BANS_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/bans.txt",
+     "BRIDGE_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/bridge.txt",
+     "CLIENT_DIR": "<SRV>/servers/a1b2/Resources/Client",
+     "CONFIG": "<SRV>/servers/a1b2/ServerConfig.toml",
+     "DISABLED_DIR": "<SRV>/servers/a1b2/Resources/Client-disabled",
+     "EXTRAS_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/extras.txt",
+     "MAINT_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/maintenance.txt",
+     "MOD_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/moderation.txt",
+     "MSG_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/messages.txt",
+     "QUAR_DIR": "<SRV>/servers/a1b2/Resources/Quarantine",
+     "RECORDS_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/records.tsv",
+     "RES": "<SRV>/servers/a1b2/Resources",
+     "SERVER_DIR": "<SRV>/servers/a1b2",
+     "SERVER_LOG": "<SRV>/servers/a1b2/Server.log",
+     "STATS_DIR": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats",
+     "TOOLS_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/tools.txt",
+     "VERIFIED_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/verified.txt",
+     "VOTE_FILE": "<SRV>/servers/a1b2/Resources/Server/EasyServerStats/mapvote.txt",
+     "authkey_name": "BEAMMP_AUTH_KEY_A1B2",
+     "id": "a1b2",
+     "meta": {},
+     "unit": "beammp-server@a1b2"
+    },
+    "abcdefghijkl": {
+     "ACTIONS_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/actions.txt",
+     "ALLOW_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/allowlist.txt",
+     "BANS_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/bans.txt",
+     "BRIDGE_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/bridge.txt",
+     "CLIENT_DIR": "<SRV>/servers/abcdefghijkl/Resources/Client",
+     "CONFIG": "<SRV>/servers/abcdefghijkl/ServerConfig.toml",
+     "DISABLED_DIR": "<SRV>/servers/abcdefghijkl/Resources/Client-disabled",
+     "EXTRAS_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/extras.txt",
+     "MAINT_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/maintenance.txt",
+     "MOD_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/moderation.txt",
+     "MSG_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/messages.txt",
+     "QUAR_DIR": "<SRV>/servers/abcdefghijkl/Resources/Quarantine",
+     "RECORDS_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/records.tsv",
+     "RES": "<SRV>/servers/abcdefghijkl/Resources",
+     "SERVER_DIR": "<SRV>/servers/abcdefghijkl",
+     "SERVER_LOG": "<SRV>/servers/abcdefghijkl/Server.log",
+     "STATS_DIR": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats",
+     "TOOLS_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/tools.txt",
+     "VERIFIED_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/verified.txt",
+     "VOTE_FILE": "<SRV>/servers/abcdefghijkl/Resources/Server/EasyServerStats/mapvote.txt",
+     "authkey_name": "BEAMMP_AUTH_KEY_ABCDEFGHIJKL",
+     "id": "abcdefghijkl",
+     "meta": {},
+     "unit": "beammp-server@abcdefghijkl"
+    },
+    "s3": {
+     "ACTIONS_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/actions.txt",
+     "ALLOW_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/allowlist.txt",
+     "BANS_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/bans.txt",
+     "BRIDGE_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/bridge.txt",
+     "CLIENT_DIR": "<SRV>/servers/s3/Resources/Client",
+     "CONFIG": "<SRV>/servers/s3/ServerConfig.toml",
+     "DISABLED_DIR": "<SRV>/servers/s3/Resources/Client-disabled",
+     "EXTRAS_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/extras.txt",
+     "MAINT_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/maintenance.txt",
+     "MOD_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/moderation.txt",
+     "MSG_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/messages.txt",
+     "QUAR_DIR": "<SRV>/servers/s3/Resources/Quarantine",
+     "RECORDS_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/records.tsv",
+     "RES": "<SRV>/servers/s3/Resources",
+     "SERVER_DIR": "<SRV>/servers/s3",
+     "SERVER_LOG": "<SRV>/servers/s3/Server.log",
+     "STATS_DIR": "<SRV>/servers/s3/Resources/Server/EasyServerStats",
+     "TOOLS_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/tools.txt",
+     "VERIFIED_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/verified.txt",
+     "VOTE_FILE": "<SRV>/servers/s3/Resources/Server/EasyServerStats/mapvote.txt",
+     "authkey_name": "BEAMMP_AUTH_KEY_S3",
+     "id": "s3",
+     "meta": {},
+     "unit": "beammp-server@s3"
+    },
+    "x": {
+     "ACTIONS_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/actions.txt",
+     "ALLOW_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/allowlist.txt",
+     "BANS_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/bans.txt",
+     "BRIDGE_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/bridge.txt",
+     "CLIENT_DIR": "<SRV>/servers/x/Resources/Client",
+     "CONFIG": "<SRV>/servers/x/ServerConfig.toml",
+     "DISABLED_DIR": "<SRV>/servers/x/Resources/Client-disabled",
+     "EXTRAS_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/extras.txt",
+     "MAINT_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/maintenance.txt",
+     "MOD_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/moderation.txt",
+     "MSG_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/messages.txt",
+     "QUAR_DIR": "<SRV>/servers/x/Resources/Quarantine",
+     "RECORDS_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/records.tsv",
+     "RES": "<SRV>/servers/x/Resources",
+     "SERVER_DIR": "<SRV>/servers/x",
+     "SERVER_LOG": "<SRV>/servers/x/Server.log",
+     "STATS_DIR": "<SRV>/servers/x/Resources/Server/EasyServerStats",
+     "TOOLS_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/tools.txt",
+     "VERIFIED_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/verified.txt",
+     "VOTE_FILE": "<SRV>/servers/x/Resources/Server/EasyServerStats/mapvote.txt",
+     "authkey_name": "BEAMMP_AUTH_KEY_X",
+     "id": "x",
+     "meta": {},
+     "unit": "beammp-server@x"
+    }
+   },
+   "the_four_of_the_world_in_order": [
+    "main",
+    "s2",
+    "s3",
+    "s4"
+   ]
+  },
+  "I-3": {
+   "has_authkey": [
+    {
+     "has_authkey": false,
+     "id": "main",
+     "meta_flag": null,
+     "secrets": {}
+    },
+    {
+     "has_authkey": true,
+     "id": "main",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "main",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "main",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "main",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": null,
+     "secrets": {}
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": null,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": true,
+     "secrets": {}
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": true,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": true,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": true,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": true,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 1,
+     "secrets": {}
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 1,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 1,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 1,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 1,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": false,
+     "secrets": {}
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": false,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": false,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": false,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": false,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": 0,
+     "secrets": {}
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": 0,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 0,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": 0,
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": 0,
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": "",
+     "secrets": {}
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": "",
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)"
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": "",
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    },
+    {
+     "has_authkey": false,
+     "id": "s2",
+     "meta_flag": "",
+     "secrets": {
+      "BEAMMP_AUTH_KEY_S2": ""
+     }
+    },
+    {
+     "has_authkey": true,
+     "id": "s2",
+     "meta_flag": "",
+     "secrets": {
+      "BEAMMP_AUTH_KEY": "(set)",
+      "BEAMMP_AUTH_KEY_S2": "made-up-key-1"
+     }
+    }
+   ],
+   "has_authkey_of_Main": false,
+   "rows": [
+    {
+     "case": "good",
+     "name": "Alpha Server",
+     "port": 31000
+    },
+    {
+     "case": "colour codes",
+     "name": "RedGreen Bold Done",
+     "port": 31000
+    },
+    {
+     "case": "only colour codes",
+     "name": "",
+     "port": 31000
+    },
+    {
+     "case": "blank name",
+     "name": "Server s2",
+     "port": 31000
+    },
+    {
+     "case": "padded name",
+     "name": "Padded",
+     "port": 31000
+    },
+    {
+     "case": "name of 100 letters",
+     "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+     "port": null
+    },
+    {
+     "case": "name with accents",
+     "name": "Árvíztűrő Tükörfúrógép",
+     "port": null
+    },
+    {
+     "case": "name is a number",
+     "name": "Server s2",
+     "port": 31000
+    },
+    {
+     "case": "name is true",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "name twice",
+     "name": "Second",
+     "port": null
+    },
+    {
+     "case": "no name line",
+     "name": "Server s2",
+     "port": 31000
+    },
+    {
+     "case": "name in another section",
+     "name": "Server s2",
+     "port": 31000
+    },
+    {
+     "case": "port missing",
+     "name": "No port",
+     "port": null
+    },
+    {
+     "case": "port as text",
+     "name": "Text port",
+     "port": null
+    },
+    {
+     "case": "port is a float",
+     "name": "Float port",
+     "port": null
+    },
+    {
+     "case": "port is true",
+     "name": "Bool port",
+     "port": true
+    },
+    {
+     "case": "port zero",
+     "name": "Zero port",
+     "port": 0
+    },
+    {
+     "case": "port negative",
+     "name": "Minus port",
+     "port": -1
+    },
+    {
+     "case": "port too big",
+     "name": "Big port",
+     "port": 99999
+    },
+    {
+     "case": "port in another section",
+     "name": "x",
+     "port": null
+    },
+    {
+     "case": "port twice",
+     "name": "Server s2",
+     "port": 31001
+    },
+    {
+     "case": "broken toml",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "empty file",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "comments only",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "crlf file",
+     "name": "Crlf server",
+     "port": 31002
+    },
+    {
+     "case": "bom first",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "bad utf8 in the name",
+     "name": "Bad �� name",
+     "port": 31004
+    },
+    {
+     "case": "name after 262144 bytes",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "no file",
+     "id": "main",
+     "name": "Main server",
+     "port": null
+    },
+    {
+     "case": "no file",
+     "id": "s2",
+     "name": "Server s2",
+     "port": null
+    },
+    {
+     "case": "meta name wins",
+     "name": "From meta",
+     "port": 31000
+    },
+    {
+     "case": "empty meta name",
+     "name": "From the file",
+     "port": 31000
+    },
+    {
+     "case": "meta name is a number",
+     "name": 5,
+     "port": 31000
+    },
+    {
+     "case": "meta without name",
+     "name": "From the file",
+     "port": 31000
+    }
+   ]
+  },
+  "I-4": {
+   "damaged_at_start": {
+    "files": [
+     "servers.damaged.json"
+    ],
+    "new_damaged_entries": [
+     [
+      "servers.json",
+      "servers.damaged.json"
+     ]
+    ],
+    "order": [
+     "main"
+    ]
+   },
+   "damaged_while_running": {
+    "files": [
+     "servers.damaged.json",
+     "servers.json"
+    ],
+    "metas": {
+     "main": {},
+     "s2": {
+      "kept": "s2"
+     },
+     "s3": {
+      "kept": "s3"
+     }
+    },
+    "new_damaged_entries": [
+     [
+      "servers.json",
+      "servers.damaged.json"
+     ]
+    ],
+    "notification": {
+     "kind": "server",
+     "level": "warning",
+     "message": "It was saved again from the dashboard's own copy. The damaged file was kept as servers.damaged.json.",
+     "server": "main",
+     "server_name": "Golden main",
+     "title": "[Golden main] servers.json couldn't be read"
+    },
+    "order": [
+     "main",
+     "s2",
+     "s3"
+    ],
+    "saved_again": "{\n \"servers\": [\n  {\n   \"id\": \"main\"\n  },\n  {\n   \"kept\": \"s2\",\n   \"id\": \"s2\"\n  },\n  {\n   \"kept\": \"s3\",\n   \"id\": \"s3\"\n  }\n ]\n}"
+   },
+   "docker": {
+    "metas": {
+     "main": {
+      "id": "main",
+      "name": "Boss server",
+      "restart": {
+       "every": 6,
+       "on": true
+      }
+     }
+    },
+    "order": [
+     "main"
+    ]
+   },
+   "fresh": {
+    "metas": {
+     "abcdefghijkl": {
+      "id": "abcdefghijkl",
+      "name": "Twelve letters"
+     },
+     "main": {
+      "id": "main",
+      "name": "Boss server",
+      "restart": {
+       "every": 6,
+       "on": true
+      }
+     },
+     "s2": {
+      "id": "s2",
+      "name": "The later s2 entry wins"
+     },
+     "s3": {
+      "has_authkey": true,
+      "id": "s3",
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "s5": {
+      "game": "minecraft",
+      "id": "s5",
+      "name": "Another game"
+     },
+     "s6": {
+      "game": null,
+      "id": "s6"
+     },
+     "s7": {
+      "game": [
+       "x"
+      ],
+      "id": "s7"
+     },
+     "s8": {
+      "game": 5,
+      "id": "s8"
+     },
+     "s9": {
+      "game": "",
+      "id": "s9"
+     },
+     "sa": {
+      "game": "beammp",
+      "id": "sa"
+     }
+    },
+    "order": [
+     "main",
+     "s2",
+     "s3",
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "s9",
+     "sa",
+     "abcdefghijkl"
+    ],
+    "types": [
+     "Instance"
+    ]
+   },
+   "numeric_id": {
+    "order_after": [
+     "main"
+    ],
+    "raises": "TypeError"
+   },
+   "reload": {
+    "gone": [
+     "s3"
+    ],
+    "metas": {
+     "main": {},
+     "s2": {
+      "id": "s2"
+     },
+     "s4": {
+      "id": "s4",
+      "name": "Four renamed"
+     },
+     "s5": {
+      "id": "s5",
+      "port_note": 1
+     }
+    },
+    "order": [
+     "main",
+     "s2",
+     "s4",
+     "s5"
+    ],
+    "same_object_as_before": {
+     "main": true,
+     "s2": true,
+     "s4": true
+    }
+   },
+   "shapes": {
+    "empty list": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "empty object": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "json null": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "list on top": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "no file": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "servers is text": {
+     "metas": {
+      "main": {}
+     },
+     "order": [
+      "main"
+     ]
+    },
+    "with a byte order mark": {
+     "metas": {
+      "main": {},
+      "s2": {
+       "id": "s2",
+       "name": "Bom"
+      }
+     },
+     "order": [
+      "main",
+      "s2"
+     ]
+    }
+   }
+  },
+  "I-5": {
+   "after_set_server_meta": "{\n \"servers\": [\n  {\n   \"id\": \"main\"\n  },\n  {\n   \"reviewed\": true,\n   \"has_authkey\": true,\n   \"id\": \"s10\"\n  },\n  {\n   \"id\": \"s2\",\n   \"name\": \"Renamed\",\n   \"limits\": {\n    \"cpu_cores\": 1.5,\n    \"ram_mb\": 2048\n   },\n   \"hint\": 31000\n  },\n  {\n   \"name\": \"Third\",\n   \"id\": \"s3\"\n  },\n  {\n   \"game\": \"minecraft\",\n   \"name\": \"Another game\",\n   \"id\": \"s5\"\n  }\n ]\n}",
+   "entries_with_a_game_key": [
+    "s5"
+   ],
+   "files": [
+    "servers.json"
+   ],
+   "ids_in_file": [
+    "main",
+    "s10",
+    "s2",
+    "s3",
+    "s5"
+   ],
+   "load_then_save_gives_the_same_text": true,
+   "main_gets_a_key": "{\n \"servers\": [\n  {\n   \"reviewed\": true,\n   \"id\": \"main\"\n  },\n  {\n   \"reviewed\": true,\n   \"has_authkey\": true,\n   \"id\": \"s10\"\n  },\n  {\n   \"id\": \"s2\",\n   \"name\": \"Renamed\",\n   \"limits\": {\n    \"cpu_cores\": 1.5,\n    \"ram_mb\": 2048\n   },\n   \"hint\": 31000\n  },\n  {\n   \"name\": \"Third\",\n   \"id\": \"s3\"\n  },\n  {\n   \"game\": \"minecraft\",\n   \"name\": \"Another game\",\n   \"id\": \"s5\"\n  }\n ]\n}",
+   "order_after_load": [
+    "s3",
+    "main",
+    "s2",
+    "s5",
+    "s10"
+   ],
+   "saved": "{\n \"servers\": [\n  {\n   \"id\": \"main\"\n  },\n  {\n   \"reviewed\": true,\n   \"has_authkey\": true,\n   \"id\": \"s10\"\n  },\n  {\n   \"id\": \"s2\",\n   \"name\": \"\\u00dcn\\u00ef Second\",\n   \"autostart\": true,\n   \"limits\": {\n    \"cpu_cores\": 1.5,\n    \"ram_mb\": 2048\n   }\n  },\n  {\n   \"name\": \"Third\",\n   \"id\": \"s3\"\n  },\n  {\n   \"game\": \"minecraft\",\n   \"name\": \"Another game\",\n   \"id\": \"s5\"\n  }\n ]\n}",
+   "unknown_id_writes_nothing": true
+  }
+ }
+}

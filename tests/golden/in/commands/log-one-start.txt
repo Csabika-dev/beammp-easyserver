@@ -1,0 +1,8 @@
+[03/01/26 18:02:11.101] [INFO] Config file found in './ServerConfig.toml'
+[03/01/26 18:02:11.123] [INFO] BeamMP-Server v3.4.1
+[03/01/26 18:02:11.240] [INFO] Vehicle event backend loaded
+[03/01/26 18:02:12.002] [INFO] ALL SYSTEMS STARTED SUCCESSFULLY, EVERYTHING IS OKAY
+[03/01/26 18:05:40.517] [CHAT] (0) <Eve> BeamMP-Server v9.9.9
+[03/01/26 18:05:44.871] [CHAT] BeamMP-Server v8.8.8
+[03/01/26 18:06:02.330] [INFO] Player said BeamMP-Server v7.7.7
+BeamMP-Server v6.6.6

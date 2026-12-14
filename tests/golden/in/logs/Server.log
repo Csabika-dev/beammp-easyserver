@@ -1,0 +1,41 @@
+[2026/12/13 10:00:00.001] [INFO] BeamMP Server v3.4.1 starting
+[2026/12/13 10:00:00.010] [INFO] Reading ServerConfig.toml
+[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config
+[2026/12/13 10:00:00.030] [ERROR] The AuthKey is invalid, make a new one on keymaster.beammp.com
+[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use
+[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again
+[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused
+[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com
+[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend
+[2026/12/13 10:00:00.090] [LUA ERROR] Resources/Server/EasyServerStats/main.lua:12: attempt to index a nil value
+[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load
+[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file
+[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients
+[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt
+[2026/12/13 10:00:00.140] [ERROR] No space left on device
+[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc
+[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)
+[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3
+[2026/12/13 10:00:01.000] [INFO] Player Bob has an outdated launcher
+[2026/12/13 10:00:01.010] [INFO] The server is full, Alice was refused
+[2026/12/13 10:00:01.020] [INFO] Alice: connection reset by peer
+[2026/12/13 10:00:01.030] [INFO] Too many cars for Carl
+[2026/12/13 10:00:01.040] [INFO] IPv6Only is not supported on this system
+[2026/12/13 10:00:01.050] [INFO] A new version of BeamMP-Server is available
+[2026/12/13 10:00:02.000] [ERROR] Something odd happened that nobody wrote a rule for
+[2026/12/13 10:00:02.010] [WARN] Something small and odd
+[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4
+[2026/12/13 10:00:02.030] [INFO] Player Árvíztűrő joined	with a tab in the line
+
+[2026/12/13 10:00:03.000] [CHAT] (3) <Eve> No AuthKey, segmentation fault, address already in use lol
+[2026/12/13 10:00:03.010] [CHAT] (3) <Eve> [ERROR] failed to bind, out of memory
+[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody
+[2026/12/13 10:00:04.000] [INFO] Heartbeat sent, uuid=0f8fad5b-d9cb-469f-a165-70867728950e
+[2026/12/13 10:00:04.010] [DEBUG] The AuthKey 12345678-ABCD-4EF0-9999-0123456789AB was read
+[2026/12/13 10:00:04.020] [WARN] Discord login failed with made-up-bot-id-0000000001.mid-01.made-up-last-part-00000000001
+[2026/12/13 10:00:04.030] [WARN] Telegram bot 123456789:made-up-telegram-part-00000000000001 answered 403
+[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')
+[2026/12/13 10:00:05.000] [INFO] Player Eve left
+[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule
+[2026/12/13 10:00:05.020] [WARN] A warning with a password=hunter22hunter22 in it
+[2026/12/13 10:00:06.000] [INFO] Server stopped

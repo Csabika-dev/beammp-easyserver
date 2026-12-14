@@ -1,0 +1,9 @@
+Alice	0	cheating with a mod	admin	1767000000
+Old Timer	1767100000	ban that ended long ago	owner	1766900000
+Zed	1767999999	spam	moderator	1767200000
+Bad
+Nonum	abc	broken until	x	1
+Nox	1767999999
+Ünïcode Név	1767999999	árvíztűrő tükörfúrógép	Owner	notatime
+Reasonless	0			1767222222
+Long name that goes on and on and on and on and on and on and on and on and on and on	0	long	x	5

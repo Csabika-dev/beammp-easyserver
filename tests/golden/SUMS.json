@@ -1,0 +1,76 @@
+{
+ "files": [
+  {
+   "cases": 13,
+   "file": "callers.json",
+   "group": "callers",
+   "sha256": "8449aaf88a4cd8886164f60952bc5fc32cf50cbdae4e41514653faaab2efc3ef"
+  },
+  {
+   "cases": 23,
+   "file": "commands.json",
+   "group": "commands",
+   "sha256": "ed3700b2e73f61037806970a269b5f19167c25506cf2b6bbcb10c0bc50e1e136"
+  },
+  {
+   "cases": 8,
+   "file": "config.json",
+   "group": "config",
+   "sha256": "1a2faed15d6137a18c1337583ea254d9f21b581acd1c95ef57d6992f7d87fb99"
+  },
+  {
+   "cases": 5,
+   "file": "export.json",
+   "group": "export",
+   "sha256": "84670d0e02d1511518a5bfbec36cdb0d8ba3c87f22a2e2e26c02d40eeee6f04b"
+  },
+  {
+   "cases": 11,
+   "file": "files.json",
+   "group": "files",
+   "sha256": "c49cfd51dc43cdcc5b871aeb532045ec0983ca66f239de027283c0ece9d87736"
+  },
+  {
+   "cases": 7,
+   "file": "health.json",
+   "group": "health",
+   "sha256": "952b772112b194656d32f32c7e67b55aa75c2eb5c24303ed30344e5f932e8b28"
+  },
+  {
+   "cases": 5,
+   "file": "instance.json",
+   "group": "instance",
+   "sha256": "43855bd81c533e730ab957c4c736456d76661f7db9e1c99ffbf277ebf33cda7e"
+  },
+  {
+   "cases": 5,
+   "file": "logs.json",
+   "group": "logs",
+   "sha256": "9eea02bb6b7c616309bad6e84933339fe0c384eb702444ceaa4ae467a3320f7b"
+  },
+  {
+   "cases": 8,
+   "file": "ports.json",
+   "group": "ports",
+   "sha256": "07011461fe38107fa86e7f14e05007fae4b0af501e54cb7da192e1514db9a218"
+  },
+  {
+   "cases": 32,
+   "file": "routes.win.json",
+   "group": "routes.win",
+   "sha256": "871108d4b9c07c805f84acad7fb0ae64bd1bb8475cc1b5fe3780843e93e42c29"
+  },
+  {
+   "cases": 4,
+   "file": "settings.json",
+   "group": "settings",
+   "sha256": "607688b5ea3fbb783c4fb3673644092319aa7c5503b8e7f9e42d2176127f4b37"
+  },
+  {
+   "cases": 6,
+   "file": "texts.json",
+   "group": "texts",
+   "sha256": "834f838bed33b8483a2e9973596336fc57e56b60939fcbce857e8c5f3ec9aeab"
+  }
+ ]
+}

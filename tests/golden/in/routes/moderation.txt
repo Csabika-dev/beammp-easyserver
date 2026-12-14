@@ -1,0 +1,17 @@
+admins=Demo_Lena, Demo_Admin
+filter=on
+words=badword,other word
+spam=on
+spam_limit=7
+antibot=on
+verify=off
+per_ip=3
+join_flood=999
+guests=block
+report=on
+votekick=on
+votekick_min=4
+chatlog=on
+kickwords=veryBad
+kickwords_action=kick
+unknown_key=1

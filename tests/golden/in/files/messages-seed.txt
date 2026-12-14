@@ -1,0 +1,14 @@
+# hand edited messages file, saved with Windows line ends
+welcome=on
+announce=ON
+every=7
+welcome_text=Hi {name}!
+welcome_text=
+welcome_text=Second line
+welcome_text=3
+welcome_text=4
+welcome_text=5
+welcome_text=6 is one too many
+msg=Visit our Discord
+msg=
+msg=Rules: be nice

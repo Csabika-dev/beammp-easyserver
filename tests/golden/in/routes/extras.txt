@@ -1,0 +1,10 @@
+clear=on
+every=6
+at=5:30
+warn=5
+afk=on
+afk_minutes=15
+countdown=off
+tag=on
+top=on
+tags=RP, Police,!!

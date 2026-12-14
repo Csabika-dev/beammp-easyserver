@@ -1,0 +1,22 @@
+{
+ "servers": [
+  {"id": "s2", "name": "Drift night", "autostart": true, "limits": {"cpu_cores": 1.5, "ram_mb": 2048}, "reviewed": true},
+  {"id": "s3", "has_authkey": true, "moved_to": {"host": "pi-garage", "ip": "192.0.2.20"}},
+  {"id": "ghost", "name": "Its folder is gone"},
+  {"id": "BAD", "name": "Upper case id"},
+  {"id": "waytoolongidentifier", "name": "Thirteen letters or more"},
+  {"id": ""},
+  {"name": "No id at all"},
+  "not a dict",
+  null,
+  {"id": "s5", "game": "minecraft", "name": "Another game"},
+  {"id": "s6", "game": null},
+  {"id": "s7", "game": ["x"]},
+  {"id": "s8", "game": 5},
+  {"id": "s9", "game": ""},
+  {"id": "sa", "game": "beammp"},
+  {"id": "main", "name": "Boss server", "restart": {"on": true, "every": 6}},
+  {"id": "s2", "name": "The later s2 entry wins"},
+  {"id": "abcdefghijkl", "name": "Twelve letters"}
+ ]
+}

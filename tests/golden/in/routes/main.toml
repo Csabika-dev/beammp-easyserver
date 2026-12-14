@@ -1,0 +1,19 @@
+# Settings of the made-up main server (golden input)
+[General]
+Name = "^1Harbour ^lRaces^r and #drift"   # colour codes and a # inside the text
+Port = 30814
+AuthKey = ""
+AllowGuests = true
+MaxPlayers = 12
+MaxCars = 2
+Map = "/levels/west_coast_usa/info.json"
+Private = false
+Description = "Evening races.^pPlease drive on the right side."
+Tags = "Freeroam,Racing"
+LogChat = true
+Debug = false
+ResourceFolder = "Resources"
+SteerHelp = true
+
+[Misc]
+SendErrors = true

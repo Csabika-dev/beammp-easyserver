@@ -1,0 +1,1519 @@
+{
+ "_about": "state words, notes and UI words that name BeamMP",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "T-1": {
+   "docker": [
+    {
+     "case": "no entry",
+     "entry": null,
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "running",
+     "entry": {
+      "pid": 4242,
+      "restarts": 3,
+      "started": "@+25",
+      "state": "running"
+     },
+     "status": {
+      "pid": 4242,
+      "restarts": 3,
+      "state": "running",
+      "uptime": 100
+     }
+    },
+    {
+     "case": "running, started in the future",
+     "entry": {
+      "pid": 4242,
+      "started": "@+625",
+      "state": "running"
+     },
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "running without pid or start",
+     "entry": {
+      "state": "running"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "running with a negative pid",
+     "entry": {
+      "pid": -4,
+      "started": "@+25",
+      "state": "running"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 100
+     }
+    },
+    {
+     "case": "running with a true pid",
+     "entry": {
+      "pid": true,
+      "started": "@+25",
+      "state": "running"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 100
+     }
+    },
+    {
+     "case": "running with a text pid",
+     "entry": {
+      "pid": "4242",
+      "started": "@+25",
+      "state": "running"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 100
+     }
+    },
+    {
+     "case": "stopped with a pid",
+     "entry": {
+      "pid": 4242,
+      "restarts": 1,
+      "started": "@+25",
+      "state": "stopped"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 1,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "starting",
+     "entry": {
+      "state": "starting"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "stopping",
+     "entry": {
+      "state": "stopping"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopping",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "restarting",
+     "entry": {
+      "restarts": 7,
+      "state": "restarting"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 7,
+      "state": "restarting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "failed",
+     "entry": {
+      "restarts": 9,
+      "state": "failed"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 9,
+      "state": "failed",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "a word it does not know",
+     "entry": {
+      "state": "sleeping"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "no state",
+     "entry": {
+      "pid": 4242
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "state is a number",
+     "entry": {
+      "state": 5
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "state in capitals",
+     "entry": {
+      "pid": 4242,
+      "state": "RUNNING"
+     },
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    }
+   ],
+   "linux": [
+    {
+     "case": "active",
+     "status": {
+      "pid": 1234,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "active, restarted twice",
+     "status": {
+      "pid": 1234,
+      "restarts": 2,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "inactive",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "failed",
+     "status": {
+      "pid": 0,
+      "restarts": 3,
+      "state": "failed",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "activating",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "deactivating",
+     "status": {
+      "pid": 1234,
+      "restarts": 0,
+      "state": "stopping",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "auto-restart",
+     "status": {
+      "pid": 0,
+      "restarts": 5,
+      "state": "restarting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "auto-restart while active",
+     "status": {
+      "pid": 99,
+      "restarts": 1,
+      "state": "restarting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "a state that has no word of its own",
+     "status": {
+      "pid": 7,
+      "restarts": 0,
+      "state": "reloading",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "no output",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "unit not found",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "empty numbers",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "a line with two equal signs",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "failed=x",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "systemctl cannot start",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "systemctl takes too long",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "unknown",
+      "uptime": 0
+     }
+    }
+   ],
+   "linux_command_count": 16,
+   "linux_command_for_main": [
+    "systemctl",
+    "show",
+    "beammp-server",
+    "-p",
+    "ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,LoadState"
+   ],
+   "linux_command_for_s2": [
+    "systemctl",
+    "show",
+    "beammp-server@s2",
+    "-p",
+    "ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,LoadState"
+   ],
+   "windows": [
+    {
+     "case": "nothing runs",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "running",
+     "id": "main",
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "running 125 s later",
+     "id": "main",
+     "status": {
+      "pid": 4242,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 125
+     }
+    },
+    {
+     "case": "another pid, still counted from the first look",
+     "id": "main",
+     "status": {
+      "pid": 4300,
+      "restarts": 0,
+      "state": "running",
+      "uptime": 125
+     }
+    },
+    {
+     "case": "gone, but launched a moment ago",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "started_at was cleared",
+     "value": true
+    },
+    {
+     "case": "gone, launched 20 s ago",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "launcher process is alive",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "starting",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "launcher file, process gone",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "launcher file holds text",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "empty launcher file",
+     "id": "main",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "the other server, s2, is not running",
+     "id": "s2",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    },
+    {
+     "case": "a row without a pid",
+     "id": "s2",
+     "status": {
+      "pid": 0,
+      "restarts": 0,
+      "state": "stopped",
+      "uptime": 0
+     }
+    }
+   ]
+  },
+  "T-2": {
+   "docker": "Saved. The server restarts by itself in about 15 seconds.",
+   "linux": {
+    "failed": "Saved. The server restarts by itself in about 15 seconds.",
+    "running": "Saved. The server restarts by itself in about 15 seconds.",
+    "stopped": "Saved. The server restarts by itself in about 15 seconds."
+   },
+   "windows": {
+    "restarting": "Saved.",
+    "running": "Saved. Restart the server to apply.",
+    "starting": "Saved.",
+    "stopped": "Saved.",
+    "unknown": "Saved."
+   },
+   "windows, another server running": "Saved. Restart the server to apply."
+  },
+  "T-3": [
+   {
+    "container": "",
+    "has_key": false,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "",
+    "has_key": false,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "",
+    "has_key": true,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "",
+    "has_key": true,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "",
+    "has_key": false,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "",
+    "has_key": false,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "",
+    "has_key": true,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "",
+    "has_key": true,
+    "note": "AuthKey saved encrypted. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "docker",
+    "has_key": false,
+    "note": "AuthKey removed.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "docker",
+    "has_key": false,
+    "note": "AuthKey removed.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "docker",
+    "has_key": true,
+    "note": "AuthKey saved. Start the server on the Overview page.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "docker",
+    "has_key": true,
+    "note": "AuthKey saved. The server is starting.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "docker",
+    "has_key": false,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "docker",
+    "has_key": false,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "docker",
+    "has_key": true,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "docker",
+    "has_key": true,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": false,
+    "note": "AuthKey removed.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": false,
+    "note": "AuthKey removed.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": true,
+    "note": "AuthKey saved. Start the server on the Overview page.",
+    "waiting": false,
+    "was_running": false
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": true,
+    "note": "AuthKey saved. The server is starting.",
+    "waiting": true,
+    "was_running": false
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": false,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": false,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": true,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": false,
+    "was_running": true
+   },
+   {
+    "container": "pterodactyl",
+    "has_key": true,
+    "note": "AuthKey saved. The server was restarted.",
+    "waiting": true,
+    "was_running": true
+   },
+   {
+    "container": "",
+    "default_arguments": "AuthKey saved encrypted. The server was restarted."
+   },
+   {
+    "container": "docker",
+    "default_arguments": "AuthKey saved. The server is starting."
+   }
+  ],
+  "T-4": {
+   "real_action_with_a_bad_word": [
+    "ValueError",
+    "bad action"
+   ],
+   "rows": [
+    {
+     "action_calls": [],
+     "body": {
+      "action": "start"
+     },
+     "case": "start, not reviewed",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       409,
+       {
+        "error": "Look over the settings first - open the dashboard and press Start again.",
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "start"
+      ]
+     ],
+     "body": {
+      "action": "start"
+     },
+     "case": "start, reviewed",
+     "id": "main",
+     "meta_after": {
+      "reviewed": true
+     },
+     "meta_before": {
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "restart"
+      ]
+     ],
+     "body": {
+      "action": "restart"
+     },
+     "case": "restart, not reviewed",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "stop"
+      ]
+     ],
+     "body": {
+      "action": "stop"
+     },
+     "case": "stop, not reviewed",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [],
+     "body": {
+      "action": "start"
+     },
+     "case": "start, reviewed, moved away",
+     "id": "main",
+     "meta_after": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      },
+      "reviewed": true
+     },
+     "meta_before": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      },
+      "reviewed": true
+     },
+     "sent": [
+      [
+       409,
+       {
+        "error": "Golden main was moved to pi-garage (192.0.2.20). Start it on this computer too? Use the same AuthKey on only one of them.",
+        "moved": true,
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "start"
+      ]
+     ],
+     "body": {
+      "action": "start",
+      "anyway": true
+     },
+     "case": "start, reviewed, moved away, anyway",
+     "id": "main",
+     "meta_after": {
+      "reviewed": true
+     },
+     "meta_before": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      },
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [],
+     "body": {
+      "action": "restart"
+     },
+     "case": "restart, moved away",
+     "id": "main",
+     "meta_after": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "meta_before": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "sent": [
+      [
+       409,
+       {
+        "error": "Golden main was moved to pi-garage (192.0.2.20). Start it on this computer too? Use the same AuthKey on only one of them.",
+        "moved": true,
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "restart"
+      ]
+     ],
+     "body": {
+      "action": "restart",
+      "anyway": 1
+     },
+     "case": "restart, moved away, anyway",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "stop"
+      ]
+     ],
+     "body": {
+      "action": "stop"
+     },
+     "case": "stop, moved away",
+     "id": "main",
+     "meta_after": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "meta_before": {
+      "moved_to": {
+       "host": "pi-garage",
+       "ip": "192.0.2.20"
+      }
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [],
+     "body": {
+      "action": "start"
+     },
+     "case": "start, moved away, address only",
+     "id": "main",
+     "meta_after": {
+      "moved_to": {
+       "ip": "192.0.2.21"
+      },
+      "reviewed": true
+     },
+     "meta_before": {
+      "moved_to": {
+       "ip": "192.0.2.21"
+      },
+      "reviewed": true
+     },
+     "sent": [
+      [
+       409,
+       {
+        "error": "Golden main was moved to 192.0.2.21 (192.0.2.21). Start it on this computer too? Use the same AuthKey on only one of them.",
+        "moved": true,
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "start"
+      ]
+     ],
+     "body": {
+      "action": "start"
+     },
+     "case": "start, moved_to is no dict",
+     "id": "main",
+     "meta_after": {
+      "moved_to": "pi",
+      "reviewed": true
+     },
+     "meta_before": {
+      "moved_to": "pi",
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [],
+     "body": {
+      "action": "start"
+     },
+     "case": "start of the second server, not reviewed",
+     "id": "s2",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       409,
+       {
+        "error": "Look over the settings first - open the dashboard and press Start again.",
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "s2",
+       "start"
+      ]
+     ],
+     "body": {
+      "action": "start"
+     },
+     "case": "start of the second server, reviewed",
+     "id": "s2",
+     "meta_after": {
+      "reviewed": true
+     },
+     "meta_before": {
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "restart"
+      ]
+     ],
+     "body": {
+      "action": "restart"
+     },
+     "case": "the server says no, with a text",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       500,
+       {
+        "error": "no key",
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "stop"
+      ]
+     ],
+     "body": {
+      "action": "stop"
+     },
+     "case": "the server says no, without a text",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       500,
+       {
+        "error": "failed",
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "stop"
+      ]
+     ],
+     "body": {
+      "action": "stop"
+     },
+     "case": "the server answer has no ok",
+     "id": "main",
+     "meta_after": {},
+     "meta_before": {},
+     "sent": [
+      [
+       500,
+       {
+        "error": "x",
+        "ok": false
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       null
+      ]
+     ],
+     "body": {},
+     "case": "no action in the body",
+     "id": "main",
+     "meta_after": {
+      "reviewed": true
+     },
+     "meta_before": {
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    },
+    {
+     "action_calls": [
+      [
+       "main",
+       "explode"
+      ]
+     ],
+     "body": {
+      "action": "explode"
+     },
+     "case": "an action nobody knows",
+     "id": "main",
+     "meta_after": {
+      "reviewed": true
+     },
+     "meta_before": {
+      "reviewed": true
+     },
+     "sent": [
+      [
+       200,
+       {
+        "ok": true
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  "T-5": {
+   "counts": {
+    "30814": 3,
+    "AuthKey": 29,
+    "BeamMP": 101,
+    "EasyServerStats": 10,
+    "ServerConfig": 2,
+    "gridmap": 2,
+    "keymaster": 5
+   },
+   "counts_per_file": {
+    "app.jsx": {
+     "AuthKey": 2,
+     "BeamMP": 11,
+     "keymaster": 1
+    },
+    "config.jsx": {
+     "AuthKey": 9,
+     "BeamMP": 21,
+     "EasyServerStats": 8,
+     "keymaster": 1
+    },
+    "extras.jsx": {
+     "AuthKey": 2,
+     "BeamMP": 1,
+     "keymaster": 1
+    },
+    "games.jsx": {
+     "BeamMP": 23
+    },
+    "health.jsx": {
+     "BeamMP": 7
+    },
+    "legacy.js": {
+     "AuthKey": 1,
+     "BeamMP": 1
+    },
+    "mods.jsx": {
+     "BeamMP": 1
+    },
+    "pages.jsx": {
+     "30814": 1,
+     "AuthKey": 12,
+     "BeamMP": 13,
+     "ServerConfig": 2,
+     "gridmap": 2,
+     "keymaster": 1
+    },
+    "pi.jsx": {
+     "AuthKey": 2,
+     "BeamMP": 4
+    },
+    "players.jsx": {
+     "EasyServerStats": 2
+    },
+    "power.jsx": {
+     "BeamMP": 1
+    },
+    "search-places.js": {
+     "AuthKey": 1,
+     "BeamMP": 1,
+     "keymaster": 1
+    },
+    "settings-cards.jsx": {
+     "30814": 1,
+     "BeamMP": 6
+    },
+    "settings.jsx": {
+     "30814": 1,
+     "BeamMP": 11
+    }
+   },
+   "files_read": [
+    "app.jsx",
+    "config.jsx",
+    "extras.jsx",
+    "feedback-core.js",
+    "feedback.jsx",
+    "games.jsx",
+    "health.jsx",
+    "legacy.js",
+    "main.jsx",
+    "modpacks.jsx",
+    "mods.jsx",
+    "pages.jsx",
+    "pi.jsx",
+    "players.jsx",
+    "power.jsx",
+    "search-places.js",
+    "serverstyles.jsx",
+    "settings-cards.jsx",
+    "settings.jsx",
+    "ui.jsx"
+   ],
+   "places": {
+    "30814": {
+     "pages.jsx": [
+      "let next = 30814; while (used.includes(next) || next === 30815) next += 10;"
+     ],
+     "settings-cards.jsx": [
+      "\"mono\">{`${st.duckdns_domain}.duckdns.org:${st.port_main || 30814}`}</span> (the game port still has to be forwarded on your"
+     ],
+     "settings.jsx": [
+      "Make a tunnel to port ${(s.relay_servers[0] || {}).port || 30814} and put its address here. BeamMP needs TCP and UDP, which"
+     ]
+    },
+    "AuthKey": {
+     "app.jsx": [
+      "{!d.has_authkey && <Banner kind=\"warn\" title=\"No AuthKey yet.\" note=\"The server can't start without one. Get a free",
+      "ree key at keymaster.beammp.com.\" btn={can(\"config\") ? \"Add AuthKey\" : \"\"} onClick={go(\"config\")} />}"
+     ],
+     "config.jsx": [
+      "/* ---------------- the form: basics, options, AuthKey, advanced */",
+      "{S().SESSION.authkey_from_panel ? <div className=\"card\"><h2>AuthKey</h2><p className=\"small muted\">Your AuthKey is set in the h",
+      "Name=\"card\"><h2>AuthKey</h2><p className=\"small muted\">Your AuthKey is set in the hosting panel.</p></div>",
+      ": <div className=\"card\"><h2>AuthKey</h2><p className=\"small muted\">{d.has_authkey ? (S().SESSIO",
+      "mall muted\">{d.has_authkey ? (S().SESSION.container ? \"✓ An AuthKey is saved. Paste a new one to replace it.\" : \"✓ An AuthKey i",
+      "n AuthKey is saved. Paste a new one to replace it.\" : \"✓ An AuthKey is saved (encrypted). Paste a new one to replace it.\") : \"N",
+      "s saved (encrypted). Paste a new one to replace it.\") : \"No AuthKey yet. Get one free at keymaster.beammp.com (Keys → +).\"}</p>",
+      "ame=\"row\"><input type=\"password\" id=\"ak\" placeholder=\"Paste AuthKey\" autoComplete=\"off\" /><button type=\"button\" className=\"btn\"",
+      "{validate}>Check</button><span className=\"muted small\">Your AuthKey isn't shown here - it's stored encrypted.</span></div>"
+     ],
+     "extras.jsx": [
+      "authkey: [\"Add an AuthKey\", \"The server can't start without one. It's free at keymast",
+      "tart without one. It's free at keymaster.beammp.com.\", \"Add AuthKey\"],"
+     ],
+     "legacy.js": [
+      "<tr><td>AuthKey</td><td>${g.authkey ? yes(true) : `<span class=\"pill bad\"><"
+     ],
+     "pages.jsx": [
+      "\"{} player\", \"{} players\")}{!x.has_authkey && <>{\" · \"}{\"No AuthKey yet\"}</>}</p></div>",
+      "ods folder. Each server that should be public needs its own AuthKey from <span className=\"mono\">keymaster.beammp.com</span>.</p",
+      "<label className=\"f\"><span>AuthKey</span><input type=\"password\" autoComplete=\"off\" placeholder",
+      "an't start without one. You can add it later under Config → AuthKey.\"}</small></label>",
+      "// and no \"this replaces the AuthKey\" warning. A key the Docker version saves itself is not encr",
+      "<h3>AuthKey</h3>",
+      "{panelKey ? <p className=\"small\">{\"Your AuthKey is set in the hosting panel.\"}</p>",
+      "thkey} onChange={set(\"authkey\")} /><span><b>{\"Take over the AuthKey\"}</b>",
+      "<small>{\"Don't run your old server with the same AuthKey at the same time - BeamMP refuses one of them.\"}</small></s",
+      "ner warn\" style={{ margin: \"4px 0 8px\" }}>This replaces the AuthKey this server has now. The backup can't bring the old key bac",
+      ": pv.authkey_unreadable ? <p className=\"small\">There is an AuthKey line, but it couldn't be read (it needs \"quotes\").</p>",
+      "ot found in ServerConfig.toml - add it later under Config → AuthKey.</p>}"
+     ],
+     "pi.jsx": [
+      "op: 6 }}>{\"Next: open its dashboard, log in, and paste your AuthKey under Config → AuthKey so players can find the server.\"}",
+      "ts dashboard, log in, and paste your AuthKey under Config → AuthKey so players can find the server.\"}"
+     ],
+     "search-places.js": [
+      "[\"config\", \"AuthKey\", \"auth key server list keymaster find\"],"
+     ]
+    },
+    "BeamMP": {
+     "app.jsx": [
+      "// The browser tab's name: \"Logs - Racing server - BeamMP EasyServer\", with ⚠️ while a security alert is on.",
+      "lert ? \"⚠️ \" : \"\") + [TITLE.page && L.tr(TITLE.page), srv, \"BeamMP EasyServer\"].filter(Boolean).join(\" - \");",
+      "ver computer, double-click Reset-Dashboard-Login.bat in the BeamMP server folder. Then open the dashboard on that computer and",
+      "edential({ id: user.trim() || \"owner\", password: pw, name: \"BeamMP Dashboard\" })); } catch (e) {}",
+      "<AuthCard onLang={onLang}><h1>BeamMP EasyServer</h1><p className=\"sub\">Log in to manage your ser",
+      "<div className=\"brand\"><Logo /><div>BeamMP EasyServer<small>{\"Dashboard \" + ses.version + (ses.support",
+      "<div><h1>{d.name || \"BeamMP server\"}</h1>",
+      "l</h2><p className=\"muted small\">Start, stop or restart the BeamMP server. A restart disconnects everyone who is playing.</p>",
+      "{d.update_available && <Banner kind=\"info\" title=\"A BeamMP server update is available.\" btn={can(\"updates\") ? \"See upd",
+      "<div className=\"card stat\"><div className=\"label\">BeamMP server</div><div className=\"value\">{d.installed_version ||",
+      "ssign(TITLE, { page: \"\", alert: false }); document.title = \"BeamMP EasyServer\"; } }, [screen.kind]);"
+     ],
+     "config.jsx": [
+      "<p className=\"small muted\">BeamMP has no join password, so this works as an allow-list: when",
+      "ord, so this works as an allow-list: when it's on, only the BeamMP usernames below can join and everyone else gets a friendly",
+      "<label className=\"f\"><span>Allowed players (one BeamMP username per line, not case-sensitive)</span><textarea id=\"",
+      "/* ---------------- how the server looks in BeamMP's server list */",
+      "// BeamMP's formatting codes: ^0-^f colours, ^l bold, ^m strike, ^n u",
+      "={{ margin: \"2px 0 10px\" }}>{\"Only players who linked their BeamMP name in your Discord count here. They get a link code from",
+      "limit && <Warn>{\"Reserved places do nothing right now: this BeamMP-Server doesn't tell the plugin its player limit. Update it",
+      "e limit but didn't get in (${L.ago(d.bypass_miss.t)}). Your BeamMP-Server may be too old for reserved places - update it on th",
+      "oderators of this server who linked their Discord and their BeamMP name (${c.team})`}</Toggle>",
+      "<label className=\"f\"><span>Friends (one BeamMP username per line, not case-sensitive)</span><textarea id=\"",
+      "</select><small>{d.roles.length ? \"Players who linked their BeamMP name in your Discord and have this role.\" : \"The roles show",
+      "&& <Toggle id=\"rs_auto\" on={rs.auto_update} title=\"Install BeamMP updates automatically\">At the scheduled restart, if a new B",
+      "P updates automatically\">At the scheduled restart, if a new BeamMP server version is out. All servers use the same BeamMP prog",
+      "new BeamMP server version is out. All servers use the same BeamMP program, so the others restart too.{rs.update_available &&",
+      "<label className=\"f\"><span>Admins (comma-separated BeamMP names)</span><input type=\"text\" id=\"md_admins\" defaultValue",
+      "sts\" on={!md.guests} title=\"Block guests\">Players without a BeamMP account can't join - bots usually use guest accounts</Toggl",
+      "limit && <Warn>{\"AFK kick waits for a full server, but this BeamMP-Server doesn't tell the plugin its player limit, so nobody",
+      "er limit, so nobody is dropped. Choose \\\"Always\\\" or update BeamMP-Server on the Updates page.\"}</Warn>}",
+      "lassName=\"small muted\">{\"The ping is the one players see in BeamMP's own player list. A player without a car has no ping, so t",
+      "r drives. A player whose car stands still is never dropped. BeamMP reports no ping above 800 ms, so a player with a line that",
+      "at intersections. Cars of players who leave are removed by BeamMP itself.</Toggle>"
+     ],
+     "extras.jsx": [
+      "// The 15 name colours players can buy (BeamMP's ^1-^f; dashboard.py LOOK_COLOURS, the plugin's G.looks.CO"
+     ],
+     "games.jsx": [
+      "e added?\", label: \"Player name\", hint: \"As it is written in BeamMP, like Alice_42.\", maxLength: 64, ok: \"Add\" });",
+      ".fillStyle = \"#ffffff\"; g.font = font(700, 36); g.fillText(\"BeamMP EasyServer\", 80, H - 80);",
+      "// The 15 colours in BeamMP's order (the plugin's G.looks.ORDER); no ^0 black.",
+      "// a colour as BeamMP draws it in the server list (white gets a border so it show",
+      "which name?`, label: \"New name\", hint: \"As it is written in BeamMP, like Alice_42.\", maxLength: 64, ok: \"Move\" });",
+      "player?\", label: \"Player name\", hint: \"As it is written in BeamMP, like Alice_42. The player doesn't have to be in the list.\"",
+      "\"r2.other\": () => \"The BeamMP launcher starts BeamNG.drive from another folder than your",
+      "\"r3.ok\": () => \"BeamMP launcher found\",",
+      "\"r3.no\": () => \"BeamMP launcher not found in its usual folder (%APPDATA%\\\\BeamMP-L",
+      "\"BeamMP launcher not found in its usual folder (%APPDATA%\\\\BeamMP-Launcher). Install BeamMP the normal way first.\",",
+      "d in its usual folder (%APPDATA%\\\\BeamMP-Launcher). Install BeamMP the normal way first.\",",
+      "() => \"Your Windows user folder's path has a space, and the BeamMP launcher can't pass such a path to the game.\",",
+      "${n}`, \"r8.no\": () => \"Type the name of the traffic game's BeamMP account.\",",
+      "={{ margin: \"8px 0 0\" }}><span>{\"Name of the traffic game's BeamMP account\"}</span>",
+      "<li>{\"Make a second BeamMP account for it at forum.beammp.com. EasyServer can't do thi",
+      "syServer can't do this for you. Don't use your own account: BeamMP throws out the older of two logins with the same name. Type",
+      "<li>{\"Close your own BeamMP and BeamNG.drive.\"}</li>",
+      "or: \"var(--warn-ink)\" }}>{\"After the set-up, start your own BeamMP once and check that it still shows your own name.\"}</p>",
+      "ted\" style={{ margin: \"4px 0 0\" }}>{\"The launcher downloads BeamMP's own mod and this server's mods for the traffic game, as f",
+      "n: \"4px 0 0\" }}>{\"If the traffic game stops joining after a BeamMP update, start your own BeamMP once so it updates.\"}</p>",
+      "ic game stops joining after a BeamMP update, start your own BeamMP once so it updates.\"}</p>",
+      "className=\"muted\" style={{ display: \"block\" }}>{\"Only these BeamMP accounts. The first one online drives the traffic. Guests n",
+      "<small>{\"People with this role can go on duty. Their BeamMP name must be linked.\"}</small></label>}"
+     ],
+     "health.jsx": [
+      "const fPremium = <li>BeamMP needs TCP and UDP. playit.gg only offers that with playit P",
+      "ome address and can see it. A public server shows it in the BeamMP list too.</li>",
+      "ress, so \"Max players from one internet connection\" and the BeamMP-only guard can't tell them apart. Bans and the join check w",
+      "`On playit.gg, add a tunnel to this agent: type TCP+UDP (or BeamMP), 1 port, local address 127.0.0.1, local port ${s.port}. Th",
+      "0\" }}><span className=\"small\">{`${s.name} is on the public BeamMP list. The list shows your home address, which players can't",
+      "meone can't join?</h2><p className=\"small muted\">Type their BeamMP name - the dashboard looks at what the server recorded for",
+      "tyle={{ margin: \"0 0 12px\" }}>\"Check server list\" downloads BeamMP's public list (a few MB) to see whether your server shows u"
+     ],
+     "legacy.js": [
+      "an_text : d.base) + (note ? \"\\n\\n\" + note : \"\") + \"\\n\\nNeed BeamMP? https://beammp.com\" + (credit ? \"\\n\" + d.credit_line : \"\")"
+     ],
+     "mods.jsx": [
+      "ze(d.download) : \"0\"}\" to the end of the description in the BeamMP server list and keeps it up to date. Takes effect after the"
+     ],
+     "pages.jsx": [
+      "eeds_installer: \"This update needs admin rights. Run Update-BeamMP-Server.bat (Linux: the install command).\",",
+      "<div className=\"card\"><h2>BeamMP server</h2>",
+      "<div className=\"card\"><h2>BeamMP EasyServer (this dashboard)</h2>",
+      "/* ---------------- import an existing BeamMP server (owner only; spec-120/import.md 8) */",
+      "const head = <><p className=\"small muted\">Already run a BeamMP server? Bring it into EasyServer. You see everything that w",
+      "t type=\"text\" maxLength={400} placeholder={\"For example D:\\\\BeamMP-Server\"} value={path} onChange={e => setPath(e.target.value",
+      "{busy === \"find\" && <p className=\"muted\">Looking for BeamMP servers…</p>}",
+      ": <p className=\"small muted\">No BeamMP server folders found. Type the path of the folder that hold",
+      "sName=\"banner warn\" style={{ margin: \"4px 0 8px\" }}>Another BeamMP server is running on this computer (not started by EasyServ",
+      "un your old server with the same AuthKey at the same time - BeamMP refuses one of them.\"}</small></span></label>",
+      "? \"Run several BeamMP servers on this computer. Each has its own port, mods, conf",
+      ": \"Run several BeamMP servers on this computer. Each has its own port, mods, conf",
+      ".SESSION.role) && <Fold id=\"servers-import\" title=\"Import a BeamMP server\" style={{ marginTop: 16 }}><ImportServer key={\"imp\""
+     ],
+     "pi.jsx": [
+      "[name, setName] = useState(f.kind === \"pi\" ? \"Raspberry Pi BeamMP Server\" : f.name ? `${f.name} BeamMP Server` : \"BeamMP Serv",
+      "= \"pi\" ? \"Raspberry Pi BeamMP Server\" : f.name ? `${f.name} BeamMP Server` : \"BeamMP Server\");",
+      "y Pi BeamMP Server\" : f.name ? `${f.name} BeamMP Server` : \"BeamMP Server\");",
+      "ry || \"\", user: \"beammp\", password: \"\", name: \"Raspberry Pi BeamMP Server\", disk: null, erase_ok: false }));"
+     ],
+     "power.jsx": [
+      "<p><b>Windows</b> - download <b>BeamMP-EasyServer-WakeHelper.zip</b> from the <a href=\"https://git"
+     ],
+     "search-places.js": [
+      "[\"servers\", \"Import a BeamMP server\", \"import existing old server move migrate folder br"
+     ],
+     "settings-cards.jsx": [
+      "<li>On the phone, download <b>BeamMP-EasyServer.apk</b> from <a href={pa.apk} {...NEW_TAB}>the l",
+      "<li>Open it from the new <b>BeamMP</b> icon - it opens full screen like an app.</li></ol>",
+      "/a> → <b>New Application</b> → give it a name (for example \"BeamMP server\").</li>",
+      "role it gave to which Discord account (account numbers and BeamMP names, on this computer only). Nothing is sent anywhere exc",
+      "ress or turn on Hide my IP first if that matters to you\" : \"BeamMP has no join links, so players copy the address into Direct",
+      "<Toggle id=\"sp_credit\" on={d.credit} title={\"\\\"Hosted with BeamMP EasyServer\\\" at the bottom\"}>A small link, so players who w"
+     ],
+     "settings.jsx": [
+      "[\"update\", \"Updates\", \"New BeamMP or EasyServer versions\"], [\"mod_blocked\", \"Blocked mods\", \"",
+      "f (Notification.permission === \"granted\") new Notification(\"BeamMP dashboard\", { body: \"Security alerts will pop up here while",
+      "the app choose <b>\"Enter a setup key\"</b>, account name <b>BeamMP</b>, and type this key:</p>",
+      "/* ---------------- BeamMP-only guard */",
+      "n't running yet, so nothing is actually blocked. Run Update-BeamMP-Server.bat once (it sets it up).\" : \"The server helper didn",
+      "_servers[0] || {}).port || 30814} and put its address here. BeamMP needs TCP and UDP, which needs playit Premium. Tunnel the g",
+      "defaultChecked={!!s.guard_on} onChange={toggle(\"guard_on\", \"BeamMP-only guard is on\", \"BeamMP-only guard is off - nothing is b",
+      "n} onChange={toggle(\"guard_on\", \"BeamMP-only guard is on\", \"BeamMP-only guard is off - nothing is blocked while it is off\", ()",
+      "ile it is off\", () => setGuardTick(t => t + 1))} /><span><b>BeamMP-only guard</b><small>Off by default. Blocks an address for",
+      "<p className=\"small muted\" style={{ marginTop: 24 }}>{`BeamMP EasyServer ${SESSION.version} · ${SESSION.container ? CONTA",
+      "| SESSION.container : s.platform} · not affiliated with the BeamMP team`}</p>"
+     ]
+    },
+    "EasyServerStats": {
+     "config.jsx": [
+      "{!al.plugin && <Warn>The EasyServerStats plugin is missing, so the list can't be enforced. Run the i",
+      "{!g.plugin && <Warn>The EasyServerStats plugin is missing, so this can't be enforced. Run the insta",
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "{!ex.plugin && <Warn>The EasyServerStats plugin is missing on this server, so these can't work. Run"
+     ],
+     "players.jsx": [
+      "{!d.plugin && <Warn>{\"The EasyServerStats plugin is missing, so this can't work. Run the installer's",
+      "sName=\"sub\">Activity over the last 30 days. Recorded by the EasyServerStats plugin on your server.</p></div></div>"
+     ]
+    },
+    "ServerConfig": {
+     "pages.jsx": [
+      "erver folders found. Type the path of the folder that holds ServerConfig.toml.</p>)}",
+      ": <p className=\"small\">Not found in ServerConfig.toml - add it later under Config → AuthKey.</p>}"
+     ]
+    },
+    "gridmap": {
+     "pages.jsx": [
+      "clone_from: \"\", name: \"\", port: next, max_players: 8, map: \"gridmap_v2\", authkey: \"\", private: false, start: true });",
+      "pan><select value={f.map} onChange={set(\"map\")}>{(maps || [\"gridmap_v2\"]).map(x => <option key={x} value={x} data-notr=\"\">{(tit"
+     ]
+    },
+    "keymaster": {
+     "app.jsx": [
+      "note=\"The server can't start without one. Get a free key at keymaster.beammp.com.\" btn={can(\"config\") ? \"Add AuthKey\" : \"\"} onCli"
+     ],
+     "config.jsx": [
+      "new one to replace it.\") : \"No AuthKey yet. Get one free at keymaster.beammp.com (Keys → +).\"}</p>"
+     ],
+     "extras.jsx": [
+      "AuthKey\", \"The server can't start without one. It's free at keymaster.beammp.com.\", \"Add AuthKey\"],"
+     ],
+     "pages.jsx": [
+      "be public needs its own AuthKey from <span className=\"mono\">keymaster.beammp.com</span>.</p>"
+     ],
+     "search-places.js": [
+      "[\"config\", \"AuthKey\", \"auth key server list keymaster find\"],"
+     ]
+    }
+   },
+   "words": [
+    "BeamMP",
+    "AuthKey",
+    "keymaster",
+    "EasyServerStats",
+    "30814",
+    "ServerConfig",
+    "gridmap"
+   ]
+  },
+  "T-6": {
+   "bytes_with_lf": 1024013,
+   "has_a_lone_cr": false,
+   "sha256_with_lf": "938bf10c86c58e0eeeb24d18546a9579135f9bfcf600bbb637027507b5064867"
+  }
+ }
+}

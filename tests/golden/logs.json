@@ -1,0 +1,1850 @@
+{
+ "_about": "what the dashboard says about a Server.log: hints, groups, level tags, rules",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "G-1": {
+   "fixture_lines": [
+    [
+     1,
+     "[2026/12/13 10:00:00.001] [INFO] BeamMP Server v3.4.1 starting",
+     null
+    ],
+    [
+     2,
+     "[2026/12/13 10:00:00.010] [INFO] Reading ServerConfig.toml",
+     null
+    ],
+    [
+     3,
+     "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+     {
+      "fix": "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+      "id": "authkey_missing",
+      "level": "error",
+      "title": "No AuthKey",
+      "what": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all)."
+     }
+    ],
+    [
+     4,
+     "[2026/12/13 10:00:00.030] [ERROR] The AuthKey is invalid, make a new one on keymaster.beammp.com",
+     {
+      "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "id": "authkey_bad",
+      "level": "error",
+      "title": "The AuthKey was refused",
+      "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+     }
+    ],
+    [
+     5,
+     "[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use",
+     {
+      "fix": "Stop the other copy, or pick another port under Config (and forward the new one on your router).",
+      "id": "port_busy",
+      "level": "error",
+      "title": "The port is already in use",
+      "what": "Another program - often a second copy of the server - already uses the game port, so this server can't start."
+     }
+    ],
+    [
+     6,
+     "[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again",
+     {
+      "fix": "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+      "id": "backend_down",
+      "level": "warning",
+      "title": "Can't reach the BeamMP backend",
+      "what": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works."
+     }
+    ],
+    [
+     7,
+     "[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused",
+     {
+      "fix": "Check the internet on this computer and any firewall or proxy. Direct connect on your network still works.",
+      "id": "proxy",
+      "level": "warning",
+      "title": "Internet connection problem",
+      "what": "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list."
+     }
+    ],
+    [
+     8,
+     "[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com",
+     {
+      "fix": "Check the internet connection. If it lasts, set a DNS server like 1.1.1.1 on the router or the computer.",
+      "id": "dns",
+      "level": "warning",
+      "title": "Internet name lookup failed",
+      "what": "The computer couldn't look up an internet address - the internet or DNS was down for a moment."
+     }
+    ],
+    [
+     9,
+     "[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend",
+     {
+      "fix": "Check that the date and time on the server computer are correct, then restart the server.",
+      "id": "ssl",
+      "level": "warning",
+      "title": "Secure connection problem",
+      "what": "A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS."
+     }
+    ],
+    [
+     10,
+     "[2026/12/13 10:00:00.090] [LUA ERROR] Resources/Server/EasyServerStats/main.lua:12: attempt to index a nil value",
+     {
+      "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+      "id": "lua_error",
+      "level": "error",
+      "title": "A server plugin crashed",
+      "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+     }
+    ],
+    [
+     11,
+     "[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load",
+     {
+      "fix": "Check the plugin's folder in Resources/Server, or remove it.",
+      "id": "plugin_load",
+      "level": "error",
+      "title": "A plugin didn't load",
+      "what": "A server plugin couldn't be started (missing file or a syntax error)."
+     }
+    ],
+    [
+     12,
+     "[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file",
+     {
+      "fix": "Delete the mod on the Mods page and upload it again.",
+      "id": "mod_bad",
+      "level": "error",
+      "title": "A broken mod file",
+      "what": "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join."
+     }
+    ],
+    [
+     13,
+     "[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients",
+     {
+      "fix": "Turn off map mods you don't play (or use light mode on the Mods page).",
+      "id": "mod_big",
+      "level": "warning",
+      "title": "A very big mod",
+      "what": "Players have to download a very large mod before they can join; slow connections may time out."
+     }
+    ],
+    [
+     14,
+     "[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt",
+     {
+      "fix": "Run the installer again (it fixes permissions), or check the file named in the line.",
+      "id": "perm",
+      "level": "error",
+      "title": "Permission problem",
+      "what": "The server wasn't allowed to read or write a file."
+     }
+    ],
+    [
+     15,
+     "[2026/12/13 10:00:00.140] [ERROR] No space left on device",
+     {
+      "fix": "Delete old mods or backups; the Health page shows the free space.",
+      "id": "disk",
+      "level": "error",
+      "title": "The disk is full",
+      "what": "The computer ran out of disk space. Logs, uploads and backups fail."
+     }
+    ],
+    [
+     16,
+     "[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc",
+     {
+      "fix": "Lower Max players / Max cars, turn off big map mods, or set a RAM limit on the Servers page.",
+      "id": "oom",
+      "level": "error",
+      "title": "Out of memory",
+      "what": "The computer ran out of memory and a program was stopped."
+     }
+    ],
+    [
+     17,
+     "[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)",
+     {
+      "fix": "If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+      "id": "crash",
+      "level": "error",
+      "title": "The server crashed",
+      "what": "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically."
+     }
+    ],
+    [
+     18,
+     "[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3",
+     {
+      "fix": "Open Config - it shows the problem. Or restore an earlier version under Config → What changed?",
+      "id": "config",
+      "level": "error",
+      "title": "The config file has an error",
+      "what": "ServerConfig.toml couldn't be read, so the server may use defaults or not start."
+     }
+    ],
+    [
+     19,
+     "[2026/12/13 10:00:01.000] [INFO] Player Bob has an outdated launcher",
+     {
+      "fix": "Tell them to update the BeamMP launcher and BeamNG.drive.",
+      "id": "outdated_client",
+      "level": "info",
+      "title": "A player has an old BeamMP version",
+      "what": "Someone tried to join with an outdated BeamMP launcher or game version."
+     }
+    ],
+    [
+     20,
+     "[2026/12/13 10:00:01.010] [INFO] The server is full, Alice was refused",
+     {
+      "fix": "Raise Max players under Config if the computer and upload can handle it.",
+      "id": "full",
+      "level": "info",
+      "title": "The server was full",
+      "what": "A player couldn't join because all slots were taken."
+     }
+    ],
+    [
+     21,
+     "[2026/12/13 10:00:01.020] [INFO] Alice: connection reset by peer",
+     {
+      "fix": "Only a problem if it happens to many players: then check your upload speed (Settings → Computer load) and the mod size.",
+      "id": "timeout",
+      "level": "info",
+      "title": "A player lost the connection",
+      "what": "A player's connection dropped (slow internet, Wi-Fi or a mod download that took too long)."
+     }
+    ],
+    [
+     22,
+     "[2026/12/13 10:00:01.030] [INFO] Too many cars for Carl",
+     {
+      "fix": "Raise Max cars under Config if you want.",
+      "id": "car_limit",
+      "level": "info",
+      "title": "Car limit reached",
+      "what": "A player tried to spawn more cars than Max cars allows."
+     }
+    ],
+    [
+     23,
+     "[2026/12/13 10:00:01.040] [INFO] IPv6Only is not supported on this system",
+     {
+      "fix": "Nothing to do.",
+      "id": "ipv6",
+      "level": "info",
+      "title": "IPv6 notice",
+      "what": "Harmless: this system can't share one connection for IPv4 and IPv6."
+     }
+    ],
+    [
+     24,
+     "[2026/12/13 10:00:01.050] [INFO] A new version of BeamMP-Server is available",
+     {
+      "fix": "Install it on the Updates page.",
+      "id": "update",
+      "level": "info",
+      "title": "A BeamMP-Server update is out",
+      "what": "There's a newer BeamMP-Server."
+     }
+    ],
+    [
+     25,
+     "[2026/12/13 10:00:02.000] [ERROR] Something odd happened that nobody wrote a rule for",
+     {
+      "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+      "id": "unknown_error",
+      "level": "error",
+      "title": "Unknown error",
+      "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+     }
+    ],
+    [
+     26,
+     "[2026/12/13 10:00:02.010] [WARN] Something small and odd",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     27,
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4",
+     null
+    ],
+    [
+     28,
+     "[2026/12/13 10:00:02.030] [INFO] Player Árvíztűrő joined\twith a tab in the line",
+     null
+    ],
+    [
+     29,
+     "",
+     null
+    ],
+    [
+     30,
+     "[2026/12/13 10:00:03.000] [CHAT] (3) <Eve> No AuthKey, segmentation fault, address already in use lol",
+     null
+    ],
+    [
+     31,
+     "[2026/12/13 10:00:03.010] [CHAT] (3) <Eve> [ERROR] failed to bind, out of memory",
+     null
+    ],
+    [
+     32,
+     "[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody",
+     null
+    ],
+    [
+     33,
+     "[2026/12/13 10:00:04.000] [INFO] Heartbeat sent, uuid=0f8fad5b-d9cb-469f-a165-70867728950e",
+     null
+    ],
+    [
+     34,
+     "[2026/12/13 10:00:04.010] [DEBUG] The AuthKey 12345678-ABCD-4EF0-9999-0123456789AB was read",
+     null
+    ],
+    [
+     35,
+     "[2026/12/13 10:00:04.020] [WARN] Discord login failed with made-up-bot-id-0000000001.mid-01.made-up-last-part-00000000001",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     36,
+     "[2026/12/13 10:00:04.030] [WARN] Telegram bot 123456789:made-up-telegram-part-00000000000001 answered 403",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     37,
+     "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+     {
+      "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+      "id": "lua_error",
+      "level": "error",
+      "title": "A server plugin crashed",
+      "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+     }
+    ],
+    [
+     38,
+     "[2026/12/13 10:00:05.000] [INFO] Player Eve left",
+     null
+    ],
+    [
+     39,
+     "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+     {
+      "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "id": "authkey_bad",
+      "level": "error",
+      "title": "The AuthKey was refused",
+      "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+     }
+    ],
+    [
+     40,
+     "[2026/12/13 10:00:05.020] [WARN] A warning with a password=hunter22hunter22 in it",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     41,
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped",
+     null
+    ]
+   ],
+   "odd_lines": [
+    [
+     "",
+     null
+    ],
+    [
+     "   ",
+     null
+    ],
+    [
+     "no tag at all but a segmentation fault",
+     {
+      "fix": "If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+      "id": "crash",
+      "level": "error",
+      "title": "The server crashed",
+      "what": "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically."
+     }
+    ],
+    [
+     "[ERROR] a bare error with no time stamp",
+     {
+      "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+      "id": "unknown_error",
+      "level": "error",
+      "title": "Unknown error",
+      "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+     }
+    ],
+    [
+     "[FATAL] a bare fatal line",
+     {
+      "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+      "id": "unknown_error",
+      "level": "error",
+      "title": "Unknown error",
+      "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+     }
+    ],
+    [
+     "[WARNING] spelled out",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     "[WARN] a bare warning",
+     {
+      "fix": "Only worth a look if it repeats a lot.",
+      "id": "unknown_warn",
+      "level": "warning",
+      "title": "Warning",
+      "what": "A warning from BeamMP-Server - usually not serious on its own."
+     }
+    ],
+    [
+     "[INFO] NO AUTHKEY IN CAPITAL LETTERS",
+     {
+      "fix": "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+      "id": "authkey_missing",
+      "level": "error",
+      "title": "No AuthKey",
+      "what": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all)."
+     }
+    ],
+    [
+     "[chat] (1) <Eve> segmentation fault in lower case chat tag",
+     null
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [CHAT] (1) <Eve> [WARN] I typed a warning",
+     null
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx no authkey after the 400th character",
+     null
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] no authkey at the start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     {
+      "fix": "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+      "id": "authkey_missing",
+      "level": "error",
+      "title": "No AuthKey",
+      "what": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all)."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [ERROR] proxy and ssl and authkey invalid in one line (first rule wins)",
+     {
+      "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "id": "authkey_bad",
+      "level": "error",
+      "title": "The AuthKey was refused",
+      "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] Player Bessl joined (the word ssl inside a name)",
+     {
+      "fix": "Check that the date and time on the server computer are correct, then restart the server.",
+      "id": "ssl",
+      "level": "warning",
+      "title": "Secure connection problem",
+      "what": "A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] disk is full on the other computer",
+     {
+      "fix": "Delete old mods or backups; the Health page shows the free space.",
+      "id": "disk",
+      "level": "error",
+      "title": "The disk is full",
+      "what": "The computer ran out of disk space. Logs, uploads and backups fail."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] the server is full and a timed out connection",
+     {
+      "fix": "Raise Max players under Config if the computer and upload can handle it.",
+      "id": "full",
+      "level": "info",
+      "title": "The server was full",
+      "what": "A player couldn't join because all slots were taken."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] maxplayers reached",
+     {
+      "fix": "Raise Max players under Config if the computer and upload can handle it.",
+      "id": "full",
+      "level": "info",
+      "title": "The server was full",
+      "what": "A player couldn't join because all slots were taken."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [WARN] heartbeat failed",
+     {
+      "fix": "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+      "id": "backend_down",
+      "level": "warning",
+      "title": "Can't reach the BeamMP backend",
+      "what": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [WARN] failed to send the heartbeat",
+     {
+      "fix": "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+      "id": "backend_down",
+      "level": "warning",
+      "title": "Can't reach the BeamMP backend",
+      "what": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] too many vehicles for Carl",
+     {
+      "fix": "Raise Max cars under Config if you want.",
+      "id": "car_limit",
+      "level": "info",
+      "title": "Car limit reached",
+      "what": "A player tried to spawn more cars than Max cars allows."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] update available",
+     {
+      "fix": "Install it on the Updates page.",
+      "id": "update",
+      "level": "info",
+      "title": "A BeamMP-Server update is out",
+      "what": "There's a newer BeamMP-Server."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [INFO] outdated server",
+     {
+      "fix": "Tell them to update the BeamMP launcher and BeamNG.drive.",
+      "id": "outdated_client",
+      "level": "info",
+      "title": "A player has an old BeamMP version",
+      "what": "Someone tried to join with an outdated BeamMP launcher or game version."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [ERROR] 7zip crc check failed in a mod",
+     {
+      "fix": "Delete the mod on the Mods page and upload it again.",
+      "id": "mod_bad",
+      "level": "error",
+      "title": "A broken mod file",
+      "what": "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [ERROR] failed to read levels/x/info.json from car.zip",
+     {
+      "fix": "Delete the mod on the Mods page and upload it again.",
+      "id": "mod_bad",
+      "level": "error",
+      "title": "A broken mod file",
+      "what": "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join."
+     }
+    ],
+    [
+     "[2026/12/13 10:00:00.000] [LUA] [WARN] a plugin said stack traceback",
+     {
+      "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+      "id": "lua_error",
+      "level": "error",
+      "title": "A server plugin crashed",
+      "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+     }
+    ]
+   ]
+  },
+  "G-2": {
+   "budget_over_at_once": [
+    {
+     "count": 1,
+     "example": "",
+     "first": null,
+     "fix": "Restart the server to start a fresh log if you need the whole picture.",
+     "id": "_partial",
+     "last": null,
+     "level": "info",
+     "line_no": 0,
+     "title": "Only part of the log was read",
+     "what": "The log is very large, so EasyServer stopped after a few seconds."
+    }
+   ],
+   "budget_runs_out_at_1024": [
+    [
+     "unknown_warn",
+     1024,
+     1024
+    ],
+    [
+     "_partial",
+     1,
+     1024
+    ]
+   ],
+   "empty": [],
+   "example_is_cut": 300,
+   "example_is_redacted": "[2026/12/13 10:00:00.000] [ERROR] AuthKey invalid: [key]",
+   "fixture": [
+    {
+     "count": 2,
+     "example": "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+     "first": "2026/12/13 10:00:00.030",
+     "fix": "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+     "id": "authkey_bad",
+     "last": "2026/12/13 10:00:05.010",
+     "level": "error",
+     "line_no": 39,
+     "title": "The AuthKey was refused",
+     "what": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time."
+    },
+    {
+     "count": 2,
+     "example": "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+     "first": "2026/12/13 10:00:00.090",
+     "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+     "id": "lua_error",
+     "last": "2026/12/13 10:00:04.040",
+     "level": "error",
+     "line_no": 37,
+     "title": "A server plugin crashed",
+     "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+     "first": "2026/12/13 10:00:00.020",
+     "fix": "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+     "id": "authkey_missing",
+     "last": "2026/12/13 10:00:00.020",
+     "level": "error",
+     "line_no": 3,
+     "title": "No AuthKey",
+     "what": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all)."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use",
+     "first": "2026/12/13 10:00:00.040",
+     "fix": "Stop the other copy, or pick another port under Config (and forward the new one on your router).",
+     "id": "port_busy",
+     "last": "2026/12/13 10:00:00.040",
+     "level": "error",
+     "line_no": 5,
+     "title": "The port is already in use",
+     "what": "Another program - often a second copy of the server - already uses the game port, so this server can't start."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load",
+     "first": "2026/12/13 10:00:00.100",
+     "fix": "Check the plugin's folder in Resources/Server, or remove it.",
+     "id": "plugin_load",
+     "last": "2026/12/13 10:00:00.100",
+     "level": "error",
+     "line_no": 11,
+     "title": "A plugin didn't load",
+     "what": "A server plugin couldn't be started (missing file or a syntax error)."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file",
+     "first": "2026/12/13 10:00:00.110",
+     "fix": "Delete the mod on the Mods page and upload it again.",
+     "id": "mod_bad",
+     "last": "2026/12/13 10:00:00.110",
+     "level": "error",
+     "line_no": 12,
+     "title": "A broken mod file",
+     "what": "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt",
+     "first": "2026/12/13 10:00:00.130",
+     "fix": "Run the installer again (it fixes permissions), or check the file named in the line.",
+     "id": "perm",
+     "last": "2026/12/13 10:00:00.130",
+     "level": "error",
+     "line_no": 14,
+     "title": "Permission problem",
+     "what": "The server wasn't allowed to read or write a file."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.140] [ERROR] No space left on device",
+     "first": "2026/12/13 10:00:00.140",
+     "fix": "Delete old mods or backups; the Health page shows the free space.",
+     "id": "disk",
+     "last": "2026/12/13 10:00:00.140",
+     "level": "error",
+     "line_no": 15,
+     "title": "The disk is full",
+     "what": "The computer ran out of disk space. Logs, uploads and backups fail."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc",
+     "first": "2026/12/13 10:00:00.150",
+     "fix": "Lower Max players / Max cars, turn off big map mods, or set a RAM limit on the Servers page.",
+     "id": "oom",
+     "last": "2026/12/13 10:00:00.150",
+     "level": "error",
+     "line_no": 16,
+     "title": "Out of memory",
+     "what": "The computer ran out of memory and a program was stopped."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)",
+     "first": "2026/12/13 10:00:00.160",
+     "fix": "If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+     "id": "crash",
+     "last": "2026/12/13 10:00:00.160",
+     "level": "error",
+     "line_no": 17,
+     "title": "The server crashed",
+     "what": "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3",
+     "first": "2026/12/13 10:00:00.170",
+     "fix": "Open Config - it shows the problem. Or restore an earlier version under Config → What changed?",
+     "id": "config",
+     "last": "2026/12/13 10:00:00.170",
+     "level": "error",
+     "line_no": 18,
+     "title": "The config file has an error",
+     "what": "ServerConfig.toml couldn't be read, so the server may use defaults or not start."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:02.000] [ERROR] Something odd happened that nobody wrote a rule for",
+     "first": "2026/12/13 10:00:02.000",
+     "fix": "Copy the line into a search engine or the BeamMP forum/Discord. A diagnostic report (Health page) helps others help you.",
+     "id": "unknown_error",
+     "last": "2026/12/13 10:00:02.000",
+     "level": "error",
+     "line_no": 25,
+     "title": "Unknown error",
+     "what": "BeamMP-Server reported an error EasyServer doesn't know yet."
+    },
+    {
+     "count": 4,
+     "example": "[2026/12/13 10:00:05.020] [WARN] A warning with a password=[hidden] in it",
+     "first": "2026/12/13 10:00:02.010",
+     "fix": "Only worth a look if it repeats a lot.",
+     "id": "unknown_warn",
+     "last": "2026/12/13 10:00:05.020",
+     "level": "warning",
+     "line_no": 40,
+     "title": "Warning",
+     "what": "A warning from BeamMP-Server - usually not serious on its own."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again",
+     "first": "2026/12/13 10:00:00.050",
+     "fix": "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+     "id": "backend_down",
+     "last": "2026/12/13 10:00:00.050",
+     "level": "warning",
+     "line_no": 6,
+     "title": "Can't reach the BeamMP backend",
+     "what": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused",
+     "first": "2026/12/13 10:00:00.060",
+     "fix": "Check the internet on this computer and any firewall or proxy. Direct connect on your network still works.",
+     "id": "proxy",
+     "last": "2026/12/13 10:00:00.060",
+     "level": "warning",
+     "line_no": 7,
+     "title": "Internet connection problem",
+     "what": "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com",
+     "first": "2026/12/13 10:00:00.070",
+     "fix": "Check the internet connection. If it lasts, set a DNS server like 1.1.1.1 on the router or the computer.",
+     "id": "dns",
+     "last": "2026/12/13 10:00:00.070",
+     "level": "warning",
+     "line_no": 8,
+     "title": "Internet name lookup failed",
+     "what": "The computer couldn't look up an internet address - the internet or DNS was down for a moment."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend",
+     "first": "2026/12/13 10:00:00.080",
+     "fix": "Check that the date and time on the server computer are correct, then restart the server.",
+     "id": "ssl",
+     "last": "2026/12/13 10:00:00.080",
+     "level": "warning",
+     "line_no": 9,
+     "title": "Secure connection problem",
+     "what": "A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients",
+     "first": "2026/12/13 10:00:00.120",
+     "fix": "Turn off map mods you don't play (or use light mode on the Mods page).",
+     "id": "mod_big",
+     "last": "2026/12/13 10:00:00.120",
+     "level": "warning",
+     "line_no": 13,
+     "title": "A very big mod",
+     "what": "Players have to download a very large mod before they can join; slow connections may time out."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.000] [INFO] Player Bob has an outdated launcher",
+     "first": "2026/12/13 10:00:01.000",
+     "fix": "Tell them to update the BeamMP launcher and BeamNG.drive.",
+     "id": "outdated_client",
+     "last": "2026/12/13 10:00:01.000",
+     "level": "info",
+     "line_no": 19,
+     "title": "A player has an old BeamMP version",
+     "what": "Someone tried to join with an outdated BeamMP launcher or game version."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.010] [INFO] The server is full, Alice was refused",
+     "first": "2026/12/13 10:00:01.010",
+     "fix": "Raise Max players under Config if the computer and upload can handle it.",
+     "id": "full",
+     "last": "2026/12/13 10:00:01.010",
+     "level": "info",
+     "line_no": 20,
+     "title": "The server was full",
+     "what": "A player couldn't join because all slots were taken."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.020] [INFO] Alice: connection reset by peer",
+     "first": "2026/12/13 10:00:01.020",
+     "fix": "Only a problem if it happens to many players: then check your upload speed (Settings → Computer load) and the mod size.",
+     "id": "timeout",
+     "last": "2026/12/13 10:00:01.020",
+     "level": "info",
+     "line_no": 21,
+     "title": "A player lost the connection",
+     "what": "A player's connection dropped (slow internet, Wi-Fi or a mod download that took too long)."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.030] [INFO] Too many cars for Carl",
+     "first": "2026/12/13 10:00:01.030",
+     "fix": "Raise Max cars under Config if you want.",
+     "id": "car_limit",
+     "last": "2026/12/13 10:00:01.030",
+     "level": "info",
+     "line_no": 22,
+     "title": "Car limit reached",
+     "what": "A player tried to spawn more cars than Max cars allows."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.040] [INFO] IPv6Only is not supported on this system",
+     "first": "2026/12/13 10:00:01.040",
+     "fix": "Nothing to do.",
+     "id": "ipv6",
+     "last": "2026/12/13 10:00:01.040",
+     "level": "info",
+     "line_no": 23,
+     "title": "IPv6 notice",
+     "what": "Harmless: this system can't share one connection for IPv4 and IPv6."
+    },
+    {
+     "count": 1,
+     "example": "[2026/12/13 10:00:01.050] [INFO] A new version of BeamMP-Server is available",
+     "first": "2026/12/13 10:00:01.050",
+     "fix": "Install it on the Updates page.",
+     "id": "update",
+     "last": "2026/12/13 10:00:01.050",
+     "level": "info",
+     "line_no": 24,
+     "title": "A BeamMP-Server update is out",
+     "what": "There's a newer BeamMP-Server."
+    }
+   ],
+   "fixture_crlf": true,
+   "fixture_twice": [
+    [
+     "authkey_bad",
+     4,
+     "2026/12/13 10:00:00.030",
+     "2026/12/13 10:00:05.010",
+     80
+    ],
+    [
+     "lua_error",
+     4,
+     "2026/12/13 10:00:00.090",
+     "2026/12/13 10:00:04.040",
+     78
+    ],
+    [
+     "authkey_missing",
+     2,
+     "2026/12/13 10:00:00.020",
+     "2026/12/13 10:00:00.020",
+     44
+    ],
+    [
+     "port_busy",
+     2,
+     "2026/12/13 10:00:00.040",
+     "2026/12/13 10:00:00.040",
+     46
+    ],
+    [
+     "plugin_load",
+     2,
+     "2026/12/13 10:00:00.100",
+     "2026/12/13 10:00:00.100",
+     52
+    ],
+    [
+     "mod_bad",
+     2,
+     "2026/12/13 10:00:00.110",
+     "2026/12/13 10:00:00.110",
+     53
+    ],
+    [
+     "perm",
+     2,
+     "2026/12/13 10:00:00.130",
+     "2026/12/13 10:00:00.130",
+     55
+    ],
+    [
+     "disk",
+     2,
+     "2026/12/13 10:00:00.140",
+     "2026/12/13 10:00:00.140",
+     56
+    ],
+    [
+     "oom",
+     2,
+     "2026/12/13 10:00:00.150",
+     "2026/12/13 10:00:00.150",
+     57
+    ],
+    [
+     "crash",
+     2,
+     "2026/12/13 10:00:00.160",
+     "2026/12/13 10:00:00.160",
+     58
+    ],
+    [
+     "config",
+     2,
+     "2026/12/13 10:00:00.170",
+     "2026/12/13 10:00:00.170",
+     59
+    ],
+    [
+     "unknown_error",
+     2,
+     "2026/12/13 10:00:02.000",
+     "2026/12/13 10:00:02.000",
+     66
+    ],
+    [
+     "unknown_warn",
+     8,
+     "2026/12/13 10:00:02.010",
+     "2026/12/13 10:00:05.020",
+     81
+    ],
+    [
+     "backend_down",
+     2,
+     "2026/12/13 10:00:00.050",
+     "2026/12/13 10:00:00.050",
+     47
+    ],
+    [
+     "proxy",
+     2,
+     "2026/12/13 10:00:00.060",
+     "2026/12/13 10:00:00.060",
+     48
+    ],
+    [
+     "dns",
+     2,
+     "2026/12/13 10:00:00.070",
+     "2026/12/13 10:00:00.070",
+     49
+    ],
+    [
+     "ssl",
+     2,
+     "2026/12/13 10:00:00.080",
+     "2026/12/13 10:00:00.080",
+     50
+    ],
+    [
+     "mod_big",
+     2,
+     "2026/12/13 10:00:00.120",
+     "2026/12/13 10:00:00.120",
+     54
+    ],
+    [
+     "outdated_client",
+     2,
+     "2026/12/13 10:00:01.000",
+     "2026/12/13 10:00:01.000",
+     60
+    ],
+    [
+     "full",
+     2,
+     "2026/12/13 10:00:01.010",
+     "2026/12/13 10:00:01.010",
+     61
+    ],
+    [
+     "timeout",
+     2,
+     "2026/12/13 10:00:01.020",
+     "2026/12/13 10:00:01.020",
+     62
+    ],
+    [
+     "car_limit",
+     2,
+     "2026/12/13 10:00:01.030",
+     "2026/12/13 10:00:01.030",
+     63
+    ],
+    [
+     "ipv6",
+     2,
+     "2026/12/13 10:00:01.040",
+     "2026/12/13 10:00:01.040",
+     64
+    ],
+    [
+     "update",
+     2,
+     "2026/12/13 10:00:01.050",
+     "2026/12/13 10:00:01.050",
+     65
+    ]
+   ],
+   "no_final_newline": [
+    [
+     "authkey_missing",
+     1,
+     1
+    ],
+    [
+     "unknown_warn",
+     1,
+     2
+    ]
+   ],
+   "no_time_stamp": [
+    [
+     "authkey_missing",
+     "ERROR",
+     "ERROR"
+    ]
+   ],
+   "only_chat": []
+  },
+  "G-3": {
+   "crlf_same_as_lf": [
+    true,
+    true
+   ],
+   "empty_log": [
+    [],
+    []
+   ],
+   "exactly_256kb": {
+    "count": 2,
+    "first": "[2026/12/13 10:00:00.000] [ERROR] No AuthKey",
+    "hints": 1,
+    "size": 262144
+   },
+   "last_0_gives_everything": {
+    "count": 41,
+    "same_hints": true,
+    "same_lines": true
+   },
+   "main_all": {
+    "hints": [
+     {
+      "line": "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+      "text": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all). Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+      "title": "No AuthKey"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.030] [ERROR] The AuthKey is invalid, make a new one on keymaster.beammp.com",
+      "text": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time. Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "title": "The AuthKey was refused"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use",
+      "text": "Another program - often a second copy of the server - already uses the game port, so this server can't start. Stop the other copy, or pick another port under Config (and forward the new one on your router).",
+      "title": "The port is already in use"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again",
+      "text": "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works. Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again).",
+      "title": "Can't reach the BeamMP backend"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused",
+      "text": "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list. Check the internet on this computer and any firewall or proxy. Direct connect on your network still works.",
+      "title": "Internet connection problem"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com",
+      "text": "The computer couldn't look up an internet address - the internet or DNS was down for a moment. Check the internet connection. If it lasts, set a DNS server like 1.1.1.1 on the router or the computer.",
+      "title": "Internet name lookup failed"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend",
+      "text": "A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS. Check that the date and time on the server computer are correct, then restart the server.",
+      "title": "Secure connection problem"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.090] [LUA ERROR] Resources/Server/EasyServerStats/main.lua:12: attempt to index a nil value",
+      "text": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running. Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+      "title": "A server plugin crashed"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load",
+      "text": "A server plugin couldn't be started (missing file or a syntax error). Check the plugin's folder in Resources/Server, or remove it.",
+      "title": "A plugin didn't load"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file",
+      "text": "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join. Delete the mod on the Mods page and upload it again.",
+      "title": "A broken mod file"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients",
+      "text": "Players have to download a very large mod before they can join; slow connections may time out. Turn off map mods you don't play (or use light mode on the Mods page).",
+      "title": "A very big mod"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt",
+      "text": "The server wasn't allowed to read or write a file. Run the installer again (it fixes permissions), or check the file named in the line.",
+      "title": "Permission problem"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.140] [ERROR] No space left on device",
+      "text": "The computer ran out of disk space. Logs, uploads and backups fail. Delete old mods or backups; the Health page shows the free space.",
+      "title": "The disk is full"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc",
+      "text": "The computer ran out of memory and a program was stopped. Lower Max players / Max cars, turn off big map mods, or set a RAM limit on the Servers page.",
+      "title": "Out of memory"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)",
+      "text": "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically. If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+      "title": "The server crashed"
+     },
+     {
+      "line": "[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3",
+      "text": "ServerConfig.toml couldn't be read, so the server may use defaults or not start. Open Config - it shows the problem. Or restore an earlier version under Config → What changed?",
+      "title": "The config file has an error"
+     }
+    ],
+    "lines": [
+     "[2026/12/13 10:00:00.001] [INFO] BeamMP Server v3.4.1 starting",
+     "[2026/12/13 10:00:00.010] [INFO] Reading ServerConfig.toml",
+     "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+     "[2026/12/13 10:00:00.030] [ERROR] The AuthKey is invalid, make a new one on keymaster.beammp.com",
+     "[2026/12/13 10:00:00.040] [FATAL] Failed to bind to port 30814: Address already in use",
+     "[2026/12/13 10:00:00.050] [WARN] Backend did not respond in time, trying again",
+     "[2026/12/13 10:00:00.060] [WARN] Couldn't connect to server: Connection refused",
+     "[2026/12/13 10:00:00.070] [WARN] Could not resolve host: backend.beammp.com",
+     "[2026/12/13 10:00:00.080] [WARN] TLS handshake failed with the backend",
+     "[2026/12/13 10:00:00.090] [LUA ERROR] Resources/Server/EasyServerStats/main.lua:12: attempt to index a nil value",
+     "[2026/12/13 10:00:00.100] [ERROR] Plugin Racing failed to load",
+     "[2026/12/13 10:00:00.110] [ERROR] Mod car_pack.zip is not a valid zip file",
+     "[2026/12/13 10:00:00.120] [WARN] Mod bigmap.zip is too large for most clients",
+     "[2026/12/13 10:00:00.130] [ERROR] Permission denied opening Resources/Server/Racing/state.txt",
+     "[2026/12/13 10:00:00.140] [ERROR] No space left on device",
+     "[2026/12/13 10:00:00.150] [ERROR] std::bad_alloc",
+     "[2026/12/13 10:00:00.160] [FATAL] Segmentation fault (core dumped)",
+     "[2026/12/13 10:00:00.170] [ERROR] ServerConfig.toml has an unexpected token on line 3",
+     "[2026/12/13 10:00:01.000] [INFO] Player Bob has an outdated launcher",
+     "[2026/12/13 10:00:01.010] [INFO] The server is full, Alice was refused",
+     "[2026/12/13 10:00:01.020] [INFO] Alice: connection reset by peer",
+     "[2026/12/13 10:00:01.030] [INFO] Too many cars for Carl",
+     "[2026/12/13 10:00:01.040] [INFO] IPv6Only is not supported on this system",
+     "[2026/12/13 10:00:01.050] [INFO] A new version of BeamMP-Server is available",
+     "[2026/12/13 10:00:02.000] [ERROR] Something odd happened that nobody wrote a rule for",
+     "[2026/12/13 10:00:02.010] [WARN] Something small and odd",
+     "[2026/12/13 10:00:02.020] [INFO] Player Zed connected from 8.8.4.4",
+     "[2026/12/13 10:00:02.030] [INFO] Player Árvíztűrő joined\twith a tab in the line",
+     "",
+     "[2026/12/13 10:00:03.000] [CHAT] (3) <Eve> No AuthKey, segmentation fault, address already in use lol",
+     "[2026/12/13 10:00:03.010] [CHAT] (3) <Eve> [ERROR] failed to bind, out of memory",
+     "[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody",
+     "[2026/12/13 10:00:04.000] [INFO] Heartbeat sent, uuid=[key]",
+     "[2026/12/13 10:00:04.010] [DEBUG] The AuthKey [key] was read",
+     "[2026/12/13 10:00:04.020] [WARN] Discord login failed with [token]",
+     "[2026/12/13 10:00:04.030] [WARN] Telegram bot [token] answered 403",
+     "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+     "[2026/12/13 10:00:05.000] [INFO] Player Eve left",
+     "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+     "[2026/12/13 10:00:05.020] [WARN] A warning with a password=[hidden] in it",
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped"
+    ]
+   },
+   "main_last_1": [
+    [
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped"
+    ],
+    []
+   ],
+   "main_last_10": [
+    [
+     "[2026/12/13 10:00:03.020] [CHAT] (4) <Max> hello everybody",
+     "[2026/12/13 10:00:04.000] [INFO] Heartbeat sent, uuid=[key]",
+     "[2026/12/13 10:00:04.010] [DEBUG] The AuthKey [key] was read",
+     "[2026/12/13 10:00:04.020] [WARN] Discord login failed with [token]",
+     "[2026/12/13 10:00:04.030] [WARN] Telegram bot [token] answered 403",
+     "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+     "[2026/12/13 10:00:05.000] [INFO] Player Eve left",
+     "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+     "[2026/12/13 10:00:05.020] [WARN] A warning with a password=[hidden] in it",
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped"
+    ],
+    [
+     {
+      "line": "[2026/12/13 10:00:04.040] [LUA] [ERROR] EasyServerStats: attempt to call a nil value (field 'ban')",
+      "text": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running. Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+      "title": "A server plugin crashed"
+     },
+     {
+      "line": "[2026/12/13 10:00:05.010] [ERROR] The second AuthKey invalid line, still the same rule",
+      "text": "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time. Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key.",
+      "title": "The AuthKey was refused"
+     }
+    ]
+   ],
+   "missing_log": [
+    [],
+    []
+   ],
+   "odd_bytes_no_final_newline": [
+    [
+     "[2026/12/13 10:00:00.000] [ERROR] No AuthKey",
+     "[2026/12/13 10:00:01.000] [INFO] bad byte �� here"
+    ],
+    [
+     {
+      "line": "[2026/12/13 10:00:00.000] [ERROR] No AuthKey",
+      "text": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all). Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+      "title": "No AuthKey"
+     }
+    ]
+   ],
+   "over_256kb": {
+    "file_size": 323219,
+    "first_3": [
+     "[2026/12/13 10:00:00.000] [CHAT] (3) <Eve> [ERROR] No AuthKey              0764",
+     "[2026/12/13 10:00:00.000] [CHAT] (3) <Eve> [ERROR] No AuthKey              0765",
+     "[2026/12/13 10:00:00.000] [CHAT] (3) <Eve> [ERROR] No AuthKey              0766"
+    ],
+    "first_hint_line": "[2026/12/13 10:00:00.020] [ERROR] No AuthKey was set in the config",
+    "hint_count": 16,
+    "hint_ids": [
+     "No AuthKey",
+     "The AuthKey was refused",
+     "The port is already in use",
+     "Can't reach the BeamMP backend",
+     "Internet connection problem",
+     "Internet name lookup failed",
+     "Secure connection problem",
+     "A server plugin crashed",
+     "A plugin didn't load",
+     "A broken mod file",
+     "A very big mod",
+     "Permission problem",
+     "The disk is full",
+     "Out of memory",
+     "The server crashed",
+     "The config file has an error"
+    ],
+    "last_2": [
+     "[2026/12/13 10:00:05.020] [WARN] A warning with a password=[hidden] in it",
+     "[2026/12/13 10:00:06.000] [INFO] Server stopped"
+    ],
+    "line_count": 3278,
+    "pad_length": 132
+   },
+   "over_256kb_last_60": [
+    60,
+    [
+     "[2026/12/13 10:00:00.000] [CHAT] (3) <Eve> [ERROR] No AuthKey              3982",
+     "[2026/12/13 10:00:00.000] [CHAT] (3) <Eve> [ERROR] No AuthKey              3983"
+    ]
+   ],
+   "s2": [
+    [
+     "[2026/12/13 11:00:00.000] [FATAL] Segmentation fault (core dumped)",
+     "[2026/12/13 11:00:01.000] [INFO] Player Kim left from 8.8.4.4"
+    ],
+    [
+     {
+      "line": "[2026/12/13 11:00:00.000] [FATAL] Segmentation fault (core dumped)",
+      "text": "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically. If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins.",
+      "title": "The server crashed"
+     }
+    ]
+   ],
+   "s3_no_log": [
+    [],
+    []
+   ]
+  },
+  "G-4": {
+   "constants": {
+    "LOG_LINE_MAX": 400,
+    "LUA_ERROR_LEVELS": [
+     "LUA",
+     "LUA ERROR",
+     "LUA_ERROR",
+     "ERROR",
+     "WARN",
+     "WARNING",
+     "FATAL"
+    ],
+    "MODWARN_LOG_MIN": 2
+   },
+   "levels": [
+    [
+     "[2026/12/13 10:00:00.001] [INFO] normal",
+     "INFO"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [WARN] warning",
+     "WARN"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [WARNING] warning, spelled out",
+     "WARNING"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [ERROR] error",
+     "ERROR"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [FATAL] fatal",
+     "FATAL"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [DEBUG] debug",
+     "DEBUG"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [LUA] [ERROR] a plugin's error: first tag is LUA",
+     "LUA"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [LUA ERROR] one tag with a space",
+     "LUA ERROR"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [LUA_ERROR] with an underscore",
+     "LUA_ERROR"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [CHAT] (0) <Eve> [ERROR] typed by a player",
+     "CHAT"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [error] lower case and another time format",
+     "ERROR"
+    ],
+    [
+     "[ERROR] no time stamp at all",
+     "ERROR"
+    ],
+    [
+     "[info]no space after the tag",
+     "INFO"
+    ],
+    [
+     "[ERROR]",
+     "ERROR"
+    ],
+    [
+     "[]",
+     ""
+    ],
+    [
+     "[] [ERROR] an empty first tag",
+     ""
+    ],
+    [
+     "[2026/12/13 10:00:00.001]",
+     ""
+    ],
+    [
+     "[10:00:00] [ERROR] a time with a colon only",
+     "ERROR"
+    ],
+    [
+     "[12/13] [WARN] a date with a slash only",
+     "WARN"
+    ],
+    [
+     "[v3] [INFO] a digit but no colon or slash",
+     "V3"
+    ],
+    [
+     "[1:2] [2:3] [ERROR] two time-like tags: only the first is skipped",
+     "2:3"
+    ],
+    [
+     "[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] [ERROR] a first tag over 40 characters",
+     ""
+    ],
+    [
+     "[yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy] [ERROR] a first tag of exactly 40 characters",
+     "YYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+    ],
+    [
+     "[a] [b] [c] [d] [ERROR] the fifth tag is never read",
+     "A"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [a] [b] [c] [ERROR] four tags after the time",
+     "A"
+    ],
+    [
+     "  [ERROR] leading spaces",
+     ""
+    ],
+    [
+     "plain text [ERROR] with the tag later",
+     ""
+    ],
+    [
+     "",
+     ""
+    ],
+    [
+     "[ Error ] spaces inside the tag",
+     "ERROR"
+    ],
+    [
+     "[2026/12/13 10:00:00.001] [ÁRVÍZ] [ERROR] unicode in a tag",
+     "ÁRVÍZ"
+    ]
+   ],
+   "modwarn_rule": [
+    [
+     "[13/12/26 10:00:00.001] [ERROR] Client mod broken.zip failed to open",
+     "error"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [ERROR] not a valid zip: broken.zip",
+     "damaged"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [WARN] broken.zip is odd",
+     "warning"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [WARNING] broken.zip is odd",
+     "warning"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [FATAL] corrupt broken.zip",
+     "damaged"
+    ],
+    [
+     "[13/12/26 10:00:00.001] [INFO] corrupt broken.zip",
+     null
+    ],
+    [
+     "[13/12/26 10:00:00.001] [LUA] [ERROR] corrupt broken.zip",
+     null
+    ],
+    [
+     "[13/12/26 10:00:00.001] [CHAT] (1) <Eve> [ERROR] corrupt broken.zip",
+     null
+    ],
+    [
+     "[13/12/26 10:00:00.001] [DEBUG] corrupt broken.zip",
+     null
+    ],
+    [
+     "no tag, corrupt broken.zip",
+     null
+    ]
+   ]
+  },
+  "G-5": {
+   "count": 22,
+   "ids": [
+    "authkey_missing",
+    "authkey_bad",
+    "port_busy",
+    "backend_down",
+    "proxy",
+    "dns",
+    "ssl",
+    "lua_error",
+    "plugin_load",
+    "mod_bad",
+    "mod_big",
+    "perm",
+    "disk",
+    "oom",
+    "crash",
+    "config",
+    "outdated_client",
+    "full",
+    "timeout",
+    "car_limit",
+    "ipv6",
+    "update"
+   ],
+   "levels": [
+    "error",
+    "info",
+    "warning"
+   ],
+   "modlog_rules": [
+    [
+     "damaged",
+     [
+      "ERROR",
+      "WARN",
+      "WARNING",
+      "FATAL"
+     ],
+     "(?i)not a valid zip|corrupt|crc (check )?fail|bad zip|failed to (open|read).{0,80}\\.zip",
+     1
+    ],
+    [
+     "error",
+     [
+      "ERROR",
+      "FATAL"
+     ],
+     null,
+     2
+    ],
+    [
+     "warning",
+     [
+      "WARN",
+      "WARNING"
+     ],
+     null,
+     2
+    ]
+   ],
+   "rule_regex_keys": [
+    "authkey_bad",
+    "authkey_missing",
+    "backend_down",
+    "car_limit",
+    "config",
+    "crash",
+    "disk",
+    "dns",
+    "full",
+    "ipv6",
+    "lua_error",
+    "mod_bad",
+    "mod_big",
+    "oom",
+    "outdated_client",
+    "perm",
+    "plugin_load",
+    "port_busy",
+    "proxy",
+    "ssl",
+    "timeout",
+    "update"
+   ],
+   "rules": [
+    [
+     "authkey_missing",
+     "(?i)no authkey|authkey (is )?empty|authkey.{0,80}not (set|specified)|missing authkey",
+     "error",
+     "No AuthKey",
+     "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all).",
+     "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey."
+    ],
+    [
+     "authkey_bad",
+     "(?i)authkey.{0,80}(invalid|wrong|length|not valid)|invalid.{0,80}auth.?key|auth.{0,80}(rejected|denied)",
+     "error",
+     "The AuthKey was refused",
+     "BeamMP didn't accept the AuthKey - it's mistyped, deleted on keymaster, or used by another server at the same time.",
+     "Make a new key at keymaster.beammp.com and save it under Config → AuthKey. Every server needs its own key."
+    ],
+    [
+     "port_busy",
+     "(?i)address already in use|failed to bind|bind\\(\\) failed|bind failed|only one usage of each socket address",
+     "error",
+     "The port is already in use",
+     "Another program - often a second copy of the server - already uses the game port, so this server can't start.",
+     "Stop the other copy, or pick another port under Config (and forward the new one on your router)."
+    ],
+    [
+     "backend_down",
+     "(?i)backend.{0,80}(fail|error|not respond|timed? ?out|unreachable)|heartbeat.{0,80}fail|failed.{0,80}heartbeat",
+     "warning",
+     "Can't reach the BeamMP backend",
+     "The server couldn't talk to BeamMP's servers for a while. It may disappear from the public list until the connection is back; direct connect still works.",
+     "Usually it fixes itself within minutes. If it keeps happening, check this computer's internet and firewall (Health → Network check → Check again)."
+    ],
+    [
+     "proxy",
+     "(?i)curl error|connect tunnel failed|proxy|couldn't connect to server|connection refused",
+     "warning",
+     "Internet connection problem",
+     "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list.",
+     "Check the internet on this computer and any firewall or proxy. Direct connect on your network still works."
+    ],
+    [
+     "dns",
+     "(?i)could not resolve|name or service not known|getaddrinfo|temporary failure in name resolution|no such host",
+     "warning",
+     "Internet name lookup failed",
+     "The computer couldn't look up an internet address - the internet or DNS was down for a moment.",
+     "Check the internet connection. If it lasts, set a DNS server like 1.1.1.1 on the router or the computer."
+    ],
+    [
+     "ssl",
+     "(?i)ssl|certificate verify|tls handshake",
+     "warning",
+     "Secure connection problem",
+     "A secure (HTTPS) connection to BeamMP failed. Usually the computer's clock is wrong or something on the network intercepts HTTPS.",
+     "Check that the date and time on the server computer are correct, then restart the server."
+    ],
+    [
+     "lua_error",
+     "(?i)\\[lua error\\]|lua error|\\[lua\\].{0,80}error|attempt to (index|call|perform|compare|concatenate)|stack traceback",
+     "error",
+     "A server plugin crashed",
+     "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running.",
+     "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer."
+    ],
+    [
+     "plugin_load",
+     "(?i)(plugin|lua state).{0,80}(fail|could not|error).{0,80}load|failed to load plugin",
+     "error",
+     "A plugin didn't load",
+     "A server plugin couldn't be started (missing file or a syntax error).",
+     "Check the plugin's folder in Resources/Server, or remove it."
+    ],
+    [
+     "mod_bad",
+     "(?i)not a valid zip|corrupt|crc (check )?fail|bad zip|failed to (open|read).{0,80}\\.zip",
+     "error",
+     "A broken mod file",
+     "A mod .zip is damaged (often an upload that didn't finish). Players may fail to download it and can't join.",
+     "Delete the mod on the Mods page and upload it again."
+    ],
+    [
+     "mod_big",
+     "(?i)mod.{0,80}too (big|large)|exceeds.{0,80}(size|limit)",
+     "warning",
+     "A very big mod",
+     "Players have to download a very large mod before they can join; slow connections may time out.",
+     "Turn off map mods you don't play (or use light mode on the Mods page)."
+    ],
+    [
+     "perm",
+     "(?i)permission denied|access is denied|operation not permitted",
+     "error",
+     "Permission problem",
+     "The server wasn't allowed to read or write a file.",
+     "Run the installer again (it fixes permissions), or check the file named in the line."
+    ],
+    [
+     "disk",
+     "(?i)no space left|disk (is )?full|not enough space",
+     "error",
+     "The disk is full",
+     "The computer ran out of disk space. Logs, uploads and backups fail.",
+     "Delete old mods or backups; the Health page shows the free space."
+    ],
+    [
+     "oom",
+     "(?i)out of memory|bad_alloc|cannot allocate memory|killed process",
+     "error",
+     "Out of memory",
+     "The computer ran out of memory and a program was stopped.",
+     "Lower Max players / Max cars, turn off big map mods, or set a RAM limit on the Servers page."
+    ],
+    [
+     "crash",
+     "(?i)segmentation fault|core dumped|terminate called|unhandled exception|access violation|fatal error",
+     "error",
+     "The server crashed",
+     "BeamMP-Server stopped with an internal error. EasyServer restarts it automatically.",
+     "If it happens again, update BeamMP-Server (Updates page) and remove recently added mods or plugins."
+    ],
+    [
+     "config",
+     "(?i)(serverconfig|toml).{0,80}(error|invalid|parse|unexpected)|failed to parse config",
+     "error",
+     "The config file has an error",
+     "ServerConfig.toml couldn't be read, so the server may use defaults or not start.",
+     "Open Config - it shows the problem. Or restore an earlier version under Config → What changed?"
+    ],
+    [
+     "outdated_client",
+     "(?i)outdated|version mismatch|incompatible (client|version)|wrong version",
+     "info",
+     "A player has an old BeamMP version",
+     "Someone tried to join with an outdated BeamMP launcher or game version.",
+     "Tell them to update the BeamMP launcher and BeamNG.drive."
+    ],
+    [
+     "full",
+     "(?i)server (is )?full|too many players|max ?players",
+     "info",
+     "The server was full",
+     "A player couldn't join because all slots were taken.",
+     "Raise Max players under Config if the computer and upload can handle it."
+    ],
+    [
+     "timeout",
+     "(?i)timed? ?out|connection (reset|lost|closed)|disconnected.{0,80}(error|timeout)|broken pipe",
+     "info",
+     "A player lost the connection",
+     "A player's connection dropped (slow internet, Wi-Fi or a mod download that took too long).",
+     "Only a problem if it happens to many players: then check your upload speed (Settings → Computer load) and the mod size."
+    ],
+    [
+     "car_limit",
+     "(?i)(too many|max(imum)?) (cars|vehicles)|vehicle.{0,80}(limit|denied|rejected)",
+     "info",
+     "Car limit reached",
+     "A player tried to spawn more cars than Max cars allows.",
+     "Raise Max cars under Config if you want."
+    ],
+    [
+     "ipv6",
+     "(?i)ip_?v6_?only|ipv6.{0,80}(fail|not supported)",
+     "info",
+     "IPv6 notice",
+     "Harmless: this system can't share one connection for IPv4 and IPv6.",
+     "Nothing to do."
+    ],
+    [
+     "update",
+     "(?i)new (server )?version.{0,80}available|update available|outdated server",
+     "info",
+     "A BeamMP-Server update is out",
+     "There's a newer BeamMP-Server.",
+     "Install it on the Updates page."
+    ]
+   ],
+   "titles": [
+    "No AuthKey",
+    "The AuthKey was refused",
+    "The port is already in use",
+    "Can't reach the BeamMP backend",
+    "Internet connection problem",
+    "Internet name lookup failed",
+    "Secure connection problem",
+    "A server plugin crashed",
+    "A plugin didn't load",
+    "A broken mod file",
+    "A very big mod",
+    "Permission problem",
+    "The disk is full",
+    "Out of memory",
+    "The server crashed",
+    "The config file has an error",
+    "A player has an old BeamMP version",
+    "The server was full",
+    "A player lost the connection",
+    "Car limit reached",
+    "IPv6 notice",
+    "A BeamMP-Server update is out"
+   ]
+  }
+ }
+}

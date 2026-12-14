@@ -1,0 +1,2475 @@
+{
+ "_about": "the game ports the dashboard lists, opens, watches, tunnels and shows",
+ "_recorded": {
+  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "host": "win",
+  "tool": "tests/golden_record.py"
+ },
+ "cases": {
+  "P-1": {
+   "16 servers: odd servers": [
+    1024,
+    30814,
+    31000,
+    31010,
+    65535
+   ],
+   "16 servers: odd servers, tunnel on every server that is on 30814": [
+    1024,
+    30814,
+    31000,
+    31010,
+    65535
+   ],
+   "16 servers: odd servers, tunnel on s5, se and s8": [
+    1024,
+    30814,
+    31000,
+    31010,
+    65535
+   ],
+   "16 servers: odd servers, tunnel on sb, sg and s9": [
+    1024,
+    30814,
+    31000,
+    31010,
+    65535
+   ],
+   "4 servers: hide-my-IP relay on": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: plain": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: s3 alone on 30814 (main is on 30820)": [
+    30820,
+    31000,
+    31010
+   ],
+   "4 servers: s3 alone on 30814, tunnel on main": [
+    30820,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on all four": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on main and s3": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4, in Docker": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4, no key saved": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4, switch off": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: only an id that is not a server": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: s2 has text that is no address, s4 is good": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: s2 is an empty text, s4 is good": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: the address list is a list": [
+    30814,
+    31000,
+    31010
+   ]
+  },
+  "P-2": {
+   "16 servers: odd servers": [
+    [
+     -5,
+     "TCP"
+    ],
+    [
+     -5,
+     "UDP"
+    ],
+    [
+     true,
+     "TCP"
+    ],
+    [
+     true,
+     "UDP"
+    ],
+    [
+     80,
+     "TCP"
+    ],
+    [
+     80,
+     "UDP"
+    ],
+    [
+     1024,
+     "TCP"
+    ],
+    [
+     1024,
+     "UDP"
+    ],
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ],
+    [
+     65535,
+     "TCP"
+    ],
+    [
+     65535,
+     "UDP"
+    ],
+    [
+     70000,
+     "TCP"
+    ],
+    [
+     70000,
+     "UDP"
+    ]
+   ],
+   "16 servers: odd servers, tunnel on every server that is on 30814": [
+    [
+     -5,
+     "TCP"
+    ],
+    [
+     -5,
+     "UDP"
+    ],
+    [
+     true,
+     "TCP"
+    ],
+    [
+     true,
+     "UDP"
+    ],
+    [
+     80,
+     "TCP"
+    ],
+    [
+     80,
+     "UDP"
+    ],
+    [
+     1024,
+     "TCP"
+    ],
+    [
+     1024,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ],
+    [
+     65535,
+     "TCP"
+    ],
+    [
+     65535,
+     "UDP"
+    ],
+    [
+     70000,
+     "TCP"
+    ],
+    [
+     70000,
+     "UDP"
+    ]
+   ],
+   "16 servers: odd servers, tunnel on s5, se and s8": [
+    [
+     true,
+     "TCP"
+    ],
+    [
+     true,
+     "UDP"
+    ],
+    [
+     1024,
+     "TCP"
+    ],
+    [
+     1024,
+     "UDP"
+    ],
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ],
+    [
+     65535,
+     "TCP"
+    ],
+    [
+     65535,
+     "UDP"
+    ]
+   ],
+   "16 servers: odd servers, tunnel on sb, sg and s9": [
+    [
+     -5,
+     "TCP"
+    ],
+    [
+     -5,
+     "UDP"
+    ],
+    [
+     80,
+     "TCP"
+    ],
+    [
+     80,
+     "UDP"
+    ],
+    [
+     1024,
+     "TCP"
+    ],
+    [
+     1024,
+     "UDP"
+    ],
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ],
+    [
+     65535,
+     "TCP"
+    ],
+    [
+     65535,
+     "UDP"
+    ],
+    [
+     70000,
+     "TCP"
+    ],
+    [
+     70000,
+     "UDP"
+    ]
+   ],
+   "4 servers: hide-my-IP relay on": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: plain": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: s3 alone on 30814 (main is on 30820)": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     30820,
+     "TCP"
+    ],
+    [
+     30820,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: s3 alone on 30814, tunnel on main": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel on all four": [],
+   "4 servers: tunnel on main and s3": [
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel on s4": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel on s4, in Docker": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel on s4, no key saved": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel on s4, switch off": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel: only an id that is not a server": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel: s2 has text that is no address, s4 is good": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel: s2 is an empty text, s4 is good": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ]
+   ],
+   "4 servers: tunnel: the address list is a list": [
+    [
+     30814,
+     "TCP"
+    ],
+    [
+     30814,
+     "UDP"
+    ],
+    [
+     31000,
+     "TCP"
+    ],
+    [
+     31000,
+     "UDP"
+    ],
+    [
+     31010,
+     "TCP"
+    ],
+    [
+     31010,
+     "UDP"
+    ]
+   ]
+  },
+  "P-3": {
+   "16 servers: odd servers": [
+    -5,
+    true,
+    80,
+    1024,
+    30814,
+    31000,
+    31010,
+    65535,
+    70000
+   ],
+   "16 servers: odd servers, tunnel on every server that is on 30814": [
+    -5,
+    true,
+    80,
+    1024,
+    31000,
+    31010,
+    65535,
+    70000
+   ],
+   "16 servers: odd servers, tunnel on s5, se and s8": [
+    true,
+    1024,
+    30814,
+    31000,
+    31010,
+    65535
+   ],
+   "16 servers: odd servers, tunnel on sb, sg and s9": [
+    -5,
+    80,
+    1024,
+    30814,
+    31000,
+    31010,
+    65535,
+    70000
+   ],
+   "4 servers: hide-my-IP relay on": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: plain": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: s3 alone on 30814 (main is on 30820)": [
+    30814,
+    30820,
+    31000,
+    31010
+   ],
+   "4 servers: s3 alone on 30814, tunnel on main": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on all four": [],
+   "4 servers: tunnel on main and s3": [
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4": [
+    30814,
+    31000
+   ],
+   "4 servers: tunnel on s4, in Docker": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4, no key saved": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel on s4, switch off": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: only an id that is not a server": [
+    30814,
+    31000,
+    31010
+   ],
+   "4 servers: tunnel: s2 has text that is no address, s4 is good": [
+    30814,
+    31000
+   ],
+   "4 servers: tunnel: s2 is an empty text, s4 is good": [
+    30814,
+    31000
+   ],
+   "4 servers: tunnel: the address list is a list": [
+    30814,
+    31000,
+    31010
+   ]
+  },
+  "P-4": {
+   "16 servers": {
+    "main": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "nope": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s2": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s3": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s4": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s5": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "True": "A bool"
+    },
+    "s6": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Renamed two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s7": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s8": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "s9": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "sa": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "sb": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server"
+    },
+    "sc": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "sd": {
+     "-5": "Negative",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "se": {
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "sf": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    },
+    "sg": {
+     "-5": "Negative",
+     "1024": "Bottom",
+     "30814": "Golden main",
+     "31000": "Same port as two",
+     "31010": "Golden four",
+     "65535": "Top",
+     "70000": "Long name Long name Long name Long name Long name Long name ",
+     "80": "Hot Rod Server",
+     "True": "A bool"
+    }
+   },
+   "4 servers": {
+    "main": {
+     "31000": "Golden two",
+     "31010": "Golden four"
+    },
+    "nope": {
+     "31000": "Golden two",
+     "31010": "Golden four"
+    },
+    "s2": {
+     "30814": "Golden main",
+     "31010": "Golden four"
+    },
+    "s3": {
+     "30814": "Golden main",
+     "31000": "Golden two",
+     "31010": "Golden four"
+    },
+    "s4": {
+     "30814": "Golden main",
+     "31000": "Golden two"
+    }
+   },
+   "4 servers, s2 renamed": {
+    "main": {
+     "31000": "Renamed two",
+     "31010": "Golden four"
+    },
+    "nope": {
+     "31000": "Renamed two",
+     "31010": "Golden four"
+    },
+    "s2": {
+     "30814": "Golden main",
+     "31010": "Golden four"
+    },
+    "s3": {
+     "30814": "Golden main",
+     "31000": "Renamed two",
+     "31010": "Golden four"
+    },
+    "s4": {
+     "30814": "Golden main",
+     "31000": "Renamed two"
+    }
+   }
+  },
+  "P-5": {
+   "16 servers: all odd ones": {
+    "ports": [
+     -5,
+     true,
+     80,
+     1024,
+     30814,
+     31000,
+     65535,
+     70000
+    ],
+    "servers": [
+     "s5",
+     "s6",
+     "s7",
+     "s8",
+     "sa",
+     "sb",
+     "sc",
+     "sd",
+     "se",
+     "sf",
+     "sg",
+     "s9"
+    ]
+   },
+   "16 servers: none": {
+    "ports": [],
+    "servers": []
+   },
+   "16 servers: sa, sb, s7, s8 and s9": {
+    "ports": [
+     true,
+     30814,
+     70000
+    ],
+    "servers": [
+     "s7",
+     "s8",
+     "sa",
+     "sb",
+     "s9"
+    ]
+   },
+   "4 servers: all four": {
+    "ports": [
+     30814,
+     31000,
+     31010
+    ],
+    "servers": [
+     "main",
+     "s2",
+     "s3",
+     "s4"
+    ]
+   },
+   "4 servers: an id that is not a server": {
+    "ports": [
+     31000
+    ],
+    "servers": [
+     "s2"
+    ]
+   },
+   "4 servers: main and s3 (30814 twice)": {
+    "ports": [
+     30814
+    ],
+    "servers": [
+     "main",
+     "s3"
+    ]
+   },
+   "4 servers: none": {
+    "ports": [],
+    "servers": []
+   },
+   "4 servers: s2 has text that is no address": {
+    "ports": [
+     31000
+    ],
+    "servers": [
+     "s2"
+    ]
+   },
+   "4 servers: s2 is an empty text": {
+    "ports": [],
+    "servers": []
+   },
+   "4 servers: s3 (no port line)": {
+    "ports": [
+     30814
+    ],
+    "servers": [
+     "s3"
+    ]
+   },
+   "4 servers: s4": {
+    "ports": [
+     31010
+    ],
+    "servers": [
+     "s4"
+    ]
+   },
+   "4 servers: s4, in Docker": {
+    "ports": [
+     31010
+    ],
+    "servers": [
+     "s4"
+    ]
+   },
+   "4 servers: switch off, no key": {
+    "ports": [
+     31010
+    ],
+    "servers": [
+     "s4"
+    ]
+   },
+   "4 servers: the address list is a list": {
+    "ports": [],
+    "servers": []
+   }
+  },
+  "P-6": {
+   "17 servers: no relay ports": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": null
+     },
+     {
+      "id": "a1",
+      "name": "Early id",
+      "port": 31020,
+      "relay_port": null
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     },
+     {
+      "id": "s5",
+      "name": "Hot Rod Server",
+      "port": 80,
+      "relay_port": null
+     },
+     {
+      "id": "s6",
+      "name": "Same port as two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s7",
+      "name": "Server s7",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s8",
+      "name": "Long name Long name Long name Long name Long name Long name ",
+      "port": 70000,
+      "relay_port": null
+     },
+     {
+      "id": "s9",
+      "name": "Server s9",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "sa",
+      "name": "Zero",
+      "port": 0,
+      "relay_port": null
+     },
+     {
+      "id": "sb",
+      "name": "A bool",
+      "port": true,
+      "relay_port": null
+     },
+     {
+      "id": "sc",
+      "name": "Top",
+      "port": 65535,
+      "relay_port": null
+     },
+     {
+      "id": "sd",
+      "name": "Bottom",
+      "port": 1024,
+      "relay_port": null
+     },
+     {
+      "id": "se",
+      "name": "Negative",
+      "port": -5,
+      "relay_port": null
+     },
+     {
+      "id": "sf",
+      "name": "Float",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "sg",
+      "name": "No port line",
+      "port": null,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {}
+   },
+   "17 servers: relay ports for a few": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": null
+     },
+     {
+      "id": "a1",
+      "name": "Early id",
+      "port": 31020,
+      "relay_port": null
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     },
+     {
+      "id": "s5",
+      "name": "Hot Rod Server",
+      "port": 80,
+      "relay_port": 1
+     },
+     {
+      "id": "s6",
+      "name": "Same port as two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s7",
+      "name": "Server s7",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s8",
+      "name": "Long name Long name Long name Long name Long name Long name ",
+      "port": 70000,
+      "relay_port": null
+     },
+     {
+      "id": "s9",
+      "name": "Server s9",
+      "port": null,
+      "relay_port": 3
+     },
+     {
+      "id": "sa",
+      "name": "Zero",
+      "port": 0,
+      "relay_port": null
+     },
+     {
+      "id": "sb",
+      "name": "A bool",
+      "port": true,
+      "relay_port": 2
+     },
+     {
+      "id": "sc",
+      "name": "Top",
+      "port": 65535,
+      "relay_port": null
+     },
+     {
+      "id": "sd",
+      "name": "Bottom",
+      "port": 1024,
+      "relay_port": null
+     },
+     {
+      "id": "se",
+      "name": "Negative",
+      "port": -5,
+      "relay_port": null
+     },
+     {
+      "id": "sf",
+      "name": "Float",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "sg",
+      "name": "No port line",
+      "port": null,
+      "relay_port": 4
+     }
+    ],
+    "relay_ports": {
+     "s5": 1,
+     "s9": 3,
+     "sb": 2,
+     "sg": 4
+    }
+   },
+   "4 servers: no relay ports": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": null
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {}
+   },
+   "4 servers: odd relay port values and an id that is not a server": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": true
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": "x"
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": 0
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {
+     "main": true,
+     "s2": "x",
+     "s3": 0,
+     "s4": null,
+     "zz": 5
+    }
+   },
+   "4 servers: relay ports is a list": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": null
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": null
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {}
+   },
+   "4 servers: relay ports set": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": 40000
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": 40002
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": 40004
+     }
+    ],
+    "relay_ports": {
+     "main": 40000,
+     "s2": 40002,
+     "s4": 40004
+    }
+   },
+   "4 servers: relay switched on": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": null
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": 40002
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {
+     "s2": 40002
+    }
+   },
+   "5 servers (a1 added last): relay ports set": {
+    "list": [
+     {
+      "id": "main",
+      "name": "Golden main",
+      "port": 30814,
+      "relay_port": 40000
+     },
+     {
+      "id": "a1",
+      "name": "Early id",
+      "port": 31020,
+      "relay_port": 40001
+     },
+     {
+      "id": "s2",
+      "name": "Golden two",
+      "port": 31000,
+      "relay_port": 40002
+     },
+     {
+      "id": "s3",
+      "name": "Golden three",
+      "port": null,
+      "relay_port": null
+     },
+     {
+      "id": "s4",
+      "name": "Golden four",
+      "port": 31010,
+      "relay_port": null
+     }
+    ],
+    "relay_ports": {
+     "a1": 40001,
+     "main": 40000,
+     "s2": 40002
+    }
+   }
+  },
+  "P-7": {
+   "DuckDNS name and token": {
+    "(s3 selected, no argument)": [
+     "golden.duckdns.org",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "golden.duckdns.org",
+      30814,
+      false
+     ],
+     "shown": "golden.duckdns.org:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "golden.duckdns.org",
+      31000,
+      false
+     ],
+     "shown": "golden.duckdns.org:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "golden.duckdns.org",
+      30814,
+      false
+     ],
+     "shown": "golden.duckdns.org:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "golden.duckdns.org",
+      31010,
+      false
+     ],
+     "shown": "golden.duckdns.org:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "DuckDNS name without a token": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "no public IP, home address 10.0.0.9": {
+    "(s3 selected, no argument)": [
+     "10.0.0.9",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "10.0.0.9",
+      30814,
+      false
+     ],
+     "shown": "10.0.0.9:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "10.0.0.9",
+      31000,
+      false
+     ],
+     "shown": "10.0.0.9:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "10.0.0.9",
+      30814,
+      false
+     ],
+     "shown": "10.0.0.9:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "10.0.0.9",
+      31010,
+      false
+     ],
+     "shown": "10.0.0.9:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "no public IP: the home network address": {
+    "(s3 selected, no argument)": [
+     "192.168.1.50",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "192.168.1.50",
+      30814,
+      false
+     ],
+     "shown": "192.168.1.50:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "192.168.1.50",
+      31000,
+      false
+     ],
+     "shown": "192.168.1.50:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "192.168.1.50",
+      30814,
+      false
+     ],
+     "shown": "192.168.1.50:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "192.168.1.50",
+      31010,
+      false
+     ],
+     "shown": "192.168.1.50:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "plain: the public IP": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "public IP is an empty text": {
+    "(s3 selected, no argument)": [
+     "192.168.1.50",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "192.168.1.50",
+      30814,
+      false
+     ],
+     "shown": "192.168.1.50:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "192.168.1.50",
+      31000,
+      false
+     ],
+     "shown": "192.168.1.50:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "192.168.1.50",
+      30814,
+      false
+     ],
+     "shown": "192.168.1.50:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "192.168.1.50",
+      31010,
+      false
+     ],
+     "shown": "192.168.1.50:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "relay on": {
+    "(s3 selected, no argument)": [
+     "relay.example.org",
+     30814,
+     true
+    ],
+    "main": {
+     "address": [
+      "relay.example.org",
+      40000,
+      true
+     ],
+     "shown": "relay.example.org:40000",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "relay.example.org",
+      40002,
+      true
+     ],
+     "shown": "relay.example.org:40002",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "relay.example.org",
+      30814,
+      true
+     ],
+     "shown": "relay.example.org:30814",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "relay.example.org",
+      31010,
+      true
+     ],
+     "shown": "relay.example.org:31010",
+     "via_relay": true,
+     "via_tunnel": false
+    }
+   },
+   "relay on and DuckDNS": {
+    "(s3 selected, no argument)": [
+     "relay.example.org",
+     30814,
+     true
+    ],
+    "main": {
+     "address": [
+      "relay.example.org",
+      40000,
+      true
+     ],
+     "shown": "relay.example.org:40000",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "relay.example.org",
+      40002,
+      true
+     ],
+     "shown": "relay.example.org:40002",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "relay.example.org",
+      30814,
+      true
+     ],
+     "shown": "relay.example.org:30814",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "relay.example.org",
+      31010,
+      true
+     ],
+     "shown": "relay.example.org:31010",
+     "via_relay": true,
+     "via_tunnel": false
+    }
+   },
+   "relay on, in Docker": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "relay on, odd relay ports": {
+    "(s3 selected, no argument)": [
+     "relay.example.org",
+     30814,
+     true
+    ],
+    "main": {
+     "address": [
+      "relay.example.org",
+      true,
+      true
+     ],
+     "shown": "relay.example.org:True",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "relay.example.org",
+      0,
+      true
+     ],
+     "shown": "relay.example.org:0",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "relay.example.org",
+      30814,
+      true
+     ],
+     "shown": "relay.example.org:30814",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "relay.example.org",
+      31010,
+      true
+     ],
+     "shown": "relay.example.org:31010",
+     "via_relay": true,
+     "via_tunnel": false
+    }
+   },
+   "relay switch on but no host": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "tunnel address is an IPv6 address": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "2001:db8::7",
+      5000,
+      true
+     ],
+     "shown": "[2001:db8::7]:5000",
+     "via_relay": true,
+     "via_tunnel": true
+    }
+   },
+   "tunnel address is an IPv6 address, in Docker": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "tunnel address is no address": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "tunnel address written with a scheme, a path, capitals": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "s4.gl.at.ply.gg",
+      12345,
+      true
+     ],
+     "shown": "s4.gl.at.ply.gg:12345",
+     "via_relay": true,
+     "via_tunnel": true
+    }
+   },
+   "tunnel on s3 (no port line)": {
+    "(s3 selected, no argument)": [
+     "s3.gl.at.ply.gg",
+     2222,
+     true
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "s3.gl.at.ply.gg",
+      2222,
+      true
+     ],
+     "shown": "s3.gl.at.ply.gg:2222",
+     "via_relay": true,
+     "via_tunnel": true
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   },
+   "tunnel on s4": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "s4.gl.at.ply.gg",
+      12345,
+      true
+     ],
+     "shown": "s4.gl.at.ply.gg:12345",
+     "via_relay": true,
+     "via_tunnel": true
+    }
+   },
+   "tunnel on s4 and relay on": {
+    "(s3 selected, no argument)": [
+     "relay.example.org",
+     30814,
+     true
+    ],
+    "main": {
+     "address": [
+      "relay.example.org",
+      40000,
+      true
+     ],
+     "shown": "relay.example.org:40000",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "relay.example.org",
+      40002,
+      true
+     ],
+     "shown": "relay.example.org:40002",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "relay.example.org",
+      30814,
+      true
+     ],
+     "shown": "relay.example.org:30814",
+     "via_relay": true,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "s4.gl.at.ply.gg",
+      12345,
+      true
+     ],
+     "shown": "s4.gl.at.ply.gg:12345",
+     "via_relay": true,
+     "via_tunnel": true
+    }
+   },
+   "tunnel on s4, switch off": {
+    "(s3 selected, no argument)": [
+     "203.0.113.7",
+     30814,
+     false
+    ],
+    "main": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s2": {
+     "address": [
+      "203.0.113.7",
+      31000,
+      false
+     ],
+     "shown": "203.0.113.7:31000",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s3": {
+     "address": [
+      "203.0.113.7",
+      30814,
+      false
+     ],
+     "shown": "203.0.113.7:30814",
+     "via_relay": false,
+     "via_tunnel": false
+    },
+    "s4": {
+     "address": [
+      "203.0.113.7",
+      31010,
+      false
+     ],
+     "shown": "203.0.113.7:31010",
+     "via_relay": false,
+     "via_tunnel": false
+    }
+   }
+  },
+  "P-8": {
+   "' 31000 '": 31000,
+   "''": 30814,
+   "'+31000'": 31000,
+   "'-1'": 30814,
+   "'0'": 30814,
+   "'00080'": 80,
+   "'0x7918'": 30814,
+   "'1'": 1,
+   "'1023'": 1023,
+   "'1e4'": 30814,
+   "'3 1000'": 30814,
+   "'31000'": 31000,
+   "'31000.5'": 30814,
+   "'65535'": 65535,
+   "'65536'": 30814,
+   "'70000'": 30814,
+   "'x'": 30814,
+   "(missing)": 30814
+  }
+ }
+}

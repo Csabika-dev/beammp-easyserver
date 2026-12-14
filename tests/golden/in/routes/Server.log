@@ -1,0 +1,21 @@
+[31/12/25 21:30:00] [INFO] BeamMP Server v3.9.1
+[31/12/25 21:30:00] [DEBUG] Starting the made-up server for the golden test
+[31/12/25 21:30:01] [INFO] Loaded 2 Mods
+[31/12/25 21:30:01] [INFO] Vehicle data network online on port 30814 with a Max of 12 Clients
+[31/12/25 21:30:02] [INFO] [LUA] EasyServerStats ready
+[31/12/25 21:30:02] [WARN] ip_v6_only could not be turned off
+[31/12/25 21:30:05] [ERROR] Backend system refused server! Server will not show in the public server list.
+[31/12/25 21:30:06] [ERROR] Invalid AuthKey: example1-made-upkey-000000000001
+[31/12/25 21:31:00] [INFO] Identifying new ClientConnection...
+[31/12/25 21:31:02] [INFO] Client connected: Demo_Lena from 203.0.113.44
+[31/12/25 21:32:00] [CHAT] (0) <Demo_Lena> [ERROR] address already in use, haha
+[31/12/25 21:33:00] [WARN] Heartbeat to the backend failed: timed out
+[31/12/25 21:33:30] [WARN] Heartbeat to the backend failed: timed out
+[31/12/25 21:40:00] [LUA ERROR] my_plugin/main.lua:12: attempt to index a nil value (global 'foo')
+[31/12/25 21:41:00] [ERROR] File /demo_rally_hatch.zip could not be accessed!
+[31/12/25 21:42:00] [INFO] Server full, Demo_Priya was turned away
+[31/12/25 21:43:00] [WARN] something the dashboard has no rule for
+[31/12/25 21:44:00] [ERROR] an error the dashboard has no rule for, token=made-up-value-123
+a line without a time stamp: Grüße, 北京
+
+[31/12/25 21:45:00] [INFO] Client disconnected: Demo_Priya (connection reset)

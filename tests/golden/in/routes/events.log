@@ -1,0 +1,22 @@
+{"t":{T-777600},"ev":"start"}
+{"t":{T-777000},"ev":"join","name":"Demo_Lena"}
+{"t":{T-773400},"ev":"leave","name":"Demo_Lena"}
+{"t":{T-773300},"ev":"count","n":1}
+{"t":{T-432000},"ev":"join","name":"Demo_Lena"}
+{"t":{T-431000},"ev":"join","name":"Demo_Kofi"}
+{"t":{T-430900},"ev":"count","n":2}
+{"t":{T-424800},"ev":"leave","name":"Demo_Kofi"}
+{"t":{T-424700},"ev":"leave","name":"Demo_Lena"}
+{"t":{T-400000},"ev":"denied","name":"Demo_Stranger","guest":false}
+{"t":{T-200000},"ev":"join","name":"Demo_Traffic","bg":true}
+{"t":{T-90000},"ev":"denied","name":"guest1234567","guest":true}
+{"t":{T-86500},"ev":"chat","name":"Demo_Lena","msg":"not an event the dashboard knows"}
+this line is damaged
+{"t":"text","ev":"join","name":"Nobody"}
+{"t":{T-5400},"ev":"start"}
+{"t":{T-5000},"ev":"join","name":"Demo_Lena"}
+{"t":{T-3600},"ev":"join","name":"Demo_Kofi"}
+{"t":{T-3000},"ev":"count","n":2}
+{"t":{T-900},"ev":"join","name":"Démo Ünal"}
+{"t":{T-600},"ev":"denied","name":"demo_stranger","guest":false}
+{"t":{T+90000},"ev":"join","name":"From_The_Future"}
