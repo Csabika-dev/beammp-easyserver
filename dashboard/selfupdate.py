@@ -151,6 +151,14 @@ def _is_link(path):
     return os.path.islink(path) or bool(getattr(os.path, "isjunction", lambda p: False)(path))
 
 
+def _plain_file(path):
+    """Is there a plain file with this name? One look, and it never follows a link."""
+    try:
+        return statmod.S_ISREG(os.lstat(path).st_mode)
+    except (OSError, ValueError):
+        return False
+
+
 def _retry(fn, sleep=time.sleep, tries=5, wait=0.3):
     """A file that a virus scanner or the indexer holds open is free again within a second: try a few times."""
     for n in range(tries):
@@ -601,8 +609,7 @@ def _plugin_folders(server_dir):
         if os.path.isdir(d) and not _is_link(d):
             # the server of another game has a plain file server.properties and nothing at all called ServerConfig.toml:
             # no plugin there. Every other folder gets it, also a broken one. (_plugin_places and install.sh ask the same.)
-            prop = os.path.join(d, "server.properties")
-            if not _is_link(prop) and os.path.isfile(prop) and not os.path.lexists(os.path.join(d, "ServerConfig.toml")):
+            if _plain_file(os.path.join(d, "server.properties")) and not os.path.lexists(os.path.join(d, "ServerConfig.toml")):
                 continue
             out.append(os.path.join(d, *PLUGIN_DIRS))
     return out
@@ -1077,8 +1084,7 @@ def _plugin_places(P):
             # names are there. It never reads the files, and it follows no link (a linked folder stays in the list,
             # and _plugin_read refuses it).
             d = os.path.join(servers, n)
-            prop = os.path.join(d, "server.properties")
-            if not _is_link(d) and not _is_link(prop) and os.path.isfile(prop) \
+            if not _is_link(d) and _plain_file(os.path.join(d, "server.properties")) \
                     and not os.path.lexists(os.path.join(d, "ServerConfig.toml")):
                 continue
             out.append(("plugin/servers/" + n, ["servers", n] + list(PLUGIN_DIRS)))

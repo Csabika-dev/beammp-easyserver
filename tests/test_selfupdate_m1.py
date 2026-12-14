@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import testguard  # noqa: E402,F401  (must be the first project import)
 import functools  # noqa: E402
 import hashlib  # noqa: E402
+import inspect  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
@@ -316,18 +317,32 @@ class Odd(Tree):
 
 class InstallerText(unittest.TestCase):
     """The loop in install.sh as text. Root runs it."""
+    LOOK = 'LC_ALL=C stat -c %F -- "${sd}server.properties"'
 
     def test_the_mark_is_checked_after_the_link_and_before_the_plugin(self):
         loop = lines_of_loop(test_control.SH)
         self.assertEqual(test_control.SH.count('"$INSTALL_DIR"/servers/*/; do'), 1)
         self.assertIn(loop, test_control.body_of("install_es_files"))
-        order = [loop.index(x) for x in ('! -L "${sd%/}"', '! -L "${sd}server.properties"', '-f "${sd}server.properties"',
-                                         '! -L "${sd}ServerConfig.toml"', '! -e "${sd}ServerConfig.toml"', "put_plugin ")]
-        self.assertEqual(order, sorted(order), "a link is refused before anything looks at what it points to")
+        order = [loop.index(x) for x in ('! -L "${sd%/}"', self.LOOK, 'stat -- "${sd}ServerConfig.toml"', "put_plugin ")]
+        self.assertEqual(order, sorted(order))
+
+    def test_one_look_at_each_name_and_no_link_is_followed(self):
+        """[[ -f ]] and [[ -e ]] follow a link, and a -L before them can be out of date by then. stat looks at the name
+        itself. The same in selfupdate.py: lstat, not isfile or exists."""
+        code = self.code()
+        self.assertEqual((code.count("server.properties"), code.count("ServerConfig.toml")), (1, 1))
+        self.assertNotRegex(code, r"stat [^|&;]*(-L|--dereference)\b")
+        self.assertEqual(re.findall(r"-[a-zA-Z] \"\$\{?sd[^\"]*\"", code), ['-d "$sd"', '-L "${sd%/}"'])
+        for f in (S._plugin_folders, S._plugin_places, S._plain_file):
+            self.assertNotRegex(inspect.getsource(f), r"path\.(isfile|exists)\(")
+
+    def code(self):
+        return "\n".join(l for l in lines_of_loop(test_control.SH).splitlines() if not l.strip().startswith("#"))
 
     def test_root_reads_nothing_there(self):
-        code = "\n".join(l for l in lines_of_loop(test_control.SH).splitlines() if not l.strip().startswith("#"))
-        self.assertNotRegex(code, r"<|\$\(|`|\b(cat|grep|sed|awk|head|python3?|source|jq|read)\b|servers\.json")
+        code = self.code()
+        self.assertEqual(code.count(self.LOOK), 1)
+        self.assertNotRegex(code.replace("$(" + self.LOOK, ""), r"<|\$\(|`|\b(cat|grep|sed|awk|head|python3?|source|jq|read)\b|servers\.json")
         for m in re.finditer(r"\$\{?sd", code):
             self.assertEqual(code[:m.start()].rsplit("\n", 1)[-1].count('"') % 2, 1, "not in quotes: " + code[m.start():][:40])
 

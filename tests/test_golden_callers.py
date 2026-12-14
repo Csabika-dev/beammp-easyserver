@@ -242,7 +242,10 @@ def k1(w):
 
     def press(name, body, server=None):
         tr.take()
+        rows = len(activity_rows(pos)[0])
         code, ans, _ = c.call("/api/server/action", body, headers={"X-ES-Server": server} if server else None)
+        if code in (200, 500):                      # the dashboard writes this line only after it has answered
+            w.wait(lambda: len(activity_rows(pos)[0]) > rows)
         out[name] = {"code": code, "answer": ans, "steps": tr.take()}
 
     press("start, settings never looked at", {"action": "start"})
@@ -270,8 +273,9 @@ def k1(w):
     press("moved away: start anyway", {"action": "start", "anyway": True}, "s2")
     out["moved_to after anyway"] = w.inst("s2").meta.get("moved_to")
     w.inst("s2").meta["moved_to"] = dict(moved)
-    press("moved away: restart anyway", {"action": "restart", "anyway": 1}, "s2")
+    # (the log up to here: the recording read it before the line of the last press was written)
     out["activity log"] = activity_rows(pos)[0]
+    press("moved away: restart anyway", {"action": "restart", "anyway": 1}, "s2")
     return out
 
 
