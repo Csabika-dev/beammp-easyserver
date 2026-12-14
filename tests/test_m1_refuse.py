@@ -15,6 +15,12 @@ nothing runs at all would prove nothing.
 Second part (step B2a, the classes MonitorGate, GateOnWindows and GateOnLinux): the background monitor leaves such a
 server alone. App._monitor_one returns at its first line. "Nothing starts" proves nothing there, because the three
 refusals hold it already. So those tests ask for what only the gate holds: files, notices, alerts, log lines, a stop.
+
+Third part (step B2b, the class DoorWorld and those below it): six routes where the three refusals at the bottom come
+too late, or not at all: import, copy, delete, move to another computer, the background traffic game ("on" and "setup")
+and the settings page (a pasted AuthKey). Each answers 400 with GAME_UNKNOWN before it has changed anything. The two
+restores (a nightly backup, Google Drive) ask by themselves before they come to the import, because they make a backup
+of the server first.
 """
 import os
 import sys
@@ -24,10 +30,12 @@ import testguard  # noqa: E402,F401  (must be the first project import)
 import ast  # noqa: E402
 import collections  # noqa: E402
 import copy  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import types  # noqa: E402
 import unittest  # noqa: E402
+import zipfile  # noqa: E402
 from unittest import mock  # noqa: E402
 
 import golden  # noqa: E402
@@ -832,6 +840,500 @@ class GateOnWindows(MonitorGate, InWorld):
 
 class GateOnLinux(MonitorGate, InWorld):
     system = LinuxSide
+
+
+# ----------------------------------------------------------------------------- step B2b: the doors
+REFUSAL = (400, {"ok": False, "error": TEXT})
+KEY = "0a1b2c3d-1111-2222-3333-444455556666"                # made up
+BANS = "Rude\t0\tspam\tDriver1\t5\n"
+OTHER_PC = {"ip": "192.168.0.61", "host": "pi5", "os": "linux", "user": "pi", "sudo": True, "version": "1.27.0"}
+
+
+class DoorPage(D._Capture):
+    """A made-up request of the owner. The routes are called as plain functions: so both systems are tried on every
+    host, and the route has ended completely when the test looks. answers: everything the route sent (one is right)."""
+    _import_zip = D.Handler._import_zip
+    _map_change_ok, _resource_folder_ok = D.Handler._map_change_ok, D.Handler._resource_folder_ok
+    _may_do = D.Handler._may_do
+
+    def __init__(self, body=None, raw=b""):
+        super().__init__()
+        self.body, self.raw, self.answers = dict(body or {}), raw, []
+        self.sess = {"role": "owner", "user": "owner"}
+
+    def body_json(self, *a):
+        return self.body
+
+    def body_to_file(self, path, limit):
+        with open(path, "wb") as f:
+            f.write(self.raw)
+
+    def send(self, code, obj=None):
+        self.answers.append((code, obj))
+
+    def fail(self, code, msg):
+        self.send(code, {"ok": False, "error": msg})
+
+
+class DoorWorld(InWorld):
+    """What the tests of the six doors share. S5 "runs", so a door that comes too late also stops or starts it."""
+    http = False
+
+    def setUp(self):
+        super().setUp()
+        self.client = harness.owner() if self.http else None       # (first: below, a saved password is only noted)
+        w = self.w
+        w.fake_status()
+        w.record_actions()
+        w.record_win_start()
+        w.states[S5] = {"state": "running", "pid": PIDS[S5]}
+        self.stored, self.asked, self.moved, self.sent, helper = [], [], [], [], D.control
+        self.started, self.stopped, self.wrote, self.saved = [], [], [], []
+
+        def control(action, timeout=240, **kw):
+            self.asked.append([action, kw.get("server")])
+            return helper(action, timeout=timeout, **kw)        # (the harness's root helper: makes and deletes folders)
+        w.patch(D, "control", control)
+        w.patch(D.APP.secrets, "set", lambda name, value, start=True: self.stored.append((name, value)))
+        w.patch(D.APP.notifier, "_deliver", lambda *a, **k: None)
+        w.patch(D.modscan, "scan", lambda path, *a, **k: {"verdict": "clean", "reasons": [], "sha256": "0" * 8})
+        w.patch(D.modscan, "remember", lambda path, sha: None)
+        w.patch(D._TL, "user", "owner", create=True)                # (Handler.dispatch sets it for a real request)
+        os.makedirs(D.UPLOAD_TMP, exist_ok=True)
+
+    def forget(self):
+        """Forget what was done up to here."""
+        for done in (self.stored, self.asked, self.moved, self.sent, self.started, self.stopped, self.wrote,
+                     self.saved, self.w.calls["action"], self.w.calls["win_start"]):
+            del done[:]
+
+    def done(self):
+        return {name: list(done) for name, done in (
+            ("keys stored", self.stored), ("root helper", self.asked), ("moved", self.moved), ("sent", self.sent),
+            ("traffic game started", self.started), ("traffic game stopped", self.stopped), ("its files", self.wrote),
+            ("before a restore", self.saved), ("action", self.w.calls["action"]),
+            ("_win_start", self.w.calls["win_start"])) if done}
+
+    def whole(self):
+        """What a refused request must leave as it was."""
+        with open(D.SERVERS_FILE, "rb") as f:
+            listed = f.read()
+        return {"servers": {iid: everything(D.INSTANCES[iid]) for iid in (S5, "s2")}, "ids": list(D.INSTANCES),
+                "servers.json": listed, "server folders": sorted(os.listdir(D.SERVERS_DIR)),
+                "settings": copy.deepcopy(D.APP.settings.data), "notices": [n["title"] for n in D.APP.notifier.items],
+                "job": D._PI["job"], "temporary files": sorted(n for n in os.listdir(D.DATA_DIR) if n.endswith(".zip"))}
+
+    def ask(self, route, body, server, **page):
+        """One request with this server selected. Answers everything the route sent."""
+        self.w.use(server)
+        p = DoorPage(body, **page)
+        route(p, {})
+        return p.answers
+
+    def refused(self, route, body, server=S5, **page):
+        """400 with the text, one answer, and nothing done or changed."""
+        self.forget()
+        before = self.whole()
+        self.assertEqual(self.ask(route, body, server, **page), [REFUSAL])
+        self.assertEqual(self.whole(), before)
+        self.assertEqual(self.done(), {})
+
+    def accepted(self, answers):
+        """The one good answer of the route."""
+        self.assertEqual([code for code, _obj in answers], [200], answers)
+        self.assertIs(answers[0][1]["ok"], True)
+        return answers[0][1]
+
+    def for_unknown(self, check):
+        """check() on both systems: every value of "game" that is no known game, and a game that is registered but is
+        not BeamMP."""
+        for system in ("windows", "linux"):
+            getattr(self.w, system)()
+            for value in UNKNOWN_GAMES:
+                with self.subTest(system=system, game=short(value)):
+                    self.s5.meta = {"game": value}
+                    self.assertEqual(D.game_of(self.s5), "unknown")
+                    check()
+            with self.subTest(system=system, game="a second game"), self.second_game():
+                self.s5.meta = {"game": NEWER}
+                self.assertEqual(D.game_of(self.s5), NEWER)
+                check()
+        self.s5.meta = {"game": NEWER}
+
+    def for_beammp(self, check):
+        """check(id) on both systems: s2 in the four spellings, and main whatever its profile says."""
+        for system in ("windows", "linux"):
+            getattr(self.w, system)()
+            for iid, meta in [("s2", m) for m in SPELLINGS] + [("main", {"game": v}) for v in (NEWER, 7)]:
+                with self.subTest(system=system, server=iid, profile=meta):
+                    self.w.inst(iid).meta = dict(meta)
+                    self.w.write(self.w.inst(iid).CONFIG, golden.CONFIGS[iid])
+                    self.forget()
+                    check(iid)
+
+    # ---- the world outside two of the doors
+    def other_computer(self):
+        """A paired computer that is there and could take the server. The job itself is only noted."""
+        self.w.patch(D, "_PI", {"scan": None, "scanning": False, "job": None})
+        self.w.patch(D, "pi_saved", lambda: [dict(OTHER_PC)])
+        self.w.patch(D, "pi_overview", lambda: [dict(OTHER_PC, remote={"servers": []})])
+        self.w.patch(D, "pi_move_job", lambda pi, iid, stop_here: self.moved.append([pi["ip"], iid, stop_here]))
+        self.w.patch(D, "pi_remote_send", lambda pi, act: self.sent.append([pi["ip"], act]))
+
+    def traffic_game(self, platform="windows"):
+        """A PC on which every check for the background traffic game passes. Its start and stop are only noted."""
+        w, tg = self.w, D.TrafficGame(D.APP)
+
+        def start(inst, setup=False):
+            self.started.append([inst.id, setup])
+            return ""
+        tg.start, tg.stop = start, lambda why="": self.stopped.append(why)
+        folder = os.path.join(w.dir, "traffic")
+        w.patch(D.APP, "tgame", tg)
+        w.patch(D, "tg_platform", lambda: platform)
+        w.patch(D, "tg_paths", lambda: {k: os.path.join(folder, k) for k in ("B", "L", "U", "run")})
+        w.patch(D, "tg_checks", lambda inst, *a, **k: [
+            {"id": x, "ok": True, "text": ""} for x in ["steam"] + ["r%d" % n for n in range(1, 13)]])
+        w.patch(D, "tg_version_folder", lambda u: u)
+        w.patch(D, "tg_write_join", lambda u, v, port: self.wrote.append(["join file", port]))
+        w.patch(D, "tg_write_launcher_cfg", lambda folder: self.wrote.append(["launcher file"]))
+        return tg
+
+
+def zip_bytes(*entries):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, text in entries:
+            z.writestr(zipfile.ZipInfo(name), text)
+    return buf.getvalue()
+
+
+def export_of(inst):
+    """An export file of this server. Everything in it differs from what the server has."""
+    with open(inst.CONFIG, encoding="utf-8") as f:
+        text = D.toml_set(f.read(), "General", "MaxPlayers", 9)
+    settings = json.dumps({"settings": {"auto_restart": False}})
+    return zip_bytes(("ServerConfig.toml", text), ("easyserver-export.json", settings),
+                     ("allowlist.txt", "mode=on\nDriver1\n"), ("bans.txt", BANS), ("games/laptimes.tsv", "made up\n"),
+                     ("mods/car.zip", "made up"))
+
+
+class ImportDoor(DoorWorld):
+    """Handler._import_zip. The settings file comes last there: without the door the dashboard's settings, bans, game
+    data and mods would be written before App.write_config_text refuses."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.setting("auto_restart", True)
+        self.path = os.path.join(self.w.dir, "import.zip")
+
+    def put(self, data):
+        with open(self.path, "wb") as f:
+            f.write(data)
+        return lambda page, _q: D.Handler._import_zip(page, self.path, {"settings": "1", "mods": "1", "games": "1"})
+
+    def test_it_is_refused(self):
+        route = self.put(export_of(self.s5))
+        self.for_unknown(lambda: self.refused(route, {}))
+
+    def test_a_mod_pack_is_refused_too(self):
+        """A file without settings never comes to App.write_config_text: only the door can refuse it."""
+        route = self.put(zip_bytes(("modpack.json", "{}"), ("mods/car.zip", "made up")))
+        self.for_unknown(lambda: self.refused(route, {}))
+        self.assertTrue(self.accepted(self.ask(route, {}, "s2"))["report"]["modpack"])
+        self.assertEqual(os.listdir(self.w.inst("s2").CLIENT_DIR), ["car.zip"])
+
+    def taken(self, iid, answers):
+        """The import went in: the settings file, bans, game data and the mod."""
+        report = self.accepted(answers)["report"]
+        self.assertEqual((report["config"], report["settings"], report["mods_added"], report["games"]),
+                         (True, True, ["car.zip"], ["laptimes.tsv"]))
+        inst = self.w.inst(iid)
+        with open(inst.CONFIG, encoding="utf-8") as f:
+            self.assertEqual(D.toml_parse(f.read())[0]["General"]["MaxPlayers"], 9)
+        self.assertEqual([b["name"] for b in D.read_bans(inst)], ["Rude"])
+        self.assertIs(D.APP.settings.get("auto_restart"), False)
+
+    def clean(self, iid):
+        inst = self.w.inst(iid)
+        self.w.write(inst.CONFIG, golden.CONFIGS[iid])
+        for path in (inst.BANS_FILE, os.path.join(inst.CLIENT_DIR, "car.zip"),
+                     os.path.join(inst.STATS_DIR, "laptimes.tsv")):
+            if os.path.exists(path):
+                os.remove(path)
+        self.w.setting("auto_restart", True)
+
+    def test_a_beammp_server_takes_it(self):
+        def check(iid):
+            self.clean(iid)
+            self.taken(iid, self.ask(self.put(export_of(self.w.inst(iid))), {}, iid))
+        self.for_beammp(check)
+
+    def test_every_way_to_an_import(self):
+        """An upload, a nightly backup and a backup from Google Drive. (The fourth way, a server that moves in, is
+        always for main.) Each restore first saves how things are now, and that backup can push out the oldest one of
+        the server. So a refused restore must not come that far: nothing is fetched, and no backup is made."""
+        w, data = self.w, {iid: export_of(self.w.inst(iid)) for iid in (S5, "s2", "main")}
+        os.makedirs(D.BACKUP_DIR, exist_ok=True)
+        for iid in data:
+            path = os.path.join(D.BACKUP_DIR, iid + "-20260101-0000.zip")
+            with open(path, "wb") as f:
+                f.write(data[iid])
+            self.addCleanup(os.remove, path)
+
+        def make_backup(inst, mods):
+            self.saved.append(["backup", inst.id, mods])
+            return "made-up.zip"
+
+        def download(fid, path):
+            self.saved.append(["fetch", fid])
+            with open(path, "wb") as f:
+                f.write(data[fid])
+        w.patch(D, "make_backup", make_backup)
+        w.patch(D, "gdrive_connected", lambda: True)
+        w.patch(D, "gdrive_list", lambda: [{"id": iid} for iid in data])
+        w.patch(D, "gdrive_download", download)
+        ways = (("upload", D.Handler.put_import, lambda iid: {"body": {}, "raw": data[iid]}, lambda iid: []),
+                ("backup", D.Handler.post_backups_restore,
+                 lambda iid: {"body": {"file": iid + "-20260101-0000.zip", "mods": True}},
+                 lambda iid: [["backup", iid, False]]),
+                ("drive", D.Handler.post_gdrive, lambda iid: {"body": {"action": "restore", "id": iid, "mods": True}},
+                 lambda iid: [["fetch", iid], ["backup", iid, False]]))
+
+        def taken(iid, route, request, saved):
+            self.clean(iid)
+            before = self.whole()["temporary files"]
+            self.taken(iid, self.ask(route, server=iid, **request(iid)))
+            self.assertEqual(self.saved, saved(iid))
+            self.assertEqual(self.whole()["temporary files"], before)
+        for name, route, request, saved in ways:
+            with self.subTest(way=name):
+                self.for_unknown(lambda: self.refused(route, **request(S5)))
+                self.for_beammp(lambda iid: taken(iid, route, request, saved))
+
+
+class CopyDoor(DoorWorld):
+    """Handler.post_servers_create with clone_from. A copy takes over no "game": it would become a BeamMP server."""
+
+    def body(self, src=None):
+        body = {"name": "Copy", "port": 31200, "map": "utah", "start": True}
+        return dict(body, clone_from=src) if src else body
+
+    def test_it_is_refused(self):
+        def check():
+            for selected in ("s2", S5):                 # the door asks the server to copy, not the selected one
+                self.refused(D.Handler.post_servers_create, self.body(S5), selected)
+        self.for_unknown(check)
+
+    def made(self, answers):
+        """The new server: a BeamMP one, without a word about a game in its profile. Taken away again."""
+        new = D.INSTANCES[self.accepted(answers)["id"]]
+        self.assertEqual((D.game_of(new), "game" in new.meta, new.name, new.port()), ("beammp", False, "Copy", 31200))
+        bans = [b["name"] for b in D.read_bans(new)]
+        D.INSTANCES.pop(new.id)
+        D.shutil.rmtree(new.SERVER_DIR)
+        D.save_servers()
+        return bans
+
+    def test_a_beammp_server_is_copied(self):
+        """Also while S5 is the selected server."""
+        def check(iid):
+            self.w.write(self.w.inst(iid).BANS_FILE, BANS)
+            self.assertEqual(self.made(self.ask(D.Handler.post_servers_create, self.body(iid), S5)), ["Rude"])
+        self.for_beammp(check)
+
+    def test_a_new_server_is_made_while_the_unknown_one_is_selected(self):
+        for system in ("windows", "linux"):
+            with self.subTest(system):
+                getattr(self.w, system)()
+                self.assertEqual(self.made(self.ask(D.Handler.post_servers_create, self.body(), S5)), [])
+
+
+class DeleteDoor(DoorWorld):
+    """Handler.post_servers_delete. The dashboard finds only the BeamMP program, so it can't see if the program of
+    another game still runs, and it would delete the world under it."""
+
+    def batch(self, iid):
+        """Mods are being added to this server right now. (Without a batch a delete would stop nothing.)"""
+        job = {"job": "j1", "id": 1001, "server": iid, "t": self.w.t, "alive": self.w.t, "finished": False,
+               "batch": "b1"}
+        b = {"id": "b1", "server": iid, "kind": "pack", "t": self.w.t, "seen": self.w.t, "cancel": False, "halted": "",
+             "finished": False, "ended": 0, "items": [{"id": 1001, "title": "Mod 1001", "job": "j1", "state": "running",
+                                                       "error": ""}]}
+        self.w.stack.enter_context(mock.patch.dict(D.MODB_JOBS, {"j1": job}, clear=True))
+        self.w.stack.enter_context(mock.patch.dict(D.MODB_BATCHES, {"b1": b}, clear=True))
+        return job, b
+
+    def test_it_is_refused(self):
+        """With the right name, with a wrong one and with none: nobody should type a name for nothing."""
+        mods = self.batch(S5)
+        before = copy.deepcopy(mods)
+
+        def check():
+            for confirm in (self.s5.name, "another name", None):
+                for selected in ("s2", S5):             # the door asks the server to delete, not the selected one
+                    self.refused(D.Handler.post_servers_delete, {"id": S5, "confirm": confirm}, selected)
+            self.assertEqual(mods, before)              # the batch goes on
+            self.assertTrue(os.path.isfile(self.s5.CONFIG))
+        self.for_unknown(check)
+
+    def test_a_beammp_server_is_deleted(self):
+        """In the four spellings, also while S5 is the selected server."""
+        for system, done in (("windows", {"keys stored": [("BEAMMP_AUTH_KEY_DOOR1", "")],
+                                          "action": [["door1", "stop"]]}),
+                             ("linux", {"root helper": [["delete-server", "door1"]]})):
+            getattr(self.w, system)()
+            for meta in SPELLINGS:
+                with self.subTest(system=system, profile=meta):
+                    inst = harness.make_server("door1")
+                    inst.meta.update(meta)
+                    job, b = self.batch("door1")
+                    self.forget()
+                    answers = self.ask(D.Handler.post_servers_delete, {"id": "door1", "confirm": inst.name}, S5)
+                    self.assertEqual(self.accepted(answers)["note"], "Test server door1 was deleted.")
+                    self.assertEqual(self.done(), done)
+                    self.assertEqual((b["halted"], job.get("stop")), ("gone", True))
+                    self.assertNotIn("door1", D.INSTANCES)
+                    self.assertFalse(os.path.exists(inst.SERVER_DIR))
+
+
+class MoveDoor(DoorWorld):
+    """Handler.post_machines, "move": the server would take the place of the other computer's BeamMP server."""
+
+    def setUp(self):
+        super().setUp()
+        self.other_computer()
+
+    def test_it_is_refused(self):
+        def check():
+            for stop_here in (True, False):
+                self.refused(D.Handler.post_machines, {"action": "move", "ip": OTHER_PC["ip"], "stop_here": stop_here})
+        self.for_unknown(check)
+
+    def test_a_beammp_server_moves(self):
+        def check(iid):
+            answers = self.ask(D.Handler.post_machines, {"action": "move", "ip": OTHER_PC["ip"]}, iid)
+            self.assertEqual(answers, [(200, {"ok": True})])
+            self.assertEqual(self.done(), {"moved": [[OTHER_PC["ip"], iid, True]]})
+        self.for_beammp(check)
+
+    def test_the_buttons_of_the_other_computer_still_work(self):
+        """They are for that computer's main server, so the selected server here does not matter."""
+        for act in ("start", "stop", "restart"):
+            with self.subTest(act):
+                self.forget()
+                self.accepted(self.ask(D.Handler.post_machines, {"action": act, "ip": OTHER_PC["ip"]}, S5))
+                self.assertEqual(self.done(), {"sent": [[OTHER_PC["ip"], act]]})
+
+
+class TrafficDoor(DoorWorld):
+    """Handler.post_roleplay_bg: "on" and "setup" would start BeamNG.drive for the server of another game. The other
+    words stay: somebody who comes back from a newer version must be able to switch the traffic game off."""
+
+    def test_on_and_setup_are_refused(self):
+        for platform in ("windows", "linux"):       # (elsewhere the answer was a refusal already, for another reason)
+            self.traffic_game(platform)
+
+            def check():
+                for act in ("on", "setup"):
+                    self.refused(D.Handler.post_roleplay_bg, {"action": act})
+            self.for_unknown(check)
+
+    def test_a_beammp_server_gets_both(self):
+        def check(iid):
+            self.traffic_game()
+            for act, done, named in (("setup", {"traffic game started": [[iid, True]]}, ""),
+                                     ("on", {"its files": [["launcher file"]]}, iid)):
+                D.APP.settings.update({"traffic_bg": ""})
+                self.forget()
+                self.accepted(self.ask(D.Handler.post_roleplay_bg, {"action": act}, iid))
+                self.assertEqual((self.done(), D.APP.settings.get("traffic_bg")), (done, named))
+        self.for_beammp(check)
+
+    def test_the_other_words_stay_as_they_are(self):
+        """The traffic game was switched on for this server, gave up once, and (for "off" and "stop") runs."""
+        for iid in (S5, "s2"):
+            port = self.w.inst(iid).port()
+            want = {"off": ("The background traffic game is off.", {"traffic game stopped": ["off"]}, "", False),
+                    "stop": ("Stopped the traffic game.", {"traffic game stopped": ["owner"]}, iid, True),
+                    "retry": ("Saved - the traffic game starts again when the server runs.", {}, iid, False),
+                    "check": ("The set-up looks right.", {"its files": [["join file", port]]}, iid, True),
+                    "minimise": ("Saved.", {}, iid, True)}
+            for act, (note, done, named, gave_up) in want.items():
+                with self.subTest(server=iid, action=act):
+                    tg = self.traffic_game()
+                    tg.gave_up = True
+                    if act in ("off", "stop"):
+                        tg.run = {"sid": iid, "setup": False}
+                    D.APP.settings.update({"traffic_bg": iid, "traffic_bg_min": False})
+                    self.forget()
+                    answers = self.ask(D.Handler.post_roleplay_bg, {"action": act, "minimise": True}, iid)
+                    self.assertEqual(answers, [(200, {"ok": True, "note": note})])
+                    self.assertEqual((self.done(), D.APP.settings.get("traffic_bg"), tg.gave_up),
+                                     (done, named, gave_up))
+                    self.assertIs(D.APP.settings.get("traffic_bg_min"), act == "minimise")
+            with self.subTest(server=iid, action="a wrong word"):
+                answers = self.ask(D.Handler.post_roleplay_bg, {"action": "fly"}, iid)
+                self.assertEqual(answers, [(400, {"ok": False, "error": "Unknown action"})])
+
+
+class SettingsDoor(DoorWorld):
+    """Handler.post_config_save: an AuthKey that the owner pasted into the text is stored before the settings file is
+    written. App.write_config_text refuses too late for that."""
+
+    def pasted(self, iid):
+        with open(self.w.inst(iid).CONFIG, encoding="utf-8") as f:
+            text = D.toml_set(f.read(), "General", "Map", "/levels/utah/info.json")
+        return {"raw": D.toml_set(text, "General", "AuthKey", KEY)}
+
+    def test_a_pasted_key_is_not_stored(self):
+        body = self.pasted(S5)
+        self.assertIn(KEY, body["raw"])
+        self.for_unknown(lambda: self.refused(D.Handler.post_config_save, body))
+
+    def test_a_beammp_server_is_saved(self):
+        """The key goes to the key store and leaves the text, and the rest is written."""
+        def check(iid):
+            inst = self.w.inst(iid)
+            self.accepted(self.ask(D.Handler.post_config_save, self.pasted(iid), iid))
+            self.assertEqual(self.done(), {"keys stored": [(inst.authkey_name, KEY)]})
+            with open(inst.CONFIG, encoding="utf-8") as f:
+                text = f.read()
+            self.assertIn("/levels/utah/info.json", text)
+            self.assertNotIn(KEY, text)
+        self.for_beammp(check)
+
+
+class DoorsOverHttp(DoorWorld):
+    """The six doors through the web server, on this host's own branch: the page gets 400 with the text."""
+    http = True
+
+    def test_every_door(self):
+        self.other_computer()
+        self.traffic_game()
+        with open(self.s5.CONFIG, encoding="utf-8") as f:
+            raw = D.toml_set(f.read(), "General", "AuthKey", KEY)
+        for path, body in (
+                ("/api/import", None),
+                ("/api/servers/create", {"name": "Copy", "port": 31200, "clone_from": S5}),
+                ("/api/servers/delete", {"id": S5, "confirm": self.s5.name}),
+                ("/api/machines", {"action": "move", "ip": OTHER_PC["ip"]}),
+                ("/api/roleplay/bg", {"action": "on"}),
+                ("/api/roleplay/bg", {"action": "setup"}),
+                ("/api/config/save", {"raw": raw})):
+            with self.subTest(path, action=(body or {}).get("action")):
+                self.forget()
+                before = self.whole()
+                if body is None:
+                    code, answer, _ = self.client.call(path, method="PUT", raw=export_of(self.s5), headers={
+                        "X-ES-Server": S5, "Content-Type": "application/zip"})
+                else:
+                    code, answer, _ = self.client.call(path, body, headers={"X-ES-Server": S5})
+                self.assertEqual((code, answer), REFUSAL)
+                # (the uploaded file is removed only after the answer)
+                self.w.wait(lambda: self.whole()["temporary files"] == before["temporary files"], 10)
+                self.assertEqual(self.whole(), before)
+                self.assertEqual(self.done(), {})
 
 
 if __name__ == "__main__":

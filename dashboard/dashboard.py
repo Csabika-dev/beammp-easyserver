@@ -30727,6 +30727,8 @@ class Handler(BaseHTTPRequestHandler):
             src_inst = INSTANCES.get(src) if src else None
         if src and not src_inst:
             return self.fail(400, "The server to copy doesn't exist any more")
+        if src_inst and game_of(src_inst) != "beammp":  # (the copy would become a BeamMP server)
+            return self.fail(400, GAME_UNKNOWN)
         use_server(src_inst.id if src_inst else "main")
         text = APP.read_config_text()
         sets = [("Name", name), ("Port", port), ("AuthKey", "")]
@@ -30770,6 +30772,8 @@ class Handler(BaseHTTPRequestHandler):
             inst = INSTANCES.get(iid)
         if not inst or iid == "main":
             return self.fail(400, "This server can't be deleted here")
+        if game_of(inst) != "beammp":                   # (nobody here can see if the program of that game still runs)
+            return self.fail(400, GAME_UNKNOWN)
         if str(b.get("confirm", "")).strip().lower() != inst.name.strip().lower():
             return self.fail(400, "Type the server's name to confirm")
         modb_batch_halt_server(iid)         # mods being added to it from a pack or code: stop now
@@ -31269,6 +31273,8 @@ class Handler(BaseHTTPRequestHandler):
     def post_config_save(self, q):
         app = APP
         b = self.body_json()
+        if game_of(I()) != "beammp":                    # (here, because a pasted AuthKey is stored before the file)
+            return self.fail(400, GAME_UNKNOWN)
         owner = self.sess.get("role", "owner") == "owner"
         cur = app.read_config_text()
         if "raw" in b:
@@ -33234,6 +33240,8 @@ class Handler(BaseHTTPRequestHandler):
         tg = APP.tgame
         if act not in ("on", "off", "setup", "check", "retry", "stop", "minimise"):
             return self.fail(400, "Unknown action")
+        if act in ("on", "setup") and game_of(inst) != "beammp":
+            return self.fail(400, GAME_UNKNOWN)         # (the traffic game is BeamNG.drive: only for a BeamMP server)
         ok, why, _ = tg_offered(inst)
         if act == "off":
             with tg.lock:
@@ -35322,6 +35330,8 @@ class Handler(BaseHTTPRequestHandler):
                 f = next((x for x in gdrive_list() if x["id"] == fid), None)
                 if not f:
                     return self.fail(404, "That backup isn't in the Drive folder any more")
+                if game_of(I()) != "beammp":            # (here too: the backup below can push out an old one)
+                    return self.fail(400, GAME_UNKNOWN)
                 fd, tmp = tempfile.mkstemp(suffix=".zip", dir=DATA_DIR)
                 os.close(fd)
                 try:
@@ -35451,6 +35461,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail(400, "Update EasyServer on that computer first (the Update button), then move the server.")
             if st.get("error"):
                 return self.fail(400, "Can't reach EasyServer on that computer right now.")
+            if game_of(I()) != "beammp":                # (it would take the place of that computer's BeamMP server)
+                return self.fail(400, GAME_UNKNOWN)
             pi_move_job(pi, I().id, bool(b.get("stop_here", True)))
             return self.send(200, {"ok": True})
         return self.fail(400, "Unknown action")
@@ -37415,6 +37427,8 @@ class Handler(BaseHTTPRequestHandler):
         name = str(b.get("file") or "")
         if not any(x["file"] == name for x in list_backups(I().id)):
             return self.fail(404, "No such backup")
+        if game_of(I()) != "beammp":                    # (here too: the backup below can push out an old one)
+            return self.fail(400, GAME_UNKNOWN)
         fd, tmp = tempfile.mkstemp(suffix=".zip", dir=DATA_DIR)
         os.close(fd)
         try:
@@ -37434,6 +37448,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _import_zip(self, tmp, q):
         """Apply an export / backup zip (the file at tmp) to the current server."""
+        if game_of(I()) != "beammp":                    # (the settings file is refused too, but it comes last)
+            return self.fail(400, GAME_UNKNOWN)
         app = APP
         report = {"config": False, "settings": False, "mods_added": [], "mods_blocked": [], "skipped": []}
         try:
