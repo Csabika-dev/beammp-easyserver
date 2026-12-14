@@ -474,10 +474,10 @@ class GameAdapter:
     server_name(inst)      the name to show
     stats_dir(inst)        the folder of online.json and events.log
     player_id_kind()       what tells two players apart
-    mods_info(inst)        the mod folders, and whether mods are scanned
+    mods_info(inst)        {"folders": {"enabled", "disabled", "quarantine": str}, "scan": bool}
     log_path(inst)         the server's log file
     log_level(line)        the level of one log line
-    log_rules()            the rules of the log explainer, in the shape of LOG_RULES
+    log_rules()            the rules of the log explainer, in the shapes of LOG_RULES and MODLOG_RULES
     """
     id = ""                 # the word in the profile and the key in GAMES
     known = True            # False only in UnknownGame
@@ -486,6 +486,55 @@ class GameAdapter:
 
 class BeamMPAdapter(GameAdapter):
     id = "beammp"
+
+    def program_info(self, inst):
+        return {"installed": os.path.exists(EXE), "version": inst.server.installed_version(), "path": EXE}
+
+    def update_program(self, inst):
+        return inst.server.update()     # one program for all servers: it restarts every running one
+
+    def licence(self, inst):
+        return {"needed": False}
+
+    def join_key(self, inst):
+        return {"needed": True, "set": inst.has_authkey(), "help": AUTHKEY_GET}
+
+    def process(self, inst):
+        return inst.server
+
+    def ready_rule(self):
+        return None                     # it counts as running as soon as its process runs
+
+    def stop_wait(self):
+        return 0
+
+    def config_path(self, inst):
+        return inst.CONFIG
+
+    def config_schema(self):
+        return CONFIG_SCHEMA
+
+    def server_name(self, inst):
+        return inst.name
+
+    def stats_dir(self, inst):
+        return inst.STATS_DIR
+
+    def player_id_kind(self):
+        return "name"
+
+    def mods_info(self, inst):
+        return {"folders": {"enabled": inst.CLIENT_DIR, "disabled": inst.DISABLED_DIR, "quarantine": inst.QUAR_DIR},
+                "scan": True}
+
+    def log_path(self, inst):
+        return inst.SERVER_LOG
+
+    def log_level(self, line):
+        return log_level(line)          # the module's function, not this method
+
+    def log_rules(self):
+        return LOG_RULES + MODLOG_RULES
 
 
 class UnknownGame:
