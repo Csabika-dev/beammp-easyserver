@@ -1,7 +1,7 @@
 {
  "_about": "commands that start, stop, look at and update the game server, on Windows, Linux and Docker",
  "_recorded": {
-  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "from_commit": "1d5cebbf53762910647740a6da61727891aff8f1",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -2010,6 +2010,592 @@
      "cpu_cores": 0.75,
      "mem_mb": 300
     }
+   }
+  },
+  "C-23": {
+   "nothing breaks": {
+    "a minute later": {
+     "main": "running",
+     "s2": "running",
+     "s3": "stopped",
+     "s4": "running"
+    },
+    "answer": {
+     "msg": "updated",
+     "ok": true
+    },
+    "left": false,
+    "program": "MZ new program",
+    "servers": {
+     "main": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     },
+     "s2": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     }
+    },
+    "steps": [
+     "download",
+     "stop main",
+     "stop s2",
+     "stop s4",
+     "swap the program",
+     "start main",
+     "start s2",
+     "start s4"
+    ]
+   },
+   "the download breaks": {
+    "a minute later": {
+     "main": "running",
+     "s2": "running",
+     "s3": "stopped",
+     "s4": "running"
+    },
+    "code": null,
+    "left": false,
+    "program": "MZ old program",
+    "raised": "OSError",
+    "servers": {
+     "main": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s2": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     }
+    },
+    "steps": [
+     "download"
+    ]
+   },
+   "the start of s2 breaks": {
+    "a minute later": {
+     "main": "running",
+     "s2": "stopped",
+     "s3": "stopped",
+     "s4": "stopped"
+    },
+    "code": null,
+    "left": false,
+    "program": "MZ new program",
+    "raised": "FileNotFoundError",
+    "servers": {
+     "main": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     },
+     "s2": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     }
+    },
+    "steps": [
+     "download",
+     "stop main",
+     "stop s2",
+     "stop s4",
+     "swap the program",
+     "start main",
+     "start s2"
+    ]
+   },
+   "the stop of s2 breaks": {
+    "a minute later": {
+     "main": "stopped",
+     "s2": "running",
+     "s3": "stopped",
+     "s4": "running"
+    },
+    "code": null,
+    "left": true,
+    "program": "MZ old program",
+    "raised": "FileNotFoundError",
+    "servers": {
+     "main": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "s2": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": "@+0"
+     }
+    },
+    "steps": [
+     "download",
+     "stop main",
+     "stop s2"
+    ]
+   },
+   "the swap fails": {
+    "a minute later": {
+     "main": "stopped",
+     "s2": "stopped",
+     "s3": "stopped",
+     "s4": "stopped"
+    },
+    "code": null,
+    "left": true,
+    "program": "MZ old program",
+    "raised": "PermissionError",
+    "servers": {
+     "main": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "s2": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": true,
+      "launched_at": 0,
+      "restart_needed": false,
+      "started_at": "@+0"
+     }
+    },
+    "steps": [
+     "download",
+     "stop main",
+     "stop s2",
+     "stop s4",
+     "swap the program"
+    ]
+   }
+  },
+  "C-24": {
+   "restart main while it is stopped": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart main while it runs": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": "@+1",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4242",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart main while it runs, no look": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "expected_stop": true,
+      "server": "main",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "restart s2 while it runs": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": true,
+     "launched_at": "@+1",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "taskkill",
+       "/PID",
+       "4243",
+       "/T",
+       "/F"
+      ],
+      "capture_output": true,
+      "creationflags": 134217728,
+      "expected_stop": true,
+      "step": "run"
+     },
+     {
+      "expected_stop": true,
+      "seconds": 1.5,
+      "step": "sleep"
+     },
+     {
+      "expected_stop": true,
+      "server": "s2",
+      "step": "stop the traffic game"
+     },
+     {
+      "expected_stop": true,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "s2"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>/servers/s2",
+      "expected_stop": true,
+      "step": "popen"
+     }
+    ]
+   },
+   "start main while it is stopped": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [
+     "4243"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": false,
+      "step": "popen"
+     }
+    ]
+   },
+   "start main while it runs": {
+    "answer": {
+     "answer": {
+      "msg": "done",
+      "ok": true
+     }
+    },
+    "left": [
+     "4242"
+    ],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": 0,
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "running",
+     "running"
+    ],
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     }
+    ]
+   },
+   "start main, no look": {
+    "answer": {
+     "code": null,
+     "raised": "FileNotFoundError"
+    },
+    "left": [],
+    "limits_for": [],
+    "server": {
+     "expected_stop": false,
+     "launched_at": "@+0",
+     "restart_needed": false,
+     "started_at": null
+    },
+    "states_later": [
+     "starting",
+     "stopped"
+    ],
+    "steps": [
+     {
+      "expected_stop": false,
+      "step": "look at the processes"
+     },
+     {
+      "argv": [
+       "powershell.exe",
+       "-NoProfile",
+       "-ExecutionPolicy",
+       "Bypass",
+       "-File",
+       "<ES_DIR>/start-server.ps1",
+       "-Auto",
+       "-Server",
+       "main"
+      ],
+      "creationflags": 16,
+      "cwd": "<SRV>",
+      "expected_stop": false,
+      "step": "popen"
+     }
+    ]
    }
   },
   "C-3": {

@@ -1,4 +1,4 @@
-"""Golden tests for the log hints (group "logs", G-1 to G-5) and the health checks (group "health", H-1 to H-7).
+"""Golden tests for the log hints (group "logs", G-1 to G-7) and the health checks (group "health", H-1 to H-7).
 M1 step R0: they record what the product answers TODAY (EasyServer 1.27.0, BeamMP only), so that the coming rebuild
 can prove that nothing changed for BeamMP users.
 
@@ -24,7 +24,7 @@ from unittest import mock  # noqa: E402
 import golden  # noqa: E402
 from harness import D  # noqa: E402
 
-GL = golden.Group("logs", min_cases=5, about="what the dashboard says about a Server.log: hints, groups, level tags, rules")
+GL = golden.Group("logs", min_cases=7, about="what the dashboard says about a Server.log: hints, groups, level tags, rules")
 GH = golden.Group("health", min_cases=7, about="health_report, network_check, connection_doctor, diagnostic_report")
 
 
@@ -281,6 +281,111 @@ def g5(w):
     return {"count": len(rules), "ids": [r[0] for r in rules], "titles": [r[3] for r in rules],
             "levels": sorted({r[2] for r in rules}), "rules": rules, "modlog_rules": mod_rules,
             "rule_regex_keys": sorted(D._LOG_RULE_RX)}
+
+
+# real texts of BeamMP-Server 3.9 (read from its public source), one for each kind of line; names, files and reasons made up
+REAL_TEXTS = (
+    "[INFO] BeamMP Server v3.9.3",
+    "[INFO] ALL SYSTEMS STARTED SUCCESSFULLY, EVERYTHING IS OKAY",
+    "[INFO] Eve is now synced!",
+    "[INFO] Eve Connection Terminated",
+    "[INFO] Client kicked: Server full!",
+    "[INFO] Client kicked: Outdated version, launcher version >=99.7.0 required to join!",
+    "[ERROR] Backend REFUSED the auth key. Reason: made up",
+    "[ERROR] bind() failed: made up",
+    "[ERROR] POST to backend.example.com failed: made up",
+    "[ERROR] Curl error: made up",
+    "[ERROR] Client tried to connect with version '1.0', but only versions >= 2.0 are allowed",
+    "[ERROR] Invalid code got in Identify: 'G'",
+    "[ERROR] Sha256 hashing of 'car.zip' failed: made up",
+    "[WARN] Backend failed to respond to a heartbeat. made up",
+    "[WARN] \x1b[33;1mNEW VERSION IS OUT! made up\x1b[0m",
+    "[WARN] 'car.zip' is not a ZIP file and will be ignored",
+    "[WARN] File /car.zip could not be accessed!",
+    # what a player typed: the rules must not read it as a message of the server
+    "[CHAT] (0) <Eve>  no authkey",
+    "[CHAT] (0) <Eve>  [ERROR] hi",
+    "[CHAT] <Server> (to everyone) [Racer] Eve: [ERROR] hi",
+    # plugins: print, Lua's own errors and warnings, and Util.LogInfo, LogWarn and LogError (the plugin's name comes first)
+    "[LUA] EasyServerStats: recording player statistics for the dashboard\t",
+    "[LUA] [Cobalt] Error: made up\t",
+    "[LUA ERROR] onInit: made up",
+    "[LUA WARN] made up",
+    "[MyPlugin] [INFO] attempt to index a nil value",
+    "[MyPlugin] [WARN] made up",
+    "[MyPlugin] [ERROR] made up",
+)
+# lines that only Debug writes, and lines without a time stamp
+MORE_LINES = (
+    "[14/12/26 20:05:03.123] [INFO] BeamMP Server v3.9.3",
+    "[14/12/26 20:05:03.123] TCPServer [DEBUG] Name -> Eve, Guest -> 0, Roles -> USER",
+    "[14/12/26 20:05:03.123] LuaEngine [EVENT] onPlayerJoin",
+    "[14/12/26 20:05:03.123] Lua:MyPlugin [LUA ERROR] onInit: made up",
+    "[14/12/26 20:05:03.123] Lua:MyPlugin [MyPlugin] [DEBUG] made up",
+    '[14/12/26 20:05:03.123] (0) "Eve" [INFO] Eve Connection Terminated',
+    '[14/12/26 20:05:03.123] (0) "[ERROR]" [INFO] a player\'s name that looks like a tag',
+    "[14/12/26 20:05:03.123] Main(Waiting) [WARN] made up",
+    "> say no authkey",
+    "Error: Unknown command: 'x'. Type 'help' to see a list of valid commands.",
+    "\tno file 'Resources/Server/MyPlugin/x.lua'",
+)
+
+
+@GL.case("G-6")
+def g6(w):
+    """log_level and explain_line for lines as BeamMP really writes them: with Debug off, with Debug on (a word stands
+    between the time stamp and the tag) and from plugins. Today's answers, also the wrong ones: with Debug on a chat
+    line is not known as chat, and some real errors have no rule of their own."""
+    def said(line):
+        x = D.explain_line(line)
+        return {"line": line, "level": D.log_level(line), "explained": x and [x["id"], x["level"], x["title"]]}
+    return {"debug_off": [said("[14/12/26 20:05:03] " + x) for x in REAL_TEXTS],
+            "debug_on": [said("[14/12/26 20:05:03.123] TCPServer " + x) for x in REAL_TEXTS],
+            "more": [said(x) for x in MORE_LINES]}
+
+
+@GL.case("G-7")
+def g7(w):
+    """The two routes of the Logs page, called as plain functions: how many lines get_logs gives (50 to 2000, else 300),
+    and get_logs_explain with no log, with a small one and with one over 4 MB (only the newest 4 MB are read)."""
+    main, out = w.inst("main"), {}
+    w.patch(D.time, "monotonic", lambda: 0.0)               # explain_log's 4 seconds never end, also on a slow computer
+
+    def ask(route, **q):
+        page = D._Capture()
+        route(page, q)
+        return page.result
+
+    def logs(**q):
+        code, body = ask(D.Handler.get_logs, **q)
+        lines = body["lines"]
+        return {"code": code, "keys": sorted(body), "count": len(lines), "first": lines[:1], "last": lines[-1:],
+                "hints": [h["title"] for h in body["hints"]]}
+    out["no_log"] = {"logs": logs(lines="10"), "explain": ask(D.Handler.get_logs_explain)}
+    # 2600 short lines (under the 256 KB that tail_log reads); four of them give a hint, each for one more limit
+    lines = ["[14/12/26 20:05:03] [INFO] line %04d" % i for i in range(1, 2601)]
+    for back, text in ((2400, "[LUA ERROR] onInit: made up"), (1500, "[ERROR] bind() failed: made up"),
+                       (200, "[WARN] Curl error: made up"), (30, "[ERROR] no space left on device")):
+        lines[-back] = "[14/12/26 20:05:03] " + text
+    w.write(main.SERVER_LOG, "\n".join(lines) + "\n")
+    for n in ("10", "120", "99999", "abc", "", "-5"):
+        out["lines=" + n] = logs(lines=n)
+    out["lines not said"] = logs()
+    out["explain, a small log"] = ask(D.Handler.get_logs_explain)
+    # over 4 MB: the window begins in the middle of a chat line. What is left of that line counts as a line (an old
+    # fault, tail_log drops it), so this pins the place to the byte
+    window = 4 * 1024 * 1024
+    early = b"[14/12/26 20:05:03] [FATAL] Segmentation fault (core dumped)\n[14/12/26 20:05:03] [CHAT] (0) <Eve>  "
+    cut = b"[ERROR] No AuthKey\n"
+    end = b"[14/12/26 20:05:05] [WARN] made up\n"
+    head = b"[14/12/26 20:05:04] [INFO] "
+    count, rest = divmod(window - len(cut) - len(end), 4096)
+    filler = (head.ljust(4095, b"p") + b"\n") * (count - 1) + head.ljust(4095 + rest, b"p") + b"\n"
+    with open(main.SERVER_LOG, "wb") as f:
+        f.write(early + cut + filler + end)
+    out["explain, over 4 MB"] = {"in the window": len(cut + filler + end) == window, "file": len(early) + window,
+                                 "answer": ask(D.Handler.get_logs_explain)}
+    return out
 
 
 # ============================================================================= group health

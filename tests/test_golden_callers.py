@@ -3,7 +3,8 @@
 Who starts, stops or restarts which server, when, in which order, and what the caller does with the answer: the Overview
 buttons, a new or deleted server, the AuthKey, a map change, EasyServer's own update, the start with the dashboard, a
 server that moved away, an import, the Discord bot, the scheduled restart, a crash, the BeamMP auto-update, a command
-from another computer's dashboard, a server that moves here, and one that moves to another computer.
+from another computer's dashboard, a server that moves here, and one that moves to another computer. Then the Install
+button of the Updates page, a look at the processes that gets no answer, and the four ways a profile says "BeamMP".
 
 How a case looks at it: Trace (below) puts a recorder in front of ServerManager.action, ._win_start and .update and then
 (real=True) lets the REAL action and _win_start run on made-up processes, so the flags the callers read later
@@ -31,17 +32,20 @@ import contextlib  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
+import subprocess  # noqa: E402
 import threading  # noqa: E402
 import types  # noqa: E402
 import unittest  # noqa: E402
 import uuid  # noqa: E402
 import zipfile  # noqa: E402
+from unittest import mock  # noqa: E402
 
 import golden  # noqa: E402
 import harness  # noqa: E402
 from harness import D  # noqa: E402
+from test_golden_commands import Windows, is_look, server_row  # noqa: E402  (only these: its group stays there)
 
-G = golden.Group("callers", min_cases=18, about="who starts, stops, restarts or updates which server, and when")
+G = golden.Group("callers", min_cases=21, about="who starts, stops, restarts or updates which server, and when")
 WIN_ONLY = "HTTP on the host's own branch (it saves an AuthKey or takes the Windows path): recorded on Windows only"
 
 WORDS = ("start", "stop", "restart")
@@ -1172,6 +1176,237 @@ def k18(w):
         return {"a file under another name": turned_away("other.zip", False),
                 "a second move while the first is at work": turned_away("move-0123456789abcdef.zip", True)}
     return both_branches(w, run)
+
+
+# ------------------------------------------------------------------ K-22, K-24, K-25: before the refusal of release B
+@G.case("K-22")
+def k22(w):
+    """Handler.post_updates_install: the Install button of the Updates page. It updates through the SELECTED server, and
+    only that server's memory of the version is emptied."""
+    tr = Trace(w)
+    w.on_url("https://api.github.com/repos/%s/releases/latest" % D.BEAMMP_REPO, body=b'{"tag_name": "v3.9.1"}')
+    w.on_url("https://api.github.com/repos/%s/releases/latest" % D.REPO,
+             body=json.dumps({"tag_name": "v" + D.EASY_VERSION}).encode())
+    w.on_url("https://raw.githubusercontent.com/%s/stable/" % D.REPO, body=b"# nothing is required\n")
+    said = {}
+    w.on_run(lambda argv: argv[1:] == ["--version"], fn=lambda argv, kw: {"stdout": said["is"]})
+    w.write(D.EXE, "MZ made up")
+    os.utime(D.EXE, (w.t - 1000, w.t - 1000))
+
+    def install(iid, answer, known=True):
+        """known=False: nobody can say the version (Windows: the program says nothing; Linux: the log is older than it)."""
+        said["is"] = "BeamMP-Server v3.9.1\n" if known else ""
+        for i, version in (("main", "3.9.1"), ("s2", "3.9.0")):     # (Linux reads the selected server's own log)
+            log = w.write(w.inst(i).SERVER_LOG, "[01/01/26 00:00:00.000] [INFO] BeamMP-Server v%s\n" % version)
+            os.utime(log, (w.t - (10 if known else 2000),) * 2)
+            w.inst(i).server.version_cache = ("made up", "0.0.1")
+        D.APP.updates = {}
+        tr.answers = {"update": answer}
+        w.use(iid)
+        tr.take()
+        notes()
+        del w.calls["url"][:]
+        page = D._Capture()
+        try:
+            D.Handler.post_updates_install(page, {})
+            got = list(page.result)
+        except OSError as e:
+            got = "raises %s" % type(e).__name__
+        return {"answer": got, "steps": tr.take(), "notes": notes(), "web addresses asked": len(w.calls["url"]),
+                "versions remembered": {i: w.inst(i).server.version_cache[1] for i in ("main", "s2")},
+                "update page": {k: D.APP.updates.get(k) for k in ("installed", "latest")}}
+
+    def run():
+        out = {}
+        for iid in ("main", "s2"):
+            out[iid + ", good"] = install(iid, {"ok": True, "msg": "updated"})
+            out[iid + ", good, the version is not known"] = install(iid, {"ok": True}, known=False)
+            out[iid + ", no"] = install(iid, {"ok": False, "msg": "download was not a Windows program"})
+            out[iid + ", no without a reason"] = install(iid, {"ok": False})
+            out[iid + ", it breaks"] = install(iid, OSError("made up"))
+        return out
+    return both_branches(w, run)
+
+
+@G.case("K-24")
+def k24(w):
+    """Windows gives no answer to "which servers run?" while main and s2 run. EasyServer then takes them for stopped: what
+    the monitor, a stop and a restart do with that. The real look-up, so Windows (test_golden_commands.py), not Trace."""
+    win, steps, silent = Windows(w), [], [0]
+
+    def look(argv, kw):
+        if silent[0] > 0:
+            silent[0] -= 1
+            steps.append("look: no answer")
+            raise subprocess.TimeoutExpired(["powershell.exe"], 20)
+        steps.append("look: %d servers run" % len(win.rows))
+        return win._processes(argv, kw)
+
+    def taskkill(argv, kw):
+        steps.append("taskkill " + argv[argv.index("/PID") + 1])
+        return win._taskkill(argv, kw)
+
+    def start(argv, kw):                            # (the start script sees by itself that the server runs, and ends)
+        steps.append("program start " + argv[argv.index("-Server") + 1])
+        return golden.FakePopen(w, argv, kw, 5001)
+    w.run_rules[:], w.popen_rules[:] = [], []
+    w.on_run(is_look, fn=look)
+    w.on_run(["taskkill"], fn=taskkill)
+    w.on_popen(["powershell.exe"], fn=start)
+    w.patch(D, "tg_server_stopping", lambda iid: steps.append("background game told " + iid))
+
+    def begin(again=True):
+        w.setting("auto_restart", again)
+        for iid in golden.SERVER_IDS:
+            win.fresh(iid, [server_row(PIDS["main"], "main"), server_row(PIDS["s2"], "s2")])
+        silent[0] = 0
+        S = {iid: monitor_state(w, w.inst(iid)) for iid in ("main", "s2")}
+        notes()
+        return S
+
+    def told(iid, **more):
+        row = dict(more, steps=list(steps), notes=notes(), flags=flags(w, iid))
+        del steps[:]
+        return row
+
+    def rounds(S, misses):
+        """One round of the monitor per entry of misses, 10 s apart: so many looks of it in a row get no answer."""
+        out = []
+        for n in misses:
+            win.clock.advance(10)
+            silent[0] = n
+            del steps[:]
+            row = {}
+            for iid in S:
+                w.use(iid)
+                D.APP._monitor_one(w.inst(iid), S[iid])
+                row[iid] = told(iid, last=S[iid]["last"]["state"])
+            out.append(row)
+        return out
+
+    def press(iid, what, n):
+        S = begin()
+        win.clock.advance(10)
+        silent[0] = n
+        w.use(iid)
+        del steps[:]
+        answer = w.inst(iid).server.action(what)
+        row = told(iid, answer=answer, left=[r.split("|")[0] for r in win.rows])
+        return dict(row, then=rounds(S, [0]))
+    out = {"every look is answered": rounds(begin(), [0]),
+           "one look fails": rounds(begin(), [1, 0]),
+           "two looks fail": rounds(begin(), [2, 0]),
+           "no look is answered for two rounds": rounds(begin(), [99, 99, 0]),
+           "one look fails, no automatic restart": rounds(begin(again=False), [1, 0])}
+    for iid in ("main", "s2"):
+        out["stop %s, the look fails" % iid] = press(iid, "stop", 1)
+        out["restart %s, the first look fails" % iid] = press(iid, "restart", 1)
+        out["restart %s, both looks fail" % iid] = press(iid, "restart", 2)
+    return out
+
+
+SPELLINGS = (("no game", {}), ("None", {"game": None}), ("an empty text", {"game": ""}), ("beammp", {"game": "beammp"}))
+
+
+@G.case("K-25")
+def k25(w):
+    """A BeamMP server is started, stopped and restarted the same way however its profile says "BeamMP": no game at all,
+    None, "" or "beammp". The same steps once per spelling (for s2, s3 and s4 together); a difference fails the case."""
+    tr = Trace(w)                                   # (the REAL action and _win_start)
+    w.patch(D.APP.tgame, "server_started_by_hand", lambda sid: tr.add("background game may try again", sid))
+    w.setting("auto_restart", True)
+
+    def state(iid, name):
+        """This state, and nothing in the server's memory of an earlier step."""
+        tr.state(iid, name)
+        srv = w.inst(iid).server
+        srv._launched, srv.expected_stop, srv.restart_needed = 0, False, True
+        online(w, iid, [])
+
+    def press(what):
+        page = D._Capture()
+        page.body_json = lambda *a: {"action": what}
+        tr.take()
+        D.Handler.post_server_action(page, {})
+        return {"answer": list(page.result), "steps": tr.take(), "notes": notes(), "flags": flags(w, "s2")}
+
+    def loop_begins(s):
+        if not w._mine():                           # (a thread of an earlier test file)
+            return w._sleep(s)
+        raise _MonitorStops()
+
+    def steps():
+        w.t = golden.T0
+        for iid in golden.SERVER_IDS:
+            state(iid, "stopped")
+            w.write(w.inst(iid).CONFIG, golden.CONFIGS[iid])
+        notes()
+        out = {}
+        # the three buttons
+        w.use("s2")
+        for what in ("start", "restart", "stop"):
+            out["button " + what] = press(what)
+        # start with the dashboard
+        for iid in golden.SERVER_IDS:
+            state(iid, "stopped")
+        tr.take()
+        with mock.patch.object(D.time, "sleep", loop_begins):
+            try:
+                D.APP.monitor()
+            except _MonitorStops:
+                pass
+        out["start with the dashboard"] = tr.take()
+        # the scheduled restart, through the monitor's pass: the first one makes the plan, the second one is due
+        inst = w.inst("s3")
+        inst.meta["restart"] = {"on": True, "every": 24, "at": "00:01", "warn": 10, "when": "countdown"}
+        state("s3", "running")
+        S = monitor_state(w, inst)
+        notes()
+        passes = [one_pass(w, tr, inst, S)]
+        w.t = golden.T0 + 60
+        passes.append(one_pass(w, tr, inst, S))
+        w.t = golden.T0
+        out["scheduled restart"] = passes
+        # a crash, through the monitor's pass
+        inst = w.inst("s4")
+        state("s4", "running")
+        S = monitor_state(w, inst)
+        state("s4", "stopped")
+        notes()
+        out["crash"] = [one_pass(w, tr, inst, S), one_pass(w, tr, inst, S)]
+        # after an EasyServer update that changed the plugin
+        for iid, st in (("main", "running"), ("s2", "running"), ("s3", "running"), ("s4", "stopped")):
+            state(iid, st)
+        D.APP.easy_auto()["restart_servers"] = True
+        w.use("s4")
+        tr.take()
+        D.APP.easy_restart_servers()
+        out["restart after an EasyServer update"] = tr.take()
+        # another map
+        w.use("s2")
+        state("s2", "running")
+        ok, note = D.APP.switch_map("utah")
+        with open(w.inst("s2").CONFIG, encoding="utf-8") as f:
+            line = [x.strip() for x in f if x.startswith("Map")]
+        out["another map"] = {"ok": ok, "note": note, "steps": tr.take(), "config": line, "flags": flags(w, "s2")}
+        return out
+
+    rounds = {}
+    for name, spelling in SPELLINGS:
+        for iid in golden.SERVER_IDS[1:]:
+            w.inst(iid).meta.clear()
+            w.inst(iid).meta.update(spelling, reviewed=True, autostart=True)
+        rounds[name] = both_branches(w, steps)
+        for iid in golden.SERVER_IDS[1:]:           # (a round that lost its spelling would prove nothing)
+            left = {k: v for k, v in w.inst(iid).meta.items() if k == "game"}
+            if left != spelling:
+                raise AssertionError("K-25: the profile of %s held %r, and after the round %r" % (iid, spelling, left))
+    first = rounds["no game"]
+    for name, got in rounds.items():
+        if golden.canonical(got) != golden.canonical(first):
+            raise AssertionError("K-25: a server whose profile says %s is not treated like one without a game:\n%s"
+                                 % (name, golden.diff_text(first, got)))
+    return {"the same for": list(rounds), "each of them": first}
 
 
 class GoldenCallers(unittest.TestCase):

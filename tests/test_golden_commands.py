@@ -1,6 +1,6 @@
 """Golden tests for the commands that start, stop, look at and update the game server (M1 step R0).
 
-Cases C-1 to C-22: every program the dashboard starts for a server (the whole command line, the folder, the flags),
+Cases C-1 to C-24: every program the dashboard starts for a server (the whole command line, the folder, the flags),
 every question to the Linux root helper, in which order, and what the dashboard answers. The plain functions are asked
 on the Windows, the Linux and the Docker branch on every host; only C-15w is for the Windows host (a file that is still
 open can't be removed there).
@@ -20,7 +20,7 @@ import unittest  # noqa: E402
 import golden  # noqa: E402
 from harness import D  # noqa: E402
 
-G = golden.Group("commands", min_cases=23,
+G = golden.Group("commands", min_cases=25,
                  about="commands that start, stop, look at and update the game server, on Windows, Linux and Docker")
 
 IN = "commands"
@@ -899,6 +899,100 @@ def c22(w):
     use("the process is gone", None, 0)
     use("not running", (1800, 250), 307200, {"state": "stopped", "pid": 42})
     use("no process number", (1800, 250), 307200, {"state": "running"})
+    return out
+
+
+# ----------------------------------------------------------------------------- Windows: when something goes wrong
+@G.case("C-23")
+def c23(w):
+    """The program update when a step of it breaks, with the real stops and starts: which servers are off at the end.
+    (A failed swap leaves the stopped servers off. That is an old fault: recorded as it is.)"""
+    win, out = Windows(w), {}
+    w.real_update()
+    pids, steps, breaks = {"main": 4242, "s2": 4243, "s4": 4245}, [], []
+    names = {str(pid): iid for iid, pid in pids.items()}
+
+    def do(step, error):
+        steps.append(step)
+        if step in breaks:
+            raise error
+
+    def download(url, req):
+        do("download", OSError("made up"))
+        return golden.FakeResponse(url, b"MZ new program")
+
+    def taskkill(argv, kw):
+        do("stop " + names[argv[argv.index("/PID") + 1]], FileNotFoundError(2, "x"))
+        return win._taskkill(argv, kw)
+
+    def start(argv, kw):
+        iid = argv[argv.index("-Server") + 1]
+        do("start " + iid, FileNotFoundError(2, "x"))
+        win.rows.append(server_row(pids[iid], iid))
+        return golden.FakePopen(w, argv, kw, 5001)
+
+    def swap(src, dst):
+        if dst == D.EXE:                                    # no other file belongs in the list of steps
+            do("swap the program", PermissionError(13, "x"))
+        os.replace(src, dst)
+    w.run_rules[:] = [r for r in w.run_rules if r[0] != ["taskkill"]]       # ours instead of the ones of Windows
+    w.popen_rules[:] = []
+    w.on_run(["taskkill"], fn=taskkill)
+    w.on_popen(["powershell.exe"], fn=start)
+    w.on_url(EXE_URL, fn=download)
+    w.patch(D, "os", golden._Proxy(os, replace=swap))
+
+    def update(*broken):
+        for iid in golden.SERVER_IDS:                       # main, s2 and s4 run, s3 is off
+            win.fresh(iid, [server_row(pid, i) for i, pid in pids.items()])
+        program("MZ old program", -86400)
+        if os.path.exists(D.EXE + ".download"):
+            os.remove(D.EXE + ".download")
+        breaks[:] = broken
+        del steps[:]
+        got = outcome(w.inst("main").server.update)
+        told = dict(got, steps=list(steps), program=program_now(), left=os.path.exists(D.EXE + ".download"),
+                    servers={iid: flags(i.server) for iid, i in D.INSTANCES.items()})
+        win.clock.advance(60)                               # (by now no start is on its way any more)
+        told["a minute later"] = {iid: i.server.status()["state"] for iid, i in D.INSTANCES.items()}
+        return told
+    out["nothing breaks"] = update()
+    out["the download breaks"] = update("download")
+    out["the swap fails"] = update("swap the program")
+    out["the stop of s2 breaks"] = update("stop s2")
+    out["the start of s2 breaks"] = update("start s2")
+    return out
+
+
+@G.case("C-24")
+def c24(w):
+    """Start and restart through action() when PowerShell is missing: the error gets out, and what the manager remembers
+    after it. (C-1 has the same for _win_start alone.)"""
+    win, out = Windows(w), {}
+
+    def no_powershell(argv, kw):
+        raise FileNotFoundError(2, "x")
+    w.popen_rules[:] = []
+    w.on_popen(["powershell.exe"], fn=no_powershell)
+    run_main, run_s2 = server_row(4242, "main"), server_row(4243, "s2")
+    for name, iid, what, rows, look_works in (
+            ("start main while it is stopped", "main", "start", [run_s2], True),
+            ("start main while it runs", "main", "start", [run_main], True),
+            ("restart main while it runs", "main", "restart", [run_main, run_s2], True),
+            ("restart s2 while it runs", "s2", "restart", [run_main, run_s2], True),
+            ("restart main while it is stopped", "main", "restart", [run_s2], True),
+            # no PowerShell at all: the look-up gets no answer either
+            ("start main, no look", "main", "start", [], False),
+            ("restart main while it runs, no look", "main", "restart", [run_main], False)):
+        srv = win.fresh(iid, rows, limits={"ram_mb": 2048})
+        srv.expected_stop = what == "start"                 # as after a stop; a restart sets it itself
+        win.look_fails = None if look_works else FileNotFoundError(2, "x")
+        told = win.told(outcome(lambda: srv.action(what)))
+        states = []
+        for seconds in (4, 15):                             # a start that failed still counts as "starting" for 15 s
+            win.clock.advance(seconds)
+            states.append(srv.status()["state"])
+        out[name] = dict(told, left=[r.split("|")[0] for r in win.rows], states_later=states)
     return out
 
 

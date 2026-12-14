@@ -1,7 +1,7 @@
 {
  "_about": "who starts, stops, restarts or updates which server, and when",
  "_recorded": {
-  "from_commit": "2a63727a44fb9e37117cdde54bd6a708e67641a1",
+  "from_commit": "1d5cebbf53762910647740a6da61727891aff8f1",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -9818,6 +9818,1384 @@
     "new": [],
     "steps": []
    }
+  },
+  "K-22": {
+   "linux": {
+    "main, good": {
+     "answer": [
+      200,
+      {
+       "installed": "3.9.1",
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "main",
+       "update",
+       "success",
+       "[Golden main] BeamMP server updated",
+       "Now running 3.9.1."
+      ]
+     ],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": "3.9.1",
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "3.9.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 3
+    },
+    "main, good, the version is not known": {
+     "answer": [
+      200,
+      {
+       "installed": null,
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "main",
+       "update",
+       "success",
+       "[Golden main] BeamMP server updated",
+       "Now running the newest version."
+      ]
+     ],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": null,
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 3
+    },
+    "main, it breaks": {
+     "answer": "raises OSError",
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "main, no": {
+     "answer": [
+      500,
+      {
+       "error": "download was not a Windows program",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "main, no without a reason": {
+     "answer": [
+      500,
+      {
+       "error": "update failed",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, good": {
+     "answer": [
+      200,
+      {
+       "installed": "3.9.0",
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "s2",
+       "update",
+       "success",
+       "[Golden two] BeamMP server updated",
+       "Now running 3.9.0."
+      ]
+     ],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": "3.9.0",
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "3.9.0"
+     },
+     "web addresses asked": 3
+    },
+    "s2, good, the version is not known": {
+     "answer": [
+      200,
+      {
+       "installed": null,
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "s2",
+       "update",
+       "success",
+       "[Golden two] BeamMP server updated",
+       "Now running the newest version."
+      ]
+     ],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": null
+     },
+     "web addresses asked": 3
+    },
+    "s2, it breaks": {
+     "answer": "raises OSError",
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, no": {
+     "answer": [
+      500,
+      {
+       "error": "download was not a Windows program",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, no without a reason": {
+     "answer": [
+      500,
+      {
+       "error": "update failed",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    }
+   },
+   "windows": {
+    "main, good": {
+     "answer": [
+      200,
+      {
+       "installed": "3.9.1",
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "main",
+       "update",
+       "success",
+       "[Golden main] BeamMP server updated",
+       "Now running 3.9.1."
+      ]
+     ],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": "3.9.1",
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "3.9.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 3
+    },
+    "main, good, the version is not known": {
+     "answer": [
+      200,
+      {
+       "installed": null,
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "main",
+       "update",
+       "success",
+       "[Golden main] BeamMP server updated",
+       "Now running the newest version."
+      ]
+     ],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": null,
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 3
+    },
+    "main, it breaks": {
+     "answer": "raises OSError",
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "main, no": {
+     "answer": [
+      500,
+      {
+       "error": "download was not a Windows program",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "main, no without a reason": {
+     "answer": [
+      500,
+      {
+       "error": "update failed",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update main"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, good": {
+     "answer": [
+      200,
+      {
+       "installed": "3.9.1",
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "s2",
+       "update",
+       "success",
+       "[Golden two] BeamMP server updated",
+       "Now running 3.9.1."
+      ]
+     ],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": "3.9.1",
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "3.9.1"
+     },
+     "web addresses asked": 3
+    },
+    "s2, good, the version is not known": {
+     "answer": [
+      200,
+      {
+       "installed": null,
+       "ok": true
+      }
+     ],
+     "notes": [
+      [
+       "s2",
+       "update",
+       "success",
+       "[Golden two] BeamMP server updated",
+       "Now running the newest version."
+      ]
+     ],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": "3.9.1"
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": null
+     },
+     "web addresses asked": 3
+    },
+    "s2, it breaks": {
+     "answer": "raises OSError",
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, no": {
+     "answer": [
+      500,
+      {
+       "error": "download was not a Windows program",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    },
+    "s2, no without a reason": {
+     "answer": [
+      500,
+      {
+       "error": "update failed",
+       "ok": false
+      }
+     ],
+     "notes": [],
+     "steps": [
+      "update s2"
+     ],
+     "update page": {
+      "installed": null,
+      "latest": null
+     },
+     "versions remembered": {
+      "main": "0.0.1",
+      "s2": "0.0.1"
+     },
+     "web addresses asked": 0
+    }
+   }
+  },
+  "K-24": {
+   "every look is answered": [
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    }
+   ],
+   "no look is answered for two rounds": [
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "crash",
+        "error",
+        "[Golden main] Server crashed",
+        "The BeamMP server closed unexpectedly. Restarting it..."
+       ]
+      ],
+      "steps": [
+       "look: no answer",
+       "look: no answer",
+       "program start main"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "s2",
+        "crash",
+        "error",
+        "[Golden two] Server crashed",
+        "The BeamMP server closed unexpectedly. Restarting it..."
+       ]
+      ],
+      "steps": [
+       "look: no answer",
+       "program start s2"
+      ]
+     }
+    },
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": [
+       "look: no answer"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "starting",
+      "notes": [],
+      "steps": []
+     }
+    },
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    }
+   ],
+   "one look fails": [
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "crash",
+        "error",
+        "[Golden main] Server crashed",
+        "The BeamMP server closed unexpectedly. Restarting it..."
+       ]
+      ],
+      "steps": [
+       "look: no answer",
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    },
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    }
+   ],
+   "one look fails, no automatic restart": [
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "crash",
+        "error",
+        "[Golden main] Server crashed",
+        "The BeamMP server closed unexpectedly."
+       ]
+      ],
+      "steps": [
+       "look: no answer"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "s2",
+        "crash",
+        "error",
+        "[Golden two] Server crashed",
+        "The BeamMP server closed unexpectedly."
+       ]
+      ],
+      "steps": []
+     }
+    },
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    }
+   ],
+   "restart main, both looks fail": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told main",
+     "look: no answer",
+     "program start main"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "restart main, the first look fails": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": true,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told main",
+     "look: 2 servers run"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "restart s2, both looks fail": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": false,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told s2",
+     "look: no answer",
+     "program start s2"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "restart s2, the first look fails": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": true,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told s2",
+     "look: 2 servers run"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "stop main, the look fails": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": true,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told main"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "stop s2, the look fails": {
+    "answer": {
+     "msg": "done",
+     "ok": true
+    },
+    "flags": {
+     "expected_stop": true,
+     "restart_needed": false
+    },
+    "left": [
+     "4242",
+     "4243"
+    ],
+    "notes": [],
+    "steps": [
+     "look: no answer",
+     "background game told s2"
+    ],
+    "then": [
+     {
+      "main": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": [
+        "look: 2 servers run"
+       ]
+      },
+      "s2": {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     }
+    ]
+   },
+   "two looks fail": [
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "main",
+        "crash",
+        "error",
+        "[Golden main] Server crashed",
+        "The BeamMP server closed unexpectedly. Restarting it..."
+       ]
+      ],
+      "steps": [
+       "look: no answer",
+       "look: no answer",
+       "program start main"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "stopped",
+      "notes": [
+       [
+        "s2",
+        "crash",
+        "error",
+        "[Golden two] Server crashed",
+        "The BeamMP server closed unexpectedly. Restarting it..."
+       ]
+      ],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     }
+    },
+    {
+     "main": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": [
+       "look: 2 servers run"
+      ]
+     },
+     "s2": {
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": true
+      },
+      "last": "running",
+      "notes": [],
+      "steps": []
+     }
+    }
+   ]
+  },
+  "K-25": {
+   "each of them": {
+    "linux": {
+     "another map": {
+      "config": [
+       "Map = \"/levels/utah/info.json\""
+      ],
+      "flags": {
+       "expected_stop": true,
+       "restart_needed": false
+      },
+      "note": "Switching to utah - the server is restarting.",
+      "ok": true,
+      "steps": [
+       "action restart s2",
+       "helper restart server=s2 timeout=60",
+       "background game told s2"
+      ]
+     },
+     "button restart": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": true,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "background game may try again s2",
+       "action restart s2",
+       "helper restart server=s2 timeout=60",
+       "background game told s2"
+      ]
+     },
+     "button start": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "background game may try again s2",
+       "action start s2",
+       "helper start server=s2 timeout=60"
+      ]
+     },
+     "button stop": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": true,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "action stop s2",
+       "helper stop server=s2 timeout=60",
+       "background game told s2"
+      ]
+     },
+     "crash": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "s4",
+         "stopped",
+         "warning",
+         "[Golden four] Server stopped",
+         "The BeamMP server stopped (not from the dashboard)."
+        ]
+       ],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restart after an EasyServer update": [
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main",
+      "action restart s2",
+      "helper restart server=s2 timeout=60",
+      "background game told s2",
+      "action restart s3",
+      "helper restart server=s3 timeout=60",
+      "background game told s3"
+     ],
+     "scheduled restart": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 00:01."
+        ]
+       ],
+       "steps": [
+        "action restart s3",
+        "helper restart server=s3 timeout=60",
+        "background game told s3"
+       ]
+      }
+     ],
+     "start with the dashboard": []
+    },
+    "windows": {
+     "another map": {
+      "config": [
+       "Map = \"/levels/utah/info.json\""
+      ],
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "note": "Switching to utah - the server is restarting.",
+      "ok": true,
+      "steps": [
+       "action restart s2",
+       "taskkill 4243",
+       "sleep 1.5",
+       "background game told s2",
+       "win_start s2",
+       "program start s2"
+      ]
+     },
+     "button restart": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "background game may try again s2",
+       "action restart s2",
+       "taskkill 4243",
+       "sleep 1.5",
+       "background game told s2",
+       "win_start s2",
+       "program start s2"
+      ]
+     },
+     "button start": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": false,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "background game may try again s2",
+       "action start s2",
+       "win_start s2",
+       "program start s2"
+      ]
+     },
+     "button stop": {
+      "answer": [
+       200,
+       {
+        "ok": true
+       }
+      ],
+      "flags": {
+       "expected_stop": true,
+       "restart_needed": false
+      },
+      "notes": [],
+      "steps": [
+       "action stop s2",
+       "taskkill 4243",
+       "sleep 1.5",
+       "background game told s2"
+      ]
+     },
+     "crash": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "stopped",
+       "notes": [
+        [
+         "s4",
+         "crash",
+         "error",
+         "[Golden four] Server crashed",
+         "The BeamMP server closed unexpectedly. Restarting it..."
+        ]
+       ],
+       "steps": [
+        "win_start s4",
+        "program start s4"
+       ]
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      }
+     ],
+     "restart after an EasyServer update": [
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main",
+      "action restart s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "win_start s2",
+      "program start s2",
+      "action restart s3",
+      "taskkill 4244",
+      "sleep 1.5",
+      "background game told s3",
+      "win_start s3",
+      "program start s3"
+     ],
+     "scheduled restart": [
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": true
+       },
+       "last": "running",
+       "notes": [],
+       "steps": []
+      },
+      {
+       "flags": {
+        "expected_stop": false,
+        "restart_needed": false
+       },
+       "last": "running",
+       "notes": [
+        [
+         "s3",
+         "restart",
+         "info",
+         "[Golden three] Scheduled restart: Golden three restarted",
+         "Next one: Fri 00:01."
+        ]
+       ],
+       "steps": [
+        "action restart s3",
+        "taskkill 4244",
+        "sleep 1.5",
+        "background game told s3",
+        "win_start s3",
+        "program start s3"
+       ]
+      }
+     ],
+     "start with the dashboard": [
+      "win_start s2",
+      "program start s2",
+      "win_start s3",
+      "program start s3",
+      "win_start s4",
+      "program start s4"
+     ]
+    }
+   },
+   "the same for": [
+    "no game",
+    "None",
+    "an empty text",
+    "beammp"
+   ]
   },
   "K-3": {
    "main": {

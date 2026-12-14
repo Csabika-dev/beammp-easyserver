@@ -1,16 +1,16 @@
 {
  "files": [
   {
-   "cases": 18,
+   "cases": 21,
    "file": "callers.json",
    "group": "callers",
-   "sha256": "2d8a8c8bae2f8718799f6c57ad2ed4760cb75b1d63c7747718c799787843d1df"
+   "sha256": "baf2d43decc254950c7890b01a09431499d3893b18a07799a7f9764ba904b12b"
   },
   {
-   "cases": 23,
+   "cases": 25,
    "file": "commands.json",
    "group": "commands",
-   "sha256": "ed3700b2e73f61037806970a269b5f19167c25506cf2b6bbcb10c0bc50e1e136"
+   "sha256": "7b3414f213b002a4f56d09ac78c3fcac113f0d474f762e485552cf90ea942156"
   },
   {
    "cases": 8,
@@ -43,10 +43,10 @@
    "sha256": "43855bd81c533e730ab957c4c736456d76661f7db9e1c99ffbf277ebf33cda7e"
   },
   {
-   "cases": 5,
+   "cases": 7,
    "file": "logs.json",
    "group": "logs",
-   "sha256": "9eea02bb6b7c616309bad6e84933339fe0c384eb702444ceaa4ae467a3320f7b"
+   "sha256": "7fc73a517391251359a4584aae4e2f4b9fee006f1740a0a1c44f6471d783abb3"
   },
   {
    "cases": 8,

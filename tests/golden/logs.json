@@ -1,7 +1,7 @@
 {
  "_about": "what the dashboard says about a Server.log: hints, groups, level tags, rules",
  "_recorded": {
-  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "from_commit": "1d5cebbf53762910647740a6da61727891aff8f1",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -1845,6 +1845,754 @@
     "IPv6 notice",
     "A BeamMP-Server update is out"
    ]
+  },
+  "G-6": {
+   "debug_off": [
+    {
+     "explained": null,
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] BeamMP Server v3.9.3"
+    },
+    {
+     "explained": null,
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] ALL SYSTEMS STARTED SUCCESSFULLY, EVERYTHING IS OKAY"
+    },
+    {
+     "explained": null,
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] Eve is now synced!"
+    },
+    {
+     "explained": null,
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] Eve Connection Terminated"
+    },
+    {
+     "explained": [
+      "full",
+      "info",
+      "The server was full"
+     ],
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] Client kicked: Server full!"
+    },
+    {
+     "explained": [
+      "outdated_client",
+      "info",
+      "A player has an old BeamMP version"
+     ],
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03] [INFO] Client kicked: Outdated version, launcher version >=99.7.0 required to join!"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] Backend REFUSED the auth key. Reason: made up"
+    },
+    {
+     "explained": [
+      "port_busy",
+      "error",
+      "The port is already in use"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] bind() failed: made up"
+    },
+    {
+     "explained": [
+      "backend_down",
+      "warning",
+      "Can't reach the BeamMP backend"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] POST to backend.example.com failed: made up"
+    },
+    {
+     "explained": [
+      "proxy",
+      "warning",
+      "Internet connection problem"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] Curl error: made up"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] Client tried to connect with version '1.0', but only versions >= 2.0 are allowed"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] Invalid code got in Identify: 'G'"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "ERROR",
+     "line": "[14/12/26 20:05:03] [ERROR] Sha256 hashing of 'car.zip' failed: made up"
+    },
+    {
+     "explained": [
+      "backend_down",
+      "warning",
+      "Can't reach the BeamMP backend"
+     ],
+     "level": "WARN",
+     "line": "[14/12/26 20:05:03] [WARN] Backend failed to respond to a heartbeat. made up"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "WARN",
+     "line": "[14/12/26 20:05:03] [WARN] \u001b[33;1mNEW VERSION IS OUT! made up\u001b[0m"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "WARN",
+     "line": "[14/12/26 20:05:03] [WARN] 'car.zip' is not a ZIP file and will be ignored"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "WARN",
+     "line": "[14/12/26 20:05:03] [WARN] File /car.zip could not be accessed!"
+    },
+    {
+     "explained": null,
+     "level": "CHAT",
+     "line": "[14/12/26 20:05:03] [CHAT] (0) <Eve>  no authkey"
+    },
+    {
+     "explained": null,
+     "level": "CHAT",
+     "line": "[14/12/26 20:05:03] [CHAT] (0) <Eve>  [ERROR] hi"
+    },
+    {
+     "explained": null,
+     "level": "CHAT",
+     "line": "[14/12/26 20:05:03] [CHAT] <Server> (to everyone) [Racer] Eve: [ERROR] hi"
+    },
+    {
+     "explained": null,
+     "level": "LUA",
+     "line": "[14/12/26 20:05:03] [LUA] EasyServerStats: recording player statistics for the dashboard\t"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "LUA",
+     "line": "[14/12/26 20:05:03] [LUA] [Cobalt] Error: made up\t"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "LUA ERROR",
+     "line": "[14/12/26 20:05:03] [LUA ERROR] onInit: made up"
+    },
+    {
+     "explained": null,
+     "level": "LUA WARN",
+     "line": "[14/12/26 20:05:03] [LUA WARN] made up"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "MYPLUGIN",
+     "line": "[14/12/26 20:05:03] [MyPlugin] [INFO] attempt to index a nil value"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "MYPLUGIN",
+     "line": "[14/12/26 20:05:03] [MyPlugin] [WARN] made up"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "MYPLUGIN",
+     "line": "[14/12/26 20:05:03] [MyPlugin] [ERROR] made up"
+    }
+   ],
+   "debug_on": [
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] BeamMP Server v3.9.3"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] ALL SYSTEMS STARTED SUCCESSFULLY, EVERYTHING IS OKAY"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] Eve is now synced!"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] Eve Connection Terminated"
+    },
+    {
+     "explained": [
+      "full",
+      "info",
+      "The server was full"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] Client kicked: Server full!"
+    },
+    {
+     "explained": [
+      "outdated_client",
+      "info",
+      "A player has an old BeamMP version"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [INFO] Client kicked: Outdated version, launcher version >=99.7.0 required to join!"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] Backend REFUSED the auth key. Reason: made up"
+    },
+    {
+     "explained": [
+      "port_busy",
+      "error",
+      "The port is already in use"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] bind() failed: made up"
+    },
+    {
+     "explained": [
+      "backend_down",
+      "warning",
+      "Can't reach the BeamMP backend"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] POST to backend.example.com failed: made up"
+    },
+    {
+     "explained": [
+      "proxy",
+      "warning",
+      "Internet connection problem"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] Curl error: made up"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] Client tried to connect with version '1.0', but only versions >= 2.0 are allowed"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] Invalid code got in Identify: 'G'"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [ERROR] Sha256 hashing of 'car.zip' failed: made up"
+    },
+    {
+     "explained": [
+      "backend_down",
+      "warning",
+      "Can't reach the BeamMP backend"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [WARN] Backend failed to respond to a heartbeat. made up"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [WARN] \u001b[33;1mNEW VERSION IS OUT! made up\u001b[0m"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [WARN] 'car.zip' is not a ZIP file and will be ignored"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [WARN] File /car.zip could not be accessed!"
+    },
+    {
+     "explained": [
+      "authkey_missing",
+      "error",
+      "No AuthKey"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [CHAT] (0) <Eve>  no authkey"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [CHAT] (0) <Eve>  [ERROR] hi"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [CHAT] <Server> (to everyone) [Racer] Eve: [ERROR] hi"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [LUA] EasyServerStats: recording player statistics for the dashboard\t"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [LUA] [Cobalt] Error: made up\t"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [LUA ERROR] onInit: made up"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [LUA WARN] made up"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [MyPlugin] [INFO] attempt to index a nil value"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [MyPlugin] [WARN] made up"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [MyPlugin] [ERROR] made up"
+    }
+   ],
+   "more": [
+    {
+     "explained": null,
+     "level": "INFO",
+     "line": "[14/12/26 20:05:03.123] [INFO] BeamMP Server v3.9.3"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] TCPServer [DEBUG] Name -> Eve, Guest -> 0, Roles -> USER"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] LuaEngine [EVENT] onPlayerJoin"
+    },
+    {
+     "explained": [
+      "lua_error",
+      "error",
+      "A server plugin crashed"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] Lua:MyPlugin [LUA ERROR] onInit: made up"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] Lua:MyPlugin [MyPlugin] [DEBUG] made up"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] (0) \"Eve\" [INFO] Eve Connection Terminated"
+    },
+    {
+     "explained": [
+      "unknown_error",
+      "error",
+      "Unknown error"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] (0) \"[ERROR]\" [INFO] a player's name that looks like a tag"
+    },
+    {
+     "explained": [
+      "unknown_warn",
+      "warning",
+      "Warning"
+     ],
+     "level": "",
+     "line": "[14/12/26 20:05:03.123] Main(Waiting) [WARN] made up"
+    },
+    {
+     "explained": [
+      "authkey_missing",
+      "error",
+      "No AuthKey"
+     ],
+     "level": "",
+     "line": "> say no authkey"
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "Error: Unknown command: 'x'. Type 'help' to see a list of valid commands."
+    },
+    {
+     "explained": null,
+     "level": "",
+     "line": "\tno file 'Resources/Server/MyPlugin/x.lua'"
+    }
+   ]
+  },
+  "G-7": {
+   "explain, a small log": [
+    200,
+    {
+     "groups": [
+      {
+       "count": 1,
+       "example": "[14/12/26 20:05:03] [LUA ERROR] onInit: made up",
+       "first": "14/12/26 20:05:03",
+       "fix": "Look at the plugin named in the line. Update or remove it. If it's EasyServerStats, update EasyServer.",
+       "id": "lua_error",
+       "last": "14/12/26 20:05:03",
+       "level": "error",
+       "line_no": 201,
+       "title": "A server plugin crashed",
+       "what": "A plugin in Resources/Server has a Lua error. The plugin (or part of it) stops working; the server keeps running."
+      },
+      {
+       "count": 1,
+       "example": "[14/12/26 20:05:03] [ERROR] bind() failed: made up",
+       "first": "14/12/26 20:05:03",
+       "fix": "Stop the other copy, or pick another port under Config (and forward the new one on your router).",
+       "id": "port_busy",
+       "last": "14/12/26 20:05:03",
+       "level": "error",
+       "line_no": 1101,
+       "title": "The port is already in use",
+       "what": "Another program - often a second copy of the server - already uses the game port, so this server can't start."
+      },
+      {
+       "count": 1,
+       "example": "[14/12/26 20:05:03] [ERROR] no space left on device",
+       "first": "14/12/26 20:05:03",
+       "fix": "Delete old mods or backups; the Health page shows the free space.",
+       "id": "disk",
+       "last": "14/12/26 20:05:03",
+       "level": "error",
+       "line_no": 2571,
+       "title": "The disk is full",
+       "what": "The computer ran out of disk space. Logs, uploads and backups fail."
+      },
+      {
+       "count": 1,
+       "example": "[14/12/26 20:05:03] [WARN] Curl error: made up",
+       "first": "14/12/26 20:05:03",
+       "fix": "Check the internet on this computer and any firewall or proxy. Direct connect on your network still works.",
+       "id": "proxy",
+       "last": "14/12/26 20:05:03",
+       "level": "warning",
+       "line_no": 2401,
+       "title": "Internet connection problem",
+       "what": "The server couldn't open a connection to the internet (a firewall, proxy or the internet itself blocked it). Mostly this affects the public server list."
+      }
+     ],
+     "lines": 2600,
+     "note": "Looked at the last 93 KB of the log.",
+     "size": 96250
+    }
+   ],
+   "explain, over 4 MB": {
+    "answer": [
+     200,
+     {
+      "groups": [
+       {
+        "count": 1,
+        "example": "[ERROR] No AuthKey",
+        "first": "ERROR",
+        "fix": "Get a free key at keymaster.beammp.com (Keys → +) and paste it under Config → AuthKey.",
+        "id": "authkey_missing",
+        "last": "ERROR",
+        "level": "error",
+        "line_no": 1,
+        "title": "No AuthKey",
+        "what": "The server has no AuthKey, so it can't log in to BeamMP. It won't show up in the server list and players can only join by IP (if at all)."
+       },
+       {
+        "count": 1,
+        "example": "[14/12/26 20:05:05] [WARN] made up",
+        "first": "14/12/26 20:05:05",
+        "fix": "Only worth a look if it repeats a lot.",
+        "id": "unknown_warn",
+        "last": "14/12/26 20:05:05",
+        "level": "warning",
+        "line_no": 1025,
+        "title": "Warning",
+        "what": "A warning from BeamMP-Server - usually not serious on its own."
+       }
+      ],
+      "lines": 1025,
+      "note": "Looked at the last 4.0 MB of the log.",
+      "size": 4194403
+     }
+    ],
+    "file": 4194403,
+    "in the window": true
+   },
+   "lines not said": {
+    "code": 200,
+    "count": 300,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2301"
+    ],
+    "hints": [
+     "Internet connection problem",
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=": {
+    "code": 200,
+    "count": 300,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2301"
+    ],
+    "hints": [
+     "Internet connection problem",
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=-5": {
+    "code": 200,
+    "count": 50,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2551"
+    ],
+    "hints": [
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=10": {
+    "code": 200,
+    "count": 50,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2551"
+    ],
+    "hints": [
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=120": {
+    "code": 200,
+    "count": 120,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2481"
+    ],
+    "hints": [
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=99999": {
+    "code": 200,
+    "count": 2000,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 0601"
+    ],
+    "hints": [
+     "The port is already in use",
+     "Internet connection problem",
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "lines=abc": {
+    "code": 200,
+    "count": 300,
+    "first": [
+     "[14/12/26 20:05:03] [INFO] line 2301"
+    ],
+    "hints": [
+     "Internet connection problem",
+     "The disk is full"
+    ],
+    "keys": [
+     "hints",
+     "lines"
+    ],
+    "last": [
+     "[14/12/26 20:05:03] [INFO] line 2600"
+    ]
+   },
+   "no_log": {
+    "explain": [
+     200,
+     {
+      "groups": [],
+      "lines": 0,
+      "note": "There's no server log yet - start the server once."
+     }
+    ],
+    "logs": {
+     "code": 200,
+     "count": 0,
+     "first": [],
+     "hints": [],
+     "keys": [
+      "hints",
+      "lines"
+     ],
+     "last": []
+    }
+   }
   }
  }
 }
