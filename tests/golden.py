@@ -561,6 +561,7 @@ def _fake_defaults():
         "system_info": lambda: {"cpu_cores": 4, "ram_mb": 8192},
         "lan_ip": lambda: "192.168.1.50",
         "public_ip": lambda *a, **k: "203.0.113.7",
+        "public_addr": lambda host: "198.51.100.20",                # (the real one looks the name up in the DNS)
         "sys_mem": lambda: (8192, 4096),
         "tcp_open": lambda host, port, timeout=3.0: False,
         "listening": lambda port: (False, False),
@@ -590,6 +591,7 @@ class World:
         self.errors, self.leaks = [], []
         self.old_threads = set(threading.enumerate()) - {threading.current_thread()}
         self.fakes = _fake_defaults()
+        self.real = {}                              # name -> the function the fake stands in front of (see _ask)
         self.run_rules, self.popen_rules, self.url_rules = [], [], []
         self.states = {}
         self._slept = 0.0
@@ -724,8 +726,11 @@ class World:
             _time.sleep(0.01)
         return bool(cond())
 
-    # ---- the recorders
+    # ---- the recorders. Each one first asks _mine(): a thread that an earlier test file left behind gets the real
+    # function, as without a world (the test guard still watches it), and nothing of it is recorded or refused here.
     def _ask(self, name, *a, **k):
+        if not self._mine():
+            return self.real[name](*a, **k)
         self.calls[name].append(_simple(list(a)))
         return self.fakes[name](*a, **k)
 
@@ -748,6 +753,8 @@ class World:
         self.calls[kind].append(rec)
 
     def _run(self, args, **kw):
+        if not self._mine():
+            return subprocess.run(args, **kw)
         argv = _argv_list(args)
         self._record("run", argv, kw)
         ans = self._rule(self.run_rules, argv, "run")
@@ -769,6 +776,8 @@ class World:
         return r
 
     def _check_output(self, args, **kw):
+        if not self._mine():
+            return subprocess.check_output(args, **kw)
         r = self._run(args, **kw)
         if r.returncode:
             raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
@@ -778,12 +787,16 @@ class World:
         return self._run(args, **kw).returncode
 
     def _check_call(self, args, **kw):
+        if not self._mine():
+            return subprocess.check_call(args, **kw)
         r = self._run(args, **kw)
         if r.returncode:
             raise subprocess.CalledProcessError(r.returncode, r.args)
         return 0
 
     def _popen(self, args, **kw):
+        if not self._mine():
+            return subprocess.Popen(args, **kw)
         argv = _argv_list(args)
         self._record("popen", argv, kw)
         ans = self._rule(self.popen_rules, argv, "popen")
@@ -796,7 +809,12 @@ class World:
             pid = ans["pid"] or self._pid
         return FakePopen(self, argv, kw, pid)
 
+    def _opener(self, *handlers):
+        return _Proxy(object(), open=self._urlopen) if self._mine() else urllib.request.build_opener(*handlers)
+
     def _urlopen(self, req, data=None, timeout=None, **kw):
+        if not self._mine():
+            return urllib.request.urlopen(req, data, **(kw if timeout is None else dict(kw, timeout=timeout)))
         url = req.full_url if hasattr(req, "full_url") else str(req)
         rec = {"url": url, "timeout": _simple(timeout)}
         if hasattr(req, "header_items"):
@@ -813,7 +831,8 @@ class World:
         return FakeResponse(url, ans["body"], ans["status"], ans["headers"])
 
     def _mine(self):
-        """True in the case's own thread and in threads started while the world runs (HTTP handlers too)."""
+        """True in the case's own thread and in threads started while the world runs (HTTP handlers too). False in a
+        thread that ran before the world opened: an earlier test file left it behind."""
         return threading.current_thread() not in self.old_threads
 
     def _sleep(self, s):
@@ -994,7 +1013,9 @@ def _copy(v):
         return copy.copy(v)
 
 
-def _asker(w, name):
+def _asker(w, name, real):
+    w.real[name] = real
+
     def ask(*a, **k):
         return w._ask(name, *a, **k)
     ask.__name__ = name
@@ -1080,23 +1101,24 @@ def world(golden_dir=None):
         es.enter_context(mock.patch.object(D, "time", _Clock(w)))
         es.enter_context(mock.patch.object(D, "socket", _Proxy(socket, gethostname=lambda: HOST_NAME,
                                                                getfqdn=lambda name="": name or HOST_NAME)))
-        es.enter_context(mock.patch.object(D, "tlsgen", _Proxy(D.tlsgen, local_ips=_asker(w, "local_ips"))))
+        es.enter_context(mock.patch.object(D, "tlsgen", _Proxy(
+            D.tlsgen, local_ips=_asker(w, "local_ips", D.tlsgen.local_ips))))
         es.enter_context(mock.patch.object(D, "subprocess", _Proxy(
             subprocess, run=w._run, Popen=w._popen, check_output=w._check_output, call=w._call,
             check_call=w._check_call, CREATE_NEW_CONSOLE=0x00000010, CREATE_NO_WINDOW=0x08000000)))
-        fake_req = _Proxy(urllib.request, urlopen=w._urlopen,
-                          build_opener=lambda *a, **k: _Proxy(object(), open=w._urlopen))
+        fake_req = _Proxy(urllib.request, urlopen=w._urlopen, build_opener=w._opener)
         es.enter_context(mock.patch.object(D, "urllib", _Proxy(urllib, request=fake_req, parse=urllib.parse,
                                                                error=urllib.error)))
         w.fakes["disk_usage"] = lambda p: DiskUsage(500 * _GB, 200 * _GB, 300 * _GB)
-        es.enter_context(mock.patch.object(D, "shutil", _Proxy(shutil, disk_usage=_asker(w, "disk_usage"))))
+        es.enter_context(mock.patch.object(D, "shutil", _Proxy(
+            shutil, disk_usage=_asker(w, "disk_usage", shutil.disk_usage))))
         es.enter_context(mock.patch.object(D, "tg_server_stopping",
                                            lambda sid: w.calls["tg_server_stopping"].append(sid)))
         es.enter_context(mock.patch.object(D, "win_apply_limits_later",
                                            lambda inst: w.calls["win_apply_limits_later"].append(inst.id)))
         for name in _fake_defaults():
             if hasattr(D, name):
-                es.enter_context(mock.patch.object(D, name, _asker(w, name)))
+                es.enter_context(mock.patch.object(D, name, _asker(w, name, getattr(D, name))))
         D.use_server("main")
         _ACTIVE["world"] = w
         try:

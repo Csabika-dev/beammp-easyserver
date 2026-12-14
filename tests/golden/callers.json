@@ -1,7 +1,7 @@
 {
  "_about": "who starts, stops, restarts or updates which server, and when",
  "_recorded": {
-  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "from_commit": "2a63727a44fb9e37117cdde54bd6a708e67641a1",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -3710,6 +3710,5918 @@
       "0.0.1"
      ],
      "web addresses asked": 0
+    }
+   }
+  },
+  "K-14": {
+   "linux": {
+    "a server in the command": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "a word it does not know": {
+     "answer": {
+      "note": "This EasyServer doesn't know that command - update it.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": []
+    },
+    "four files": {
+     "files left": [],
+     "status.json": {
+      "done": [
+       {
+        "action": "format-disk",
+        "id": "cccccccc",
+        "note": "This EasyServer doesn't know that command - update it.",
+        "ok": false,
+        "t": "@+0"
+       },
+       {
+        "action": "start",
+        "id": "bbbbbbbb",
+        "note": "Started.",
+        "ok": true,
+        "t": "@+0"
+       },
+       {
+        "action": "stop",
+        "id": "aaaaaaaa",
+        "note": "Stopped.",
+        "ok": true,
+        "t": "@+0"
+       }
+      ],
+      "host": "golden-pc",
+      "servers": [
+       {
+        "id": "main",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden main",
+        "players": 0,
+        "state": "running"
+       },
+       {
+        "id": "s2",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden two",
+        "players": 0,
+        "state": "stopped"
+       },
+       {
+        "id": "s3",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden three",
+        "players": 0,
+        "state": "running"
+       },
+       {
+        "id": "s4",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden four",
+        "players": 0,
+        "state": "stopped"
+       }
+      ],
+      "t": "@+0",
+      "version": "<EASY_VERSION>"
+     },
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main",
+      "note moved_to=None of main",
+      "action start main",
+      "helper start server=main timeout=60"
+     ]
+    },
+    "no word": {
+     "answer": {
+      "note": "This EasyServer doesn't know that command - update it.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": []
+    },
+    "restart fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main"
+     ]
+    },
+    "restart, main moved away": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "restart, running": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "restart, settings never looked at": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "restart, stopped": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "start breaks": {
+     "answer": "raises RuntimeError",
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start fails without a reason": {
+     "answer": {
+      "note": "It didn't work",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start, main moved away": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "helper start server=main timeout=60"
+     ]
+    },
+    "start, never looked at and moved away": {
+     "answer": {
+      "note": "Open this computer's dashboard once and look over the settings first.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "steps": []
+    },
+    "start, running": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "helper start server=main timeout=60"
+     ]
+    },
+    "start, settings never looked at": {
+     "answer": {
+      "note": "Open this computer's dashboard once and look over the settings first.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": []
+    },
+    "start, stopped": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "helper start server=main timeout=60"
+     ]
+    },
+    "stop fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main"
+     ]
+    },
+    "stop, main moved away": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "stop, running": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "stop, settings never looked at": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    },
+    "stop, stopped": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main"
+     ]
+    }
+   },
+   "windows": {
+    "a server in the command": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main"
+     ]
+    },
+    "a word it does not know": {
+     "answer": {
+      "note": "This EasyServer doesn't know that command - update it.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": []
+    },
+    "four files": {
+     "files left": [],
+     "status.json": {
+      "done": [
+       {
+        "action": "format-disk",
+        "id": "cccccccc",
+        "note": "This EasyServer doesn't know that command - update it.",
+        "ok": false,
+        "t": "@+0"
+       },
+       {
+        "action": "start",
+        "id": "bbbbbbbb",
+        "note": "Started.",
+        "ok": true,
+        "t": "@+0"
+       },
+       {
+        "action": "stop",
+        "id": "aaaaaaaa",
+        "note": "Stopped.",
+        "ok": true,
+        "t": "@+0"
+       }
+      ],
+      "host": "golden-pc",
+      "servers": [
+       {
+        "id": "main",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden main",
+        "players": 0,
+        "state": "running"
+       },
+       {
+        "id": "s2",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden two",
+        "players": 0,
+        "state": "stopped"
+       },
+       {
+        "id": "s3",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden three",
+        "players": 0,
+        "state": "running"
+       },
+       {
+        "id": "s4",
+        "map": "gridmap_v2",
+        "max": 8,
+        "name": "Golden four",
+        "players": 0,
+        "state": "stopped"
+       }
+      ],
+      "t": "@+0",
+      "version": "<EASY_VERSION>"
+     },
+     "steps": [
+      "action stop main",
+      "background game told main",
+      "note moved_to=None of main",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "no word": {
+     "answer": {
+      "note": "This EasyServer doesn't know that command - update it.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": []
+    },
+    "restart fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main"
+     ]
+    },
+    "restart, main moved away": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "restart, running": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "restart, settings never looked at": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "restart, stopped": {
+     "answer": {
+      "note": "Restarted.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action restart main",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "start breaks": {
+     "answer": "raises RuntimeError",
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start fails without a reason": {
+     "answer": {
+      "note": "It didn't work",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main"
+     ]
+    },
+    "start, main moved away": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "start, never looked at and moved away": {
+     "answer": {
+      "note": "Open this computer's dashboard once and look over the settings first.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "steps": []
+    },
+    "start, running": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "win_start main"
+     ]
+    },
+    "start, settings never looked at": {
+     "answer": {
+      "note": "Open this computer's dashboard once and look over the settings first.",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": []
+    },
+    "start, stopped": {
+     "answer": {
+      "note": "Started.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "note moved_to=None of main",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "stop fails": {
+     "answer": {
+      "note": "the helper is busy",
+      "ok": false
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main"
+     ]
+    },
+    "stop, main moved away": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      },
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "background game told main"
+     ]
+    },
+    "stop, running": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main"
+     ]
+    },
+    "stop, settings never looked at": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {},
+     "steps": [
+      "action stop main",
+      "background game told main"
+     ]
+    },
+    "stop, stopped": {
+     "answer": {
+      "note": "Stopped.",
+      "ok": true
+     },
+     "current": "main",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "meta": {
+      "reviewed": true
+     },
+     "steps": [
+      "action stop main",
+      "background game told main"
+     ]
+    }
+   }
+  },
+  "K-15": {
+   "linux": {
+    "a broken config in the file": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The imported config has errors",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "another file name": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [
+      "move-0123456789abcdef.zip"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": null,
+     "told": true
+    },
+    "failed, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "failed, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "no backup, so nothing is done": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Couldn't save this computer's own settings first, so nothing was changed (RuntimeError: made up)",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "no config in the file": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "No ServerConfig.toml or modpack.json in this file",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "running, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "running, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "starting, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "starting, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "stopped, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "stopped, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the file did not arrive": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": null,
+     "told": true
+    },
+    "the restart says no, without a reason": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. Start the server there yourself (it didn't start). It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action restart main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the start breaks": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "It stopped with an error: RuntimeError: made up",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the start says no": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. Start the server there yourself (port_in_use). It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the stop says no": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "through the monitor's pass": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "helper restart server=main timeout=60",
+      "background game told main"
+     ],
+     "thread_ended": true,
+     "told": true
+    },
+    "two mods, one blocked": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 1 mod and 1 file of stats and games - 1 mod was blocked by the virus check. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "OldPC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ],
+     "thread_ended": null,
+     "told": true
+    }
+   },
+   "windows": {
+    "a broken config in the file": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The imported config has errors",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "another file name": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [
+      "move-0123456789abcdef.zip"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": null,
+     "told": true
+    },
+    "failed, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "failed, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "no backup, so nothing is done": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Couldn't save this computer's own settings first, so nothing was changed (RuntimeError: made up)",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "no config in the file": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "No ServerConfig.toml or modpack.json in this file",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "backup (mods False) of main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "running, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "running, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "starting, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "win_start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "starting, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "stopped, no game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "stopped, with game data": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the file did not arrive": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": null,
+     "told": true
+    },
+    "the restart says no, without a reason": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. Start the server there yourself (it didn't start). It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action restart main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the start breaks": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "It stopped with an error: RuntimeError: made up",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the start says no": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 0 files of stats and games. Start the server there yourself (port_in_use). It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the old ones",
+      "action start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "the stop says no": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    },
+    "through the monitor's pass": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 0 mods and 1 file of stats and games. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "Old PC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "lap times: the old ones",
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action restart main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": true,
+     "told": true
+    },
+    "two mods, one blocked": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "Moved: the settings, 1 mod and 1 file of stats and games - 1 mod was blocked by the virus check. The server is starting there. It has no AuthKey yet: put yours in on its Settings page so it shows in the BeamMP server list.",
+       "ok": true,
+       "t": "@+0"
+      }
+     ],
+     "backups": [
+      "main-20260101-0000.zip"
+     ],
+     "busy": false,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "meta": {
+      "reviewed": true
+     },
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [
+      [
+       "main",
+       "backup",
+       "info",
+       "[Golden moved] A server moved here",
+       "OldPC was moved to this computer. How this computer's server was before is saved as a backup (main-20260101-0000.zip)."
+      ]
+     ],
+     "steps": [
+      "backup (mods False) of main",
+      "note moved_to=None reviewed=True of main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ],
+     "thread_ended": null,
+     "told": true
+    }
+   }
+  },
+  "K-16": {
+   "linux": {
+    "a broken config in the file": {
+     "answer": {
+      "error": "The imported config has errors",
+      "issues": [
+       {
+        "field": "Name",
+        "level": "error",
+        "line": null,
+        "message": "Server name is missing"
+       },
+       {
+        "field": "Port",
+        "level": "error",
+        "line": 2,
+        "message": "Port must be a whole number"
+       }
+      ],
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "broken settings in the file": {
+     "answer": {
+      "error": "Imported settings: SMTP port must be a number",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "failed": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "main, running": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "helper start server=main timeout=60"
+     ]
+    },
+    "no config in the file": {
+     "answer": {
+      "error": "No ServerConfig.toml or modpack.json in this file",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "not a zip": {
+     "answer": {
+      "error": "That isn't an export file (.zip)",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "running": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "helper firewall-game"
+     ]
+    },
+    "running, a file with a name that is not taken": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": [
+        "games/main.lua"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the old ones",
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "helper firewall-game"
+     ]
+    },
+    "running, a mod too": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "helper start server=s2 timeout=60",
+      "helper firewall-game"
+     ]
+    },
+    "running, a modpack": {
+     "answer": {
+      "note": "Added 1 mod from the modpack. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": false,
+       "modpack": true,
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      }
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [],
+     "steps": []
+    },
+    "running, game data not wanted": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": [
+        "games/laptimes.tsv"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "running, it breaks while the game data goes in": {
+     "answer": null,
+     "code": "raises OSError",
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the old ones",
+      "action start s2",
+      "helper start server=s2 timeout=60"
+     ]
+    },
+    "running, no game data in the file": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "running, only the mods wanted": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": [
+        "games/laptimes.tsv"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "running, the same port": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "helper start server=s2 timeout=60"
+     ]
+    },
+    "running, the start says no": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in. Start it again on the Overview page. Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": false,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "helper firewall-game"
+     ]
+    },
+    "running, the stop breaks": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [
+      "import stop s2: RuntimeError: made up"
+     ],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper firewall-game"
+     ]
+    },
+    "running, the stop says no": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "helper firewall-game"
+     ]
+    },
+    "starting": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "stopped": {
+     "answer": {
+      "note": "Saved. The server restarts by itself in about 15 seconds.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [
+      [
+       "s2",
+       "network",
+       "info",
+       "[Golden moved] Server port changed",
+       "Import changed the port 31000 -> 31099. Remember to forward the new port on your router."
+      ]
+     ],
+     "steps": [
+      "helper firewall-game"
+     ]
+    },
+    "the port of main in the file": {
+     "answer": {
+      "error": "The imported config has errors",
+      "issues": [
+       {
+        "field": "Port",
+        "level": "error",
+        "line": 3,
+        "message": "Port 30814 is already used by your server \"Golden moved\" - every server needs its own port"
+       }
+      ],
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    }
+   },
+   "windows": {
+    "a broken config in the file": {
+     "answer": {
+      "error": "The imported config has errors",
+      "issues": [
+       {
+        "field": "Name",
+        "level": "error",
+        "line": null,
+        "message": "Server name is missing"
+       },
+       {
+        "field": "Port",
+        "level": "error",
+        "line": 2,
+        "message": "Port must be a whole number"
+       }
+      ],
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "broken settings in the file": {
+     "answer": {
+      "error": "Imported settings: SMTP port must be a number",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "failed": {
+     "answer": {
+      "note": "Saved.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "main, running": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 30814"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "lap times: the new ones",
+      "action start main",
+      "win_start main",
+      "program start main"
+     ]
+    },
+    "no config in the file": {
+     "answer": {
+      "error": "No ServerConfig.toml or modpack.json in this file",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "not a zip": {
+     "answer": {
+      "error": "That isn't an export file (.zip)",
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "running": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "running, a file with a name that is not taken": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": [
+        "games/main.lua"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the old ones",
+      "action start s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "running, a mod too": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "running, a modpack": {
+     "answer": {
+      "note": "Added 1 mod from the modpack. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": false,
+       "modpack": true,
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      }
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [],
+     "steps": []
+    },
+    "running, game data not wanted": {
+     "answer": {
+      "note": "Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": [
+        "games/laptimes.tsv"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "running, it breaks while the game data goes in": {
+     "answer": null,
+     "code": "raises OSError",
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the old ones",
+      "action start s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "running, no game data in the file": {
+     "answer": {
+      "note": "Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "running, only the mods wanted": {
+     "answer": {
+      "note": "Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "mods_added": [
+        "car.zip"
+       ],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": [
+        "games/laptimes.tsv"
+       ]
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [
+      "car.zip"
+     ],
+     "notes": [],
+     "steps": []
+    },
+    "running, the same port": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in, and started again. Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": true,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2",
+      "win_start s2",
+      "program start s2"
+     ]
+    },
+    "running, the start says no": {
+     "answer": {
+      "note": "The server was stopped while its game data went back in. Start it again on the Overview page. Saved.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "restarted": false,
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "lap times: the new ones",
+      "action start s2"
+     ]
+    },
+    "running, the stop breaks": {
+     "answer": {
+      "note": "Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [
+      "import stop s2: RuntimeError: made up"
+     ],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2"
+     ]
+    },
+    "running, the stop says no": {
+     "answer": {
+      "note": "Saved. Restart the server to apply.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": true
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": [
+      "lap times: the old ones",
+      "action stop s2"
+     ]
+    },
+    "starting": {
+     "answer": {
+      "note": "Saved.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "stopped": {
+     "answer": {
+      "note": "Saved.",
+      "ok": true,
+      "report": {
+       "config": true,
+       "games": [
+        "laptimes.tsv"
+       ],
+       "mods_added": [],
+       "mods_blocked": [],
+       "settings": false,
+       "skipped": []
+      },
+      "undo": null
+     },
+     "code": 200,
+     "config": [
+      "Name = \"Golden moved\"",
+      "Port = 31099"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the new ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    },
+    "the port of main in the file": {
+     "answer": {
+      "error": "The imported config has errors",
+      "issues": [
+       {
+        "field": "Port",
+        "level": "error",
+        "line": 3,
+        "message": "Port 30814 is already used by your server \"Golden moved\" - every server needs its own port"
+       }
+      ],
+      "ok": false
+     },
+     "code": 400,
+     "config": [
+      "Name = \"Golden two\"",
+      "Port = 31000"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "log": [],
+     "mods": [],
+     "notes": [],
+     "steps": []
+    }
+   }
+  },
+  "K-17": {
+   "linux": {
+    "it takes a while": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (6 times)",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "main, running": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "http://pi5/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden main"
+      },
+      "name": "Name = \"Golden main\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop main",
+      "helper stop server=main timeout=60",
+      "background game told main",
+      "note moved_to={...} of main"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no answer in 30 minutes": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer didn't finish within 30 minutes. Open its dashboard to see where it got to.",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (180 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no connection": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "It said no - check the user name and password (on a Raspberry Pi: the ones you set in Raspberry Pi Imager).",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no host name": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to 192.168.0.61 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2 stays on here": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2, off": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2, running": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "helper stop server=s2 timeout=60",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "that computer says no": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer said: The server's file didn't arrive - try again.",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "that computer says no without a reason": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer said: it didn't work",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the command does not get there": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer didn't take it: no answer",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the file does not get there": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "Couldn't put it on that computer: No space left on device",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop breaks": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "made up",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up."
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop says no": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Couldn't stop the server on this computer (the helper is busy) - stop it yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop says no without a reason": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Couldn't stop the server on this computer (failed) - stop it yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    }
+   },
+   "windows": {
+    "it takes a while": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (6 times)",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "main, running": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "http://pi5/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden main"
+      },
+      "name": "Name = \"Golden main\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop main",
+      "taskkill 4242",
+      "sleep 1.5",
+      "background game told main",
+      "note moved_to={...} of main"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no answer in 30 minutes": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer didn't finish within 30 minutes. Open its dashboard to see where it got to.",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (180 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no connection": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "It said no - check the user name and password (on a Raspberry Pi: the ones you set in Raspberry Pi Imager).",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "no host name": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to 192.168.0.61 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2 stays on here": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2, off": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "s2, running": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": true,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Stopped the server on this computer. It stays off here, even after a restart, until you press Start on this computer yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "stopped",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "taskkill 4243",
+      "sleep 1.5",
+      "background game told s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "that computer says no": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer said: The server's file didn't arrive - try again.",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "that computer says no without a reason": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer said: it didn't work",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the command does not get there": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "That computer didn't take it: no answer",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the file does not get there": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "Couldn't put it on that computer: No space left on device",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…"
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop breaks": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "made up",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up."
+      ],
+      "password": "",
+      "state": "failed",
+      "t": "@+0",
+      "web": ""
+     },
+     "left in the data folder": 0,
+     "list of computers": "kept",
+     "meta": {},
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop says no": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Couldn't stop the server on this computer (the helper is busy) - stop it yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    },
+    "the stop says no without a reason": {
+     "current": "s3",
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "job": {
+      "ended": "@+0",
+      "error": "",
+      "ip": "192.168.0.61",
+      "kind": "move",
+      "lines": [
+       "Packing up this server: its settings, mods, bans, stats, championships and lap times…",
+       "Sending it to pi5 (1 MB)…",
+       "That computer is putting it in place - it checks every mod for viruses first, so this can take a while…",
+       "Moved: made up.",
+       "Couldn't stop the server on this computer (failed) - stop it yourself."
+      ],
+      "password": "",
+      "state": "done",
+      "t": "@+0",
+      "web": "https://192.168.0.61:8443/"
+     },
+     "left in the data folder": 0,
+     "list of computers": "read again",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "sent": {
+      "command": {
+       "action": "move-in",
+       "file": "move-00000000000000000000000000000001.zip",
+       "id": "00000000000000000000000000000002",
+       "source": "Golden two"
+      },
+      "name": "Name = \"Golden two\"",
+      "zip": [
+       "ServerConfig.toml",
+       "easyserver-data.json",
+       "easyserver-export.json",
+       "games/laptimes.tsv"
+      ]
+     },
+     "state": "running",
+     "steps": [
+      "sends move-00000000000000000000000000000001.zip to 192.168.0.61 timeout=900",
+      "sends c-00000000000000000000000000000002.json to 192.168.0.61 timeout=40",
+      "sleep 10, asks that computer how far it is (1 times)",
+      "action stop s2",
+      "note moved_to={...} of s2"
+     ],
+     "the same job": true,
+     "thread ended": true
+    }
+   }
+  },
+  "K-18": {
+   "linux": {
+    "a file under another name": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": true
+    },
+    "a second move while the first is at work": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "It's already putting a server in place - try again after.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": true,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [
+      "move-0123456789abcdef.zip"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": true
+    }
+   },
+   "windows": {
+    "a file under another name": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "The server's file didn't arrive - try again.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": false,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": true
+    },
+    "a second move while the first is at work": {
+     "answers": [
+      {
+       "action": "move-in",
+       "id": "eeeeeeee",
+       "note": "It's already putting a server in place - try again after.",
+       "ok": false,
+       "t": "@+0"
+      }
+     ],
+     "backups": [],
+     "busy": true,
+     "config": [
+      "Name = \"Golden main\"",
+      "Port = 30814"
+     ],
+     "files_left": [
+      "move-0123456789abcdef.zip"
+     ],
+     "flags": {
+      "expected_stop": false,
+      "restart_needed": false
+     },
+     "lap times": "the old ones",
+     "meta": {
+      "moved_to": {
+       "host": "pi5",
+       "ip": "192.168.0.61",
+       "t": "@+0"
+      }
+     },
+     "mods": [],
+     "notes": [],
+     "steps": [],
+     "thread_ended": true
     }
    }
   },

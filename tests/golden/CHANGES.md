@@ -15,3 +15,5 @@
 - 2026-12-14 | group config | file config.json | sha256 1a2faed15d6137a18c1337583ea254d9f21b581acd1c95ef57d6992f7d87fb99 | 8 cases | changed F-7 | why: R0: checker fix F-7
 - 2026-12-14 | group logs | file logs.json | sha256 9eea02bb6b7c616309bad6e84933339fe0c384eb702444ceaa4ae467a3320f7b | 5 cases | changed G-1, G-3 | why: R0: checker fix made-up tokens in Server.log
 - 2026-12-14 | group health | file health.json | sha256 952b772112b194656d32f32c7e67b55aa75c2eb5c24303ed30344e5f932e8b28 | 7 cases | changed H-5 | why: R0: checker fix made-up tokens in Server.log
+- 2026-12-14 | group callers | file callers.json | sha256 9eda3e3883c7941f66624fde6a644f024dc094661d70d46d2037494d331fcd2f | 17 cases | new K-14, K-15, K-16, K-17 | why: M1 R0: four callers that had no case (finding 6), product code unchanged 1.27.0
+- 2026-12-14 | group callers | file callers.json | sha256 2d8a8c8bae2f8718799f6c57ad2ed4760cb75b1d63c7747718c799787843d1df | 18 cases | new K-18 | why: M1 R0: a move-in turned away by its file name and one turned away as busy (check of wave 2, finding 2), product code unchanged 1.27.0

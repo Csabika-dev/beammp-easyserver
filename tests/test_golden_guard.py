@@ -566,6 +566,66 @@ class WorldPutsBack(unittest.TestCase):
                 threading.Thread(target=stop.wait, args=(10,), name="made-up-thread", daemon=True).start()
         self.assertIn("made-up-thread", str(cm.exception))
 
+    def test_a_thread_of_an_earlier_file_gets_the_real_functions(self):
+        # (the "real" functions are made-up ones here: nothing is started, asked or opened)
+        import threading
+        import urllib.request
+        from unittest import mock
+        harness.start()
+        real, got = [], []
+
+        def stand_in(name):
+            return lambda *a, **k: real.append([name, list(a), k]) or name
+        url = "https://example.invalid/x"
+        asks = (("run", lambda: D.subprocess.run(["made-up-tool"], timeout=5)),
+                ("Popen", lambda: D.subprocess.Popen(["made-up-tool"])),
+                ("check_output", lambda: D.subprocess.check_output(["made-up-tool"], text=True)),
+                ("check_call", lambda: D.subprocess.check_call(["made-up-tool"])),
+                ("urlopen", lambda: D.urllib.request.urlopen(url, timeout=5)),
+                ("build_opener", lambda: D.urllib.request.build_opener("made-up-handler")),
+                ("disk_usage", lambda: D.shutil.disk_usage("made-up-folder")),
+                ("tcp_open", lambda: D.tcp_open("192.0.2.1", 80)),
+                ("public_addr", lambda: D.public_addr("example.invalid")))
+        go = threading.Event()
+
+        def old_thread():
+            go.wait(10)
+            for name, ask in asks:
+                try:
+                    got.append(ask())
+                except Exception as e:              # noqa: BLE001 - said in the comparison below
+                    got.append("%s: %s" % (name, e))
+        t = threading.Thread(target=old_thread)
+        with contextlib.ExitStack() as es:
+            es.callback(go.set)
+            for mod, names in ((subprocess, ("run", "Popen", "check_output", "check_call")),
+                               (urllib.request, ("urlopen", "build_opener")), (shutil, ("disk_usage",)),
+                               (D, ("tcp_open", "public_addr"))):
+                for n in names:
+                    es.enter_context(mock.patch.object(mod, n, stand_in(n)))
+            t.start()
+            with golden.world() as w:               # (an unknown program or URL would fail it at its end)
+                go.set()
+                t.join(10)
+                self.assertEqual(got, [name for name, _ in asks])
+                self.assertEqual(dict(w.calls), {}, "a call of an old thread landed in the case")
+                self.assertEqual(w.errors, [])
+                # the case's own thread still gets the world's answers
+                self.assertFalse(D.tcp_open("192.0.2.1", 80))
+                self.assertEqual(w.calls["tcp_open"], [["192.0.2.1", 80]])
+                self.assertEqual(len(real), len(asks))
+        self.assertEqual(real[0], ["run", [["made-up-tool"]], {"timeout": 5}])
+        self.assertEqual(real[4], ["urlopen", [url, None], {"timeout": 5}])
+        self.assertEqual(real[5], ["build_opener", ["made-up-handler"], {}])
+
+    def test_no_name_is_looked_up_in_the_internet(self):
+        with golden.world() as w:
+            self.assertEqual(D.public_addr("example.invalid"), "198.51.100.20")
+            self.assertTrue(D.public_host("example.invalid"))          # (asks public_addr)
+            self.assertEqual(w.calls["public_addr"], [["example.invalid"]] * 2)
+            w.fake("public_addr", None)
+            self.assertIsNone(D.public_addr("example.invalid"))
+
     def test_other_ways_out_are_refused(self):
         # (the hook is asked directly, with a made-up event: nothing is started and nothing is sent)
         import socket

@@ -2,7 +2,8 @@
 
 Who starts, stops or restarts which server, when, in which order, and what the caller does with the answer: the Overview
 buttons, a new or deleted server, the AuthKey, a map change, EasyServer's own update, the start with the dashboard, a
-server that moved away, an import, the Discord bot, the scheduled restart, a crash and the BeamMP auto-update.
+server that moved away, an import, the Discord bot, the scheduled restart, a crash, the BeamMP auto-update, a command
+from another computer's dashboard, a server that moves here, and one that moves to another computer.
 
 How a case looks at it: Trace (below) puts a recorder in front of ServerManager.action, ._win_start and .update and then
 (real=True) lets the REAL action and _win_start run on made-up processes, so the flags the callers read later
@@ -30,15 +31,17 @@ import contextlib  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
+import threading  # noqa: E402
 import types  # noqa: E402
 import unittest  # noqa: E402
+import uuid  # noqa: E402
 import zipfile  # noqa: E402
 
 import golden  # noqa: E402
 import harness  # noqa: E402
 from harness import D  # noqa: E402
 
-G = golden.Group("callers", min_cases=13, about="who starts, stops, restarts or updates which server, and when")
+G = golden.Group("callers", min_cases=18, about="who starts, stops, restarts or updates which server, and when")
 WIN_ONLY = "HTTP on the host's own branch (it saves an AuthKey or takes the Windows path): recorded on Windows only"
 
 WORDS = ("start", "stop", "restart")
@@ -779,6 +782,392 @@ def k13(w):
     out = both_branches(w, run)
     out["web addresses"] = sorted(asked)
     return out
+
+
+# ------------------------------------------------------------------ K-14 to K-18: other computers, imports
+LAP_OLD, LAP_NEW = "track1\tAnna\t61.2\n", "track1\tBen\t59.9\n"      # the game data before and in the file
+MOVED_CONFIG = golden.CONFIGS["main"].replace("Golden main", "Golden moved")
+BROKEN_CONFIG = '[General]\nPort = "x"\n'
+
+
+def more_lines(w, tr, lap_times=False):
+    """More lines in the trace, so their place in the order counts too: a change of a server's notes "moved away" and
+    "looked at", a backup, and with lap_times, before each action, which lap times the server's folder holds then.
+    An old users.json of an earlier test file goes first: it would add a security alert and a file (the world puts it back)."""
+    if os.path.exists(D.USERS_FILE):
+        os.remove(D.USERS_FILE)
+    old_meta, old_action, old_backup = D.set_server_meta, D.ServerManager.action, D.make_backup
+
+    def set_meta(iid, **kw):
+        tr.add("note " + " ".join("%s=%s" % (k, "{...}" if isinstance(v, dict) else v) for k, v in sorted(kw.items()))
+               + " of", iid)
+        return old_meta(iid, **kw)
+
+    def action(srv, what):
+        if lap_times:
+            tr.rows.append("lap times: " + laps(srv.inst))
+        return old_action(srv, what)
+
+    def backup(inst, include_mods):
+        tr.add("backup (mods %s) of" % include_mods, inst.id)
+        if isinstance(tr.answers.get("backup"), Exception):
+            raise tr.answers["backup"]
+        return old_backup(inst, include_mods)
+    w.patch(D, "set_server_meta", set_meta)
+    w.patch(D.ServerManager, "action", action)
+    w.patch(D, "make_backup", backup)
+
+
+def laps(inst):
+    try:
+        with open(os.path.join(inst.STATS_DIR, "laptimes.tsv"), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return "none"
+    return {LAP_OLD: "the old ones", LAP_NEW: "the new ones"}.get(text, "other: " + text)
+
+
+def export_zip(path, config=MOVED_CONFIG, games=True, mods=(), extra=()):
+    """A made-up export file: always the same bytes. config: the text of its ServerConfig.toml (False: none)."""
+    entries = [] if config is False else [("ServerConfig.toml", config)]
+    entries += [("games/laptimes.tsv", LAP_NEW)] if games else []
+    entries += [("mods/" + m, "made up") for m in mods] + list(extra)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        for name, text in entries:
+            z.writestr(zipfile.ZipInfo(name), text)
+    return path
+
+
+def empty_folder(path):
+    """The world puts the folder back at its end."""
+    if os.path.isdir(path):
+        D.shutil.rmtree(path)
+    os.makedirs(path)
+
+
+def before_import(w, tr, iid, state, answers=None):
+    """The same start for each scenario: the old config, the old lap times, no mods, no backups, no notifications."""
+    inst = w.inst(iid)
+    w.write(inst.CONFIG, golden.CONFIGS[iid])
+    w.write(os.path.join(inst.STATS_DIR, "laptimes.tsv"), LAP_OLD)
+    empty_folder(inst.CLIENT_DIR)
+    empty_folder(D.BACKUP_DIR)
+    os.makedirs(D.UPLOAD_TMP, exist_ok=True)
+    tr.state(iid, state)
+    inst.server._launched = 0
+    inst.server.expected_stop = inst.server.restart_needed = False
+    tr.answers = dict(answers or {})
+    notes()
+    return inst
+
+
+def after_import(w, tr, inst):
+    with open(inst.CONFIG, encoding="utf-8") as f:
+        lines = [x.strip() for x in f if x.startswith(("Name", "Port"))]
+    return {"steps": tr.take(), "config": lines, "lap times": laps(inst), "mods": sorted(os.listdir(inst.CLIENT_DIR)),
+            "flags": flags(w, inst.id), "notes": notes()}
+
+
+def mod_check(w):
+    """The virus check of mods (it would start programs): a file with "bad" in its name is blocked."""
+    w.patch(D.modscan, "scan", lambda path, *a, **k: {
+        "verdict": "blocked" if "bad" in os.path.basename(path) else "ok", "reasons": ["made up"], "sha256": "0" * 8})
+    w.patch(D.modscan, "remember", lambda path, sha: None)
+
+
+def join_threads(w, name):
+    """Wait for the product's own background threads of this name; True when they ended."""
+    mine = [t for t in threading.enumerate() if t.name == name and t not in w.old_threads]
+    for t in mine:
+        t.join(20)
+    return not any(t.is_alive() for t in mine)
+
+
+def fresh_remote():
+    """Nothing from an earlier test file: no commands waiting, no answers given."""
+    empty_folder(D.REMOTE_IN)
+    if os.path.exists(os.path.join(D.REMOTE_DIR, "status.json")):
+        os.remove(os.path.join(D.REMOTE_DIR, "status.json"))
+    app = D.APP
+    app.remote_done, app.remote_t, app.remote_last, app.remote_busy, app.remote_wrote = [], 0, "", False, 0
+
+
+LOOK = "asks that computer how far it is"
+MOVED = {"ip": "192.168.0.61", "host": "pi5", "t": golden.T0}
+
+
+@G.case("K-14")
+def k14(w):
+    """App.remote_do: Start, Stop and Restart from another computer's dashboard. They are always for main."""
+    tr = Trace(w)
+    more_lines(w, tr)
+    main = w.inst("main")
+
+    def do(cmd, state="stopped", reviewed=True, moved=False, answer=None):
+        main.meta.clear()
+        main.meta.update({"reviewed": True} if reviewed else {}, **({"moved_to": dict(MOVED)} if moved else {}))
+        tr.state("main", state)
+        main.server._launched = 0
+        main.server.expected_stop = main.server.restart_needed = False
+        tr.answers = {} if answer is None else {cmd.get("action"): answer}
+        w.use("s2")                                 # the dashboard worked on another server just before
+        tr.take()
+        try:
+            ans = D.APP.remote_do(cmd)
+        except RuntimeError as e:
+            ans = "raises %s" % type(e).__name__
+        return {"answer": ans, "steps": tr.take(), "meta": dict(main.meta), "flags": flags(w, "main"),
+                "current": D.I().id}
+
+    def run():
+        out = {"%s, %s" % (what, state): do({"action": what}, state) for what in WORDS for state in ("running", "stopped")}
+        for what in WORDS:
+            out[what + ", settings never looked at"] = do({"action": what}, reviewed=False)
+            out[what + ", main moved away"] = do({"action": what}, moved=True)
+            out[what + " fails"] = do({"action": what}, answer={"ok": False, "msg": "the helper is busy"})
+        out["start, never looked at and moved away"] = do({"action": "start"}, reviewed=False, moved=True)
+        out["start fails without a reason"] = do({"action": "start"}, answer={"ok": False})
+        out["start breaks"] = do({"action": "start"}, answer=RuntimeError("made up"))
+        for name, cmd in (("a word it does not know", {"action": "format-disk"}), ("no word", {}),
+                          ("a server in the command", {"action": "stop", "server": "s3"})):
+            out[name] = do(cmd, "running", moved=True)
+        # the way there: files in remote/in, read in the order of their names; the answers stand in status.json
+        fresh_remote()
+        main.meta.clear()
+        main.meta["reviewed"] = True
+        tr.state("main", "stopped")
+        tr.state("s3", "running")
+        tr.answers = {}
+        for cid, cmd in (("bbbbbbbb", {"action": "start"}), ("aaaaaaaa", {"action": "stop"}),
+                         ("cccccccc", {"action": "format-disk"}), ("dddddddd", {"action": "restart", "id": "no id"})):
+            w.write(os.path.join(D.REMOTE_IN, "c-%s.json" % cid), json.dumps(dict({"id": cid}, **cmd)))
+        tr.take()
+        D.APP.remote_tick()
+        with open(os.path.join(D.REMOTE_DIR, "status.json"), encoding="utf-8") as f:
+            out["four files"] = {"steps": tr.take(), "status.json": json.load(f), "files left": os.listdir(D.REMOTE_IN)}
+        return out
+    return both_branches(w, run)
+
+
+@G.case("K-15")
+def k15(w):
+    """App.remote_move_in: a server from another computer is put in place of main: backup, import, then restart when
+    main runs, else start."""
+    tr = Trace(w)
+    more_lines(w, tr, lap_times=True)
+    mod_check(w)
+    good = "move-0123456789abcdef.zip"
+
+    def move_in(state="stopped", file=good, answers=None, send=True, source="Old PC", through_tick=False, **zipped):
+        fresh_remote()
+        main = before_import(w, tr, "main", state, answers)
+        main.meta.clear()
+        main.meta["moved_to"] = dict(MOVED)
+        if send:
+            export_zip(os.path.join(D.REMOTE_IN, good), **zipped)
+        w.use("s2")
+        tr.take()
+        cmd = {"id": "eeeeeeee", "action": "move-in", "file": file, "source": source}
+        if through_tick:
+            w.write(os.path.join(D.REMOTE_IN, "c-eeeeeeee.json"), json.dumps(cmd))
+            D.APP.remote_t = w.t                    # (status.json was just written: only the move-in thread writes it)
+            D.APP.remote_tick()
+            ended = join_threads(w, "move-in")
+        else:
+            D.APP.remote_busy, ended = True, None
+            D.APP.remote_move_in(cmd)
+        with open(os.path.join(D.REMOTE_DIR, "status.json"), encoding="utf-8") as f:
+            told = json.load(f)["done"]
+        return dict(after_import(w, tr, main), answers=D.APP.remote_done, told=told == D.APP.remote_done, meta=dict(main.meta),
+                    busy=D.APP.remote_busy, files_left=sorted(os.listdir(D.REMOTE_IN)),
+                    backups=sorted(os.listdir(D.BACKUP_DIR)), thread_ended=ended)
+
+    def run():
+        no = {"ok": False, "msg": "port_in_use"}
+        out = {"%s, %s" % (state, "with game data" if games else "no game data"): move_in(state, games=games)
+               for state in ("running", "stopped", "starting", "failed") for games in (True, False)}
+        out["two mods, one blocked"] = move_in(mods=("car.zip", "bad.zip"), source="Old\nPC")
+        out["through the monitor's pass"] = move_in("running", through_tick=True)
+        out["the start says no"] = move_in(answers={"start": no}, games=False)
+        out["the restart says no, without a reason"] = move_in("running", answers={"restart": {"ok": False}}, games=False)
+        out["the stop says no"] = move_in("running", answers={"stop": no})
+        out["the start breaks"] = move_in(answers={"start": RuntimeError("made up")}, games=False)
+        # refused: nothing is started or stopped
+        out["the file did not arrive"] = move_in("running", send=False)
+        out["another file name"] = move_in("running", file="../" + good)
+        out["no backup, so nothing is done"] = move_in("running", answers={"backup": RuntimeError("made up")})
+        out["no config in the file"] = move_in("running", config=False)
+        out["a broken config in the file"] = move_in("running", config=BROKEN_CONFIG)
+        return out
+    return both_branches(w, run)
+
+
+@G.case("K-16")
+def k16(w):
+    """Handler._import_zip: a running server is stopped while its game data goes in, and started again after it."""
+    tr = Trace(w)
+    more_lines(w, tr, lap_times=True)
+    mod_check(w)
+    path = os.path.join(w.dir, "import.zip")
+
+    def put(state, q=None, answers=None, disk=None, iid="s2", raw=None, config=MOVED_CONFIG.replace("30814", "31099"), **z):
+        inst = before_import(w, tr, iid, state, answers)
+        inst.meta.clear()
+        export_zip(path, config=config, **z)
+        if raw is not None:
+            w.write(path, raw)
+        w.fake("disk_usage", disk or golden.DiskUsage(500 * 1024 ** 3, 200 * 1024 ** 3, 300 * 1024 ** 3))
+        w.use(iid)
+        tr.take()
+        cap, log = D._Capture(), []
+        with log_lines(log, "import stop"):
+            try:
+                D.Handler._import_zip(cap, path, q or {})
+                code, body = cap.result
+            except OSError as e:
+                code, body = "raises %s" % type(e).__name__, None
+        return dict(after_import(w, tr, inst), code=code, answer=body, log=log)
+
+    def full(*a):
+        raise OSError("made up")
+
+    def run():
+        no = {"ok": False, "msg": "port_in_use"}
+        out = {st: put(st) for st in ("running", "stopped", "starting", "failed")}
+        out["main, running"] = put("running", iid="main", config=MOVED_CONFIG)
+        out["running, a mod too"] = put("running", mods=("car.zip",))
+        out["running, the same port"] = put("running", config=golden.CONFIGS["s2"])
+        out["running, no game data in the file"] = put("running", games=False)
+        out["running, game data not wanted"] = put("running", {"games": "0"})
+        out["running, only the mods wanted"] = put("running", {"settings": "0"}, mods=("car.zip",))
+        out["running, a modpack"] = put("running", config=False, mods=("car.zip",), extra=[("modpack.json", "{}")])
+        out["running, a file with a name that is not taken"] = put("running", games=False, extra=[("games/main.lua", "--")])
+        out["running, the stop says no"] = put("running", answers={"stop": no})
+        out["running, the stop breaks"] = put("running", answers={"stop": RuntimeError("made up")})
+        out["running, the start says no"] = put("running", answers={"start": no})
+        out["running, it breaks while the game data goes in"] = put("running", disk=full)
+        # refused: nothing is started or stopped
+        out["not a zip"] = put("running", raw="made up")
+        out["no config in the file"] = put("running", config=False)
+        out["a broken config in the file"] = put("running", config=BROKEN_CONFIG)
+        out["the port of main in the file"] = put("running", config=MOVED_CONFIG)
+        out["broken settings in the file"] = put("running", {"alerts": "1"}, extra=[(
+            "easyserver-export.json", json.dumps({"settings": {"smtp_port": "x"}}))])
+        return out
+    return both_branches(w, run)
+
+
+@G.case("K-17")
+def k17(w):
+    """pi_move_job: a server moves to another computer. It is stopped here only when that computer said it has it."""
+    tr = Trace(w)
+    more_lines(w, tr)
+    count = [0]
+
+    def next_id():
+        count[0] += 1
+        return types.SimpleNamespace(hex="%032x" % count[0])
+    w.patch(D, "uuid", golden._Proxy(uuid, uuid4=next_id))
+    w.patch(D, "pi_web", lambda ip: "https://%s:8443/" % ip)
+    w.patch(D, "_PI", {"scan": None, "scanning": False, "job": None})
+
+    def move(state="running", stop_here=True, put=(0, "ES_PUT_OK"), command=(0, "ES_PUT_OK"), status=("done",),
+             done=None, answers=None, iid="s2", **pi):
+        """status: what each look at that computer's status.json finds; after the last one the same again."""
+        count[0], sent, looks = 0, {}, list(status)
+        before_import(w, tr, iid, state, answers)
+        w.inst(iid).meta.clear()
+        D._PI.update(job=None, overview=(0, []))
+        there = set(os.listdir(D.DATA_DIR))
+
+        def pi_remote(to, op, name="", data=None, timeout=60):
+            if op == "status":
+                tr.rows.append(LOOK if to["ip"] == "192.168.0.61" else "asks another computer")
+                look = looks.pop(0) if len(looks) > 1 else looks[0]
+                if isinstance(look, Exception):
+                    raise look
+                answer = {"done": [dict({"ok": True, "note": "Moved: made up."}, **(done or {}), id=sent["command"]["id"])]}
+                return 0, json.dumps(answer) if look == "done" else look
+            if name.startswith("move-"):
+                with zipfile.ZipFile(io.BytesIO(data.read())) as z:
+                    sent["zip"] = sorted(z.namelist())
+                    sent["name"] = re.search("(?m)^Name.*", z.read("ServerConfig.toml").decode())[0].strip()
+                tr.rows.append("sends %s to %s timeout=%s" % (name, to["ip"], timeout))
+                return put
+            sent["command"] = json.loads(data)
+            tr.rows.append("sends %s to %s timeout=%s" % (name, to["ip"], timeout))
+            return command
+        w.patch(D, "pi_remote", pi_remote)
+        w.use("s3")                                 # the job has a thread of its own and picks its server itself
+        tr.take()
+        job = D.pi_move_job(dict({"ip": "192.168.0.61", "host": "pi5", "os": "linux", "user": "pi"}, **pi), iid, stop_here)
+        ended = join_threads(w, "pi-move")
+        steps = []                                  # "sleep 10, look" again and again becomes one line with its number
+        for row in tr.take():
+            if row == LOOK and steps[-1] == "sleep 10":
+                steps.pop()
+                n = steps.pop()[1] if steps and isinstance(steps[-1], tuple) else 0
+                row = (LOOK, n + 1)
+            steps.append(row)
+        steps = ["sleep 10, %s (%d times)" % x if isinstance(x, tuple) else x for x in steps]
+        return {"steps": steps, "job": dict(job), "the same job": D._PI["job"] is job, "thread ended": ended, "sent": sent,
+                "list of computers": "kept" if "overview" in D._PI else "read again", "meta": dict(w.inst(iid).meta),
+                "flags": flags(w, iid), "state": w.states[iid]["state"], "current": D.I().id,
+                "left in the data folder": len(set(os.listdir(D.DATA_DIR)) - there)}
+
+    def run():
+        out = {"s2, running": move(), "s2, off": move("stopped"), "main, running": move(iid="main", web="http://pi5/"),
+               "s2 stays on here": move(stop_here=False),
+               "no host name": move(host=""),
+               "the stop says no": move(answers={"stop": {"ok": False, "msg": "the helper is busy"}}),
+               "the stop says no without a reason": move(answers={"stop": {"ok": False}}),
+               "the stop breaks": move(answers={"stop": RuntimeError("made up")}),
+               "it takes a while": move(status=("", OSError("made up"), "not json", '{"done": [{"id": "other", "ok": true}]}',
+                                                '{"done": 0}', "done"))}
+        # refused or not finished: the server here stays as it is
+        out["that computer says no"] = move(done={"ok": False, "note": "The server's file didn't arrive - try again."})
+        out["that computer says no without a reason"] = move(done={"ok": False, "note": ""})
+        out["the file does not get there"] = move(put=(1, "made up\nNo space left on device"))
+        out["no connection"] = move(put=(255, "Permission denied (made up)"))
+        out["the command does not get there"] = move(command=(1, ""))
+        out["no answer in 30 minutes"] = move(status=("{}",))
+        return out
+    return both_branches(w, run)
+
+
+@G.case("K-18")
+def k18(w):
+    """A move-in that is turned away although its file is there and good: nothing is saved, started or stopped."""
+    tr = Trace(w)
+    more_lines(w, tr, lap_times=True)
+    mod_check(w)
+
+    def turned_away(file, busy):
+        fresh_remote()
+        main = before_import(w, tr, "main", "running")
+        main.meta.clear()
+        main.meta["moved_to"] = dict(MOVED)
+        path = export_zip(os.path.join(D.REMOTE_IN, file))
+        os.utime(path, (w.t, w.t))
+        cmd = {"id": "eeeeeeee", "action": "move-in", "file": file, "source": "Old PC"}
+        w.use("s2")
+        tr.take()
+        D.APP.remote_busy = True
+        if busy:                                    # (the first move is still at work)
+            w.write(os.path.join(D.REMOTE_IN, "c-eeeeeeee.json"), json.dumps(cmd))
+            D.APP.remote_t = w.t
+            D.APP.remote_tick()
+        else:
+            D.APP.remote_move_in(cmd)
+        ended = join_threads(w, "move-in")
+        return dict(after_import(w, tr, main), answers=D.APP.remote_done, meta=dict(main.meta), busy=D.APP.remote_busy,
+                    files_left=sorted(os.listdir(D.REMOTE_IN)), backups=sorted(os.listdir(D.BACKUP_DIR)), thread_ended=ended)
+
+    def run():
+        return {"a file under another name": turned_away("other.zip", False),
+                "a second move while the first is at work": turned_away("move-0123456789abcdef.zip", True)}
+    return both_branches(w, run)
 
 
 class GoldenCallers(unittest.TestCase):
