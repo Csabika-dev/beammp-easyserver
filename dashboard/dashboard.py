@@ -326,28 +326,10 @@ class Instance:
     def __init__(self, iid, meta=None):
         self.id = iid
         self.meta = meta or {}
-        self.SERVER_DIR = SERVER_DIR if iid == "main" else os.path.join(SERVERS_DIR, iid)
-        self.RES = os.path.join(self.SERVER_DIR, "Resources")
-        self.CLIENT_DIR = os.path.join(self.RES, "Client")
-        self.DISABLED_DIR = os.path.join(self.RES, "Client-disabled")
-        self.QUAR_DIR = os.path.join(self.RES, "Quarantine")
-        self.STATS_DIR = os.path.join(self.RES, "Server", "EasyServerStats")
-        self.ALLOW_FILE = os.path.join(self.STATS_DIR, "allowlist.txt")
-        self.VOTE_FILE = os.path.join(self.STATS_DIR, "mapvote.txt")
-        self.EXTRAS_FILE = os.path.join(self.STATS_DIR, "extras.txt")
-        self.RECORDS_FILE = os.path.join(self.STATS_DIR, "records.tsv")
-        self.MOD_FILE = os.path.join(self.STATS_DIR, "moderation.txt")
-        self.BANS_FILE = os.path.join(self.STATS_DIR, "bans.txt")
-        self.ACTIONS_FILE = os.path.join(self.STATS_DIR, "actions.txt")
-        self.VERIFIED_FILE = os.path.join(self.STATS_DIR, "verified.txt")
-        self.MSG_FILE = os.path.join(self.STATS_DIR, "messages.txt")
-        self.BRIDGE_FILE = os.path.join(self.STATS_DIR, "bridge.txt")
-        self.MAINT_FILE = os.path.join(self.STATS_DIR, "maintenance.txt")
-        self.TOOLS_FILE = os.path.join(self.STATS_DIR, "tools.txt")
-        self.CONFIG = os.path.join(self.SERVER_DIR, "ServerConfig.toml")
-        self.SERVER_LOG = os.path.join(self.SERVER_DIR, "Server.log")
-        self.authkey_name = "BEAMMP_AUTH_KEY" if iid == "main" else "BEAMMP_AUTH_KEY_" + iid.upper()
-        self.unit = "beammp-server" if iid == "main" else "beammp-server@%s" % iid
+        # SERVER_DIR, CONFIG, unit and the rest: see BeamMPAdapter.instance_attrs. For now every server gets the
+        # BeamMP values, also one whose profile names a game this version does not know.
+        for k, v in GAMES["beammp"].instance_attrs(iid).items():
+            setattr(self, k, v)
         self._server = None
 
     @property
@@ -457,11 +439,13 @@ def use_server(iid):
 # Which game a server runs. Its profile in servers.json may hold "game"; a BeamMP server never gets that key.
 class GameAdapter:
     """What the dashboard asks a game. One object serves all servers of its game, so it keeps nothing about a
-    single server: every method that is about one server gets its Instance.
+    single server: every method that is about one server gets its Instance. Only instance_attrs gets the id,
+    because the Instance is still being made then.
 
     A method looks up the functions and paths of this module when it is called. It never keeps one of them in a
     class attribute, a default argument or a table: the tests replace them after the import.
 
+    instance_attrs(iid)    {name: value}: what Instance.__init__ sets on the server, in this order (paths, unit ...)
     program_info(inst)     {"installed": bool, "version": str or None, "path": str}
     update_program(inst)   gets the newest server program
     licence(inst)          {"needed": bool}
@@ -486,6 +470,36 @@ class GameAdapter:
 
 class BeamMPAdapter(GameAdapter):
     id = "beammp"
+
+    def instance_attrs(self, iid):
+        # Only string work: no file is read. The Lua plugin finds its files by the same path below the server folder.
+        folder = SERVER_DIR if iid == "main" else os.path.join(SERVERS_DIR, iid)
+        res = os.path.join(folder, "Resources")
+        stats = os.path.join(res, "Server", "EasyServerStats")
+        return {
+            "SERVER_DIR": folder,
+            "RES": res,
+            "CLIENT_DIR": os.path.join(res, "Client"),
+            "DISABLED_DIR": os.path.join(res, "Client-disabled"),
+            "QUAR_DIR": os.path.join(res, "Quarantine"),
+            "STATS_DIR": stats,
+            "ALLOW_FILE": os.path.join(stats, "allowlist.txt"),
+            "VOTE_FILE": os.path.join(stats, "mapvote.txt"),
+            "EXTRAS_FILE": os.path.join(stats, "extras.txt"),
+            "RECORDS_FILE": os.path.join(stats, "records.tsv"),
+            "MOD_FILE": os.path.join(stats, "moderation.txt"),
+            "BANS_FILE": os.path.join(stats, "bans.txt"),
+            "ACTIONS_FILE": os.path.join(stats, "actions.txt"),
+            "VERIFIED_FILE": os.path.join(stats, "verified.txt"),
+            "MSG_FILE": os.path.join(stats, "messages.txt"),
+            "BRIDGE_FILE": os.path.join(stats, "bridge.txt"),
+            "MAINT_FILE": os.path.join(stats, "maintenance.txt"),
+            "TOOLS_FILE": os.path.join(stats, "tools.txt"),
+            "CONFIG": os.path.join(folder, "ServerConfig.toml"),
+            "SERVER_LOG": os.path.join(folder, "Server.log"),
+            "authkey_name": "BEAMMP_AUTH_KEY" if iid == "main" else "BEAMMP_AUTH_KEY_" + iid.upper(),
+            "unit": "beammp-server" if iid == "main" else "beammp-server@%s" % iid,
+        }
 
     def program_info(self, inst):
         return {"installed": os.path.exists(EXE), "version": inst.server.installed_version(), "path": EXE}
