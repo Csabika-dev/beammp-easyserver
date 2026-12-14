@@ -206,3 +206,94 @@ def pool_code(code, sid="main"):
         st = D.linkpool_state()
         st.setdefault(sid, {})[code] = 0
         D.write_json(D.LINKPOOL_FILE, st)
+
+
+# ----------------------------------------------------------------------------- extra servers for tests (M1 R11)
+def _server_folder(iid):
+    """The folder of an extra test server, or ValueError. It must be a plain child of this harness's own temp
+    SERVERS_DIR (never "main", never a link that leads elsewhere); nothing outside the temp folder is ever named."""
+    if not isinstance(iid, str) or not D.ID_RE.fullmatch(iid) or iid == "main":
+        raise ValueError("not an id of an extra test server: %r" % (iid,))
+
+    def key(p):
+        return os.path.normcase(os.path.realpath(p))
+
+    base, tmp = key(D.SERVERS_DIR), key(TMP)
+    if base == tmp or os.path.commonpath([base, tmp]) != tmp:
+        raise ValueError("SERVERS_DIR is not inside the harness's temp folder")
+    path = os.path.join(D.SERVERS_DIR, iid)
+    if key(path) != os.path.join(base, iid):
+        raise ValueError("the folder of %s does not lead to a plain child of SERVERS_DIR" % iid)
+    return path
+
+
+def make_server(iid, game="beammp", **opts):
+    """An extra test server: the same folders and ServerConfig.toml as fake_control("create-server") makes, a
+    profile in servers.json (no "game" key), then D.load_servers(). Returns D.INSTANCES[iid].
+    opts: port (default: the first free one from 31000), name, config (the whole settings text), meta (dict)."""
+    if game != "beammp":
+        raise ValueError("only the game beammp is known to the harness: %r" % (game,))
+    bad = sorted(set(opts) - {"port", "name", "config", "meta"})
+    if bad:
+        raise TypeError("make_server: unknown option %s" % bad[0])
+    path = _server_folder(iid)
+    with D.LOCK:
+        if iid in D.INSTANCES or os.path.lexists(path):
+            raise ValueError("test server %s exists already" % iid)
+        port = opts.get("port")
+        if port is None:
+            used = {i.port() for i in D.INSTANCES.values()}
+            port = 31000
+            while port in used:
+                port += 1
+        if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
+            raise ValueError("port must be a number from 1024 to 65535: %r" % (port,))
+        name = str(opts.get("name") or "Test server %s" % iid)
+        if any(c in name for c in '"\\\r\n'):
+            raise ValueError("name has a quote, a backslash or a line break")
+        meta = dict(opts.get("meta") or {})
+        if "game" in meta or "id" in meta:
+            raise ValueError("meta must not hold a game or an id")
+        text = opts.get("config")
+        if text is None:
+            text = ('[General]\nName = "%s"\nPort = %d\nAuthKey = ""\nAllowGuests = true\nMaxPlayers = 8\nMaxCars = 1\n'
+                    'Map = "/levels/gridmap_v2/info.json"\nPrivate = true\nDescription = "test"\nLogChat = true\n'
+                    'Debug = false\n' % (name, port))
+        profile = dict({"name": name, "autostart": True}, **meta)
+        try:
+            fake_control("create-server", server=iid, config=text)
+            # what is in memory goes into the file too, so load_servers() keeps every server that is there now
+            metas = [dict(i.meta, id=k) for k, i in D.INSTANCES.items()]       # main too: load_servers() reads its meta
+            os.makedirs(os.path.dirname(D.SERVERS_FILE), exist_ok=True)
+            D.write_json(D.SERVERS_FILE, {"servers": metas + [dict(profile, id=iid)]})
+            D.load_servers()
+            if iid not in D.INSTANCES:
+                raise RuntimeError("the dashboard did not take test server %s" % iid)
+        except BaseException:
+            remove_server(iid)
+            raise
+        return D.INSTANCES[iid]
+
+
+def remove_server(iid):
+    """Undoes make_server: the instance, its folder, its line in servers.json. Safe to call twice or for an id that
+    was never made. Refuses "main", a bad id and any folder that is not a plain child of the temp SERVERS_DIR.
+    Returns True when the dashboard knew the server."""
+    path = _server_folder(iid)                      # raises before anything is touched
+    with D.LOCK:
+        inst = D.INSTANCES.pop(iid, None)
+        if inst is not None and getattr(D._TL, "inst", None) is inst:
+            D.use_server("main")                    # this thread must not keep the removed server as its own
+        if inst is not None:
+            D.save_servers()
+        data = D.read_json(D.SERVERS_FILE, {})
+        listed = data.get("servers") if isinstance(data, dict) else None
+        if isinstance(listed, list) and any(isinstance(m, dict) and m.get("id") == iid for m in listed):
+            data["servers"] = [m for m in listed if not (isinstance(m, dict) and m.get("id") == iid)]
+            D.write_json(D.SERVERS_FILE, data)
+    if os.path.lexists(path):
+        if os.path.islink(path):
+            os.unlink(path)
+        else:
+            shutil.rmtree(path)                     # a file that is still open fails here, in the test that left it open
+    return inst is not None
