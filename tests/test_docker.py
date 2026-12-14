@@ -2291,14 +2291,14 @@ class Readme(unittest.TestCase):
                      "docker compose up -d", "docker compose pull && docker compose up -d",
                      "BEAMMP_AUTH_KEY=", "EASY_OWNER_PASSWORD=", "at least 12 characters", "two-step login",
                      "warns about the certificate", "**two** allocations", "Import Egg",
-                     "EASY_RESET_LOGIN=1", "once per switch-on", "Remember this device",
+                     "EASY_RESET_LOGIN=1", "once per switch-on", "Stay logged in on this device",
                      "unencrypted", "panel backups don't include them",
                      # Docker user split (1.24): "same user" became the two cases and the way back
                      "run as one user (uid 1000) and the dashboard as another (uid 1001)", "everything runs as one user",
                      "**Health → Server plugins**", "listed under `cap_add`", "delete the folder `.easyserver/tls`",
                      "-R 1000:1000 /home/container", "only the container's main program can read that file",
                      "Only give that access to people you trust", "same number inside and outside",
-                     "sudo chown -R 1000:1000 ./data", "not supported", "Settings → Export",
+                     "sudo chown -R 1000:1000 ./data", "not supported", "→ Export settings**",
                      "Not in the Docker version", "UPnP", "DuckDNS", "Raspberry Pi", "CPU/RAM limits",
                      '"Hide my IP"', "sleep and wake", "flood protection", "Extra servers"):
             self.assertIn(need, s)

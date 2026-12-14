@@ -5,13 +5,14 @@
 - `src/app.jsx`: the React app: logging in, the frame around every page (menu, server picker,
   theme, language, security alerts) and the Overview page
 - the other pages, also React: `src/pages.jsx` (Servers, Updates, Logs, Notifications),
-  `src/health.jsx`, `src/players.jsx`, `src/mods.jsx`, `src/config.jsx`, and Settings in
+  `src/health.jsx` (with the feedback dialog in `src/feedback.jsx` and `src/feedback-core.js`), `src/players.jsx`, `src/mods.jsx` (ready-made mod packs in `src/modpacks.jsx`), `src/config.jsx` (server styles in `src/serverstyles.jsx`), `src/games.jsx`, `src/extras.jsx` (lap times, player profiles, graphs, quick search), `src/pi.jsx` (other computers on the Servers page), and Settings in
   `src/settings.jsx`, `src/settings-cards.jsx` and `src/power.jsx`
 - `src/ui.jsx`: small pieces the pages share (switches, pills, loading a card's data). The
   forms keep their values in the inputs, and a Save button reads them by id.
 - `src/legacy.js`: the shared helpers (talking to the dashboard, translations, toasts) and a
   few dialogs that are still plain HTML (browse mods, mod pack code, my account, invites)
 - `src/styles.css`: all styles
+- `src/main.jsx`: where the page starts. `src/search-places.js`: the list of pages and cards that the quick search (Ctrl+K) finds - add a new card there too
 - `head.html`: the start of the page
 
 Translations stay in `dashboard/lang/*.json` (English text -> translation) and are applied to
