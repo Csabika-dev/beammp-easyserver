@@ -357,6 +357,11 @@ class Instance:
         return self._server
 
     @property
+    def game(self):
+        """The adapter of the game this server runs (see GAMES), or an UnknownGame. Never raises."""
+        return GAMES.get(game_of(self)) or UnknownGame()
+
+    @property
     def name(self):
         if self.meta.get("name"):
             return self.meta["name"]
@@ -447,6 +452,61 @@ def I():
 def use_server(iid):
     _TL.inst = INSTANCES.get(iid) or INSTANCES["main"]
     return _TL.inst
+
+
+# Which game a server runs. Its profile in servers.json may hold "game"; a BeamMP server never gets that key.
+class GameAdapter:
+    """What the dashboard asks a game. One object serves all servers of its game, so it keeps nothing about a
+    single server: every method that is about one server gets its Instance.
+
+    A method looks up the functions and paths of this module when it is called. It never keeps one of them in a
+    class attribute, a default argument or a table: the tests replace them after the import.
+
+    program_info(inst)     {"installed": bool, "version": str or None, "path": str}
+    update_program(inst)   gets the newest server program
+    licence(inst)          {"needed": bool}
+    join_key(inst)         {"needed": bool, "set": bool, "help": str}
+    process(inst)          the object that starts, stops and watches the server
+    ready_rule()           a pattern for the log line that says the server is ready, or None
+    stop_wait()            seconds between a polite stop and the kill
+    config_path(inst)      the settings file
+    config_schema()        its settings, in the shape of CONFIG_SCHEMA
+    server_name(inst)      the name to show
+    stats_dir(inst)        the folder of online.json and events.log
+    player_id_kind()       what tells two players apart
+    mods_info(inst)        the mod folders, and whether mods are scanned
+    log_path(inst)         the server's log file
+    log_level(line)        the level of one log line
+    log_rules()            the rules of the log explainer, in the shape of LOG_RULES
+    """
+    id = ""                 # the word in the profile and the key in GAMES
+    known = True            # False only in UnknownGame
+    stop_style = "kill"     # how a server is stopped: "kill" ends the program at once, as BeamMP needs it
+
+
+class BeamMPAdapter(GameAdapter):
+    id = "beammp"
+
+
+class UnknownGame:
+    """What Instance.game gives when the profile names a game this version does not know (a newer EasyServer made
+    it, or the file is damaged). Not a GameAdapter on purpose: nothing may treat such a server as a BeamMP one.
+    A new object each time, so two servers with unknown games never look like servers of the same game."""
+    id = ""
+    known = False
+
+
+GAMES = {"beammp": BeamMPAdapter()}
+
+
+def game_of(inst):
+    """The game of a server as a word: a key of GAMES, or "unknown". Never raises and never takes LOCK. "main", a
+    profile without a game and an object without a profile are BeamMP."""
+    meta = getattr(inst, "meta", None)
+    game = meta.get("game") if isinstance(meta, dict) else None
+    if getattr(inst, "id", None) == "main" or game is None or game == "":
+        return "beammp"
+    return game if isinstance(game, str) and game in GAMES else "unknown"
 
 
 def other_ports():
