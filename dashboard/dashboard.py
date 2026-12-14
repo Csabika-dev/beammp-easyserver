@@ -29075,6 +29075,8 @@ class App:
             S["bridge_flag"] = want
 
     def _monitor_one(self, inst, S):
+        if game_of(inst) != "beammp":
+            return                                  # an unknown game: EasyServer writes nothing there and starts nothing
         self._check_tampering(inst, S)
         if moved_note(inst) and inst.server.status()["state"] == "running":
             inst.server.action("stop")

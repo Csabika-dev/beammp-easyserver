@@ -11,6 +11,10 @@ is written down, a root helper that only notes what it was asked. Nothing is sta
 The server S5 has a profile that names a game no version knows. It is put into servers.json as another version would
 have done it. The BeamMP servers next to it must go on as before. Most tests show both, because a test in which
 nothing runs at all would prove nothing.
+
+Second part (step B2a, the classes MonitorGate, GateOnWindows and GateOnLinux): the background monitor leaves such a
+server alone. App._monitor_one returns at its first line. "Nothing starts" proves nothing there, because the three
+refusals hold it already. So those tests ask for what only the gate holds: files, notices, alerts, log lines, a stop.
 """
 import os
 import sys
@@ -19,7 +23,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import testguard  # noqa: E402,F401  (must be the first project import)
 import ast  # noqa: E402
 import collections  # noqa: E402
+import copy  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import types  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
@@ -578,6 +584,254 @@ class OneBottom(unittest.TestCase):
                                   "ServerManager.action", "_migrate_start"])
         self.assertEqual([where for where, n in self.only_named if isinstance(n, ast.Attribute)
                           and n.attr == "_win_start"], [])
+
+
+# ----------------------------------------------------------------------------- step B2a: the monitor leaves it alone
+UPKEEP = {"chat_lang": "hu", "event_signup": {"on": True}}      # with these the monitor writes more files by itself
+
+
+class WindowsSide(Pc):
+    """The made-up Windows, with the few words the tests of the monitor need on both systems."""
+    restarted = ["stop s2", "start s2"]                 # did, after s2 was restarted
+    crashed = (["start s2"], ["Server crashed"])        # did and the notices, after s2 closed by itself
+
+    def later(self, seconds):
+        self.clock.advance(seconds)
+
+    def ends(self, iid):
+        self.rows[:] = [r for r in self.rows if r.split("|")[0] != str(PIDS[iid])]
+
+
+class LinuxSide:
+    """The Linux branch with the same words. The state of a server is made up; the root helper only notes questions."""
+    restarted = ["restart s2"]
+    crashed = ([], ["Server crashed and is down"])      # (systemd starts a server again, not the dashboard)
+
+    def __init__(self, w):
+        self.w, self.steps = w, linux(w)
+        w.fake_status()
+
+    @property
+    def did(self):
+        return ["%s %s" % (s["action"], s["with"].get("server")) for s in self.steps if s["step"] == "control"]
+
+    def everybody(self, *running, **metas):
+        for iid, inst in D.INSTANCES.items():
+            inst.meta = dict(metas.get(iid, {}))
+            if iid == S5:
+                inst.meta["game"] = NEWER
+            inst._server = None
+            self.w.states[iid] = {"state": "running", "pid": PIDS[iid]} if iid in running else {"state": "stopped"}
+        self.w.t = golden.T0
+        del self.steps[:]
+
+    def later(self, seconds):
+        self.w.t += seconds
+
+    def ends(self, iid):
+        self.w.states[iid] = {"state": "failed"}
+
+
+def upkeep_files(inst):
+    """Files the first pass of the monitor makes for a BeamMP server with the profile UPKEEP: three for the plugin, the
+    mod for the players and the history of its maps. bridge.txt and signup.txt come after the five-minute upkeep."""
+    return [inst.BRIDGE_FILE, os.path.join(inst.STATS_DIR, "chatlang.tsv"), os.path.join(inst.STATS_DIR, "signup.txt"),
+            os.path.join(inst.CLIENT_DIR, D.TOOLS_MOD), D._maplog_path(inst)]
+
+
+def there(inst):
+    return [os.path.basename(p) for p in upkeep_files(inst) if os.path.exists(p)]
+
+
+def everything(inst):
+    """What the monitor could change about a server: its files, its profile, what its manager remembers."""
+    return {"files": kept(inst), "profile": copy.deepcopy(inst.meta), "manager": flags(inst.server)}
+
+
+class RoundIsOver(BaseException):
+    """Ends App.monitor() after the servers of one round. No Exception: the loop catches those and goes on."""
+
+
+class MonitorGate:
+    """The tests of the gate, for both systems (GateOnWindows and GateOnLinux below). S5 always comes before s2."""
+    system = None
+
+    def setUp(self):
+        super().setUp()
+        self.pc = self.system(self.w)
+        # The upkeep puts the dashboard's own mod in place and has it checked for viruses: on a real Windows that
+        # starts Microsoft Defender. Only this check is replaced.
+        self.w.patch(D.modscan, "scan", lambda path, *a, **k: {"verdict": "clean"})
+        self.w.patch(D.APP.notifier, "_deliver", lambda *a, **k: None)      # notices are kept, not sent
+        self.w.patch(D.APP.alerts, "items", [])
+        self.w.setting("auto_restart", True)
+        self.written, write = [], D.App.write_config_text
+
+        def noted(app, text, why=""):
+            self.written.append(D.I().id)               # (also when it refuses: B1 does that for S5)
+            return write(app, text, why)
+        self.w.patch(D.App, "write_config_text", noted)
+
+    def begin(self, iid):
+        """The monitor's memory of a server as App.monitor makes it. maint_next stays unset on purpose: so the first
+        pass does the five-minute upkeep too, which writes most of the files."""
+        path = D._maplog_path(self.w.inst(iid))
+        if os.path.exists(path):                        # (of an earlier test file; the world puts it back)
+            os.remove(path)
+        self.w.use(iid)
+        S = D.APP._monitor_init(self.w.inst(iid))
+        self.assertNotIn("maint_next", S)
+        return S
+
+    def one_pass(self, iid, S):
+        self.w.use(iid)
+        D.APP._monitor_one(self.w.inst(iid), S)
+
+    def left_alone(self, before):
+        """S5 is as before, and nothing was done, said or logged for it."""
+        self.assertEqual(everything(self.s5), before)
+        self.assertEqual([x for x in self.pc.did if x.endswith(" " + S5)], [])
+        self.assertEqual([n["title"] for n in D.APP.notifier.items if n["server"] == S5], [])
+        self.assertEqual([a["key"] for a in D.APP.alerts.items if S5 in a["key"] or a["server"] == S5], [])
+        self.assertNotIn(S5, self.written)
+        self.assertEqual([str(line) for line in D.LOG_SEEN if S5 in str(line)], [])     # ("map rotation unk5: ...")
+
+    def story(self, profile, waits, prepare=None):
+        """S5 and s2 both run and have the same profile, and the same happens to both (prepare). After each wait
+        (seconds) the monitor looks at S5 and then at s2. S5 must be left alone.
+        Answers for s2: what was done, the notices in order, how often its settings file was written."""
+        self.pc.everybody("s2", S5, **{iid: copy.deepcopy(profile) for iid in ("s2", S5)})
+        states = {iid: self.begin(iid) for iid in (S5, "s2")}
+        for iid in states:
+            if prepare:
+                prepare(self.w.inst(iid))
+        before = everything(self.s5)
+        for seconds in waits:
+            self.pc.later(seconds)
+            for iid, S in states.items():
+                self.one_pass(iid, S)
+        self.left_alone(before)
+        told = [re.sub(r"^\[[^]]*\] ", "", n["title"]) for n in reversed(D.APP.notifier.items)]
+        return list(self.pc.did), told, len(self.written)
+
+    # ---- files
+    def test_no_file_is_written(self):
+        self.pc.everybody("s2", S5, s2=UPKEEP, **{S5: UPKEEP})
+        for value in UNKNOWN_GAMES:
+            with self.subTest(game=short(value)):
+                self.s5.meta = dict(UPKEEP, game=value)
+                S, before = self.begin(S5), everything(self.s5)
+                self.one_pass(S5, S)
+                self.left_alone(before)
+                self.assertEqual(there(self.s5), [])
+        self.s5.meta = dict(UPKEEP, game=NEWER)
+        with self.subTest(game="a second game"), self.second_game():
+            self.assertEqual(D.game_of(self.s5), NEWER)     # known, and still not BeamMP
+            S, before = self.begin(S5), everything(self.s5)
+            self.one_pass(S5, S)
+            self.left_alone(before)
+            self.assertEqual(there(self.s5), [])
+        # the same pass for s2, or the lines above would prove nothing
+        s2 = self.w.inst("s2")
+        S = self.begin("s2")
+        self.assertEqual(there(s2), [])
+        self.one_pass("s2", S)
+        self.assertEqual(there(s2), [os.path.basename(p) for p in upkeep_files(s2)], list(D.LOG_SEEN))
+        self.assertEqual(D.map_timeline(s2)[-1][1], "gridmap_v2")
+
+    def test_every_beammp_server_is_looked_after(self):
+        """s2 in the four spellings, and main whatever its profile says (main is always BeamMP)."""
+        for iid, meta in [("s2", m) for m in SPELLINGS] + [("main", {"game": v}) for v in (NEWER, 7)]:
+            with self.subTest(server=iid, profile=meta):
+                self.pc.everybody(iid, **{iid: dict(UPKEEP, **meta)})
+                inst = self.w.inst(iid)
+                for path in upkeep_files(inst):             # (of the round before)
+                    if os.path.exists(path):
+                        os.remove(path)
+                S = self.begin(iid)
+                self.assertEqual(there(inst), [])
+                self.one_pass(iid, S)
+                self.assertEqual(there(inst), [os.path.basename(p) for p in upkeep_files(inst)], list(D.LOG_SEEN))
+
+    # ---- what is due, one thing per test
+    def test_a_scheduled_restart(self):
+        """Without the gate the refused restart of S5 would still be told as done."""
+        self.assertEqual(self.story({"restart": {"on": True, "at": "05:00"}}, (0, 5 * 3600 + 5, 10, 10)),
+                         (self.pc.restarted, ["Scheduled restart: Golden two restarted"], 0))
+
+    def test_a_map_rotation(self):
+        """Without the gate the rotation of S5 would be tried again every 10 seconds, with a line in the log."""
+        rotation = {"on": True, "maps": ["gridmap_v2", "italy"], "every": 4, "at": "00:00"}
+        self.assertEqual(self.story({"rotation": rotation}, (0, 4 * 3600 + 5, 10, 10)),
+                         (self.pc.restarted, ["Map rotation: italy"], 1))
+
+    def test_an_event(self):
+        """Due in the first pass. (Without the gate S5 would get "event_active" in its profile.)"""
+        event = {"id": "e1", "name": "Race night", "map": "italy", "at": "00:00", "minutes": 60,
+                 "days": [0, 1, 2, 3, 4, 5, 6]}
+        self.assertEqual(self.story({"events": [event]}, (0, 10, 10)),
+                         (self.pc.restarted, ["Event started: Race night"], 1))
+        self.assertEqual(self.w.inst("s2").meta["event_active"]["id"], "e1")
+
+    def test_a_passed_map_vote(self):
+        """The plugin's line about the vote; the map changes about 30 seconds later."""
+        def vote(inst):
+            self.w.write(inst.VOTE_FILE, "mode=on\nitaly\n")
+            self.w.write(os.path.join(inst.STATS_DIR, "events.log"),
+                         json.dumps({"t": D.now(), "ev": "mapvote", "map": "italy", "by": "Driver1"}) + "\n")
+        self.assertEqual(self.story({}, (0, 35, 10), vote), (self.pc.restarted, ["Map vote: italy"], 1))
+
+    def test_a_crash(self):
+        """Without the gate the dashboard would say "Restarting it..." about S5 and then not start it."""
+        did, told = self.pc.crashed
+        self.assertEqual(self.story({}, (10, 10), lambda inst: self.pc.ends(inst.id)), (did, told, 0))
+
+    def test_a_server_that_moved_away(self):
+        """The monitor stops such a server when it runs. A stop is allowed (B1), so only the gate keeps S5 out of it."""
+        moved = {"moved_to": {"ip": "192.168.0.61", "host": "pi5"}}
+        self.assertEqual(self.story(moved, (10,)), (["stop s2"], ["Server kept off"], 0))
+
+    def test_files_that_were_tampered_with(self):
+        """A folder where the settings file should be: the first thing the monitor looks for."""
+        def plant(inst):
+            os.remove(inst.CONFIG)
+            os.mkdir(inst.CONFIG)
+        did, told, written = self.story({}, (10,), plant)
+        self.assertEqual((did, written), ([], 0))
+        self.assertEqual(len(told), 1)
+        self.assertIn("Files of the game server were tampered with", told[0])
+        self.assertEqual([a["key"] for a in D.APP.alerts.items], ["tamper:s2"])
+
+    # ---- the loop itself
+    def test_one_round_of_the_monitor(self):
+        """S5 comes before s2 in the list: it must not end the round."""
+        self.pc.everybody(**{iid: copy.deepcopy(UPKEEP) for iid in ("s2", S5)})
+        D.INSTANCES["s2"] = D.INSTANCES.pop("s2")
+        D.save_servers()                                    # (the loop reads the profiles again)
+        for iid in ("s2", S5):
+            self.begin(iid)
+        s2, before = self.w.inst("s2"), kept(self.s5)
+        self.assertEqual(there(s2), [])
+
+        def over():
+            raise RoundIsOver()
+        self.w.patch(D.APP.alerts, "tick", over)            # the first step after the servers
+        with self.assertRaises(RoundIsOver):
+            D.APP.monitor()
+        self.assertEqual(list(D.INSTANCES)[-2:], [S5, "s2"])
+        self.assertEqual(D.game_of(self.s5), "unknown")
+        self.assertEqual(there(s2), [os.path.basename(p) for p in upkeep_files(s2)], list(D.LOG_SEEN))
+        self.assertEqual(kept(self.s5), before)
+        self.assertEqual(there(self.s5), [])
+        self.assertEqual([n["title"] for n in D.APP.notifier.items], [])
+
+
+class GateOnWindows(MonitorGate, InWorld):
+    system = WindowsSide
+
+
+class GateOnLinux(MonitorGate, InWorld):
+    system = LinuxSide
 
 
 if __name__ == "__main__":
