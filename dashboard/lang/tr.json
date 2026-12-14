@@ -5383,6 +5383,7 @@
   "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details.": "Aktarıcının (playit.gg / VPN / VPS tüneli) çalıştığını kontrol edin - ayrıntılar Sağlık sayfasında.",
   "No AuthKey yet. The server can't start without one.": "Henüz AuthKey yok. Sunucu onsuz başlayamaz.",
   "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.": "keymaster.beammp.com adresinden ücretsiz bir anahtar alın ve Config → AuthKey altına ekleyin.",
+  "This server was made by a newer version of EasyServer. Update EasyServer to use it.": "Bu sunucu EasyServer'ın daha yeni bir sürümüyle oluşturuldu. Kullanmak için EasyServer'ı güncelleyin.",
   "Linked BeamMP name {}": "BeamMP adı bağlandı: {}",
   "Blocked {} for {}: {}": "{} engellendi, süre {}: {}",
   "Logged in (remembered device)": "Giriş yapıldı (hatırlanan cihaz)",

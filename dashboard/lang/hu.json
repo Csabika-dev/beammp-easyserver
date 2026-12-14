@@ -5512,6 +5512,7 @@
   "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details.": "Nézd meg, fut-e a relé (playit.gg / VPN / VPS-alagút) – az Állapot oldalon részletek vannak.",
   "No AuthKey yet. The server can't start without one.": "Még nincs AuthKey. Anélkül a szerver nem tud elindulni.",
   "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.": "Szerezz ingyenes kulcsot a keymaster.beammp.com oldalon, és add meg a Konfiguráció → AuthKey alatt.",
+  "This server was made by a newer version of EasyServer. Update EasyServer to use it.": "Ez a szerver az EasyServer egy újabb verziójával készült. A használatához frissítsd az EasyServert.",
   "Linked BeamMP name {}": "BeamMP-név összekapcsolva: {}",
   "Blocked {} for {}: {}": "{} blokkolva {} időre: {}",
   "Logged in (remembered device)": "Belépett (megjegyzett eszköz)",

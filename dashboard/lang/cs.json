@@ -5381,6 +5381,7 @@
   "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details.": "Zkontrolujte, že relay (playit.gg / VPN / tunel na VPS) běží - podrobnosti jsou na stránce Zdraví.",
   "No AuthKey yet. The server can't start without one.": "Zatím žádný AuthKey. Server se bez něj nespustí.",
   "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.": "Získejte zdarma klíč na keymaster.beammp.com a přidejte ho v Config → AuthKey.",
+  "This server was made by a newer version of EasyServer. Update EasyServer to use it.": "Tento server vytvořila novější verze EasyServeru. Abyste ho mohli používat, aktualizujte EasyServer.",
   "Linked BeamMP name {}": "Propojeno jméno BeamMP {}",
   "Blocked {} for {}: {}": "Zablokováno {} na {}: {}",
   "Logged in (remembered device)": "Přihlášení (zapamatované zařízení)",

@@ -194,6 +194,7 @@ MAP_TITLES = {"gridmap_v2": "Grid Map", "west_coast_usa": "West Coast, USA", "ea
 # the installers don't start it at all, so "can't start" is what happens.
 AUTHKEY_MISSING = "No AuthKey yet. The server can't start without one."
 AUTHKEY_GET = "Get a free key at keymaster.beammp.com and add it under Config → AuthKey."
+GAME_UNKNOWN = "This server was made by a newer version of EasyServer. Update EasyServer to use it."
 
 SECRET_NAMES = ("MODS_PASSWORD", "VT_API_KEY", "DISCORD_WEBHOOK", "SMTP_PASSWORD", "TOTP_SECRET",
                 "BEAMMP_AUTH_KEY", "DISCORD_BOT_TOKEN", "DUCKDNS_TOKEN", "NTFY_TOPIC", "WAKE_TOPIC", "USERS_KEY",
@@ -465,7 +466,7 @@ class GameAdapter:
     """
     id = ""                 # the word in the profile and the key in GAMES
     known = True            # False only in UnknownGame
-    stop_style = "kill"     # how a server is stopped: "kill" ends the program at once, as BeamMP needs it
+    stop_style = "kill"     # how a server is stopped on Windows: "kill" ends the program at once, as BeamMP needs it
 
 
 class BeamMPAdapter(GameAdapter):
@@ -520,7 +521,7 @@ class BeamMPAdapter(GameAdapter):
         return None                     # it counts as running as soon as its process runs
 
     def stop_wait(self):
-        return 0
+        return 0                        # on Windows: no polite stop before the kill
 
     def config_path(self, inst):
         return inst.CONFIG
@@ -1046,6 +1047,8 @@ class ServerManager:
     def action(self, what):
         if what not in ("start", "stop", "restart"):
             raise ValueError("bad action")
+        if what != "stop" and game_of(self.inst) != "beammp":
+            return {"ok": False, "msg": GAME_UNKNOWN}
         with LOCK:
             self.expected_stop = what in ("stop", "restart")
             self.restart_needed = False
@@ -1074,6 +1077,8 @@ class ServerManager:
         return bool(win_launcher_pid(self.inst.id))
 
     def _win_start(self):
+        if game_of(self.inst) != "beammp":
+            return False                            # an unknown game: never started as BeamMP
         if win_server_pids(max_age=0).get(self.inst.id) or self.win_starting():
             return False                            # already running or on its way
         self._launched = time.time()
@@ -27395,6 +27400,8 @@ class App:
             return "[General]\n"
 
     def write_config_text(self, text, why=""):
+        if game_of(I()) != "beammp":
+            raise ValueError(GAME_UNKNOWN)
         text = text if text.endswith("\n") else text + "\n"
         try:
             save_config_version(I(), self.read_config_text(), text, why)

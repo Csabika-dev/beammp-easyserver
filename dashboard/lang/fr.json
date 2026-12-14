@@ -5397,6 +5397,7 @@
   "Check that the relay (playit.gg / VPN / VPS tunnel) is running - the Health page has details.": "Vérifiez que le relais (playit.gg / VPN / tunnel VPS) fonctionne - la page Santé donne des détails.",
   "No AuthKey yet. The server can't start without one.": "Pas encore d'AuthKey. Le serveur ne peut pas démarrer sans.",
   "Get a free key at keymaster.beammp.com and add it under Config → AuthKey.": "Obtenez une clé gratuite sur keymaster.beammp.com et ajoutez-la dans Config → AuthKey.",
+  "This server was made by a newer version of EasyServer. Update EasyServer to use it.": "Ce serveur a été créé avec une version plus récente d'EasyServer. Mettez EasyServer à jour pour l'utiliser.",
   "Linked BeamMP name {}": "Nom BeamMP lié {}",
   "Blocked {} for {}: {}": "A bloqué {} pour {} : {}",
   "Logged in (remembered device)": "Connecté (appareil mémorisé)",
