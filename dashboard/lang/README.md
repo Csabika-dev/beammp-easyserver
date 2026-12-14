@@ -1,7 +1,7 @@
 # Dashboard translations
 
 Each file here is one language for the EasyServer dashboard. The dashboard offers every file it finds in this
-folder in its language menu (login screen and the bottom of the sidebar), so **adding a language is adding a file**.
+folder in its language menu (login screen, the bottom of the sidebar and, on a phone, the bar at the top), so **adding a language is adding a file**.
 
 ```json
 {

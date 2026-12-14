@@ -5,10 +5,10 @@ The website at https://csabika-dev.github.io/beammp-easyserver/ is built from th
 - `src/lang/en.js`: every piece of text on the site, in English
 - `src/lang/de.js`, `es.js`, `hu.js`, `pl.js`: the same text translated. Anything missing shows in English.
   `**bold**`, `` `code` `` and `[text](url)` work inside the text.
-- `src/Home.jsx`, `src/Features.jsx`, `src/Help.jsx`: the three pages
+- `src/Home.jsx`, `src/Features.jsx`, `src/Modpacks.jsx`, `src/Help.jsx`, `src/Privacy.jsx`: the five pages
 - `src/site.css`: all styles
 - `src/pages.jsx`: the list of pages
-- `build.mjs`: renders every page to plain HTML in `docs/` and bundles the script that makes them interactive
+- `build.mjs`: renders every page to plain HTML in `docs/` and bundles the script that makes them interactive. It also writes `docs/modpacks-v1.json`, `docs/404.html`, `docs/site.webmanifest` and `dashboard/whatsnew.json`
 
 Each page is complete HTML before any script runs, so it loads fast, works without JavaScript and is
 found by search engines. Each language gets its own copy: English at the top level, the others in
@@ -35,7 +35,7 @@ language file, under the version number; until then that language shows the Engl
 ## Changing the site
 
 Edit the files in `src/` and push. The **Website** workflow builds `docs/` and commits it.
-Don't edit `docs/index.html`, `docs/features.html`, `docs/help.html` or the language folders (`docs/de/` etc.) by hand: the next build replaces them.
+Don't edit the built files in `docs/` by hand: the pages (`index.html`, `features.html`, `modpacks.html`, `help.html`, `privacy.html`, `404.html`), the language folders (`docs/de/` etc.), `docs/assets/`, `docs/demo/` and `docs/modpacks-v1.json`. The next build replaces them. `docs/plugins.json` is not built, so change that one by hand.
 
 To build on your own computer (Node.js 20 or newer):
 

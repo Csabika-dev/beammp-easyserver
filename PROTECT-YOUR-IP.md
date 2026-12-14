@@ -24,6 +24,8 @@ The good news: you usually don't need to stop a flood - you just need to **not e
 
 Both features are **off by default**. Turn them on in the dashboard under **Settings → Hide my IP**.
 
+The Docker version (also on hosting panels like Pterodactyl) doesn't have this card or the built-in playit.gg tunnel. With Docker you can run playit.gg's own container next to EasyServer - see [README → Docker: Join without port forwarding](README.md#docker-join-without-port-forwarding).
+
 **Hide my IP** - once you have a relay (options below), enter its address and port. Then:
 
 - the dashboard, Discord join alerts and the network check give players the **relay address**, never your home IP
