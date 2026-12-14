@@ -599,6 +599,11 @@ def _plugin_folders(server_dir):
     for n in names:
         d = os.path.join(servers, n)
         if os.path.isdir(d) and not _is_link(d):
+            # the server of another game has a plain file server.properties and nothing at all called ServerConfig.toml:
+            # no plugin there. Every other folder gets it, also a broken one. (_plugin_places and install.sh ask the same.)
+            prop = os.path.join(d, "server.properties")
+            if not _is_link(prop) and os.path.isfile(prop) and not os.path.lexists(os.path.join(d, "ServerConfig.toml")):
+                continue
             out.append(os.path.join(d, *PLUGIN_DIRS))
     return out
 
@@ -1068,6 +1073,14 @@ def _plugin_places(P):
         names = []
     for n in names:
         if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", n):
+            # another game's server has no plugin: the same question as in _plugin_folders. Root only looks if the
+            # names are there. It never reads the files, and it follows no link (a linked folder stays in the list,
+            # and _plugin_read refuses it).
+            d = os.path.join(servers, n)
+            prop = os.path.join(d, "server.properties")
+            if not _is_link(d) and not _is_link(prop) and os.path.isfile(prop) \
+                    and not os.path.lexists(os.path.join(d, "ServerConfig.toml")):
+                continue
             out.append(("plugin/servers/" + n, ["servers", n] + list(PLUGIN_DIRS)))
     return out
 

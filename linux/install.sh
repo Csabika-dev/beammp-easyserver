@@ -1464,6 +1464,11 @@ install_es_files() { # the dashboard, the root helper, the updater and the stati
   fi
   for sd in "$INSTALL_DIR"/servers/*/; do
     [[ -d "$sd" && ! -L "${sd%/}" ]] || continue
+    # another game's server (a plain file server.properties, and nothing at all called ServerConfig.toml) gets no
+    # plugin. Root only looks if the names are there: it never reads the files, and -L comes first, so no link is
+    # followed. Every other folder gets the plugin, also a broken one. (selfupdate.py asks the same question.)
+    if [[ ! -L "${sd}server.properties" && -f "${sd}server.properties" \
+          && ! -L "${sd}ServerConfig.toml" && ! -e "${sd}ServerConfig.toml" ]]; then continue; fi
     put_plugin "${sd}Resources/Server/EasyServerStats" || warn "Couldn't update the plugin in $sd"
   done
   rm -f "$luatmp"
