@@ -193,8 +193,21 @@ class NameBox(Base):
         with open(path, encoding="utf-8") as f:
             return [json.loads(x) for x in f if x.strip()]
 
+    def settle(self):
+        """Wait until the activity log stands still: the dashboard writes its line just AFTER it has answered, so a
+        line of the last request can still come in (on GitHub's Windows runner it came in half way through this test)."""
+        last, still = None, 0
+        for _ in range(100):
+            size = os.path.getsize(D.ACTIVITY_FILE) if os.path.exists(D.ACTIVITY_FILE) else -1
+            still = still + 1 if size == last else 0
+            if still >= 5:
+                return
+            last = size
+            time.sleep(0.05)
+
     def write_old_logs(self):
         self.add_user("oldacc")
+        self.settle()
         old = [{"t": 1, "who": "my-secret-pass", "action": "Failed login", "ok": False},
                {"t": 2, "who": "owner", "action": "Failed login", "ok": False},
                {"t": 3, "who": "OldAcc", "action": "Failed login", "ok": False},
