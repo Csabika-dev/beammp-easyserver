@@ -462,6 +462,7 @@ class GameAdapter:
     mods_info(inst)        {"folders": {"enabled", "disabled", "quarantine": str}, "scan": bool}
     log_path(inst)         the server's log file
     log_level(line)        the level of one log line
+    explain_line(line)     what one log line means, or None
     log_rules()            the rules of the log explainer, in the shapes of LOG_RULES and MODLOG_RULES
     """
     id = ""                 # the word in the profile and the key in GAMES
@@ -547,6 +548,9 @@ class BeamMPAdapter(GameAdapter):
 
     def log_level(self, line):
         return log_level(line)          # the module's function, not this method
+
+    def explain_line(self, line):
+        return explain_line(line)       # the module's function, not this method
 
     def log_rules(self):
         return LOG_RULES + MODLOG_RULES
@@ -10465,8 +10469,9 @@ def tail_log(lines=300):
         out = out[1:]
     out = out[-lines:]
     hints, seen = [], set()
+    game = GAMES.get(game_of(I()))      # an unknown game: the lines yes, hints no
     for line in out:
-        x = explain_line(line)          # read as written; only what is shown is redacted
+        x = game.explain_line(line) if game else None          # read as written; only what is shown is redacted
         if x and x["id"] not in seen and not x["id"].startswith("unknown") and x["level"] != "info":
             seen.add(x["id"])
             hints.append({"title": x["title"], "text": x["what"] + " " + x["fix"], "line": redact_secrets(line)[-300:]})
@@ -20517,7 +20522,9 @@ def explain_line(line):
     return None
 
 
-def explain_log(text, budget=4.0):
+def explain_log(text, budget=4.0, game=None):
+    if game is None:
+        game = GAMES["beammp"]          # the old calls ask for BeamMP's rules
     groups = {}
     stop = time.monotonic() + budget
     for i, line in enumerate(plugin_lines(text)):
@@ -20527,7 +20534,7 @@ def explain_log(text, budget=4.0):
                                            "fix": "Restart the server to start a fresh log if you need the whole picture.",
                                            "count": 1, "first": None, "last": None, "example": "", "line_no": i})
             break
-        x = explain_line(line)
+        x = game.explain_line(line)
         if not x:
             continue
         g = groups.setdefault(x["id"], dict(x, count=0, first=None, last=None, example="", line_no=0))
@@ -35008,6 +35015,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- log explainer
     def get_logs_explain(self, q):
+        game = GAMES.get(game_of(I()))
+        if game is None:
+            return self.fail(400, GAME_UNKNOWN)     # (empty groups would say "no errors", and that would be false)
         try:
             with open_shared(I().SERVER_LOG, "rb") as f:
                 f.seek(0, 2)
@@ -35016,13 +35026,16 @@ class Handler(BaseHTTPRequestHandler):
                 text = f.read().decode("utf-8", "replace")
         except OSError:
             return self.send(200, {"groups": [], "lines": 0, "note": "There's no server log yet - start the server once."})
-        groups = explain_log(text)
+        groups = explain_log(text, game=game)
         self.send(200, {"groups": groups, "lines": text.count("\n"), "size": size,
                         "note": "Looked at the last %s of the log." % fmt_bytes(min(size, 4 * 1024 * 1024))})
 
     def post_logs_explain(self, q):
+        game = GAMES.get(game_of(I()))
+        if game is None:
+            return self.fail(400, GAME_UNKNOWN)
         line = str(self.body_json().get("line") or "")[:2000]
-        self.send(200, {"explain": explain_line(line)})
+        self.send(200, {"explain": game.explain_line(line)})
 
     # ---------- public status page
     def get_statuspage(self, q):
