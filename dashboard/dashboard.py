@@ -45,7 +45,7 @@ import zlib
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-EASY_VERSION = "1.27.0"
+EASY_VERSION = "1.27.1"
 # A required update: every dashboard (1.17.0 and newer) reads these two lines from the Stable branch, and one
 # older than EASY_REQUIRED shows a red banner on every page until it's updated. Raise it only for
 # updates people really must install (security, licence); keep it near the top, only the first 16 KB is read.
@@ -834,6 +834,7 @@ class ServerManager:
         self.restart_needed = False
         self._usage_prev = None
         self._launched = 0
+        self._stop_asked = 0                        # when Stop was asked for last (see stop_under_way)
 
     # ---------- status
     def status(self):
@@ -925,6 +926,7 @@ class ServerManager:
             raise ValueError("bad action")
         with LOCK:
             self.expected_stop = what in ("stop", "restart")
+            self._stop_asked = time.time() if what == "stop" else 0
             self.restart_needed = False
         if not IS_WIN:
             r = control(what, server=self.inst.id, timeout=60)
@@ -942,6 +944,12 @@ class ServerManager:
         if what in ("start", "restart"):
             self._win_start()
         return {"ok": True, "msg": "done"}
+
+    def stop_under_way(self):
+        """True for a minute after Stop. The server can still look like it runs then: ending it takes a moment, and
+        win_server_pids keeps its last look for 3 s. The monitor must not forget the stop because of that, or it takes
+        the stop for a crash and starts the server again."""
+        return 0 <= time.time() - self._stop_asked < 60
 
     def win_starting(self):
         """True while start-server.ps1 is still getting the server ready (the mod virus
@@ -961,6 +969,7 @@ class ServerManager:
         with LOCK:
             self.started_at = now()
             self.expected_stop = False
+            self._stop_asked = 0
         if self.inst.meta.get("limits"):
             threading.Thread(target=win_apply_limits_later, args=(self.inst,), daemon=True).start()
 
@@ -1032,11 +1041,13 @@ class ServerManager:
         with LOCK:
             insts = list(INSTANCES.values())
         running = [i for i in insts if i.server.status()["state"] == "running"]
-        for i in running:
-            i.server.action("stop")
-        os.replace(tmp, EXE)
-        for i in running:
-            i.server.action("start")
+        try:
+            for i in running:
+                i.server.action("stop")
+            os.replace(tmp, EXE)
+        finally:                                # also when the new program can't be put in place: the old one runs on
+            for i in running:
+                i.server.action("start")
         return {"ok": True, "msg": "updated"}
 
 
@@ -29081,7 +29092,8 @@ class App:
                                   "The BeamMP server stopped (not from the dashboard).", "warning")
         if st["state"] == "running":
             with LOCK:
-                srv.expected_stop = False
+                if not srv.stop_under_way():
+                    srv.expected_stop = False
         S["last"] = st
         # new quarantined mods
         q = list_quarantine()

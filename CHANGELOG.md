@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.27.1 - Stop stays stopped
+
+One small fix. **What you need to do:** press Update (Docker: pull the new image). Your settings and the game plugin stay as they are.
+
+- **Stop**: on Windows, EasyServer could take a Stop for a crash, report "Server crashed" and start the server again. It depended on the exact second you pressed Stop. A server you stop now stays off.
+- **Linux, Docker and Mac**: after a Stop from the dashboard, a notification could say that the server had stopped "not from the dashboard". That's fixed too.
+- **Updating the BeamMP server on Windows**: if the new server program can't be put in place, the servers that were running start again with the old one. Before, they could stay off.
+- **Guides**: the README and the other guides were compared with the program and corrected, for example button names and missing steps.
+
 ## 1.27.0 - Send feedback, a live demo on the website, high-ping kick, daily reward
 
 <!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.

@@ -17,4 +17,4 @@ I'll reply within about a week. Once the fix is released, I'm happy to credit yo
 
 ## Supported versions
 
-Only the latest release gets security fixes. If you're on an older version, update by running the installer from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest) again; your settings, mods and keys are kept.
+Only the latest release gets security fixes. If you're on an older version, update on the dashboard's **Updates** page (Docker: pull the new image), or by running the installer from the [latest release](https://github.com/Csabika-dev/beammp-easyserver/releases/latest) again; your settings, mods and keys are kept.
