@@ -1,7 +1,7 @@
 {
  "_about": "who starts, stops, restarts or updates which server, and when",
  "_recorded": {
-  "from_commit": "1d5cebbf53762910647740a6da61727891aff8f1",
+  "from_commit": "57d0882affa0a9fe6c14fb03110d8bfd8cb0957b",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -10736,7 +10736,7 @@
      {
       "main": {
        "flags": {
-        "expected_stop": false,
+        "expected_stop": true,
         "restart_needed": false
        },
        "last": "running",
@@ -10790,7 +10790,7 @@
       },
       "s2": {
        "flags": {
-        "expected_stop": false,
+        "expected_stop": true,
         "restart_needed": false
        },
        "last": "running",

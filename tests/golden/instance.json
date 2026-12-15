@@ -1,7 +1,7 @@
 {
  "_about": "Instance attributes, name/port/key, load_servers, save_servers",
  "_recorded": {
-  "from_commit": "def7d827625d175c496c76abf03b0567f2d97e8c",
+  "from_commit": "57d0882affa0a9fe6c14fb03110d8bfd8cb0957b",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -172,6 +172,7 @@
    ],
    "server_attrs": {
     "_launched": 0,
+    "_stop_asked": 0,
     "_usage_prev": null,
     "expected_stop": false,
     "restart_needed": false,

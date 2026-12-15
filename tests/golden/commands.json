@@ -1,7 +1,7 @@
 {
  "_about": "commands that start, stop, look at and update the game server, on Windows, Linux and Docker",
  "_recorded": {
-  "from_commit": "1d5cebbf53762910647740a6da61727891aff8f1",
+  "from_commit": "57d0882affa0a9fe6c14fb03110d8bfd8cb0957b",
   "host": "win",
   "tool": "tests/golden_record.py"
  },
@@ -2153,7 +2153,7 @@
    },
    "the stop of s2 breaks": {
     "a minute later": {
-     "main": "stopped",
+     "main": "running",
      "s2": "running",
      "s3": "stopped",
      "s4": "running"
@@ -2164,13 +2164,13 @@
     "raised": "FileNotFoundError",
     "servers": {
      "main": {
-      "expected_stop": true,
-      "launched_at": 0,
+      "expected_stop": false,
+      "launched_at": "@+1",
       "restart_needed": false,
-      "started_at": "@+0"
+      "started_at": "@+1"
      },
      "s2": {
-      "expected_stop": true,
+      "expected_stop": false,
       "launched_at": 0,
       "restart_needed": false,
       "started_at": "@+0"
@@ -2183,49 +2183,6 @@
      },
      "s4": {
       "expected_stop": false,
-      "launched_at": 0,
-      "restart_needed": true,
-      "started_at": "@+0"
-     }
-    },
-    "steps": [
-     "download",
-     "stop main",
-     "stop s2"
-    ]
-   },
-   "the swap fails": {
-    "a minute later": {
-     "main": "stopped",
-     "s2": "stopped",
-     "s3": "stopped",
-     "s4": "stopped"
-    },
-    "code": null,
-    "left": true,
-    "program": "MZ old program",
-    "raised": "PermissionError",
-    "servers": {
-     "main": {
-      "expected_stop": true,
-      "launched_at": 0,
-      "restart_needed": false,
-      "started_at": "@+0"
-     },
-     "s2": {
-      "expected_stop": true,
-      "launched_at": 0,
-      "restart_needed": false,
-      "started_at": "@+0"
-     },
-     "s3": {
-      "expected_stop": false,
-      "launched_at": 0,
-      "restart_needed": true,
-      "started_at": null
-     },
-     "s4": {
-      "expected_stop": true,
       "launched_at": 0,
       "restart_needed": false,
       "started_at": "@+0"
@@ -2235,8 +2192,55 @@
      "download",
      "stop main",
      "stop s2",
+     "start main"
+    ]
+   },
+   "the swap fails": {
+    "a minute later": {
+     "main": "running",
+     "s2": "running",
+     "s3": "stopped",
+     "s4": "running"
+    },
+    "code": null,
+    "left": true,
+    "program": "MZ old program",
+    "raised": "PermissionError",
+    "servers": {
+     "main": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     },
+     "s2": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     },
+     "s3": {
+      "expected_stop": false,
+      "launched_at": 0,
+      "restart_needed": true,
+      "started_at": null
+     },
+     "s4": {
+      "expected_stop": false,
+      "launched_at": "@+4",
+      "restart_needed": false,
+      "started_at": "@+4"
+     }
+    },
+    "steps": [
+     "download",
+     "stop main",
+     "stop s2",
      "stop s4",
-     "swap the program"
+     "swap the program",
+     "start main",
+     "start s2",
+     "start s4"
     ]
    }
   },

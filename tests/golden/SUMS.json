@@ -4,13 +4,13 @@
    "cases": 21,
    "file": "callers.json",
    "group": "callers",
-   "sha256": "baf2d43decc254950c7890b01a09431499d3893b18a07799a7f9764ba904b12b"
+   "sha256": "c2d6245ed7fc3d4a75a492dfa829a54f89e2aadd077041a3e26587878908e0a1"
   },
   {
    "cases": 25,
    "file": "commands.json",
    "group": "commands",
-   "sha256": "7b3414f213b002a4f56d09ac78c3fcac113f0d474f762e485552cf90ea942156"
+   "sha256": "67594ba8f80304661a09d05ef9c78ed6641befd09117ba2554c197d364975e8f"
   },
   {
    "cases": 8,
@@ -40,7 +40,7 @@
    "cases": 5,
    "file": "instance.json",
    "group": "instance",
-   "sha256": "43855bd81c533e730ab957c4c736456d76661f7db9e1c99ffbf277ebf33cda7e"
+   "sha256": "b384b55a6682efb87d5ac0c53d0fcac4907ba55cf2394128a03c239c686e8c24"
   },
   {
    "cases": 7,
