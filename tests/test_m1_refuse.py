@@ -1304,15 +1304,81 @@ class SettingsDoor(DoorWorld):
         self.for_beammp(check)
 
 
+class ChangeDoors(DoorWorld):
+    """The pages that change things before they come to the settings file (review B): the AuthKey, the template, the
+    preset and the style are refused at once, and a BeamMP server still gets all of them."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.patch(D.APP, "flood_tick", lambda *a: self.wrote.append(["flood tick"]))
+
+    def test_the_authkey_is_not_stored(self):
+        self.for_unknown(lambda: self.refused(D.Handler.post_authkey, {"key": KEY}))
+
+    def test_a_beammp_server_takes_a_key(self):
+        def check(iid):
+            self.accepted(self.ask(D.Handler.post_authkey, {"key": KEY}, iid))
+            self.assertEqual(self.stored, [(self.w.inst(iid).authkey_name, KEY)])
+        self.for_beammp(check)
+
+    def test_a_template_is_refused(self):
+        self.for_unknown(lambda: self.refused(D.Handler.post_template, {"id": "drift"}))
+
+    def test_a_beammp_server_takes_a_template(self):
+        self.for_beammp(lambda iid: self.accepted(self.ask(D.Handler.post_template, {"id": "drift"}, iid)))
+
+    def test_a_preset_is_refused(self):
+        """"Most secure" also turns on flood protection, a setting of the whole computer (not on Windows)."""
+        self.w.setting("flood_protect", False)
+        self.for_unknown(lambda: self.refused(D.Handler.post_preset, {"id": "most_secure"}))
+        self.assertIs(D.APP.settings.get("flood_protect"), False)
+
+    def test_a_beammp_server_takes_a_preset(self):
+        self.for_beammp(lambda iid: self.accepted(self.ask(D.Handler.post_preset, {"id": "low_end"}, iid)))
+
+    def test_a_style_is_refused(self):
+        body = {"id": D.load_styles()["styles"][0]["id"], "ids": [], "plan": "made up"}
+        self.for_unknown(lambda: self.refused(D.Handler.post_styles_apply, body))
+
+
+class ImporterDoor(DoorWorld):
+    """migrate_check_opts: the Import of an old BeamMP server into an existing server of an unknown game is refused
+    with the choices. Later (phase B) it would have made a backup first, and that backup pushes out the oldest one."""
+    AGAIN = "The preview was made for another server - look at it again."     # (the next question after the door)
+
+    def choices(self, target):
+        with self.assertRaises(ValueError) as e:
+            D.migrate_check_opts({"preview": {}}, {"target": target})
+        return str(e.exception)
+
+    def test_it_is_refused(self):
+        self.for_unknown(lambda: self.assertEqual(self.choices(S5), TEXT))
+
+    def test_a_beammp_server_is_asked_the_next_question(self):
+        self.for_beammp(lambda iid: self.assertEqual(self.choices(iid), self.AGAIN))
+
+    def test_a_new_server_is_not_refused(self):
+        self.for_unknown(lambda: self.assertNotEqual(self.choices("new"), TEXT))
+
+
 class DoorsOverHttp(DoorWorld):
-    """The six doors through the web server, on this host's own branch: the page gets 400 with the text."""
+    """The doors through the web server, on this host's own branch: the page gets 400 with the text. The last five are
+    the pages of review B (the AuthKey, the template, the preset, the style and the restore of an old settings file):
+    the first four write files, keys or a setting of the whole computer before they come to the settings file, and
+    the restore comes to it by itself and must answer with the same text, not with a 500."""
     http = True
 
     def test_every_door(self):
         self.other_computer()
         self.traffic_game()
+        self.w.patch(D.APP, "flood_tick", lambda *a: self.wrote.append(["flood tick"]))     # (a preset starts it)
         with open(self.s5.CONFIG, encoding="utf-8") as f:
-            raw = D.toml_set(f.read(), "General", "AuthKey", KEY)
+            current = f.read()
+        raw = D.toml_set(current, "General", "AuthKey", KEY)
+        os.makedirs(D._hist_dir(self.s5), exist_ok=True)
+        D.write_json(os.path.join(D._hist_dir(self.s5), "1-aaaaaa.json"),
+                     {"t": 1, "who": "owner", "why": "a test", "text": D.redact_key(current)})
+        style = D.load_styles()["styles"][0]["id"]
         for path, body in (
                 ("/api/import", None),
                 ("/api/servers/create", {"name": "Copy", "port": 31200, "clone_from": S5}),
@@ -1320,7 +1386,12 @@ class DoorsOverHttp(DoorWorld):
                 ("/api/machines", {"action": "move", "ip": OTHER_PC["ip"]}),
                 ("/api/roleplay/bg", {"action": "on"}),
                 ("/api/roleplay/bg", {"action": "setup"}),
-                ("/api/config/save", {"raw": raw})):
+                ("/api/config/save", {"raw": raw}),
+                ("/api/authkey", {"key": KEY}),
+                ("/api/template", {"id": "drift"}),
+                ("/api/preset", {"id": "most_secure"}),
+                ("/api/styles/apply", {"id": style, "ids": [], "plan": "made up"}),
+                ("/api/config/restore", {"v": "1-aaaaaa"})):
             with self.subTest(path, action=(body or {}).get("action")):
                 self.forget()
                 before = self.whole()

@@ -28322,6 +28322,8 @@ class App:
             insts = list(INSTANCES.values())
         try:
             for inst in insts:
+                if game_of(inst) != "beammp":       # (it would change that server's mods and tell of a restart that was refused)
+                    continue
                 ups = (getattr(self, "mod_updates", {}) or {}).get(inst.id) or {}
                 todo = [n for n, u in sorted(ups.items()) if u.get("update") and not u.get("hold")]
                 if not todo:
@@ -28354,6 +28356,8 @@ class App:
             insts = list(INSTANCES.values())
         found, run = {}, {}
         for inst in insts:
+            if game_of(inst) != "beammp":           # (mods of another game are no BeamNG mods)
+                continue
             try:
                 ups = mod_updates_for(inst, force, run)
             except Exception as e:
@@ -31684,6 +31688,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True, "note": note, "id": hit["id"]})
 
     def post_authkey(self, q):
+        if game_of(I()) != "beammp":                    # (the key is stored before anything else answers; the restart is refused)
+            return self.fail(400, GAME_UNKNOWN)
         key = re.sub(r"\s", "", str(self.body_json().get("key", "")))
         if key and not re.fullmatch(r"[A-Za-z0-9-]{8,128}", key):
             return self.fail(400, "That doesn't look like an AuthKey")
@@ -34415,6 +34421,8 @@ class Handler(BaseHTTPRequestHandler):
         tp = TEMPLATES.get(str(b.get("id")))
         if not tp:
             return self.fail(400, "Pick a template")
+        if game_of(I()) != "beammp":                    # (it writes the plugin files, the games and the profile before the settings file)
+            return self.fail(400, GAME_UNKNOWN)
         app = APP
         ex = read_extras()
         ex.update(tp["extras"])
@@ -34523,6 +34531,8 @@ class Handler(BaseHTTPRequestHandler):
         ids = b.get("ids")
         if not isinstance(ids, list) or len(ids) > STYLE_IDS_MAX or any(not isinstance(x, str) for x in ids):
             return self.fail(400, "Bad request")
+        if game_of(I()) != "beammp":                    # (it writes the plugin files of a BeamMP server)
+            return self.fail(400, GAME_UNKNOWN)
         if not STYLE_LOCK.acquire(blocking=False):
             return self.fail(409, "A style is being applied right now. Try again in a moment.")
         try:
@@ -34597,6 +34607,8 @@ class Handler(BaseHTTPRequestHandler):
         p = PRESETS.get(str(b.get("id") or b.get("preset") or ""))
         if not p:
             return self.fail(400, "Pick a preset")
+        if game_of(I()) != "beammp":                    # (it writes files and a setting of the whole computer before the settings file)
+            return self.fail(400, GAME_UNKNOWN)
         notes = []
         # each part needs the right its own page needs (checked before anything is written): who can join is
         # "Players", flood protection is a setting of the whole computer ("Dashboard settings")
@@ -38951,6 +38963,7 @@ def migrate_check_opts(job, b):
     target = str(b.get("target") or "")
     with LOCK:
         ids = set(INSTANCES)
+        other_game = target in ids and game_of(INSTANCES.get(target)) != "beammp"
     if target == "new":
         if CONTAINER:
             raise ValueError("Not available in the Docker version.")
@@ -38958,6 +38971,8 @@ def migrate_check_opts(job, b):
             raise ValueError("You already have 20 servers - that's the limit.")
     elif target not in ids:
         raise ValueError("That server doesn't exist any more")
+    elif other_game:                                    # (before the work: the backup below can push out an old one)
+        raise ValueError(GAME_UNKNOWN)
     if target != pv.get("target"):
         # the preview (mods already there, "replaces the AuthKey", port) was made for another server: the page
         # asks for it again with action=target first (D13: an AuthKey replaced by surprise can't be brought back)
@@ -39134,6 +39149,8 @@ def migrate_apply(job, opts):
         tinst = INSTANCES.get(target) if target != "new" else None
         if target != "new" and not tinst:
             raise ValueError("That server doesn't exist any more")
+        if tinst and game_of(tinst) != "beammp":        # (again: nothing is changed yet, and the backup below would push one out)
+            raise ValueError(GAME_UNKNOWN)
         mods = list(job["_mods"]) if opts["mods"] else []
         have = set()
         for d in ((tinst.CLIENT_DIR, tinst.DISABLED_DIR) if tinst else ()):
