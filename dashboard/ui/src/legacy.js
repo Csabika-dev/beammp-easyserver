@@ -381,7 +381,7 @@ async function modBrowser(query) {
     const tick = async () => {
       let j; try { j = await api("/api/modbrowser/job?job=" + r.job); } catch (e) { b.textContent = "Install"; b.disabled = false; return toast(e.message); }
       if (!j.finished) { b.textContent = j.total ? Math.round(100 * j.done / j.total) + "%" : j.done ? fmtSize(j.done) : j.state; return setTimeout(tick, 800); }
-      if (j.ok) { b.outerHTML = `<span class="badge good">Installed</span>`; installedAny = true; toast(j.note, 8000); }
+      if (j.ok) { b.outerHTML = `<span class="badge good">Installed</span>`; installedAny = true; toast([j.note, j.reused].filter(Boolean).map(x => tr(x)).join(" "), 8000); }
       else { b.disabled = false; b.textContent = "Install"; toast(j.error, 10000); }
     };
     tick();

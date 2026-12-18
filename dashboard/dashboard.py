@@ -1845,6 +1845,15 @@ class SecurityAlerts:
             self._save()
         return n
 
+    def settle(self, key, test):
+        """Close the open alert of this key when test(alert) says that it isn't a problem any more."""
+        with LOCK:
+            hit = [a for a in self.items if a["key"] == key and not a.get("acked") and test(a)]
+            for a in hit:
+                a.update(acked=True, acked_at=now())
+            if hit:
+                self._save()
+
 
 def home_ip_hidden():
     """The owner hides the home address: "Hide my IP" or the tunnel is on. Links that go out in alerts (ntfy,
@@ -11990,7 +11999,7 @@ def export_server_data():
 def build_export(path, include_mods, include_games=True):
     """A settings (and optionally mods) zip of the current server - used by Export, nightly backups and moves.
     1.22: with the game data (games/) and EXPORT_DATA by default."""
-    with mods_busy(I().id, include_mods):         # a move of the mods doesn't start while they are read
+    with mods_hold(I().id, include_mods):         # a move of the mods doesn't start while they are read
         return _build_export(path, include_mods, include_games)
 
 
@@ -13632,13 +13641,59 @@ def modb_hour_error(inst_id=None):
     return None
 
 
+def _modb_fetch(job, rid, info, tdir):
+    """The download of modb_install: (the file in tdir, its name)."""
+    url = REPO_DL % (rid, info["version_id"])
+    req = urllib.request.Request(url, headers={"User-Agent": "BeamMP-EasyServer/%s (mod browser)" % EASY_VERSION})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        cd = r.headers.get("Content-Disposition") or ""
+        fn = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd)
+        name = safe_zip_name(fn.group(1) if fn else os.path.basename(urllib.parse.urlparse(r.geturl()).path)) \
+            or safe_zip_name(re.sub(r"[^A-Za-z0-9]+", "_", info["title"]).strip("_")[:60] + ".zip") or "mod_%d.zip" % rid
+        total = int(r.headers.get("Content-Length") or 0)
+        job.update(name=name, total=total)
+        room = upload_room_error(total) if total else None
+        if room:
+            job["halt"] = "space"
+            raise RuntimeError(room)
+        tmp = os.path.join(tdir, name)
+        got = 0
+        with open(tmp, "wb") as f:
+            while True:
+                if job.get("stop"):
+                    job["stopped"] = True
+                    raise RuntimeError("Stopped.")
+                chunk = r.read(1024 * 1024)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > 4 * 1024 ** 3:
+                    raise RuntimeError("too big (over 4 GB)")
+                if not total and got % (256 * 1024 ** 2) < len(chunk):     # size unknown: check every 256 MB
+                    room = upload_room_error(got)
+                    if room:
+                        job["halt"] = "space"
+                        raise RuntimeError(room)
+                f.write(chunk)
+                job.update(done=got, state="Downloading…", alive=now())
+    if not zipfile.is_zipfile(tmp):
+        try:
+            with open(tmp, "rb") as f:
+                if b"CrowdSec" in f.read(3000):
+                    job["halt"] = "slow"        # the bot check came instead of the file
+        except OSError:
+            pass
+        raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % info["page"])
+    return tmp, name
+
+
 def modb_install(job, inst_id, rid):
     """Background job: download a repository mod, virus-check it, install it.
     job["park"] (batches): the mod goes into the turned-off folder and the batch turns all of them on at the end,
     so the server restarts once. The job also gets flags the batch runner reads: "gone" (removed or paid), "halt"
     ("slow" = beamng.com asked us to slow down, "space" = the disk is full), "http403", "stopped"."""
     use_server(inst_id)
-    tdir = None
+    tdir = own = None
     modb_hour_add(inst_id)
     APP.save_state()                    # so a restart doesn't give a fresh hour
     try:
@@ -13648,48 +13703,13 @@ def modb_install(job, inst_id, rid):
         if not info.get("version_id"):
             job["gone"] = True
             raise RuntimeError("This mod has no download on beamng.com (it may be paid or removed).")
-        url = REPO_DL % (rid, info["version_id"])
         tdir = tempfile.mkdtemp(dir=UPLOAD_TMP, prefix=".up-")
-        req = urllib.request.Request(url, headers={"User-Agent": "BeamMP-EasyServer/%s (mod browser)" % EASY_VERSION})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            cd = r.headers.get("Content-Disposition") or ""
-            fn = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd)
-            name = safe_zip_name(fn.group(1) if fn else os.path.basename(urllib.parse.urlparse(r.geturl()).path)) \
-                or safe_zip_name(re.sub(r"[^A-Za-z0-9]+", "_", info["title"]).strip("_")[:60] + ".zip") or "mod_%d.zip" % rid
-            total = int(r.headers.get("Content-Length") or 0)
-            job.update(name=name, total=total)
-            room = upload_room_error(total) if total else None
-            if room:
-                job["halt"] = "space"
-                raise RuntimeError(room)
-            tmp = os.path.join(tdir, name)
-            got = 0
-            with open(tmp, "wb") as f:
-                while True:
-                    if job.get("stop"):
-                        job["stopped"] = True
-                        raise RuntimeError("Stopped.")
-                    chunk = r.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    got += len(chunk)
-                    if got > 4 * 1024 ** 3:
-                        raise RuntimeError("too big (over 4 GB)")
-                    if not total and got % (256 * 1024 ** 2) < len(chunk):     # size unknown: check every 256 MB
-                        room = upload_room_error(got)
-                        if room:
-                            job["halt"] = "space"
-                            raise RuntimeError(room)
-                    f.write(chunk)
-                    job.update(done=got, state="Downloading…", alive=now())
-        if not zipfile.is_zipfile(tmp):
-            try:
-                with open(tmp, "rb") as f:
-                    if b"CrowdSec" in f.read(3000):
-                        job["halt"] = "slow"        # the bot check came instead of the file
-            except OSError:
-                pass
-            raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % info["page"])
+        own = mod_reuse(I(), rid, info["version_id"], tdir)         # another server here has it already
+        if own:
+            tmp, name = own["path"], own["name"]
+            job.update(name=name, done=own["size"], total=own["size"], alive=now())
+        else:
+            tmp, name = _modb_fetch(job, rid, info, tdir)
         mi = mod_repo_info(tmp)
         if mi and mi["resource_id"] != rid:
             raise RuntimeError("The downloaded file isn't the mod you picked - not installed.")
@@ -13712,10 +13732,12 @@ def modb_install(job, inst_id, rid):
         if park:
             os.makedirs(I().DISABLED_DIR, exist_ok=True)
         dest = os.path.join(I().DISABLED_DIR if park else I().CLIENT_DIR, name)
-        if not IS_WIN:
-            os.chmod(tmp, 0o664)
+        mod_rights(tmp)
         mod_move(tmp, dest)
         modscan.remember(dest, result.get("sha256"))
+        mod_files_note(I(), name, result.get("sha256"), rid, info["version_id"], name)
+        if own:
+            job["reused"] = {"from": own["from"], "size": own["size"]}
         maps = zip_maps(dest) or []
         if park:
             job.update(ok=True, finished=True, state="Installed", maps=maps,
@@ -13741,6 +13763,8 @@ def modb_install(job, inst_id, rid):
     except Exception as e:
         job.update(ok=False, finished=True, state="Failed", error=str(e) if isinstance(e, RuntimeError) else short_err(e))
     finally:
+        if own:
+            _mod_unstage(own["path"])
         if tdir:
             shutil.rmtree(tdir, ignore_errors=True)
 
@@ -13847,8 +13871,16 @@ def decode_modpack_code(code):
         raise ValueError(str(e))       # (RecursionError: deeply nested JSON fits in the 64 KB)
 
 
-def modb_batch_view(b):
-    """A batch as the Mods page gets it (the running mod with its download progress)."""
+def modb_batch_reused(b, sees=None):
+    """The mods of a batch that are in and came from another server here; only of the servers sees(id) says yes to."""
+    got = b.get("reused") or {}
+    return [got[it["job"]] for it in b["items"] if it["state"] == "installed" and it["job"] in got
+            and (sees is None or sees(got[it["job"]]["from"]))]
+
+
+def modb_batch_view(b, sees=lambda iid: False):
+    """A batch as the Mods page gets it (the running mod with its download progress). sees: may this account see the
+    server with this id? Only then is it told that a mod was taken from there."""
     items = []
     for it in b["items"]:
         x = dict(it)
@@ -13861,6 +13893,7 @@ def modb_batch_view(b):
     out = {k: b[k] for k in ("id", "kind", "pack", "name", "t", "cancel", "halted", "finished", "ended",
                              "turned_on", "already", "note")}
     out.update(items=items, left=modb_batch_left(b), live=modb_batch_live(b), parked=b.get("parked", 0))
+    out["reused"] = mods_reused_note(modb_batch_reused(b, sees)) if b["finished"] else ""
     if b["kind"] == "update":
         out.update(wait=b.get("wait") or "", mode=b.get("mode") or "manual")
     return out
@@ -13939,6 +13972,8 @@ def modb_batch_run(batch):
             if job.get("ok") and job.get("name"):
                 it["state"] = "installed"
                 batch["enable"].append(job["name"])
+                if job.get("reused"):
+                    batch.setdefault("reused", {})[it["job"]] = job["reused"]
             elif job.get("stopped"):
                 it.update(state="stopped", error="Stopped.")
             elif job.get("gone"):
@@ -14082,50 +14117,63 @@ def modb_update_start(inst_id, names, ups, mode="manual"):
     return b
 
 
+def _modb_fetch_update(job, inst_id, rid, tdir, name, page):
+    """The download of modb_update_job: the file in tdir."""
+    modb_hour_add(inst_id)
+    APP.save_state()
+    req = urllib.request.Request(REPO_DL % (rid, job["latest_id"]),
+                                 headers={"User-Agent": "BeamMP-EasyServer/%s (mod update)" % EASY_VERSION})
+    tmp = os.path.join(tdir, name)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        cd = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', r.headers.get("Content-Disposition") or "")
+        job["dl"] = (safe_zip_name(cd.group(1)) if cd else "") or ""
+        total = int(r.headers.get("Content-Length") or 0)
+        job.update(total=total)
+        room = upload_room_error(total) if total else None
+        if room:
+            job["halt"] = "space"
+            raise RuntimeError(room)
+        got = 0
+        with open(tmp, "wb") as f:
+            while True:
+                if job.get("stop"):
+                    job["stopped"] = True
+                    raise RuntimeError("Stopped.")
+                chunk = r.read(1024 * 1024)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > 4 * 1024 ** 3:
+                    raise RuntimeError("too big (over 4 GB)")
+                f.write(chunk)
+                job.update(done=got, alive=now())
+    if not zipfile.is_zipfile(tmp):
+        try:
+            with open(tmp, "rb") as f:
+                if b"CrowdSec" in f.read(3000):
+                    job["halt"] = "slow"
+        except OSError:
+            pass
+        raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % page)
+    return tmp
+
+
 def modb_update_job(job, inst_id, rid):
     """One mod of an update batch: download the newest version into the batch's own folder and virus-check it.
     The same flags as modb_install for the batch runner ("gone", "halt", "http403", "stopped"); job["staged"] is
     the checked file, put in by modb_update_finish."""
     use_server(inst_id)
-    modb_hour_add(inst_id)
-    APP.save_state()
-    tdir = None
+    tdir = own = None
     try:
         job.update(state="Downloading…", alive=now())
         name, page = job["file"], job["page"]
         tdir = tempfile.mkdtemp(dir=job["stage"], prefix=".m-")
-        req = urllib.request.Request(REPO_DL % (rid, job["latest_id"]),
-                                     headers={"User-Agent": "BeamMP-EasyServer/%s (mod update)" % EASY_VERSION})
-        tmp = os.path.join(tdir, name)
-        with urllib.request.urlopen(req, timeout=60) as r:
-            total = int(r.headers.get("Content-Length") or 0)
-            job.update(total=total)
-            room = upload_room_error(total) if total else None
-            if room:
-                job["halt"] = "space"
-                raise RuntimeError(room)
-            got = 0
-            with open(tmp, "wb") as f:
-                while True:
-                    if job.get("stop"):
-                        job["stopped"] = True
-                        raise RuntimeError("Stopped.")
-                    chunk = r.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    got += len(chunk)
-                    if got > 4 * 1024 ** 3:
-                        raise RuntimeError("too big (over 4 GB)")
-                    f.write(chunk)
-                    job.update(done=got, alive=now())
-        if not zipfile.is_zipfile(tmp):
-            try:
-                with open(tmp, "rb") as f:
-                    if b"CrowdSec" in f.read(3000):
-                        job["halt"] = "slow"
-            except OSError:
-                pass
-            raise RuntimeError("beamng.com didn't send a zip file (it may want you to log in). Download it from %s and upload it here." % page)
+        own = mod_reuse(I(), rid, job["latest_id"], tdir, name)     # another server here has the new version already
+        if own:
+            tmp = own["path"]
+            job.update(done=own["size"], total=own["size"], alive=now())
+        else:
+            tmp = _modb_fetch_update(job, inst_id, rid, tdir, name, page)
         mi = mod_repo_info(tmp)
         if not mi or mi["resource_id"] != rid:
             raise RuntimeError("The downloaded file isn't the same mod - not installed.")
@@ -14140,7 +14188,10 @@ def modb_update_job(job, inst_id, rid):
             raise RuntimeError("Stopped.")
         job.update(ok=True, finished=True, state="Ready", staged=tmp, sha256=result.get("sha256"),
                    version=mi["version"], version_id=mi["version_id"])
-        tdir = None                         # kept until the batch ends
+        if own:
+            job["reused"] = {"from": own["from"], "size": own["size"]}
+            job["dl"] = own["dl"]
+        tdir = own = None                   # kept until the batch ends
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             job["gone"] = True
@@ -14156,6 +14207,8 @@ def modb_update_job(job, inst_id, rid):
     except Exception as e:
         job.update(ok=False, finished=True, state="Failed", error=str(e) if isinstance(e, RuntimeError) else short_err(e))
     finally:
+        if own:
+            _mod_unstage(own["path"])
         if tdir:
             shutil.rmtree(tdir, ignore_errors=True)
 
@@ -14289,15 +14342,18 @@ def modb_update_finish(batch, jobs, here):
                 it.update(state="skipped", error="Not updated: the mod was deleted meanwhile.")
                 continue
             try:
-                if not IS_WIN:
-                    os.chmod(j["staged"], 0o664)
+                mod_rights(j["staged"])
                 mod_move(j["staged"], dest + ".es-up")
-                os.replace(dest + ".es-up", dest)
+                with mods_twins_kept(dest + ".es-up", dest):
+                    os.replace(dest + ".es-up", dest)
+                    if os.path.lexists(dest + ".es-up"):    # (Linux: both were the same file already)
+                        os.unlink(dest + ".es-up")
             except OSError as e:
                 it.update(state="failed", error=short_err(e))
                 failed.append((name, short_err(e)))
                 continue
             modscan.remember(dest, j.get("sha256"))
+            mod_files_note(inst, name, j.get("sha256"), it["id"], j.get("latest_id"), j.get("dl") or name)
             if name in ups:
                 ups[name].update({"update": False, "have": j.get("version") or "", "have_id": j.get("version_id")})
             done.append((name, it["title"]))
@@ -14351,6 +14407,9 @@ def modb_update_finish(batch, jobs, here):
             for n, _ in failed:
                 if n in ups:
                     ups[n]["update"] = False       # not tried again every 10 minutes; the next daily check brings it back
+        for j in jobs:
+            if j.get("staged"):
+                _mod_unstage(j["staged"])
         if stage:
             shutil.rmtree(stage, ignore_errors=True)
 
@@ -20005,7 +20064,8 @@ def _move_new(src, dest):
     if os.path.lexists(dest):
         raise RuntimeError("%s appeared while installing - not overwritten. Try again." % os.path.basename(dest))
     try:
-        os.rename(src, dest)
+        with mods_twins_kept(src):
+            os.rename(src, dest)
     except OSError:
         if os.path.lexists(dest):
             raise
@@ -20147,7 +20207,7 @@ def plugin_remove(rec_id, inst=None, keep_record=False):
             continue
         for base in (inst.CLIENT_DIR, inst.DISABLED_DIR):
             try:
-                os.remove(os.path.join(base, c))
+                mod_delete(os.path.join(base, c))
             except OSError:
                 pass
     if not keep_record:
@@ -22725,6 +22785,34 @@ def dir_link(path):
     return os.path.normpath(os.path.join(os.path.dirname(path), t)) if t else "?"
 
 
+def mods_links(inst):
+    """[("Client" or "Client-disabled", path, where it really leads)] for each of the two mods folders that is a symbolic
+    link (mklink /D, ln -s). A junction (mklink /J, also what EasyServer makes) isn't one."""
+    out = []
+    for p in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+        try:
+            if os.path.islink(p):
+                out.append((os.path.basename(p), p, os.path.realpath(p)))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def mods_link_bad(target):
+    """Does the link lead into EasyServer's own folder (or to one that holds it)? Nobody keeps mods there, and the
+    dashboard would write mods among its own files: that stays an alarm."""
+    return any(_md_inside(target, d) or _md_inside(d, target) for d in (ES_DIR, DATA_DIR))
+
+
+def mods_links_ask(inst):
+    """[{"which", "target"}] of the linked mods folders the owner hasn't said yes to. The yes is for one target (kept in
+    the dashboard's own servers.json): when the link leads somewhere else, he is asked again."""
+    ok = inst.meta.get("mods_link_ok")
+    ok = ok if isinstance(ok, dict) else {}
+    return [{"which": w, "target": t} for w, p, t in mods_links(inst)
+            if os.path.isdir(p) and not mods_link_bad(t) and not _md_same(str(ok.get(w) or ""), t)]
+
+
 def mods_link_gone(inst):
     """The folder that a linked mods folder leads to when it isn't there (its drive is unplugged...), else ""."""
     for p in (inst.CLIENT_DIR, inst.DISABLED_DIR):
@@ -22767,9 +22855,41 @@ def mod_move(src, dst):
         near = mods_same_drive(src, os.path.dirname(dst))
     except OSError:
         near = True                 # src or the folder is gone: shutil.move says so
-    if near:
-        shutil.move(src, dst)
-        return
+    with mods_twins_kept(src, dst):
+        if not near:
+            _mod_move_far(src, dst)
+        elif mod_linked(dst):
+            _mod_over(src, dst)
+        else:
+            shutil.move(src, dst)
+
+
+def mod_linked(path):
+    """Is this file also a mod of another server (a hard link, 1.27.2)? Then nothing may write into it."""
+    try:
+        st = os.lstat(path)
+        return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
+    except OSError:
+        return False
+
+
+def _mod_over(src, dst):
+    """Put src in the place of dst on the same drive by a rename, never by writing into dst: the same file may be in the
+    mods folder of another server. A program that has dst open gets a moment to let go."""
+    for i in range(6):
+        try:
+            os.replace(src, dst)
+            break
+        except PermissionError:
+            if i == 5:
+                raise
+            time.sleep(0.3)
+    if os.path.lexists(src) and not _md_same(os.path.realpath(src), os.path.realpath(dst)) and os.path.samefile(src, dst):
+        os.unlink(src)              # Linux leaves both names when they are links to one file
+
+
+def _mod_move_far(src, dst):
+    """mod_move to another drive."""
     part, had = dst + ".es-new", os.path.lexists(dst)
     try:
         shutil.copy2(src, part)
@@ -22792,6 +22912,248 @@ def mod_move(src, dst):
                     os.remove(dst)  # back as it was: never the same mod twice
                 raise
             time.sleep(0.3)
+
+
+# ----------------------------------------------------------------------------- a mod this computer has already (1.27.2)
+# When a mod is to be downloaded and another server of this dashboard has the same one in the same version, that file is
+# taken: on the same drive as a hard link (one file, two names: no extra space), else as a copy. Rules:
+# - Only files that EasyServer downloaded itself: mod-files.json has the repository id, the version and the SHA-256 of
+#   each. The linked or copied file is read and must still have that SHA-256, else it is downloaded as always.
+# - It then goes the same way as a downloaded file (mod id, virus check, rights).
+# - Nothing writes into a mod file: a new version is a new file that gets the old one's name (mod_move), so a change on
+#   one server never changes another.
+# - An account that can't see the other server isn't told (see _sees_server).
+# - Linux: making or deleting a hard link changes the "changed" time of the file, by which modscan knows the files it has
+#   checked. mods_twins_kept gives the file's other names their result back. (A place that forgets it costs only a new
+#   check.) Windows has no such time.
+MOD_FILES_FILE = os.path.join(DATA_DIR, "mod-files.json")
+_MODFILES_LOCK = threading.Lock()
+MODS_SHARE = ".es-share-"           # a checked file that waits in Client-disabled (when only that is on the right drive)
+_MODS_SHARING = set()               # the ones in use now
+
+
+def mod_files():
+    """{server id: {file name: {"id", "v", "size", "sha", "dl"}}}: the repository mods EasyServer downloaded. dl: the
+    name beamng.com gave the file."""
+    out, d = {}, read_json(MOD_FILES_FILE, {})
+    for iid, mine in (d.items() if isinstance(d, dict) else ()):
+        for n, r in (mine.items() if isinstance(mine, dict) else ()):
+            if isinstance(r, dict) and all(type(r.get(k)) is int and r[k] > 0 for k in ("id", "v", "size")) \
+                    and re.fullmatch(r"[0-9a-f]{64}", str(r.get("sha"))):
+                out.setdefault(iid, {})[n] = {"id": r["id"], "v": r["v"], "size": r["size"], "sha": r["sha"],
+                                              "dl": safe_zip_name(r.get("dl")) or ""}
+    return out
+
+
+def mod_files_note(inst, name, sha=None, rid=0, vid=0, dl=""):
+    """Note a mod that was just downloaded, or (without rid) forget the one that had this name. Never an error: without
+    the note the mod is only downloaded again for the next server."""
+    try:
+        with _MODFILES_LOCK:
+            d = mod_files()
+            mine = d.setdefault(inst.id, {})
+            had = mine.pop(name, None)
+            if rid and vid and sha:
+                p = next(p for p in (os.path.join(x, name) for x in (inst.CLIENT_DIR, inst.DISABLED_DIR)) if os.path.isfile(p))
+                mine[name] = {"id": int(rid), "v": int(vid), "size": os.path.getsize(p), "sha": sha, "dl": dl}
+            elif not had:
+                return
+            if not mods_gone(inst):             # forget the ones that were deleted
+                have = {n for x in (inst.CLIENT_DIR, inst.DISABLED_DIR) if os.path.isdir(x) for n in os.listdir(x)}
+                d[inst.id] = {n: r for n, r in mine.items() if n in have}
+            with LOCK:
+                known = set(INSTANCES)
+            write_json_retry(MOD_FILES_FILE, {k: v for k, v in d.items() if k in known and v})
+    except Exception as e:                              # noqa: BLE001
+        sys.stderr.write("mod files: %s\n" % short_err(e))
+
+
+def _other_servers(inst):
+    with LOCK:
+        return [i for k, i in INSTANCES.items() if k != inst.id]
+
+
+def _mod_plain(path, size):
+    """Is path a real file of this size that belongs to the dashboard's own account and that nobody else can write into?
+    (On Linux the game server has another account and its own group: a file it made itself, or a copy that got its
+    group from the setgid mods folder, must not get a second name in another server. A file the dashboard moved in
+    through its own folders has the dashboard's group and 664, so the game server can only read it.)"""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or _migrate_is_link(st) or st.st_size != size:
+        return False
+    return IS_WIN or (st.st_uid == os.getuid() and not st.st_mode & 0o002
+                      and (st.st_gid == os.getegid() or not st.st_mode & 0o020))
+
+
+def _mods_twins(path, alone=False):
+    """[(name, its stat, SHA-256)]: every name of this file in the mods folders that the virus check knows. Linux only.
+    alone: also when the file has one name only (it is about to get another)."""
+    out = []
+    if IS_WIN:
+        return out
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or (st.st_nlink < 2 and not alone):
+            return out
+        with LOCK:
+            insts = list(INSTANCES.values())
+        for folder in [d for i in insts for d in (i.CLIENT_DIR, i.DISABLED_DIR)]:
+            for n in os.listdir(folder) if os.path.isdir(folder) else ():
+                p = os.path.join(folder, n)
+                try:
+                    s = os.lstat(p)
+                except OSError:
+                    continue
+                if (s.st_ino, s.st_dev) == (st.st_ino, st.st_dev):
+                    r = modscan.cached_result(p)
+                    if r and r.get("sha256"):
+                        out.append((p, s, r["sha256"]))
+    except OSError:
+        pass
+    return out
+
+
+@contextlib.contextmanager
+def mods_twins_kept(*paths, alone=False):
+    """Around a step that gives these files another name or takes one away: their other names stay "checked"."""
+    twins = [x for p in paths for x in _mods_twins(p, alone)]
+    try:
+        yield
+    finally:
+        for p, s, sha in twins:
+            try:
+                t = os.lstat(p)
+            except OSError:
+                continue
+            if (t.st_ino, t.st_dev, t.st_size, t.st_mtime_ns) == (s.st_ino, s.st_dev, s.st_size, s.st_mtime_ns):
+                modscan.remember(p, sha)
+
+
+def mod_delete(path):
+    """Delete a mod file. The same file in another server's folder stays."""
+    with mods_twins_kept(path):
+        os.remove(path)
+
+
+def mod_rights(path):
+    """The rights of a mod that is about to go into a mods folder (Linux)."""
+    if not IS_WIN and stat.S_IMODE(os.stat(path).st_mode) != 0o664:     # (a linked file has them already)
+        os.chmod(path, 0o664)
+
+
+def _mod_unstage(path):
+    """The file isn't needed any more, or it has been moved into place (then there is nothing to do)."""
+    _MODS_SHARING.discard(path)
+    if path and os.path.lexists(path):
+        try:
+            mod_delete(path)
+        except OSError:
+            pass
+
+
+def _mod_stage(src, r, inst, tdir, name, copy=True):
+    """Link (or copy) src to a place of our own and check it there. The path, or "" when it isn't the recorded file.
+    The place is tdir, or Client-disabled when only that is on the drive of src."""
+    out, near = os.path.join(tdir, name), mods_same_drive(src, tdir)
+    if not near:
+        os.makedirs(inst.DISABLED_DIR, exist_ok=True)
+        if mods_same_drive(src, inst.DISABLED_DIR):
+            for n in os.listdir(inst.DISABLED_DIR):         # left by a power cut
+                p = os.path.join(inst.DISABLED_DIR, n)
+                if n.startswith(MODS_SHARE) and p not in _MODS_SHARING:
+                    _mod_unstage(p)
+            out, near = os.path.join(inst.DISABLED_DIR, MODS_SHARE + secrets.token_hex(6)), True
+            _MODS_SHARING.add(out)
+    ok = linked = False
+    try:
+        if near:
+            try:
+                with mods_twins_kept(src, alone=True):
+                    os.link(src, out, follow_symlinks=IS_WIN)   # (never a link that took the place of the file)
+                linked = True
+            except (OSError, NotImplementedError):          # the drive has no hard links, or this file has too many
+                pass
+        if not linked:
+            if not copy or upload_room_error(r["size"]):
+                return ""
+            _MODS_SHARING.discard(out)
+            out = os.path.join(tdir, name)
+            with open_shared(src, "rb") as a, open(out, "wb") as b:
+                shutil.copyfileobj(a, b, 1024 * 1024)
+        ok = _mod_plain(out, r["size"]) and modscan.sha256_of(out) == r["sha"]
+        return out if ok else ""
+    finally:
+        if not ok:
+            _mod_unstage(out)
+
+
+def mod_reuse(inst, rid, vid, tdir, name=""):
+    """Take this version of a repository mod from another server of this dashboard. {"path": a checked file to move into
+    place, "name", "dl", "from": server id, "size"}, or None: download it."""
+    try:
+        if not vid or mods_write_block(inst):
+            return None
+        found, recs = [], mod_files()
+        for other in _other_servers(inst):
+            for n, r in recs.get(other.id, {}).items():
+                if (r["id"], r["v"]) != (rid, vid) or mods_write_block(other):
+                    continue
+                src = next((p for p in (os.path.join(d, n) for d in (other.CLIENT_DIR, other.DISABLED_DIR))
+                            if _mod_plain(p, r["size"])), None)
+                if src:
+                    found.append((not mods_same_drive(src, inst.CLIENT_DIR), other, src, r))
+        for _, other, src, r in sorted(found, key=lambda x: x[0]):      # one on the same drive first: it takes no space
+            fname, p = name or r["dl"] or "mod_%d.zip" % rid, ""
+            if not mods_same_drive(src, inst.CLIENT_DIR) and upload_room_error(r["size"]):
+                continue                                    # a copy to the other drive won't fit: the download says so
+            with mods_hold(other.id):                       # a move of that server's mods waits meanwhile
+                if not mods_write_block(other):
+                    try:
+                        p = _mod_stage(src, r, inst, tdir, fname)
+                    except OSError:
+                        pass
+            if p:
+                return {"path": p, "name": fname, "dl": r["dl"], "from": other.id, "size": r["size"]}
+    except Exception as e:                                  # noqa: BLE001 - then it is downloaded
+        sys.stderr.write("mod from this computer: %s\n" % short_err(e))
+    return None
+
+
+def mod_same_file(inst, tmp, sha, tdir):
+    """An uploaded mod that another server on the same drive has already, byte for byte: a hard link to that one, so the
+    drive holds it once. "" = use the upload itself."""
+    try:
+        size, tries = os.path.getsize(tmp), 0
+        for other in _other_servers(inst) if sha else ():
+            with mods_hold(other.id):
+                if mods_write_block(other):
+                    continue
+                for d in (other.CLIENT_DIR, other.DISABLED_DIR):
+                    for n in os.listdir(d) if os.path.isdir(d) else ():
+                        src = os.path.join(d, n)
+                        if not n.lower().endswith(".zip") or n == TOOLS_MOD or not _mod_plain(src, size) \
+                                or not mods_same_drive(src, inst.CLIENT_DIR):
+                            continue
+                        p = _mod_stage(src, {"size": size, "sha": sha}, inst, tdir, "same-%d.part" % tries, copy=False)
+                        tries += 1
+                        if p or tries >= 3:                 # (each try reads a whole file)
+                            return p
+    except Exception as e:                                  # noqa: BLE001 - then the upload itself is used
+        sys.stderr.write("mod from this computer: %s\n" % short_err(e))
+    return ""
+
+
+def mods_reused_note(got):
+    """got: [{"from", "size"}] of the mods that were taken from this computer."""
+    if not got:
+        return ""
+    size = fmt_bytes(sum(x["size"] for x in got))
+    if len(got) == 1:
+        return "1 mod was already on this computer, so %s didn't have to be downloaded." % size
+    return "%d mods were already on this computer, so %s didn't have to be downloaded." % (len(got), size)
 
 
 MODS_UNUSED_SHOWN = 5
@@ -23367,7 +23729,7 @@ MODS_USERS = {}                                 # server id -> how many things r
 
 
 @contextlib.contextmanager
-def mods_busy(iid, on=True):
+def mods_hold(iid, on=True):
     """Held while something reads or writes the mods folders for longer than a moment (an upload, an import, a backup
     with mods). A move of the mods to another drive doesn't start meanwhile. Enter it first, then ask mods_write_block:
     a move that began a moment ago is seen there, and one that begins later sees this."""
@@ -23392,7 +23754,8 @@ def mods_folder_view(inst, owner=True):
     p, moving = mods_place(inst), mods_moving(inst.id)
     t = None if moving else mods_write_block(inst)
     return {"can": modsdir_ok(), "kind": p["kind"], "path": p["path"] if owner else "", "moving": moving,
-            "gone": bool(mods_link_gone(inst)), "trouble": t["error"] if t else ""}
+            "gone": bool(mods_link_gone(inst)), "trouble": t["error"] if t else "",
+            "ask": mods_links_ask(inst) if owner else []}
 
 
 def mods_move_view(iid):
@@ -29257,8 +29620,9 @@ class App:
         S["tamper_t"] = now()
         paths = [inst.CONFIG, inst.ALLOW_FILE, inst.VOTE_FILE, os.path.join(inst.STATS_DIR, "events.log"),
                  os.path.join(inst.STATS_DIR, "online.json"), inst.STATS_DIR]
-        if not IS_WIN:              # on Windows an owner may link these two to another drive (1.27.2, the Mods page)
-            paths += [inst.CLIENT_DIR, inst.DISABLED_DIR]
+        # 1.27.2: an owner may link these two to another place (mklink /D, ln -s): he is asked once, see mods_links_ask.
+        # Only a link into EasyServer's own folder is a sign of a hacked server here too
+        paths += [p for _, p, t in mods_links(inst) if mods_link_bad(t)]
         for folder in (inst.CLIENT_DIR, inst.DISABLED_DIR):
             try:
                 paths += [os.path.join(folder, n) for n in os.listdir(folder)[:2000]]
@@ -29279,6 +29643,20 @@ class App:
                                "The dashboard ignores them, but this usually means the game server or a Lua "
                                "plugin was hacked. Remove unknown plugins from Resources/Server, delete the links "
                                "and check the mods." % (inst.name, "\n".join(found[:10])), sig="\n".join(sorted(found)))
+        else:       # an alarm from before 1.27.2 that was only about the owner's own link: no more reminders
+            own = (inst.CLIENT_DIR + " -> ", inst.DISABLED_DIR + " -> ")
+            self.alerts.settle("tamper:" + inst.id, lambda a: a.get("sig") and all(
+                x.startswith(own) for x in str(a["sig"]).split("\n")))
+        told = inst.meta.get("mods_link_told")
+        told = told if isinstance(told, dict) else {}
+        ask = [x for x in mods_links_ask(inst) if not _md_same(str(told.get(x["which"]) or ""), x["target"])]
+        if ask:
+            set_server_meta(inst.id, mods_link_told=dict(told, **{x["which"]: x["target"] for x in ask}))
+            # (no path in it: everybody who sees this server reads the notifications)
+            self.notifier.add("mod_blocked", "The mods folder is a link",
+                              "The mods folder of %s is a link to another folder. Did you make this link? The owner can "
+                              "answer on the Mods page. If nobody made it, stop the server, delete the link and check the "
+                              "server plugins." % inst.name, "warning")
 
     def _restart_tick(self, inst, S):
         """Scheduled restarts (Config -> Restarts & updates): countdown in the chat,
@@ -32215,7 +32593,9 @@ class Handler(BaseHTTPRequestHandler):
             shutil.rmtree(inst.SERVER_DIR, ignore_errors=True)
             stays = mods_folder_deleted(iid, place, rec)
         else:
-            r = control("delete-server", server=iid, timeout=180)
+            names = [os.path.join(d, n) for d in (inst.CLIENT_DIR, inst.DISABLED_DIR) if os.path.isdir(d) for n in os.listdir(d)]
+            with mods_twins_kept(*names):       # 1.27.2: mods that other servers have too stay "checked" there
+                r = control("delete-server", server=iid, timeout=180)
             if not r.get("ok"):
                 return self.fail(500, r.get("msg") or "Could not delete the server")
         with LOCK:
@@ -33144,11 +33524,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_mods_folder(self, q):
         """move: to {"path"}, a folder on another drive ({"sure": true}: also a removable one). back: into the server
-        folder again. cancel: stop the copying. fresh: new empty folders, when the drive with the mods is gone."""
+        folder again. cancel: stop the copying. fresh: new empty folders, when the drive with the mods is gone. link: "I made
+        the link of this folder myself" ({"which", "target"} as the page got them in "ask")."""
         b = self.body_json()
         act = b.get("action")
-        self._json = {"action": act if act in ("move", "back", "cancel", "fresh") else ""}     # for the activity log
+        self._json = {"action": act if act in ("move", "back", "cancel", "fresh", "link") else ""}     # for the activity log
         inst = I()
+        if act == "link":
+            hit = next((x for x in mods_links_ask(inst) if x["which"] == b.get("which") and x["target"] == b.get("target")), None)
+            if not hit:
+                return self.fail(409, "The link has changed. Reload the page and look at it again.")
+            ok = inst.meta.get("mods_link_ok")
+            set_server_meta(inst.id, mods_link_ok=dict(ok if isinstance(ok, dict) else {}, **{hit["which"]: hit["target"]}))
+            return self.send(200, {"ok": True, "note": "Saved. EasyServer asks again if the link leads somewhere else."})
         if act == "cancel":
             if not mods_move_cancel(inst.id):
                 return self.fail(409, "It can't be stopped any more: the mods are copied and being switched over.")
@@ -33249,18 +33637,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(422, {"ok": False, "blocked": True, "reasons": result["reasons"]})
         dest = os.path.join(I().CLIENT_DIR, name)
         maps = zip_maps(tmp) or []
-        if not IS_WIN:
-            os.chmod(tmp, 0o664)      # set while it is still in our private folder
-        with mods_busy(I().id):
-            block = mods_write_block(I())       # the upload took a while: the mods may be being moved, or their drive is gone
-            if block:
-                return self.fail(409, block["error"])
-            mod_move(tmp, dest)
-            try:                                # the turned-off copy goes only when the new one is in place
-                os.remove(os.path.join(I().DISABLED_DIR, name))
-            except OSError:
-                pass
+        mod_rights(tmp)               # set while it is still in our private folder
+        same = ""
+        try:
+            with mods_hold(I().id):
+                block = mods_write_block(I())       # the upload took a while: the mods may be being moved, or their drive is gone
+                if block:
+                    return self.fail(409, block["error"])
+                same = mod_same_file(I(), tmp, result.get("sha256"), os.path.dirname(tmp))
+                mod_move(same or tmp, dest)
+                try:                                # the turned-off copy goes only when the new one is in place
+                    mod_delete(os.path.join(I().DISABLED_DIR, name))
+                except OSError:
+                    pass
+        finally:
+            _mod_unstage(same)
         modscan.remember(dest, result.get("sha256"))
+        mod_files_note(I(), name)                   # no longer the mod EasyServer downloaded under this name
         refresh_mod_desc()
         APP.config_changed()
         self.send(200, {"ok": True, "name": name, "maps": maps,
@@ -33282,7 +33675,7 @@ class Handler(BaseHTTPRequestHandler):
         if act == "delete":
             for p in (on, off):
                 if os.path.exists(p):
-                    os.remove(p)
+                    mod_delete(p)
         elif act == "toggle":
             if os.path.exists(on):
                 src, dst = on, off
@@ -37186,7 +37579,7 @@ class Handler(BaseHTTPRequestHandler):
             it["installed"] = have.get(it["id"])
         self.send(200, {"items": items, "more": more, "page": page, "error": err, "cats": REPO_CATS,
                         "orders": REPO_ORDERS, "cat": cat, "order": order,
-                        "jobs": [j for j in MODB_JOBS.values() if j["server"] == I().id and not j.get("seen")]})
+                        "jobs": [self._modb_job(j) for j in MODB_JOBS.values() if j["server"] == I().id and not j.get("seen")]})
 
     def get_modbrowser_icon(self, q):
         try:
@@ -37258,7 +37651,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(404, "no such download")
         if j.get("finished"):
             j["seen"] = True
-        self.send(200, j)
+        self.send(200, self._modb_job(j))
+
+    def _sees_server(self, iid):
+        """Has this account any access to the server with this id?"""
+        u = self.sess.get("user", "owner")
+        return u == "owner" or self.sess.get("role") == "owner" or user_role_for(find_user(u) or {}, iid) is not None
+
+    def _modb_job(self, j):
+        """A download as the page gets it. That the mod was taken from another server is said only to an account that
+        sees that server (and never by a path)."""
+        out = {k: v for k, v in list(j.items()) if k not in ("reused", "staged", "stage")}
+        got = j.get("reused")
+        if got and j.get("ok") and j.get("note") and self._sees_server(got["from"]):
+            out["reused"] = mods_reused_note([got])
+        return out
 
     # ---------- ready-made mod packs (dashboard/modpacks.json)
     def _pack(self, pid):
@@ -37306,7 +37713,7 @@ class Handler(BaseHTTPRequestHandler):
         me = I().id
         with LOCK:
             mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
-            batch = modb_batch_view(mine[-1]) if mine else None
+            batch = modb_batch_view(mine[-1], self._sees_server) if mine else None
             busy = any(modb_batch_live(b) and b["server"] != me for b in MODB_BATCHES.values())
             ws = APP.state.get("packs_web") if isinstance(APP.state.get("packs_web"), dict) else {}
             web = {"on": packs_web_on(), "t": ws.get("t") if type(ws.get("t")) in (int, float) else None,
@@ -37322,7 +37729,7 @@ class Handler(BaseHTTPRequestHandler):
         me = I().id
         with LOCK:
             mine = sorted((b for b in MODB_BATCHES.values() if b["server"] == me), key=lambda b: b["t"])
-            batch = modb_batch_view(mine[-1]) if mine else None
+            batch = modb_batch_view(mine[-1], self._sees_server) if mine else None
         self.send(200, {"batch": batch})
 
     def post_mods_packs_add(self, q):
@@ -39076,7 +39483,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not IS_WIN:
                             os.chmod(dest_tmp, 0o664)
                         final = os.path.join(I().CLIENT_DIR if m.group(1) == "mods" else I().DISABLED_DIR, name)
-                        with mods_busy(I().id):
+                        with mods_hold(I().id):
                             block = mods_write_block(I())       # a move of the mods may have begun meanwhile
                             if not block:
                                 mod_move(dest_tmp, final)
@@ -40704,7 +41111,7 @@ def migrate_apply(job, opts):
             try:
                 if not IS_WIN:
                     os.chmod(path, 0o664)
-                with mods_busy(inst.id):
+                with mods_hold(inst.id):
                     block = mods_write_block(inst)      # a move of the mods may have begun in the last minutes
                     if block:
                         raise RuntimeError(block["error"])

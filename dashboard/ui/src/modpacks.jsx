@@ -308,6 +308,7 @@ export function BatchProgress({ tick, focusReq, onChange, onFinished, sets, canA
       <div className="row"><b>{`Done: ${added} updated, ${skipped} skipped, ${failed} didn't work${stopped ? `, ${stopped} not installed` : ""}.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
       {added > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
       {added > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download the new versions when they join next."}</p>}
+      {b.reused && <p className="small muted" style={{ margin: "4px 0 0" }}>{b.reused}</p>}
       {odd.length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Show details</summary>
         <ul className="mp-odd small">{odd.map(i => <li key={i.job || i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{i.error ? " · " + i.error : ""}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}
     </> : <>
@@ -315,6 +316,7 @@ export function BatchProgress({ tick, focusReq, onChange, onFinished, sets, canA
         : `Done: ${added} added, ${already} already there, ${skipped} skipped, ${failed} didn't work.`}</b><span className="spacer" /><button type="button" className="btn sm" onClick={close}>Close</button></div>
       {b.turned_on > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{applied}</p>}
       {b.turned_on > 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Players download every mod that is on when they join, so they wait longer now."}</p>}
+      {b.reused && <p className="small muted" style={{ margin: "4px 0 0" }}>{b.reused}</p>}
       {b.parked > 0 && <p className="small" style={{ margin: "4px 0 0" }}>{b.parked === 1 ? "1 new map waits for its map (light mode). Pick it on the Overview page." : `${b.parked} new maps wait for their map (light mode). Pick one on the Overview page.`}</p>}
       {odd.length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Show details</summary>
         <ul className="mp-odd small">{odd.map(i => <li key={i.id}><b data-notr>{i.title || `Mod ${i.id}`}</b>{" · "}{i.error && (i.error.startsWith(WORDS[i.state] || "\u0000") || i.error === "Stopped.") ? i.error : <>{WORDS[i.state] || i.state}{i.error ? " · " + i.error : ""}</>}{" · "}<a href={pageOf(i.id)} title="Open on beamng.com" {...NEW_TAB}>{"Page ↗"}</a></li>)}</ul></details>}

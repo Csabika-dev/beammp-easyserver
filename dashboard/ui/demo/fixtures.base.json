@@ -2606,7 +2606,8 @@
    "path": "",
    "moving": false,
    "gone": false,
-   "trouble": ""
+   "trouble": "",
+   "ask": []
   },
   "unused": {
    "n": 0,
@@ -2656,7 +2657,8 @@
    "path": "",
    "moving": false,
    "gone": false,
-   "trouble": ""
+   "trouble": "",
+   "ask": []
   },
   "job": null
  },

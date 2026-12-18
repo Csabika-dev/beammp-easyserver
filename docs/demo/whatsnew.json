@@ -8,20 +8,20 @@
    "note": "Out now in the Stable version.",
    "items": [
     [
-     "Send feedback",
-     "Health → Send feedback opens a filled-in GitHub issue in your own browser, with a short report you see and can change first. The dashboard itself sends nothing."
+     "North Cascades",
+     "The new map of BeamNG 0.41 is in every map list. The next new maps appear by themselves, without an EasyServer update."
     ],
     [
-     "Live demo",
-     "The website now has a live demo of the dashboard with made-up data. Click around before you install: nothing there changes anything or reaches a game server."
+     "Choose the drive",
+     "The Windows installer asks where the server goes, and can move a server you already have to another drive, with everything in it."
     ],
     [
-     "High-ping kick",
-     "Players whose ping stays over your limit while they drive get warnings in the chat, then leave the server. It's not a ban, and it's off until you turn it on."
+     "Mods on another drive",
+     "On Windows, the Mods page can keep a server's mods on another drive when yours is full. Every file is checked before the old one goes."
     ],
     [
-     "Daily reward",
-     "Players get credits once a day after 5 minutes of driving, and a little more for each day in a row. They see their streak with /streak. Off until you turn it on."
+     "No double downloads",
+     "A mod that another server on the same computer already has is taken from there instead of downloaded again."
     ]
    ]
   },

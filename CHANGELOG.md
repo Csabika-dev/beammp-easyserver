@@ -17,7 +17,7 @@ No double downloads: A mod that another server on the same computer already has 
 - **Move a server to another drive (Windows installer):** choose another folder and press Move. Settings, mods, players, backups and passwords go along, and nothing is downloaded again. Every file is checked. If something goes wrong, the server stays where it was. The old copy is only deleted after your yes.
 - **Mods on another drive (Windows):** Mods → Where the mods are kept.
 - **Your own link to a mods folder** works everywhere now, also turning mods on and off. EasyServer asks "Did you make this link?" instead of warning that the server was hacked.
-- **Mods this computer already has** aren't downloaded again when another of your servers needs them. On the same drive they take no extra space where that is safe.
+- **Mods this computer already has** aren't downloaded again when another of your servers needs them. On the same drive they take no extra space where that is safe. This counts for mods that EasyServer downloaded with 1.27.2 or newer.
 - **Files that aren't used:** the Mods page names shortcuts, linked files, folders, .rar and .7z files in the mods folder, and says what to do.
 - **When the drive with the mods is missing,** Start, Health and the Mods page say so, and backups keep the last one that has mods.
 - **README:** help for a full drive, and for an antivirus warning about EasyServer's unsigned firewall script.
