@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.27.2 - North Cascades, and your server on the drive you choose
+
+<!-- website: the "New in" cards on the website. One per line, "Title: text". Not shown on GitHub.
+North Cascades: The new map of BeamNG 0.41 is in every map list. The next new maps appear by themselves, without an EasyServer update.
+Choose the drive: The Windows installer asks where the server goes, and can move a server you already have to another drive, with everything in it.
+Mods on another drive: On Windows, the Mods page can keep a server's mods on another drive when yours is full. Every file is checked before the old one goes.
+No double downloads: A mod that another server on the same computer already has is taken from there instead of downloaded again.
+-->
+
+**What you need to do:** press Update (Docker: pull the new image). Your settings stay as they are, and nothing is moved by itself. To move a server to another drive, download the new Windows installer and run it.
+
+- **New map:** North Cascades (`snowy_mountain`, BeamNG 0.41) is in every map list. Players need the game's 0.41 update to join.
+- **New maps by themselves:** EasyServer gets them from a small public list on its website, once a day (Settings → Get new mod pack and map lists), and on a Windows PC with BeamNG.drive from Steam also from the game's own map files. It only reads them.
+- **Where the server goes (Windows installer):** the install folder is in the main window now, with a Browse button and the free space of the drive.
+- **Move a server to another drive (Windows installer):** choose another folder and press Move. Settings, mods, players, backups and passwords go along, and nothing is downloaded again. Every file is checked. If something goes wrong, the server stays where it was. The old copy is only deleted after your yes.
+- **Mods on another drive (Windows):** Mods → Where the mods are kept.
+- **Your own link to a mods folder** works everywhere now, also turning mods on and off. EasyServer asks "Did you make this link?" instead of warning that the server was hacked.
+- **Mods this computer already has** aren't downloaded again when another of your servers needs them. On the same drive they take no extra space where that is safe.
+- **Files that aren't used:** the Mods page names shortcuts, linked files, folders, .rar and .7z files in the mods folder, and says what to do.
+- **When the drive with the mods is missing,** Start, Health and the Mods page say so, and backups keep the last one that has mods.
+- **README:** help for a full drive, and for an antivirus warning about EasyServer's unsigned firewall script.
+
 ## 1.27.1 - Stop stays stopped
 
 One small fix. **What you need to do:** press Update (Docker: pull the new image). Your settings and the game plugin stay as they are.
