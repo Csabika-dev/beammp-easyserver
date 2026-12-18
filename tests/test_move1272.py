@@ -264,16 +264,17 @@ $cases = [ordered]@{
     last       = { function Save-EsMove($a, $b, $c) { if ($a -eq 'old') { throw 'boom' }; & $real['Save-EsMove'] $a $b $c } }
 }
 $r = [ordered]@{}
-foreach ($n in $cases.Keys) {
+foreach ($case in $cases.Keys) {
     New-Server
     $tree = (Get-EsTree $from) -join '|'
     $script:N = 0; $script:EsRan = $null
-    . $cases[$n]
+    . $cases[$case]
     $why = ''
     try { Move-EsServer $from $to } catch { $why = $_.Exception.Message }
     Reset-Functions
-    $r[$n] = [ordered]@{ why = (Clean $why); place = (Test-Place $from); same = ($tree -eq ((Get-EsTree $from) -join '|')); step = (Get-Step)
-                         to = @(if (Test-Path $to) { Get-ChildItem $to | ForEach-Object { $_.Name } }); again = $script:Log.Contains('start again'); mods = (Test-Path "$mods\m.zip") }
+    $left = @(); if ([IO.Directory]::Exists($to)) { $left = @([IO.Directory]::GetFileSystemEntries($to) | ForEach-Object { [IO.Path]::GetFileName($_) }) }
+    $r[$case] = [ordered]@{ why = (Clean $why); place = (Test-Place $from); same = ($tree -eq ((Get-EsTree $from) -join '|')); step = (Get-Step)
+                         to = $left; again = $script:Log.Contains('start again'); mods = (Test-Path "$mods\m.zip") }
 }
 $r | ConvertTo-Json -Depth 4 -Compress
 ''')

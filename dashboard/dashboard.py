@@ -11990,7 +11990,7 @@ def export_server_data():
 def build_export(path, include_mods, include_games=True):
     """A settings (and optionally mods) zip of the current server - used by Export, nightly backups and moves.
     1.22: with the game data (games/) and EXPORT_DATA by default."""
-    with mods_in_use(I().id, include_mods):         # a move of the mods doesn't start while they are read
+    with mods_busy(I().id, include_mods):         # a move of the mods doesn't start while they are read
         return _build_export(path, include_mods, include_games)
 
 
@@ -23362,11 +23362,12 @@ def mods_write_block(inst):
     return mods_start_block(inst) if modsdir_ok() else mods_gone(inst)
 
 
+MODSDIR_PATH_MAX = 120
 MODS_USERS = {}                                 # server id -> how many things read or write the mods folders for a while
 
 
 @contextlib.contextmanager
-def mods_in_use(iid, on=True):
+def mods_busy(iid, on=True):
     """Held while something reads or writes the mods folders for longer than a moment (an upload, an import, a backup
     with mods). A move of the mods to another drive doesn't start meanwhile. Enter it first, then ask mods_write_block:
     a move that began a moment ago is seen there, and one that begins later sees this."""
@@ -23429,7 +23430,7 @@ def _md_clean_path(path):
             x != x.rstrip(" .") or re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", x) for x in parts):
         raise ValueError("Type the full path of a folder on this computer, like D:\\ or D:\\BeamMP mods.")
     p = ntpath.normpath(p)
-    if len(p) > 120:
+    if len(p) > MODSDIR_PATH_MAX:
         raise ValueError("That path is too long. Use a shorter one, like D:\\BeamMP mods.")
     return p
 
@@ -33250,7 +33251,7 @@ class Handler(BaseHTTPRequestHandler):
         maps = zip_maps(tmp) or []
         if not IS_WIN:
             os.chmod(tmp, 0o664)      # set while it is still in our private folder
-        with mods_in_use(I().id):
+        with mods_busy(I().id):
             block = mods_write_block(I())       # the upload took a while: the mods may be being moved, or their drive is gone
             if block:
                 return self.fail(409, block["error"])
@@ -39075,7 +39076,7 @@ class Handler(BaseHTTPRequestHandler):
                         if not IS_WIN:
                             os.chmod(dest_tmp, 0o664)
                         final = os.path.join(I().CLIENT_DIR if m.group(1) == "mods" else I().DISABLED_DIR, name)
-                        with mods_in_use(I().id):
+                        with mods_busy(I().id):
                             block = mods_write_block(I())       # a move of the mods may have begun meanwhile
                             if not block:
                                 mod_move(dest_tmp, final)
@@ -40703,7 +40704,7 @@ def migrate_apply(job, opts):
             try:
                 if not IS_WIN:
                     os.chmod(path, 0o664)
-                with mods_in_use(inst.id):
+                with mods_busy(inst.id):
                     block = mods_write_block(inst)      # a move of the mods may have begun in the last minutes
                     if block:
                         raise RuntimeError(block["error"])

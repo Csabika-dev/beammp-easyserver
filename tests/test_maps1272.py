@@ -619,6 +619,10 @@ class GameFolder(Base):
 
 
 class UsedWhereMapsAreChecked(Base):
+    @classmethod
+    def setUpClass(cls):
+        harness.owner()         # makes the main server
+
     def stub(self, state="stopped"):
         self.written = []
         text = '[General]\nName = "t"\nMap = "/levels/gridmap_v2/info.json"\n'

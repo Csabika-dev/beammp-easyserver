@@ -298,7 +298,8 @@ class Refused(Base):
         self.move(self.other)
         mine = self.server()
         for p in (os.path.join(self.other, D.MODSDIR_BASE), self.store(first), os.path.join(self.store(first), "Client")):
-            with self.assertRaisesRegex(ValueError, "already holds the mods"):
+            with mock.patch.object(D, "MODSDIR_PATH_MAX", 400), \
+                    self.assertRaisesRegex(ValueError, "already holds the mods"):
                 D.mods_folder_check(mine, p)
 
     def test_a_folder_with_our_name_that_is_not_ours(self):
@@ -905,7 +906,7 @@ class WhileSomethingWrites(Base):
         return mock.patch.object(D.modscan, "scan", scan)
 
     def test_a_move_waits_for_a_writer(self):
-        with D.mods_in_use(self.inst.id):
+        with D.mods_busy(self.inst.id):
             with self.assertRaisesRegex(ValueError, "being added or saved"):
                 D.mods_move_start(self.inst, self.other)
         self.assertNotIn(self.inst.id, D.MODSDIR_JOBS)
@@ -914,8 +915,8 @@ class WhileSomethingWrites(Base):
         self.assertEqual(self.move(self.other)["state"], "done")
 
     def test_the_count_goes_down_after_an_error_too(self):
-        with self.assertRaises(KeyError), D.mods_in_use(self.inst.id):
-            with D.mods_in_use(self.inst.id):
+        with self.assertRaises(KeyError), D.mods_busy(self.inst.id):
+            with D.mods_busy(self.inst.id):
                 self.assertEqual(D.MODS_USERS[self.inst.id], 2)
             self.assertEqual(D.MODS_USERS[self.inst.id], 1)
             raise KeyError
