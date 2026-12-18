@@ -32,6 +32,8 @@ $FwPrefix     = 'BeamMP Server (EasyServer)'
 $DashTask     = 'BeamMP Dashboard (EasyServer)'
 $DashPort     = 30815
 $GuardTask    = 'BeamMP Guard (EasyServer)'
+$MoveFile     = Join-Path $env:ProgramData 'BeamMP-EasyServer\move.json'     # a move to another folder: what is under way, or where the old copy is
+$MoveSign     = 'easyserver-move.txt'                                        # lies in a copy that is not finished
 $PythonUrl    = 'https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip'
 
 # ---- run as administrator ----------------------------------------------------
@@ -68,17 +70,32 @@ function Finish {
 # that folder before the first install, so the file is only believed when SYSTEM, administrators
 # or you wrote it. It is read through the same opened file whose owner was checked (see
 # Initialize-EsFs): a file swapped in after the check is never read.
-function Get-InstallDir {
+function Get-InstallDir([switch]$Stored) {      # -Stored: what the file says, also when that folder is not there ('' = nothing believed)
     try {
         $h = [EsFs]::Open($StateFile, $false, 4)
         try {
             if (-not [EsFs]::IsDir($h) -and -not [EsFs]::IsLink($h) -and (Get-EsTrusted) -contains [EsFs]::Owner($h)) {
                 $d = [Text.Encoding]::Default.GetString([EsFs]::Read($h, 4096)).Trim()
-                if ($d -and (Test-Path $d)) { return $d }
+                if ($d -and ($Stored -or (Test-Path $d))) { return $d }
             }
         } finally { $h.Dispose() }
     } catch { }
+    if ($Stored) { return '' }
     return $DefaultDir
+}
+
+# Your server is in a folder on a drive that is not connected right now: the installer must not make a second,
+# empty server in the standard folder and point everything at it. '' = go on. (A folder that is gone from a drive that is there is as before.)
+function Get-EsUnpluggedProblem {
+    try {
+        $d = Get-InstallDir -Stored
+        if (-not $d -or (Test-Path -LiteralPath $d)) { return '' }
+        $root = [IO.Path]::GetPathRoot($d)
+        if ($root -and -not [IO.Directory]::Exists($root)) {
+            return "Your server is in $d, but drive $($root.TrimEnd('\')) is not connected. Connect it and run this installer again. If that drive is gone for good, delete the file $StateFile and run this again to make a new server."
+        }
+    } catch { }
+    return ''
 }
 
 # Stops only the BeamMP servers EasyServer runs from $dir (main and the extra servers all use its exe).
@@ -132,8 +149,10 @@ function Initialize-EsFs {
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -152,6 +171,16 @@ public static class EsFs
     static extern bool GetVolumeInformationByHandleW(SafeFileHandle h, StringBuilder name, uint nameSize, IntPtr serial, IntPtr maxLen, out uint flags, StringBuilder fs, uint fsSize);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool ReadFile(SafeFileHandle h, byte[] buffer, uint size, out uint read, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ReadFile(SafeFileHandle h, IntPtr buffer, uint size, out uint read, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool WriteFile(SafeFileHandle h, byte[] buffer, uint size, out uint written, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool FlushFileBuffers(SafeFileHandle h);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateDirectoryW(string name, IntPtr sa);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] input, uint inputSize, byte[] output, uint outputSize, out uint returned, IntPtr overlapped);
     [DllImport("advapi32.dll", SetLastError = true)]
     static extern bool GetKernelObjectSecurity(SafeFileHandle h, uint info, byte[] sd, uint size, out uint needed);
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -233,7 +262,7 @@ public static class EsFs
     public static bool IsLink(SafeFileHandle h)
     {
         uint a, t; Tag(h, out a, out t);
-        if ((a & 0x400) != 0 && (t & 0x20000000) != 0) return true;
+        if (IsNameLink(h)) return true;
         if ((a & 0x10) != 0) return false;
         IntPtr b = Marshal.AllocHGlobal(24);
         try
@@ -243,6 +272,9 @@ public static class EsFs
         }
         finally { Marshal.FreeHGlobal(b); }
     }
+
+    // Only the junction or symbolic link. (What is in a file with a second name is its own.)
+    public static bool IsNameLink(SafeFileHandle h) { uint a, t; Tag(h, out a, out t); return (a & 0x400) != 0 && (t & 0x20000000) != 0; }
 
     // Can this drive protect files at all (NTFS can, FAT/exFAT can't)?
     public static bool HasAcls(SafeFileHandle h)
@@ -411,6 +443,239 @@ public static class EsFs
         }
         try { Delete(h); } catch { failed++; }
         return failed;
+    }
+
+    // ---- moving the server to another folder (Move-EsServer) ----
+    static string Long(string path) { return path.StartsWith(@"\\") ? path : @"\\?\" + path; }
+
+    // Opens a folder so that nobody can rename, move or delete it, or a folder it lies in, while it stays open.
+    public static SafeFileHandle Hold(string path)
+    {
+        SafeFileHandle h = CreateFileW(Long(path), 0x00120081u, 3, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+        int err = Marshal.GetLastWin32Error();
+        if (h.IsInvalid) throw new Win32Exception(err);
+        return h;
+    }
+
+    // { size, last change, made, attributes }
+    static long[] Info(SafeFileHandle h)
+    {
+        IntPtr b = Marshal.AllocHGlobal(40);
+        try
+        {
+            if (!GetFileInformationByHandleEx(h, 0, b, 40)) throw Last();
+            long made = Marshal.ReadInt64(b, 0), changed = Marshal.ReadInt64(b, 16), attributes = Marshal.ReadInt32(b, 32);
+            if (!GetFileInformationByHandleEx(h, 1, b, 24)) throw Last();
+            return new long[] { Marshal.ReadInt64(b, 8), changed, made, attributes };
+        }
+        finally { Marshal.FreeHGlobal(b); }
+    }
+
+    // Where a junction or symbolic link leads ("" when it is another kind of link).
+    public static string Target(SafeFileHandle h, string folder)
+    {
+        byte[] b = new byte[16384];
+        uint n;
+        if (!DeviceIoControl(h, 0x900A8, null, 0, b, (uint)b.Length, out n, IntPtr.Zero)) throw Last();
+        uint tag = BitConverter.ToUInt32(b, 0);
+        int start = tag == 0xA0000003 ? 16 : tag == 0xA000000C ? 20 : 0;
+        if (start == 0) return "";
+        string t = Encoding.Unicode.GetString(b, start + BitConverter.ToUInt16(b, 8), BitConverter.ToUInt16(b, 10));
+        if (t.StartsWith(@"\??\UNC\")) return @"\\" + t.Substring(8);
+        if (t.StartsWith(@"\??\")) return t.Substring(4);
+        return Path.GetFullPath(Path.Combine(folder, t));
+    }
+
+    // Makes a new junction. The folder it leads to does not have to be there (its drive can be unplugged).
+    public static void MakeJunction(string path, string target)
+    {
+        byte[] name = Encoding.Unicode.GetBytes(@"\??\" + target), shown = Encoding.Unicode.GetBytes(target);
+        byte[] b = new byte[16 + name.Length + 2 + shown.Length + 2];
+        BitConverter.GetBytes(0xA0000003u).CopyTo(b, 0);
+        BitConverter.GetBytes((ushort)(b.Length - 8)).CopyTo(b, 4);
+        BitConverter.GetBytes((ushort)name.Length).CopyTo(b, 10);
+        BitConverter.GetBytes((ushort)(name.Length + 2)).CopyTo(b, 12);
+        BitConverter.GetBytes((ushort)shown.Length).CopyTo(b, 14);
+        name.CopyTo(b, 16);
+        shown.CopyTo(b, 18 + name.Length);
+        if (!CreateDirectoryW(Long(path), IntPtr.Zero)) throw Last();
+        using (SafeFileHandle h = CreateFileW(Long(path), 0x40000000u, 0, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero))
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (h.IsInvalid) throw new Win32Exception(err);
+            uint n;
+            if (!DeviceIoControl(h, 0x900A4, b, (uint)b.Length, null, 0, out n, IntPtr.Zero)) throw Last();
+        }
+    }
+
+    // One line for each thing: "D|folder", "F|size|last change|file" or "L|where it leads|link" (none of these can hold a "|").
+    static string Line(SafeFileHandle h, string folder, string rel)
+    {
+        if (IsNameLink(h)) return "L|" + Target(h, folder) + "|" + rel;
+        if (IsDir(h)) return "D|" + rel;
+        long[] i = Info(h);
+        return "F|" + i[0] + "|" + i[1] + "|" + rel;
+    }
+
+    // Lists an opened folder with everything in it, without following links. skip: a name in the top folder to leave out.
+    // running: only a first look while the server may be running: what can't be opened (gone a moment later) is left out.
+    public static void Walk(SafeFileHandle h, string path, string rel, string skip, bool running, List<string> list)
+    {
+        foreach (string n in List(h))
+        {
+            string name = n.TrimEnd('\\');
+            if (rel == "" && string.Equals(name, skip, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                using (SafeFileHandle c = OpenIn(h, path, name, n.EndsWith("\\"), 0))
+                {
+                    list.Add(Line(c, path, rel + name));
+                    if (IsDir(c) && !IsNameLink(c)) Walk(c, path + "\\" + name, rel + name + "\\", skip, running, list);
+                }
+            }
+            catch (Win32Exception e) { if (!running) throw new InvalidOperationException(path + "\\" + name + ": " + e.Message); }
+        }
+    }
+
+    // Copies an opened folder with everything in it into "to", a folder that is there and that only administrators can write to.
+    // Each thing is added to the list (as in Walk). Links are only listed.
+    public static void CopyTree(SafeFileHandle h, string path, string to, string rel, string skip, List<string> list, HashAlgorithm sha, Action<long> progress)
+    {
+        foreach (string n in List(h))
+        {
+            string name = n.TrimEnd('\\'), p = path + "\\" + name, q = to + "\\" + name;
+            if (rel == "" && string.Equals(name, skip, StringComparison.OrdinalIgnoreCase)) continue;
+            bool dir = n.EndsWith("\\");
+            try
+            {
+                using (SafeFileHandle c = OpenIn(h, path, name, dir, dir ? 0 : 4))
+                {
+                    list.Add(Line(c, path, rel + name));
+                    if (IsNameLink(c)) continue;
+                    if (!IsDir(c)) CopyFile(c, p, q, sha, progress);
+                    else
+                    {
+                        if (!CreateDirectoryW(Long(q), IntPtr.Zero)) throw Last();
+                        CopyTree(c, p, q, rel + name + "\\", skip, list, sha, progress);
+                    }
+                }
+            }
+            catch (Win32Exception e) { throw new InvalidOperationException(p + ": " + e.Message); }
+        }
+    }
+
+    static void CopyFile(SafeFileHandle from, string path, string to, HashAlgorithm sha, Action<long> progress)
+    {
+        long[] info = Info(from);
+        // a file that OneDrive keeps in the cloud, or that Windows Server stores packed: what is read here is not its contents
+        if ((info[3] & 0x401400) != 0) throw new InvalidOperationException(path + " is not stored on this drive as a normal file (OneDrive?)");
+        byte[] data = new byte[1048576];
+        string want;
+        using (SafeFileHandle o = CreateFileW(Long(to), 0xC0000000u, 1, IntPtr.Zero, 1, 0x00200000, IntPtr.Zero))     // 1 = a new file, never over another one
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (o.IsInvalid) throw new Win32Exception(err);
+            long total = 0;
+            uint n, w;
+            sha.Initialize();
+            while (true)
+            {
+                if (!ReadFile(from, data, (uint)data.Length, out n, IntPtr.Zero)) throw Last();
+                if (n == 0) break;
+                if (!WriteFile(o, data, n, out w, IntPtr.Zero)) throw Last();
+                if (w != n) throw new InvalidOperationException(to + " could not be written");
+                sha.TransformBlock(data, 0, (int)n, null, 0);
+                total += n;
+                progress(n);
+            }
+            sha.TransformFinalBlock(data, 0, 0);
+            want = BitConverter.ToString(sha.Hash);
+            if (total != info[0]) throw new InvalidOperationException(path + " changed while it was copied");
+            SetTimes(o, info);
+            if (!FlushFileBuffers(o)) throw Last();
+        }
+        if (HashDisk(to, data, sha) != want) throw new InvalidOperationException(to + " is not the same as the original. Check that drive.");
+    }
+
+    // The times of the original, and its read-only, hidden, system and archive marks.
+    static void SetTimes(SafeFileHandle h, long[] info)
+    {
+        IntPtr b = Marshal.AllocHGlobal(40);
+        try
+        {
+            for (int i = 0; i < 40; i++) Marshal.WriteByte(b, i, 0);
+            Marshal.WriteInt64(b, 0, info[2]);
+            Marshal.WriteInt64(b, 16, info[1]);
+            int marks = (int)(info[3] & 0x27);
+            Marshal.WriteInt32(b, 32, marks == 0 ? 0x80 : marks);
+            if (!SetFileInformationByHandle(h, 0, b, 40)) throw Last();
+        }
+        finally { Marshal.FreeHGlobal(b); }
+    }
+
+    // SHA-256 of a file as it is on the drive: read past Windows' memory, which still holds what was just written.
+    static string HashDisk(string path, byte[] data, HashAlgorithm sha)
+    {
+        IntPtr raw = Marshal.AllocHGlobal(data.Length + 4096);
+        try
+        {
+            IntPtr buffer = new IntPtr((raw.ToInt64() + 4095) & ~4095L);
+            foreach (uint direct in new uint[] { 0x20000000u, 0u })          // 0 = the ordinary way, for a drive that can't do it
+            {
+                using (SafeFileHandle h = CreateFileW(Long(path), 0x80000000u, 1, IntPtr.Zero, 3, 0x00200000u | direct, IntPtr.Zero))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    if (!h.IsInvalid)
+                    {
+                        uint n;
+                        sha.Initialize();
+                        do
+                        {
+                            err = ReadFile(h, buffer, (uint)data.Length, out n, IntPtr.Zero) ? 0 : Marshal.GetLastWin32Error();
+                            if (err == 38) err = 0;                          // "end of the file", with n = 0
+                            if (err != 0) break;
+                            Marshal.Copy(buffer, data, 0, (int)n);
+                            sha.TransformBlock(data, 0, (int)n, null, 0);
+                        } while (n == data.Length);                          // a short read is the end of the file
+                        sha.TransformFinalBlock(data, 0, 0);
+                        if (err == 0) return BitConverter.ToString(sha.Hash);
+                    }
+                    if (direct == 0 || err != 87) throw new Win32Exception(err);
+                }
+            }
+            return "";
+        }
+        finally { Marshal.FreeHGlobal(raw); }
+    }
+
+    // Deletes in an opened folder only what is in the list and has not changed since (the same line as in Walk), and the
+    // folders that are empty then. A link: only the link. Returns how many things stay.
+    public static int DeleteKnown(SafeFileHandle h, string path, string[] list)
+    {
+        Dictionary<string, bool> known = new Dictionary<string, bool>(StringComparer.Ordinal);
+        foreach (string line in list) known[line] = true;
+        return DeleteKnown(h, path, "", known);
+    }
+
+    static int DeleteKnown(SafeFileHandle h, string path, string rel, Dictionary<string, bool> known)
+    {
+        int left = 0;
+        foreach (string n in List(h))
+        {
+            string name = n.TrimEnd('\\'), p = path + "\\" + name;
+            try
+            {
+                using (SafeFileHandle c = OpenIn(h, path, name, n.EndsWith("\\"), 2))
+                {
+                    int inside = 0;
+                    if (IsDir(c) && !IsNameLink(c)) inside = DeleteKnown(c, p, rel + name + "\\", known);
+                    if (inside == 0 && !known.ContainsKey(Line(c, path, rel + name))) inside = 1;
+                    if (inside == 0) Delete(c); else left += inside;
+                }
+            }
+            catch { left++; }
+        }
+        return left;
     }
 }
 '@
@@ -904,12 +1169,547 @@ function Get-Shortcuts {
 }
 
 # =============================================================================
+#  MOVE THE SERVER TO ANOTHER FOLDER (1.27.2)
+#
+#  The old folder stays the server until the copy is complete and checked. move.json (in the ProgramData folder, only
+#  administrators can write it) says how far a move is:
+#    copy    the new folder is a half copy (easyserver-move.txt lies in it). The old server is the server.
+#    switch  the copy is complete; tasks, firewall and shortcuts are being pointed at it (see Complete-EsMove)
+#    old     done. The old folder is still there: Clear-EsOldCopy asks about it once the new server runs.
+# =============================================================================
+
+# "E:/x/" -> "E:\x". '' when it isn't the full path of a folder on a drive.
+function Get-EsFullDir([string]$dir) {
+    $dir = $dir.Trim()
+    if ($dir -notmatch '^[A-Za-z]:[\\/]') { return '' }
+    try { $full = [IO.Path]::GetFullPath($dir).TrimEnd('\') } catch { return '' }
+    if ($full -match '^[A-Za-z]:') { return $full }         # ("E:\con" is a device, not a folder)
+    return ''
+}
+
+# Is there a server that EasyServer made in this folder?
+function Test-EsInstall([string]$dir) {
+    return ((Test-Path -LiteralPath (Join-Path $dir 'EasyServer') -PathType Container) -and (Test-Path -LiteralPath (Join-Path $dir 'ServerConfig.toml')))
+}
+
+function Get-EsDrive([string]$dir) {
+    $d = New-Object IO.DriveInfo ($dir.Substring(0, 1))
+    $r = @{ Type = "$($d.DriveType)"; Format = ''; Free = [long]0 }
+    if ($d.IsReady) { $r.Format = $d.DriveFormat; $r.Free = $d.AvailableFreeSpace }
+    return $r
+}
+
+function Format-EsSize([long]$bytes) {
+    if ($bytes -ge 1GB) { return ('{0:N1} GB' -f ($bytes / 1GB)) }
+    return ('{0:N0} MB' -f [Math]::Ceiling($bytes / 1MB))
+}
+
+# The line under the folder in the setup window.
+function Get-EsFreeText([string]$dir) {
+    $full = Get-EsFullDir $dir
+    if (-not $full) { return '' }
+    $name = $full.Substring(0, 2)
+    try { $d = Get-EsDrive $full } catch { return '' }
+    if (-not $d.Format) { return "There is no drive $name here" }
+    $t = "Free on drive ${name} $(Format-EsSize $d.Free)"
+    if ('NTFS', 'ReFS' -notcontains $d.Format) { $t += " - but it is $($d.Format), it can't protect your keys" }
+    return $t
+}
+
+# What "Browse..." picked, as the install folder: in a drive or a folder with other things in it, the server gets a folder of its own.
+function Get-EsPickedDir([string]$picked) {
+    if (Test-EsInstall $picked) { return $picked }
+    $used = $true
+    try { $used = [IO.Directory]::GetFileSystemEntries($picked).Length -gt 0 } catch { }
+    if ($used -or $picked -match '^[A-Za-z]:\\?$') { return (Join-Path $picked 'BeamMP-Server') }
+    return $picked
+}
+
+# Replaces the old folder at the start of a path, also of one in "quotes" in a command line.
+function Convert-EsPath([string]$text, [string]$from, [string]$to) {
+    return [regex]::Replace($text, '(?i)(?<=^|")' + [regex]::Escape($from) + '(?=\\|"|$)', $to.Replace('$', '$$'))
+}
+
+# Writes a small file so that after a power cut the old or the new one is there, never half of it.
+function Write-EsFile([string]$path, [byte[]]$bytes) {
+    $tmp = "$path.new"
+    $s = New-Object IO.FileStream($tmp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $s.Write($bytes, 0, $bytes.Length); $s.Flush($true) } finally { $s.Dispose() }
+    if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [IO.File]::Move($tmp, $path) }
+}
+
+function Save-EsMove([string]$step, [string]$from, [string]$to) {
+    Write-EsFile $MoveFile ([Text.Encoding]::UTF8.GetBytes((@{ step = $step; from = $from; to = $to } | ConvertTo-Json)))
+}
+
+# Read like install-dir.txt (Get-InstallDir): only a file that a trusted account wrote.
+function Read-EsMove {
+    try {
+        $h = [EsFs]::Open($MoveFile, $false, 4)
+        try {
+            if ([EsFs]::IsDir($h) -or [EsFs]::IsLink($h) -or (Get-EsTrusted) -notcontains [EsFs]::Owner($h)) { return $null }
+            $m = [Text.Encoding]::UTF8.GetString([EsFs]::Read($h, 16384)) | ConvertFrom-Json
+        } finally { $h.Dispose() }
+        if ('copy', 'switch', 'old' -contains $m.step -and $m.from -and $m.to -and $m.from -ne $m.to -and
+            (Get-EsFullDir $m.from) -eq $m.from -and (Get-EsFullDir $m.to) -eq $m.to) { return $m }
+    } catch { }
+    return $null
+}
+
+# Why the server can't go into this folder ('' = it can). Changes nothing. Both are from Get-EsFullDir.
+function Get-EsMoveProblem([string]$from, [string]$to) {
+    if (-not $from) { return 'Your server is not in a normal folder on a drive of this computer, so it can''t be moved from here.' }
+    if (-not $to) { return 'Type the full path of a folder on a drive of this computer, for example E:\BeamMP-Server. A network folder (\\...) can''t hold the server.' }
+    if ($to -match '^[A-Za-z]:$') { return "Choose a folder, not the whole drive. For example: $to\BeamMP-Server" }
+    if ($to -match '[\[\]%`*?]') { return 'Choose a folder name without the characters [ ] % ` * ?' }
+    if ([Text.Encoding]::Default.GetString([Text.Encoding]::Default.GetBytes($to)) -cne $to) {
+        return 'The folder name has letters that some Windows programs on this computer can''t read. Choose a name with plain letters.'
+    }
+    $m = Read-EsMove
+    if ($m -and $m.step -eq 'old' -and [IO.Directory]::Exists($m.from)) {
+        return "The old copy from your last move is still in $($m.from). Run this installer once without changing the folder and say yes when it asks to delete that copy. Then you can move the server again."
+    }
+    if ($m -and $m.step -eq 'copy' -and (Test-EsHalfCopy $m.to $m.from)) {
+        return "A half copy from a move that stopped is still in $($m.to). Run this installer again and say yes when it asks to delete it."
+    }
+    $ci = [StringComparison]::OrdinalIgnoreCase
+    if ("$to\".StartsWith("$from\", $ci)) { return "Choose a folder that is not inside your server folder ($from)." }
+    if ("$from\".StartsWith("$to\", $ci)) { return "Your server folder ($from) is inside that folder. Choose another one." }
+    foreach ($w in $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData) {
+        if ($w -and "$to\".StartsWith($w.TrimEnd('\') + '\', $ci)) { return "$w belongs to Windows. Choose a folder somewhere else." }
+    }
+    foreach ($w in $env:USERPROFILE, $env:PUBLIC) {
+        if ($w -and ($to -eq $w.TrimEnd('\') -or $to -eq (Split-Path $w))) { return 'That is the folder of a Windows user. Choose a new folder in it, or somewhere else.' }
+    }
+    foreach ($w in $env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) {
+        if ($w -and "$to\".StartsWith($w.TrimEnd('\') + '\', $ci)) { return "$w is kept in the cloud by OneDrive. It would copy your keys and passwords to the internet. Choose a folder somewhere else." }
+    }
+    $name = $to.Substring(0, 2)
+    $d = Get-EsDrive $to
+    if ($d.Type -eq 'Network') { return "$name is a network drive. The server needs a drive in this computer." }
+    if ($d.Type -eq 'NoRootDirectory' -or ('Fixed', 'Removable' -contains $d.Type -and -not $d.Format)) {
+        return "There is no drive $name that can be used. (Network drives don't work: the server needs a drive in this computer.)"
+    }
+    if ('Fixed', 'Removable' -notcontains $d.Type) { return "Drive $name can't hold the server." }
+    if ('NTFS', 'ReFS' -notcontains $d.Format) {
+        return "Drive $name is formatted as $($d.Format). Windows can't protect your keys and passwords there: the server needs a drive formatted as NTFS."
+    }
+    # no junction or link on the way: what is checked here must be the place that is written to
+    foreach ($w in $from, $to) {
+        $p = $w
+        while (-not (Test-Path -LiteralPath $p)) { $p = Split-Path $p }
+        $real = [EsFs]::RealPath($p).TrimEnd('\')
+        if (-not $real) { return "Windows can't open $p." }
+        if ($real -ne $p.TrimEnd('\')) { return "$p is a link to $real. Use the real folder." }
+        if (-not [IO.Directory]::Exists($p)) { return "$p is a file, not a folder." }
+    }
+    if ([IO.Directory]::Exists($to)) {
+        try { $used = [IO.Directory]::GetFileSystemEntries($to).Length -gt 0 } catch { return "Windows can't open $to." }
+        if ($used) { return "There is already something in $to. Choose an empty folder or a new one." }
+    }
+    return ''
+}
+
+# The server folder as a list of lines (see [EsFs]::Walk). -Running: a first look while the server may be running.
+function Get-EsTree([string]$dir, [switch]$Running) {
+    $list = New-Object 'System.Collections.Generic.List[string]'
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($dir, $true, 0)
+        try { [EsFs]::Walk($h, $dir, '', $MoveSign, [bool]$Running, $list) } finally { $h.Dispose() }
+    } finally { [EsFs]::Privileges($false) }
+    return ,$list.ToArray()
+}
+
+# What a copy of that list needs, and what happens to its links. Problem: why it can't be copied to $to ('' = it can).
+function Get-EsMovePlan([string[]]$tree, [string]$from, [string]$to) {
+    $r = @{ Size = [long]0; Links = @(); Left = @(); Problem = '' }
+    $files = 0; $longest = ''
+    foreach ($line in $tree) {
+        $x = $line.Split('|')
+        $rel = $x[$x.Length - 1]
+        if ($rel.Length -gt $longest.Length) { $longest = $rel }
+        if ($x[0] -eq 'F') { $r.Size += [long]$x[1]; $files++ }
+        if ($x[0] -ne 'L') { continue }
+        # the mods folders may be on another drive (a junction): the link is made again, the mods stay where they are
+        if ($rel -notmatch '^(servers\\[^\\]+\\)?Resources\\(Client|Client-disabled)$') { $r.Left += $rel }
+        elseif ($x[1] -match '^[A-Za-z]:\\') { $r.Links += @{ Rel = $rel; Target = (Convert-EsPath $x[1] $from $to) } }
+        else { $r.Problem = "The mods folder $from\$rel is a link to a place that EasyServer can't link to again ($($x[1])). Put the mods back into the server folder first." }
+    }
+    # every file takes a little more than its size; and some room has to stay free for the server to work
+    $need = $r.Size + $files * 4KB + 1GB
+    $free = (Get-EsDrive $to).Free
+    if ($free -lt $need) { $r.Problem = "Not enough free space: drive $($to.Substring(0, 2)) has $(Format-EsSize $free), the server needs $(Format-EsSize $need)." }
+    if ("$to\$longest".Length -ge 260 -and $to.Length -gt $from.Length) { $r.Problem = 'That folder name is too long for the files in your server. Choose a shorter one, for example E:\BeamMP-Server.' }
+    return $r
+}
+
+# Every program that runs from the server folder, and the PowerShell windows with a script from it.
+function Get-EsOwnPrograms([string]$dir) {
+    $script = [regex]::Escape("$dir\EasyServer\") + '[^\\"]+\.ps1'            # (the firewall task only names the data folder: not ours to stop)
+    return @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
+        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) -or
+        ($_.Name -eq 'powershell.exe' -and $_.CommandLine -match $script) })
+}
+
+# Stops what EasyServer runs from the folder, and notes in $script:EsRan what has to be started again when the move fails.
+function Stop-EsForMove([string]$dir) {
+    $runs = Get-EsOwnPrograms $dir
+    if ($runs | Where-Object { $_.CommandLine -like '*\data\selfupdate\runner.py*' }) { throw 'EasyServer is updating itself right now. Wait 5 minutes and try again.' }
+    if ($runs | Where-Object { $_.CommandLine -like '*\add-mods.ps1*' }) { throw 'A window that adds mods is open. Close it and try again.' }
+    $servers = @($runs | Where-Object { $_.Name -eq 'BeamMP-Server.exe' })
+    # an extra server runs with a config named ...run.<id>.toml
+    $extra = @($servers | Where-Object { $_.CommandLine -match 'run\.[a-z0-9]{1,12}\.toml' })
+    $script:EsRan = @{ Main = ($servers.Count -gt $extra.Count); Extra = ($extra.Count -gt 0) }
+    Stop-Dashboard                  # first: it would start a server that stops
+    Stop-Tunnel $dir
+    # a start window that is still checking the mods would start its server later
+    $runs | Where-Object { $_.Name -eq 'powershell.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Stop-OwnServer $dir
+    for ($i = 0; $i -lt 20; $i++) {
+        $left = @(Get-EsOwnPrograms $dir)
+        if (-not $left.Count) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "$($left[0].Name) is still running from $dir. Close it and try again."
+}
+
+# Starts again what Stop-EsForMove stopped, from where the task and the shortcut point now.
+function Start-EsStopped {
+    if (-not $script:EsRan) { return }                  # nothing was stopped
+    Start-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue
+    if ($script:EsRan.Main) { Start-Process explorer.exe -ArgumentList "`"$((Get-Shortcuts).Start)`"" }
+    if ($script:EsRan.Extra) { Warn 'Look at the Servers page in the dashboard: extra servers may have to be started again.' }
+}
+
+# Who may open the new folder while it is being filled. Not even you: a program running as you could put a link in it,
+# and the copy (made as administrator) would go wherever that leads.
+function Get-EsCopySddl { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-EsCopySids { return @('S-1-5-18', 'S-1-5-32-544') }       # the same two, for a folder that was there already
+
+# Makes the new folder, locked from its first moment, with the sign that it is a half copy of ours.
+function New-EsCopyFolder([string]$to, [string]$from) {
+    if ([IO.Directory]::Exists($to)) { [IO.Directory]::Delete($to) }         # it is empty; a new one is nobody else's. (Fails when something is in it now.)
+    New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+    $sec = New-Object Security.AccessControl.DirectorySecurity
+    $sec.SetSecurityDescriptorSddlForm((Get-EsCopySddl))
+    [void][IO.Directory]::CreateDirectory($to, $sec)
+    # CreateDirectory does nothing to a folder that is there already (somebody may have made it a moment ago): look at it
+    # through an opened handle, take it only when a trusted account owns it, and set the rights on that handle
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($to, $true, 1)
+        try {
+            if ([EsFs]::IsLink($h) -or -not [EsFs]::IsDir($h) -or (Get-EsTrusted) -notcontains [EsFs]::Owner($h)) { throw "Something else is using $to." }
+            $sids = @(Get-EsCopySids)
+            [EsFs]::Secure($h, '', $sids, @($sids | ForEach-Object { 0x1F01FF }), 0)
+        } finally { $h.Dispose() }
+    } finally { [EsFs]::Privileges($false) }
+    if ([IO.Directory]::GetFileSystemEntries($to).Length -or [EsFs]::RealPath($to) -ne $to) { throw "Something else is using $to." }
+    $text = "BeamMP EasyServer: a copy that is not finished`r`n$from`r`nThe installer makes this copy when it moves your server. If this file stays, the move stopped and the folder can be deleted.`r`n"
+    try { Write-EsFile (Join-Path $to $MoveSign) ([Text.Encoding]::UTF8.GetBytes($text)) } catch { Remove-EsTree $to; throw }
+}
+
+# Is this a half copy of the server in $from, made by us, that nothing uses?
+function Test-EsHalfCopy([string]$dir, [string]$from) {
+    try {
+        $h = [EsFs]::Open((Join-Path $dir $MoveSign), $false, 4)
+        try {
+            if ([EsFs]::IsDir($h) -or [EsFs]::IsLink($h) -or (Get-EsTrusted) -notcontains [EsFs]::Owner($h)) { return $false }
+            $t = [Text.Encoding]::UTF8.GetString([EsFs]::Read($h, 4096)) -split "`r?`n"
+        } finally { $h.Dispose() }
+        return ($t[0] -like 'BeamMP EasyServer*' -and $t[1] -eq $from -and (Get-InstallDir) -ne $dir)
+    } catch { return $false }
+}
+
+# Deletes a half copy. $false: it is not ours, or something in it can't be deleted now (then the sign is put back).
+function Remove-EsHalfCopy([string]$dir, [string]$from) {
+    if (-not (Test-EsHalfCopy $dir $from)) { return $false }
+    $sign = Join-Path $dir $MoveSign
+    $text = [IO.File]::ReadAllBytes($sign)
+    Remove-EsTree $dir
+    if (-not [IO.Directory]::Exists($dir)) { return $true }
+    try { [IO.File]::WriteAllBytes($sign, $text) } catch { }
+    return $false
+}
+
+# A new link has the rights of the folder it lies in: here only SYSTEM and administrators. Windows checks the link itself too, so the
+# server and the dashboard (which run as you) could not list the mods behind it, and Protect-EsFolder leaves links alone.
+# The folder it leads to is not changed. Same list as Protect-EsFolder gives the server folder.
+function Set-EsLinkRights([string]$path) {
+    $sids = @('S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($path, $true, 1)
+        try {
+            if (-not [EsFs]::IsNameLink($h)) { throw "$path is not the link that was just made." }
+            [EsFs]::Secure($h, '', $sids, @(0x1F01FF, 0x1F01FF, 0x1301BF), 1)
+        } finally { $h.Dispose() }
+    } finally { [EsFs]::Privileges($false) }
+}
+
+# Copies the server and checks every file (see [EsFs]::CopyTree). Anything that is not exactly right stops it.
+function Copy-EsServer([string]$from, [string]$to, [string[]]$tree, $plan) {
+    $list = New-Object 'System.Collections.Generic.List[string]'
+    $sha = New-Object Security.Cryptography.SHA256CryptoServiceProvider
+    $at = @{ Done = [long]0; Next = [DateTime]::MinValue; All = (Format-EsSize $plan.Size) }
+    $tell = [Action[long]] {
+        param($n)
+        $at.Done += $n
+        if ([DateTime]::UtcNow -lt $at.Next) { return }
+        $at.Next = [DateTime]::UtcNow.AddSeconds(1)
+        Write-Host "`r  Copied and checked: $(Format-EsSize $at.Done) of $($at.All)     " -NoNewline
+    }
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($from, $true, 0)
+        try { [EsFs]::CopyTree($h, $from, $to, '', $MoveSign, $list, $sha, $tell) } finally { $h.Dispose() }
+    } finally { [EsFs]::Privileges($false); $sha.Dispose(); Write-Host '' }
+    # the old folder is still what it was, and the new one has the same folders and files with the same sizes and times
+    $ord = [StringComparison]::Ordinal
+    $want = $tree -join "`n"
+    if (-not [string]::Equals($want, ($list.ToArray() -join "`n"), $ord) -or -not [string]::Equals($want, ((Get-EsTree $from) -join "`n"), $ord)) {
+        throw "Something changed files in $from while they were copied."
+    }
+    $a = [string[]]@($tree | Where-Object { $_ -notmatch '^L\|' }); $b = [string[]](Get-EsTree $to)
+    [Array]::Sort($a, [StringComparer]::Ordinal); [Array]::Sort($b, [StringComparer]::Ordinal)
+    if (-not [string]::Equals(($a -join "`n"), ($b -join "`n"), $ord)) { throw "The copy in $to is not complete." }
+    foreach ($l in $plan.Links) { [EsFs]::MakeJunction("$to\$($l.Rel)", $l.Target); Set-EsLinkRights "$to\$($l.Rel)" }
+    Ok "Copied and checked: $($a.Length) files and folders, $($at.All)"
+    foreach ($l in $plan.Links) { Ok "$($l.Rel) is a link to $($l.Target): made again, the mods stay there" }
+    foreach ($l in $plan.Left) { Warn "Not taken along, because it is a link: $l" }
+}
+
+# Full paths in the dashboard's settings that lie in the old folder (the folder for copies of the backups, for example).
+# Changed in the text of the file, so that everything else in it stays exactly as it was. A path is a text of its own
+# there ("C:\\x"), and letters outside plain English can be written as \u00e1.
+function Repair-EsPaths([string]$from, [string]$to) {
+    $u = { param($c) '\u{0:x4}' -f [int][char]$c }
+    $find = -join ($from.ToCharArray() | ForEach-Object {
+        if ($_ -eq '\') { '(?:\\\\|/)' }
+        elseif ([int]$_ -lt 128) { [regex]::Escape("$_") }
+        else { '(?:' + $_ + '|' + [regex]::Escape((& $u ([char]::ToLowerInvariant($_)))) + '|' + [regex]::Escape((& $u ([char]::ToUpperInvariant($_)))) + ')' }
+    })
+    $put = -join ($to.ToCharArray() | ForEach-Object { if ($_ -eq '\') { '\\' } elseif ([int]$_ -lt 128) { "$_" } else { & $u $_ } })
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $to 'EasyServer\data') -Filter *.json -File -ErrorAction SilentlyContinue)) {
+        $old = [IO.File]::ReadAllText($f.FullName)
+        $new = [regex]::Replace($old, '(?i)(?<=")' + $find + '(?=\\\\|/|")', $put.Replace('$', '$$'))
+        if (-not [string]::Equals($old, $new, [StringComparison]::Ordinal)) { Write-EsFile $f.FullName ([Text.Encoding]::UTF8.GetBytes($new)) }
+    }
+}
+
+# A scheduled task that starts something in the old folder starts the same in the new one. Everything else in it stays.
+function Move-EsTask([string]$name, [string]$from, [string]$to) {
+    $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    if (-not $t) { return }
+    $acts = @(foreach ($a in @($t.Actions)) {
+        $p = @{ Execute = (Convert-EsPath $a.Execute $from $to) }
+        if ($a.Arguments) { $p.Argument = Convert-EsPath $a.Arguments $from $to }
+        if ($a.WorkingDirectory) { $p.WorkingDirectory = Convert-EsPath $a.WorkingDirectory $from $to }
+        New-ScheduledTaskAction @p
+    })
+    Set-ScheduledTask -TaskName $name -Action $acts -ErrorAction Stop | Out-Null
+}
+
+function Move-EsFirewall([string]$to) {
+    $r = @(Get-NetFirewallRule -DisplayName "$FwPrefix App" -ErrorAction SilentlyContinue)
+    if (-not $r.Count) { return }
+    New-NetFirewallRule -DisplayName "$FwPrefix App" -Direction Inbound -Program (Join-Path $to 'BeamMP-Server.exe') -Action Allow -Profile Any | Out-Null
+    $r | Remove-NetFirewallRule
+}
+
+# desktop, start menu and the icons pinned to the taskbar
+function Get-EsShortcutFolders {
+    $f = @('Desktop', 'Programs' | ForEach-Object { [Environment]::GetFolderPath($_) })
+    if ($env:APPDATA) { $f += Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar' }
+    return @($f | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+}
+function Open-EsShortcut([string]$file) { return (New-Object -ComObject WScript.Shell).CreateShortcut($file) }
+
+# A shortcut that can't be changed does not stop a move: the installer makes its own ones again right after it.
+function Move-EsShortcuts([string]$from, [string]$to) {
+    foreach ($f in @(Get-EsShortcutFolders | ForEach-Object { Get-ChildItem -LiteralPath $_ -Filter *.lnk -File -ErrorAction SilentlyContinue })) {
+        try {
+            $l = Open-EsShortcut $f.FullName
+            $changed = $false
+            foreach ($k in 'TargetPath', 'Arguments', 'WorkingDirectory', 'IconLocation') {
+                $new = Convert-EsPath $l.$k $from $to
+                if ($new -cne "$($l.$k)") { $l.$k = $new; $changed = $true }
+            }
+            if ($changed) { $l.Save() }
+        } catch { Warn "The shortcut $($f.Name) still opens the old folder." }
+    }
+}
+
+# Makes everything outside the server folder that names $from name $to. Can be run again, and back.
+# The dashboard's task comes right after install-dir.txt: Get-EsPlaceInUse decides by it.
+function Set-EsPlace([string]$from, [string]$to) {
+    Write-EsFile $StateFile ([Text.Encoding]::Default.GetBytes("$to`r`n"))
+    foreach ($t in $DashTask, $TaskName, $GuardTask) { Move-EsTask $t $from $to }
+    Move-EsFirewall $to
+    Move-EsShortcuts $from $to
+}
+
+# After a power cut in Set-EsPlace: the folder the dashboard starts from. The old one = the new one was never used.
+function Get-EsPlaceInUse($move) {
+    $t = Get-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue
+    $dir = if ($t) { "$(@($t.Actions)[0].Execute)" } else { "$(Get-InstallDir)\" }
+    if ($dir.StartsWith("$($move.to)\", [StringComparison]::OrdinalIgnoreCase)) { return $move.to }
+    return $move.from
+}
+
+# At every start of the installer: finishes or takes back a move that a power cut stopped while it was switching over.
+# In the other steps only one folder is in use and there is nothing to repair.
+function Complete-EsMove {
+    $m = Read-EsMove
+    if (-not $m) { return }
+    $switch = $m.step -eq 'switch'
+    if ($m.step -eq 'old' -or ($switch -and (Get-EsPlaceInUse $m) -eq $m.to)) {
+        if (-not [IO.Directory]::Exists($m.to)) {
+            # (without this the installer would go back to the standard folder, where the old copy may be)
+            throw "Your server was moved to $($m.to), but that folder isn't there now. Connect its drive and run this again. If it is gone for good and you want to go on with an old copy in $($m.from), delete the file $MoveFile first."
+        }
+        if ($switch) { Set-EsPlace $m.from $m.to; Save-EsMove 'old' $m.from $m.to; Ok "The move of your server to $($m.to) is finished now" }
+        Remove-Item -LiteralPath (Join-Path $m.to $MoveSign) -Force -ErrorAction SilentlyContinue
+        if (-not [IO.Directory]::Exists($m.from) -and [IO.Directory]::Exists([IO.Path]::GetPathRoot($m.from))) { Remove-Item -LiteralPath $MoveFile -Force -ErrorAction SilentlyContinue }
+    } elseif ($switch) {
+        Set-EsPlace $m.to $m.from
+        Save-EsMove 'copy' $m.from $m.to
+        Warn "The move of your server was stopped. It is still in $($m.from)."
+    }
+}
+
+# Moves the server. On any error everything is as before (the old folder was only read) and it throws.
+function Move-EsServer([string]$from, [string]$to) {
+    Step "Moving your server to $to"
+    $script:EsRan = $null
+    $noted = $false; $made = $false; $switched = $false; $hold = $null
+    try {
+        $why = Get-EsMoveProblem $from $to          # again: the window may have been open for a long time
+        if ($why) { throw $why }
+        Protect-EsFolder $from
+        New-Item -ItemType Directory -Force -Path (Split-Path $StateFile) | Out-Null
+        Protect-EsFolder (Split-Path $StateFile) -AdminOnly -Must
+        Write-Host '  Stopping the server and the dashboard...'
+        Stop-EsForMove $from
+        $tree = Get-EsTree $from
+        $plan = Get-EsMovePlan $tree $from $to
+        if ($plan.Problem) { throw $plan.Problem }
+
+        Save-EsMove 'copy' $from $to
+        $noted = $true
+        New-EsCopyFolder $to $from
+        $made = $true
+        $hold = [EsFs]::Hold($to)
+        Copy-EsServer $from $to $tree $plan
+        Repair-EsPaths $from $to
+        # for Clear-EsOldCopy: exactly what was taken along
+        $taken = [string[]]@($tree | Where-Object { $_ -notmatch '^L\|' -or $plan.Left -notcontains $_.Split('|')[-1] })
+        $listFile = Join-Path $to 'EasyServer\data\moved-files.txt'
+        [void][IO.Directory]::CreateDirectory((Split-Path $listFile))       # (a server without the dashboard has no data folder)
+        [IO.File]::WriteAllLines($listFile, $taken)
+        Protect-EsFolder $to -Must                  # from now on you may open it too
+        if (@(Get-EsOwnPrograms $from).Count) { throw "Something was started in $from while it was copied." }
+
+        Save-EsMove 'switch' $from $to
+        $switched = $true
+        Set-EsPlace $from $to
+        Save-EsMove 'old' $from $to
+        Remove-Item -LiteralPath (Join-Path $to $MoveSign) -Force -ErrorAction SilentlyContinue
+    } catch {
+        $why = $_.Exception.GetBaseException().Message.Trim().TrimEnd('.') + '.'
+        if ($hold) { $hold.Dispose(); $hold = $null }
+        Show-EsForeign
+        $back = $true
+        if ($switched) { try { Set-EsPlace $to $from } catch { $back = $false } }
+        if (-not $back) { throw "The move stopped half-way: $why Run this installer again, it puts everything right." }
+        if ($noted) {
+            if (-not $made -or (Remove-EsHalfCopy $to $from) -or -not [IO.Directory]::Exists($to)) { Remove-Item -LiteralPath $MoveFile -Force -ErrorAction SilentlyContinue }
+            else { try { Save-EsMove 'copy' $from $to } catch { }; Warn "The half copy in $to could not be deleted. The installer asks about it the next time." }
+        }
+        Start-EsStopped
+        throw "The server was not moved: $why Nothing has changed, it is still in $from."
+    } finally { if ($hold) { $hold.Dispose() } }
+    # what another account had put into the old folder (Install-Dashboard looks for it in the new one)
+    for ($i = 0; $i -lt $script:EsForeign.Count; $i++) { $script:EsForeign[$i] = Convert-EsPath $script:EsForeign[$i] $from $to }
+    Ok "Your server is in $to now"
+}
+
+# Changes single values in the [General] part of ServerConfig.toml; everything else stays. $set: name -> the value as it is written.
+function Update-EsConfig([string]$text, [hashtable]$set) {
+    foreach ($k in $set.Keys) {
+        $rx = New-Object regex ('(?m)^([ \t]*' + $k + '[ \t]*=[ \t]*)("(?:[^"\\\r\n]|\\.)*"|[^\s#]+)')
+        $put = $set[$k].Replace('$', '$$')
+        if ($rx.IsMatch($text)) { $text = $rx.Replace($text, '${1}' + $put, 1) }
+        else { $text = (New-Object regex '(?m)^[ \t]*\[General\][^\r\n]*').Replace($text, '$0' + "`r`n$k = $put", 1) }
+    }
+    return $text
+}
+
+# After a move: asks once whether the old copy can go. Only when the new server runs, and only what was copied is deleted.
+function Clear-EsOldCopy([switch]$Wait) {
+    $m = Read-EsMove
+    if (-not $m -or $m.step -ne 'old' -or (Get-InstallDir) -ne $m.to) { return }
+    $old = $m.from
+    $keys = 'Until then your keys, passwords and backups are in it too (only you and administrators can open it).'
+    $on = $false
+    for ($i = 0; $i -lt $(if ($Wait) { 45 } else { 1 }) -and -not $on; $i++) {
+        if ($i) { Start-Sleep -Seconds 2 }
+        $on = [bool](Get-EsOwnPrograms $m.to | Where-Object { $_.Name -eq 'BeamMP-Server.exe' })
+    }
+    Write-Host ''
+    $file = Join-Path $m.to 'EasyServer\data\moved-files.txt'
+    if (-not $on -or -not (Test-Path -LiteralPath $file)) {
+        Warn "The old copy of your server is still in $old. Run this installer again when the server in $($m.to) works: it asks if it may delete the old copy."
+        Warn $keys
+        return
+    }
+    $list = [IO.File]::ReadAllLines($file)
+    $size = [long]0
+    foreach ($line in $list) { if ($line.StartsWith('F|')) { $size += [long]$line.Split('|')[1] } }
+    Write-Host "  The server runs from $($m.to) now. The old copy is still in $old. Deleting it frees $(Format-EsSize $size)."
+    Write-Host "  $keys"
+    if ((Read-Host '  Delete the old copy now? It can''t be undone (y/N)') -notmatch '^[Yy]') {
+        Write-Host '  It stays. This installer asks again the next time you run it.'
+        return
+    }
+    if (@(Get-EsOwnPrograms $old).Count) { Warn "Something still runs from $old. Close it and run this installer again."; return }
+    $left = 1
+    [EsFs]::Privileges($true)
+    try {
+        $h = [EsFs]::Open($old, $true, 2)
+        try {
+            if ([EsFs]::IsDir($h) -and -not [EsFs]::IsNameLink($h)) {
+                $left = [EsFs]::DeleteKnown($h, $old, $list)
+                if (-not $left) { [EsFs]::Delete($h) }
+            }
+        } finally { $h.Dispose() }
+    } catch { Warn "The old copy could not be deleted: $($_.Exception.GetBaseException().Message)"; return } finally { [EsFs]::Privileges($false) }
+    if ($left -and [IO.Directory]::Exists($old)) {
+        Warn "$left thing(s) are still in $old, because they are new, changed, a link or in use. Look through that folder and delete it yourself."
+    } else { Ok 'The old copy is deleted' }
+    # the record and the list stay as long as something that was copied is still there (in use, for example): the next run asks again
+    $more = $false
+    if ([IO.Directory]::Exists($old)) {
+        $more = $true
+        try {
+            $known = @{}
+            foreach ($x in $list) { $known[$x] = 1 }
+            $more = [bool]@((Get-EsTree $old) | Where-Object { $_.StartsWith('F|') -and $known.ContainsKey($_) }).Count
+        } catch { }
+    }
+    if ($more) { Warn "Some of the files that were copied are still in $old. This installer asks about the old copy again the next time you run it." }
+    else { Remove-Item -LiteralPath $MoveFile, $file -Force -ErrorAction SilentlyContinue }
+}
+
+# =============================================================================
 #  UNINSTALL
 # =============================================================================
 # the helper for opening files safely; without it nothing below may touch a folder
 try { Initialize-EsFs } catch { Warn "Windows did not let the installer load its file helper: $($_.Exception.Message)"; $script:EsFailed = $true; Finish }
 # before anything below reads where the server is
 try { Clear-EsForeignState } catch { Warn $_.Exception.Message; $script:EsFailed = $true; Finish }
+try { Complete-EsMove } catch { Warn $_.Exception.GetBaseException().Message; $script:EsFailed = $true; Finish }
 
 if ($Uninstall) {
     $dir = Get-InstallDir
@@ -927,6 +1727,11 @@ if ($Uninstall) {
     Remove-Item $sc.Start, $sc.Folder, $sc.Mods, $sc.Dash -ErrorAction SilentlyContinue; Ok 'Shortcuts removed'
     $a = Read-Host "Also delete the server folder with your settings and mods ($dir)? (y/N)"
     if ($a -match '^[Yy]') { Remove-EsTree $dir; Ok 'Folder deleted' }
+    $m = Read-EsMove
+    if ($m) {
+        $a = if ($m.step -eq 'old') { $m.from } else { $m.to }
+        if ([IO.Directory]::Exists($a)) { Warn "There is also a copy of the server, with your keys in it, in $a (from a move). Delete that folder yourself if you don't need it." }
+    }
     Remove-EsTree (Split-Path $StateFile)
     Write-Host ''; Write-Host 'BeamMP EasyServer removed.' -ForegroundColor Green
     Finish
@@ -1002,8 +1807,24 @@ $maps = @('gridmap_v2','west_coast_usa','east_coast_usa','utah','italy','jungle_
           'industrial','small_island','automation_test_track','hirochi_raceway',
           'johnson_valley','derby','driver_training')
 
+# Your server may be on a drive that is not connected
+$gone = Get-EsUnpluggedProblem
+if ($gone) { Warn $gone; $script:EsFailed = $true; Finish }
+
 # Pre-fill from an existing install
 $prevDir = Get-InstallDir
+if (-not $Unattended) {
+    $half = Read-EsMove
+    if ($half -and $half.step -eq 'copy' -and (Test-EsHalfCopy $half.to $half.from)) {
+        $a = [System.Windows.Forms.MessageBox]::Show(
+            "Moving your server to another folder stopped half-way the last time. Your server is still in $($half.from), nothing is lost.`r`n`r`nDelete the half copy in $($half.to)?",
+            "BeamMP EasyServer v$EasyVersion", [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+        if ($a -eq [System.Windows.Forms.DialogResult]::Yes) {
+            if (Remove-EsHalfCopy $half.to $half.from) { Remove-Item -LiteralPath $MoveFile -Force -ErrorAction SilentlyContinue; Ok 'The half copy is deleted' }
+            else { Warn "Something in $($half.to) could not be deleted. Close what uses it and run this installer again." }
+        }
+    }
+}
 $prev = @{ Name = "$env:COMPUTERNAME BeamMP Server"; AuthKey = ''; Map = 'gridmap_v2'; MaxPlayers = 8; MaxCars = 1; Port = 30814; Private = $false }
 $prevCfg = Join-Path $prevDir 'ServerConfig.toml'
 if (Test-Path $prevCfg) {
@@ -1097,6 +1918,26 @@ $nPlayers = New-Object System.Windows.Forms.NumericUpDown
 $nPlayers.Minimum = 1; $nPlayers.Maximum = 100; $nPlayers.Value = $prev.MaxPlayers
 Add-Row 'Max players' $nPlayers 80
 
+$tbDir = New-Object System.Windows.Forms.TextBox; $tbDir.Text = $prevDir
+Add-Row 'Install folder' $tbDir 210
+$btnDir = New-Object System.Windows.Forms.Button
+$btnDir.Text = 'Browse...'; $btnDir.Width = 84; $btnDir.Height = 28
+$btnDir.Location = New-Object System.Drawing.Point(406, ($y - 37))
+$btnDir.add_Click({
+    $d = New-Object System.Windows.Forms.FolderBrowserDialog
+    $d.Description = 'Choose the drive or folder for the server, its mods and its backups.'
+    $t = Get-EsFullDir $tbDir.Text
+    if ($t -and [IO.Directory]::Exists($t)) { $d.SelectedPath = $t }
+    if ($d.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { $tbDir.Text = Get-EsPickedDir $d.SelectedPath }
+    $d.Dispose()
+})
+$form.Controls.Add($btnDir)
+$dirNote = New-Object System.Windows.Forms.Label
+$dirNote.AutoSize = $true; $dirNote.ForeColor = [System.Drawing.Color]::DimGray
+$dirNote.Location = New-Object System.Drawing.Point(187, ($y - 6)); $form.Controls.Add($dirNote); $y += 22
+$showFree = { $dirNote.Text = Get-EsFreeText $tbDir.Text }
+$tbDir.add_TextChanged($showFree); & $showFree
+
 $chkPublic = New-Object System.Windows.Forms.CheckBox
 $chkPublic.Text = 'Show in the public BeamMP server list'; $chkPublic.AutoSize = $true
 $chkPublic.Checked = -not $prev.Private
@@ -1104,6 +1945,7 @@ $chkPublic.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Ad
 
 $chkAuto = New-Object System.Windows.Forms.CheckBox
 $chkAuto.Text = 'Start the server automatically when I log in'; $chkAuto.AutoSize = $true
+$chkAuto.Checked = [bool](Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)      # as it is now: a move must not turn it off
 $chkAuto.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($chkAuto); $y += 30
 
 $chkStart = New-Object System.Windows.Forms.CheckBox
@@ -1117,7 +1959,7 @@ $chkDash.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add(
 # 1.26.0 (F-10): what most people never change sits under "More options", closed at first
 # (open at once when an earlier install changed one of them). All of it is in the dashboard too.
 $moreLink = New-Object System.Windows.Forms.LinkLabel
-$moreLink.Text = 'More options (cars per player, port, folder, virus check)'; $moreLink.AutoSize = $true
+$moreLink.Text = 'More options (cars per player, port, virus check)'; $moreLink.AutoSize = $true
 $moreLink.Location = New-Object System.Drawing.Point(20, $y); $form.Controls.Add($moreLink); $y += 30
 
 $more = New-Object System.Windows.Forms.Panel
@@ -1142,9 +1984,6 @@ Add-MoreRow 'Cars per player' $nCars 80
 $nPort = New-Object System.Windows.Forms.NumericUpDown
 $nPort.Minimum = 1024; $nPort.Maximum = 65535; $nPort.Value = $prev.Port
 Add-MoreRow 'Port' $nPort 100
-
-$tbDir = New-Object System.Windows.Forms.TextBox; $tbDir.Text = $prevDir
-Add-MoreRow 'Install folder' $tbDir
 
 $tbVt = New-Object System.Windows.Forms.TextBox; $tbVt.UseSystemPasswordChar = $true
 Add-MoreRow 'VirusTotal key' $tbVt
@@ -1186,14 +2025,70 @@ function Set-MoreOpen([bool]$open) {
     $form.ClientSize = New-Object System.Drawing.Size($form.ClientSize.Width, ($form.ClientSize.Height + $d))
 }
 $moreLink.add_LinkClicked({ Set-MoreOpen (-not $script:moreOpen) })
-if ($prev.Port -ne 30814 -or $prev.MaxCars -ne 1 -or $prevDir.TrimEnd('\') -ne $DefaultDir) { Set-MoreOpen $true }
+if ($prev.Port -ne 30814 -or $prev.MaxCars -ne 1) { Set-MoreOpen $true }
+
+# 1.27.2: another folder than the one the server is in = move it there, or leave everything as it is.
+# (Before, that made a second, empty server and left the real one behind.) $false = back to the setup window.
+$script:moveFrom = ''
+function Confirm-EsDir {
+    $script:moveFrom = ''
+    $to = Get-EsFullDir $(if ($tbDir.Text.Trim()) { $tbDir.Text } else { $DefaultDir })
+    $from = Get-EsFullDir $prevDir
+    if (-not (Test-EsInstall $prevDir) -or ($to -and $to -eq $from) -or $tbDir.Text.Trim().TrimEnd('\') -eq $prevDir.TrimEnd('\')) { return $true }
+    $form.UseWaitCursor = $true
+    try {
+        $why = Get-EsMoveProblem $from $to
+        if (-not $why) { $plan = Get-EsMovePlan (Get-EsTree $from -Running) $from $to; $why = $plan.Problem }
+    } catch { $why = $_.Exception.GetBaseException().Message } finally { $form.UseWaitCursor = $false }
+    if ($why) {
+        [void][System.Windows.Forms.MessageBox]::Show($form, "Your server can't be moved there.`r`n`r`n$why", 'Install folder',
+            [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Warning)
+        $tbDir.Focus() | Out-Null
+        return $false
+    }
+    if (-not (Show-MoveQuestion $from $to $plan)) { $tbDir.Text = $prevDir; return $false }
+    $script:moveFrom = $from
+    return $true
+}
+
+# "Move your server there?" $true = Move, $false = keep it where it is.
+function Show-MoveQuestion([string]$from, [string]$to, $plan) {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'Move your server there?'
+    $f.StartPosition = 'CenterParent'; $f.FormBorderStyle = 'FixedDialog'
+    $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.ShowInTaskbar = $false; $f.Font = $font
+    $t = "From:  $from`r`nTo:  $to`r`n`r`nSettings, mods, players, backups and passwords go along ($(Format-EsSize $plan.Size)). Nothing is downloaded again.`r`n`r`n" +
+         'The server and the dashboard are off while the files are copied and checked. Your old folder is not deleted: you are asked about it when the new one works.'
+    foreach ($l in $plan.Links) { $t += "`r`n`r`n$($l.Rel) is a link to $($l.Target). The link goes along, the mods stay there." }
+    if ($plan.Left.Count) { $t += "`r`n`r`nNot taken along, because they are links: $(@($plan.Left | Select-Object -First 5) -join ', ')" }
+    if ((Get-EsDrive $to).Type -eq 'Removable') { $t += "`r`n`r`nCareful: drive $($to.Substring(0, 2)) can be unplugged. Your server can't run without it." }
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $t; $l.UseMnemonic = $false; $l.MaximumSize = New-Object System.Drawing.Size(500, 0); $l.AutoSize = $true
+    $l.Location = New-Object System.Drawing.Point(20, 15); $f.Controls.Add($l)
+    $h = $l.GetPreferredSize($l.MaximumSize).Height + 30
+    $x = 225
+    foreach ($b in @('Move', 100, 'OK'), @('Keep it where it is', 180, 'Cancel')) {
+        $k = New-Object System.Windows.Forms.Button
+        $k.Text = $b[0]; $k.Width = $b[1]; $k.Height = 36; $k.DialogResult = $b[2]
+        $k.Location = New-Object System.Drawing.Point($x, $h); $x += $b[1] + 10
+        $f.Controls.Add($k)
+        if ($b[2] -eq 'OK') { $f.AcceptButton = $k } else { $f.CancelButton = $k }
+    }
+    $f.ClientSize = New-Object System.Drawing.Size(540, ($h + 50))
+    $r = $f.ShowDialog($form)
+    $f.Dispose()
+    return ($r -eq [System.Windows.Forms.DialogResult]::OK)
+}
 
 # 1.26.0 (F-9): Install with no AuthKey asks once, because the server can't start without one
 $form.add_FormClosing({
     param($s, $e)
-    if ($form.DialogResult -ne [System.Windows.Forms.DialogResult]::OK -or ($tbKey.Text -replace '\s', '')) { return }
-    # a key saved before counts only if it is in the folder this install goes to (More options can change it)
+    if ($form.DialogResult -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    if (-not (Confirm-EsDir)) { $e.Cancel = $true; $form.DialogResult = [System.Windows.Forms.DialogResult]::None; return }
+    if ($tbKey.Text -replace '\s', '') { return }
+    # a key saved before counts only if it is in the folder this install goes to, or comes along with the move
     $kd = $tbDir.Text.Trim().TrimEnd('\'); if (-not $kd) { $kd = $DefaultDir }
+    if ($script:moveFrom) { $kd = $script:moveFrom }
     try { if ((Read-EsSecretsRaw $kd).ContainsKey('BEAMMP_AUTH_KEY')) { return } } catch { if ($haveKey) { return } }
     $a = [System.Windows.Forms.MessageBox]::Show($form,
         "You didn't add an AuthKey. The server can't start without one.`r`n`r`nInstall anyway? You can add the key later in the dashboard (the Add AuthKey button), or by running this installer again.",
@@ -1220,6 +2115,8 @@ $cfg = @{
 if (-not $cfg.Name) { $cfg.Name = "$env:COMPUTERNAME BeamMP Server" }
 if (-not $cfg.Map)  { $cfg.Map = 'gridmap_v2' }
 if (-not $cfg.Dir)  { $cfg.Dir = $DefaultDir }
+$cfg.MoveFrom = $script:moveFrom
+if ($cfg.MoveFrom) { $cfg.Dir = Get-EsFullDir $cfg.Dir }
 
 # How friends outside the home get in (pre-select what this computer used last time)
 $prevPorts = 'auto'
@@ -1227,12 +2124,18 @@ $prevJson = Join-Path $cfg.Dir 'EasyServer\data\dashboard.json'
 if (Test-Path $prevJson) {
     try { if (-not (Get-Content $prevJson -Raw | ConvertFrom-Json).upnp_on) { $prevPorts = 'manual' } } catch { }
 }
-$cfg.Ports = Show-PortChoice $cfg.Port $cfg.Dash $prevPorts
+# (a moved server keeps what it has: same computer, same address)
+$cfg.Ports = if ($cfg.MoveFrom) { 'same' } else { Show-PortChoice $cfg.Port $cfg.Dash $prevPorts }
 }
 
 try {
     Write-Host ''
     Write-Host "  BeamMP EasyServer v$EasyVersion - installing to $($cfg.Dir)" -ForegroundColor White
+
+    # ---- move it there first; from here on it is an install over an existing server, that keeps what is there ----
+    $moved = [bool]$cfg.MoveFrom
+    $moveDone = $false
+    if ($moved) { Move-EsServer $cfg.MoveFrom $cfg.Dir; $moveDone = $true }
 
     # ---- folders ----
     Step 'Creating the server folder'
@@ -1263,8 +2166,8 @@ try {
     }
 
     # ---- server ----
-    Download-Server $cfg.Dir
     $exe = Join-Path $cfg.Dir 'BeamMP-Server.exe'
+    if (-not $moved -or -not (Test-Path -LiteralPath $exe)) { Download-Server $cfg.Dir }
 
     # ---- config ----
     Step 'Saving server settings'
@@ -1296,6 +2199,18 @@ Tags = "Freeroam"
 ImScaredOfUpdates = false
 UpdateReminderTime = "30s"
 "@
+    if ($moved) {
+        # only what was changed in the setup window
+        $set = @{}
+        if ($cfg.Name -cne $prev.Name) { $set.Name = "`"$(Esc $cfg.Name)`"" }
+        if ($cfg.Map -cne $prev.Map) { $set.Map = "`"/levels/$($cfg.Map)/info.json`"" }
+        if ($cfg.Port -ne $prev.Port) { $set.Port = "$($cfg.Port)" }
+        if ($cfg.Players -ne $prev.MaxPlayers) { $set.MaxPlayers = "$($cfg.Players)" }
+        if ($cfg.Cars -ne $prev.MaxCars) { $set.MaxCars = "$($cfg.Cars)" }
+        if ($cfg.Private -ne $prev.Private) { $set.Private = $priv }
+        if ($prev.AuthKey) { $set.AuthKey = '""' }              # an old plain-text key: saved encrypted below
+        $toml = Update-EsConfig ([IO.File]::ReadAllText((Join-Path $cfg.Dir 'ServerConfig.toml'))) $set
+    }
     [IO.File]::WriteAllText((Join-Path $cfg.Dir 'ServerConfig.toml'), ($toml -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $false))
     Ok 'ServerConfig.toml written'
 
@@ -1371,9 +2286,11 @@ UpdateReminderTime = "30s"
         Set-EsSecret $cfg.Dir 'MODS_PASSWORD' $newPw
     }
     if ($cfg.Dash) {
-        $preset = if ($cfg.Ports -eq 'auto') { @{ upnp_on = $true; upnp_mode = 'needed' } } else { @{ upnp_on = $false } }
+        $preset = if ($moved) { $null } elseif ($cfg.Ports -eq 'auto') { @{ upnp_on = $true; upnp_mode = 'needed' } } else { @{ upnp_on = $false } }
         try { Install-Dashboard $cfg.Dir $preset; $dashOk = $true }
         catch { Warn "The dashboard couldn't be installed: $($_.Exception.Message). The server itself works fine." }
+    } elseif ($moved) {
+        Start-ScheduledTask -TaskName $DashTask -ErrorAction SilentlyContinue       # it was only stopped for the move
     }
 
     # ---- addresses ----
@@ -1402,7 +2319,9 @@ UpdateReminderTime = "30s"
     # and people share screenshots of this window. Copy invite on the dashboard gives the right one.
     Write-Host "  Friends on the same Wi-Fi connect to:   $($lan):$($cfg.Port)"
     if ($dashOk) { Write-Host '  Friends from outside your home: open the dashboard and press Copy invite.' }
-    if ($cfg.Ports -eq 'auto' -and $dashOk) {
+    if ($moved) {
+        Write-Host '    -> How friends get in from outside stays as it was.'
+    } elseif ($cfg.Ports -eq 'auto' -and $dashOk) {
         Write-Host "    -> The dashboard opens port $($cfg.Port) on your router when you invite friends" -ForegroundColor Cyan
         Write-Host '       (Copy invite, or /join in Discord) and closes it 30 minutes after the last player leaves.'
         Write-Host "       Check that your router said yes: dashboard -> Health -> Automatic port forwarding."
@@ -1439,10 +2358,17 @@ UpdateReminderTime = "30s"
     Write-Host '  Update later:        Update-BeamMP-Server.bat'
     Write-Host '  Already run a BeamMP server on this PC? Dashboard -> Servers -> Import a BeamMP server.'
     Write-Host '  Remove:              Uninstall-BeamMP-Server.bat'
+    if (-not $Unattended) {
+        try { Clear-EsOldCopy -Wait:($cfg.StartNow -and $hasAuthKey) } catch { Warn "The old copy of your server was not looked at: $($_.Exception.Message)" }
+    }
 } catch {
     Write-Host ''
     Write-Host "  [ERROR] $($_.Exception.Message)" -ForegroundColor Red
     $script:EsFailed = $true
+    if ($moveDone) {
+        Warn "Your server is in $($cfg.Dir) now, complete. Only a step after the move failed: run this installer again."
+        Start-EsStopped
+    }
     Write-Host '  If this keeps happening, open an issue on GitHub with this message.'
 }
 Finish

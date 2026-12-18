@@ -161,10 +161,12 @@ class WindowsInstaller(unittest.TestCase):
         self.assertNotIn("-or $haveKey -or", closing)
 
     def test_more_options(self):
-        self.assertIn("More options (cars per player, port, folder, virus check)", self.ps)
+        self.assertIn("More options (cars per player, port, virus check)", self.ps)
         for row in ("Add-MoreRow 'Cars per player' $nCars 80", "Add-MoreRow 'Port' $nPort 100",
-                    "Add-MoreRow 'Install folder' $tbDir", "Add-MoreRow 'VirusTotal key' $tbVt"):
+                    "Add-MoreRow 'VirusTotal key' $tbVt"):
             self.assertIn(row, self.ps)
+        # 1.27.2: the install folder is in the main part, with Browse... and the free space
+        self.assertIn("Add-Row 'Install folder' $tbDir", self.ps)
         self.assertIn("$more.Visible = $false", self.ps)
         # review: open/closed is kept in a variable ($more.Visible reads False until the window is shown, so
         # it is not a safe record of the state)
