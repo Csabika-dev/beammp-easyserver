@@ -474,7 +474,7 @@ No mods yet? **Mods → Ready-made mod packs** has lists of cars to tick and add
 
 **Your mod packs:** turn on the mods you want for one kind of night, type a name and click **Save as a mod pack**. Later, **Switch to this pack** turns on exactly those mods and turns the rest off (nothing is deleted). **Replace** saves the mods that are on now into that pack.
 
-**Running out of space:** the download card shows how much room the mods take and how much is free on the drive. Sort the list **Biggest first** to see what to turn off or delete. An upload that won't fit is refused before it starts. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card.
+**Running out of space:** the download card shows how much room the mods take and how much is free on the drive. Sort the list **Biggest first** to see what to turn off or delete. An upload that won't fit is refused before it starts. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card. On Windows the mods can also live on another drive: see [My drive is full](#when-something-goes-wrong) below.
 
 **Share or move mods:** **Mods → Your mod packs → Download as .zip** gives you one .zip of all enabled mods with checksums. On another EasyServer: **Import a .zip…** (virus-checked again). Players on slow internet can copy the files from the modpack's `mods` folder into `Documents\BeamNG.drive\mods\multiplayer` before joining.
 
@@ -959,6 +959,37 @@ At home it works right away. Players outside your network can only open it when 
 - **Logs → Explain the whole log** - crashes, out-of-memory and broken mods are recognised.
 - Running several servers? **Servers → Limits…** caps CPU, RAM and mod download speed per server.
 - EasyServer restarts a crashed server automatically and tells you (if crash notifications are on).
+</details>
+
+<details>
+<summary><b>My drive is full: keep the mods on another drive (Windows)</b></summary>
+
+Don't move the server folder by hand: only the mods need the room, and they can live on another drive.
+
+1. Stop the server.
+2. **Mods → Where the mods are kept** (only the owner sees it): type a folder on another drive of this computer, like `D:\` or `D:\BeamMP mods`, and click **Move the mods there**.
+3. EasyServer makes its own folder there (`EasyServer mods`), copies every mod, checks each copy and only then deletes the old files. You can cancel while it copies. If the power goes out half-way, no mod is lost: EasyServer puts things in order when it starts again.
+
+**Move them back** does the same the other way round. Each server has its own setting.
+
+- The drive has to be in this computer or plugged into it, and formatted as NTFS. Network folders don't work. With a USB drive: the server can't start while the drive isn't plugged in, and the Mods page, Health and Start say so.
+- `Resources\Client` in the server folder is then a link (a junction) to the other drive. Everything that used that folder goes on using it.
+- **You linked the folder yourself** (`mklink /J`)? That works too. Link the *folder* `Resources\Client`, not single files: EasyServer doesn't use shortcuts or links to .zip files, and the Mods page names the ones it finds.
+- Deleting the server in the dashboard also deletes the folder EasyServer made on the other drive. Uninstalling EasyServer leaves it there and shows you where it is. A folder that you linked yourself is never deleted.
+</details>
+
+<details>
+<summary><b>My antivirus warns about an unsigned PowerShell script run by a scheduled task (Windows)</b></summary>
+
+If the script is `C:\ProgramData\BeamMP-EasyServer\guard.ps1`, it is a part of EasyServer. It belongs to the **BeamMP-only guard** (Settings). The dashboard has no administrator rights, so it can't change Windows Firewall itself. The scheduled task **BeamMP Guard (EasyServer)** runs this script once a minute as SYSTEM. It puts the addresses that the dashboard wants to block into Windows Firewall, and only for the ports of your running BeamMP servers. The installer sets the task up even when the guard is switched off.
+
+The warning is understandable: the script is **not signed**, and the task starts PowerShell with `-ExecutionPolicy Bypass`, which is needed to run an unsigned script. Other programs, also bad ones, do the same. So check it before you allow it:
+
+1. Open **Task Scheduler → Task Scheduler Library → BeamMP Guard (EasyServer) → Actions**. The path after `-File` must be exactly `C:\ProgramData\BeamMP-EasyServer\guard.ps1`. Another path or another name isn't ours: don't allow it.
+2. If you like, open that file in Notepad and compare it with [windows/guard.ps1](windows/guard.ps1) here. Only administrators can change the file.
+3. Allow only this one file in your antivirus, never PowerShell as a whole.
+
+If you leave it blocked, the server, the dashboard and everything else go on working. Only the BeamMP-only guard stops working: addresses it wants to block are no longer blocked in Windows Firewall.
 </details>
 
 ### More

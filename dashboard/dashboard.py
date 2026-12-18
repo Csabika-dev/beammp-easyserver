@@ -15,6 +15,7 @@ import base64
 import binascii
 import calendar
 import collections
+import contextlib
 import hashlib
 import hmac
 from html import escape as html_escape
@@ -461,6 +462,8 @@ def other_ports():
 
 def ensure_dirs():
     for d in (DATA_DIR, UPLOAD_TMP, I().CLIENT_DIR, I().DISABLED_DIR, I().QUAR_DIR):
+        if os.path.lexists(d + MODSDIR_OLD):            # a move of the mods stopped half-way: the mods are in there
+            continue
         try:
             os.makedirs(d, exist_ok=True)
         except OSError:
@@ -927,6 +930,10 @@ class ServerManager:
     def action(self, what):
         if what not in ("start", "stop", "restart"):
             raise ValueError("bad action")
+        if IS_WIN and what != "stop":
+            block = mods_start_block(self.inst)     # 1.27.2: the mods are on a drive that isn't there, or being moved
+            if block:
+                return {"ok": False, "msg": block["error"]}
         with LOCK:
             self.expected_stop = what in ("stop", "restart")
             self._stop_asked = time.time() if what == "stop" else 0
@@ -964,6 +971,10 @@ class ServerManager:
     def _win_start(self):
         if win_server_pids(max_age=0).get(self.inst.id) or self.win_starting():
             return False                            # already running or on its way
+        block = mods_start_block(self.inst)
+        if block:
+            log_throttled("not started %s: %s" % (self.inst.id, block["error"]))
+            return False
         self._launched = time.time()
         ps1 = os.path.join(ES_DIR, "start-server.ps1")
         subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Auto",
@@ -1452,7 +1463,7 @@ def parked_maps(inst):
 def light_sync(inst, cur=None):
     """With light mode on, only the map mod of the map being played is sent to players. The other map mods
     wait in Client-disabled (marked as parked) and come back when their map is picked. Returns what moved."""
-    if not inst.meta.get("light_maps"):
+    if not inst.meta.get("light_maps") or mods_write_block(inst):      # (else it would forget which maps are parked)
         return []
     cur = cur or current_map()
     parked = inst.meta.get("parked_maps")
@@ -9130,7 +9141,7 @@ def beammp_backend_ok():
 
 HEALTH_GO = {"process": "overview", "port": "logs", "config": "config", "authkey": "config", "plugin": "logs", "mods": "mods",
              "external": "network", "disk": "", "memory": "", "moved": "servers", "backups": "settings", "join": "mods",
-             "reserved": "config", "tunnel": "network"}
+             "reserved": "config", "tunnel": "network", "mods_folder": "mods", "disk_mods": "mods"}
 HEALTH_GO["plugins_user"] = ""          # Docker user split (1.24): nothing to open, the fix is how the container starts
 
 
@@ -9338,6 +9349,18 @@ def health_report(deep=False):
           "%s free." % fmt_bytes(free), "Free up space - logs, backups and mods need room." if free < 5 * 1024 ** 3 else "")
     except OSError:
         pass
+    trouble = mods_trouble(inst)
+    if trouble:
+        c("mods_folder", "Mods folder", "fail", trouble["error"], "The Mods page shows where the mods are kept.")
+    elif dir_link(inst.CLIENT_DIR):
+        try:
+            if not mods_same_drive(inst.CLIENT_DIR, inst.SERVER_DIR):
+                free = mods_disk(inst.CLIENT_DIR).free
+                c("disk_mods", "Disk space for mods", "fail" if free < 1024 ** 3 else "warn" if free < 5 * 1024 ** 3 else "pass",
+                  "%s free on the drive with the mods." % fmt_bytes(free),
+                  "Delete mods you don't play, or move the mods to a bigger drive." if free < 5 * 1024 ** 3 else "")
+        except OSError:
+            pass
     tot, avail = sys_mem()
     if tot and avail is not None:
         pct = 100.0 * avail / tot
@@ -9701,6 +9724,7 @@ def _fb_rules(inst=None):
         ntfy = APP.settings.get("ntfy_server")
         if isinstance(ntfy, str) and ntfy.rstrip("/") != DEFAULT_SETTINGS["ntfy_server"]:
             private += [ntfy.rstrip("/"), urllib.parse.urlsplit(ntfy).hostname or ""]
+    private += [x for d in (inst.CLIENT_DIR, inst.DISABLED_DIR) for x in (dir_link(d),) if len(x) > 3]   # 1.27.2
     # (review) the folder the backups are copied to (Health: "<folder> isn't there"): it can name another computer
     # (\\NAS\share) or a person. A bare drive ("E:\") is too short to count and stays.
     copy_to = APP.settings.get("backup_copy_path") if APP else ""
@@ -11966,7 +11990,16 @@ def export_server_data():
 def build_export(path, include_mods, include_games=True):
     """A settings (and optionally mods) zip of the current server - used by Export, nightly backups and moves.
     1.22: with the game data (games/) and EXPORT_DATA by default."""
+    with mods_in_use(I().id, include_mods):         # a move of the mods doesn't start while they are read
+        return _build_export(path, include_mods, include_games)
+
+
+def _build_export(path, include_mods, include_games):
     app = APP
+    if include_mods:
+        block = mods_write_block(I())               # 1.27.2: never a backup "with mods" that has none in it
+        if block:
+            raise RuntimeError(block["error"])
     text = app.read_config_text()
     text = redact_key(text)        # every spelling and quoting of the AuthKey line, not only AuthKey = "..."
     mods = list_mods()
@@ -12344,7 +12377,9 @@ def list_backups(iid=None):
     return sorted(out, key=lambda b: -b["t"])
 
 
-def make_backup(inst, include_mods):
+def make_backup(inst, include_mods, keep_mods=False):
+    """keep_mods: this backup has no mods because they can't be reached now. Then the newest backup that has them is
+    never deleted: it may be the last copy."""
     use_server(inst.id)
     os.makedirs(BACKUP_DIR, exist_ok=True)
     if not IS_WIN:
@@ -12355,7 +12390,11 @@ def make_backup(inst, include_mods):
     tmp = os.path.join(BACKUP_DIR, name + ".tmp")
     build_export(tmp, include_mods)
     os.replace(tmp, os.path.join(BACKUP_DIR, name))
-    for old in list_backups(inst.id)[BACKUP_KEEP:]:
+    mine = list_backups(inst.id)                        # (newest first)
+    spare = next((b["file"] for b in mine if b["mods"]), "") if keep_mods else ""
+    for old in mine[BACKUP_KEEP:]:
+        if old["file"] == spare:
+            continue
         try:
             os.remove(os.path.join(BACKUP_DIR, old["file"]))
         except OSError:
@@ -13666,13 +13705,16 @@ def modb_install(job, inst_id, rid):
         if job.get("stop"):            # stopped (or its server deleted) during the page lookup or the virus check
             job["stopped"] = True
             raise RuntimeError("Stopped.")
+        block = mods_write_block(I())
+        if block:
+            raise RuntimeError(block["error"])
         park = bool(job.get("park"))
         if park:
             os.makedirs(I().DISABLED_DIR, exist_ok=True)
         dest = os.path.join(I().DISABLED_DIR if park else I().CLIENT_DIR, name)
         if not IS_WIN:
             os.chmod(tmp, 0o664)
-        shutil.move(tmp, dest)
+        mod_move(tmp, dest)
         modscan.remember(dest, result.get("sha256"))
         maps = zip_maps(dest) or []
         if park:
@@ -14233,8 +14275,13 @@ def modb_update_finish(batch, jobs, here):
                 it.update(state="stopped", error=what)
             return 0
         ups = (getattr(APP, "mod_updates", {}) or {}).get(inst_id) or {}
+        block = mods_write_block(inst)
         for it, j in ready:
             name = j["file"]
+            if block:
+                it.update({"state": "failed", "error": block["error"]})
+                failed.append((name, block["error"]))
+                continue
             # where the old file is now (it may have been turned on or off meanwhile); deleted: not put back
             dest = next((os.path.join(d, name) for d in (inst.CLIENT_DIR, inst.DISABLED_DIR)
                          if os.path.isfile(os.path.join(d, name))), None)
@@ -14244,8 +14291,8 @@ def modb_update_finish(batch, jobs, here):
             try:
                 if not IS_WIN:
                     os.chmod(j["staged"], 0o664)
-                shutil.move(j["staged"], dest + ".es-new")
-                os.replace(dest + ".es-new", dest)
+                mod_move(j["staged"], dest + ".es-up")
+                os.replace(dest + ".es-up", dest)
             except OSError as e:
                 it.update(state="failed", error=short_err(e))
                 failed.append((name, short_err(e)))
@@ -15662,6 +15709,8 @@ def ensure_tools_mod(inst=None):
     """Put the client mod in place when a tool or a game is on, keep it up to date, remove it when everything is off.
     Returns "added", "updated", "removed" or ""."""
     inst = inst or I()
+    if mods_write_block(inst):
+        return ""           # 1.27.2: the mods can't be reached now, or are being moved; the monitor does it later
     want = tools_wanted(read_tools(inst)) or games_want_mod(inst)
     path = os.path.join(inst.CLIENT_DIR, TOOLS_MOD)
     if not want:
@@ -19960,7 +20009,10 @@ def _move_new(src, dest):
     except OSError:
         if os.path.lexists(dest):
             raise
-        shutil.move(src, dest)
+        if os.path.isfile(src):
+            mod_move(src, dest)
+        else:
+            shutil.move(src, dest)
 
 
 def plugin_install(path, plan, rec_id, meta, inst=None, replace=False, off=False):
@@ -22640,17 +22692,155 @@ def set_mod_enabled(name, on):
         return False
     a, b = os.path.join(I().CLIENT_DIR, name), os.path.join(I().DISABLED_DIR, name)
     src, dst = (b, a) if on else (a, b)
-    if not os.path.exists(src) or os.path.exists(dst):
+    if not os.path.exists(src) or os.path.exists(dst) or mods_write_block(I()):
         return False
     r = modscan.cached_result(src)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     try:
-        shutil.move(src, dst)
+        mod_move(src, dst)
     except FileNotFoundError:
         return False        # another request moved it at the same moment (a double click on "Turn it off")
     if r:
         modscan.remember(dst, r.get("sha256"))
     return True
+
+
+# ----------------------------------------------------------------------------- a mods folder that is a link (1.27.2)
+# Resources/Client or Resources/Client-disabled can be a link to a folder on another drive: one that EasyServer made
+# ("Where the mods are kept", below) or one the owner made by hand (mklink /J). Everything goes on using the two names.
+def dir_link(path):
+    """Where a linked folder (a junction, or a link made with mklink /D or ln -s) leads, "" for a real folder or
+    nothing there, "?" when Windows doesn't say."""
+    try:
+        if not _migrate_is_link(os.lstat(path), folder=True):
+            return ""
+    except OSError:
+        return ""
+    try:
+        t = os.readlink(path)
+    except (OSError, ValueError):
+        return "?"
+    if re.match(r"\\\\\?\\[A-Za-z]:", t):           # \\?\E:\mods -> E:\mods
+        t = t[4:]
+    return os.path.normpath(os.path.join(os.path.dirname(path), t)) if t else "?"
+
+
+def mods_link_gone(inst):
+    """The folder that a linked mods folder leads to when it isn't there (its drive is unplugged...), else ""."""
+    for p in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+        t = dir_link(p)
+        if t and not os.path.isdir(p):
+            return t
+    return ""
+
+
+def mods_gone(inst):
+    """None, or {"error": text} when the mods can't be reached. Nothing may make an empty folder in their place then:
+    that would hide them. The text has no folder in it (everyone who may press Start reads it), only the drive."""
+    t = mods_link_gone(inst)
+    if not t:
+        return None
+    drive = t[:2].upper() if re.match(r"[A-Za-z]:", t) else ""
+    if drive and not os.path.isdir(drive + "\\"):
+        return {"error": "The mods are on drive %s, and that drive isn't there. Plug it in, or give it its old letter "
+                         "back, then try again." % drive}
+    return {"error": "The mods folder is a link, and the folder it leads to isn't there. Put that folder back, then "
+                     "try again."}
+
+
+def mods_disk(folder):
+    """shutil.disk_usage of the drive this folder is really on (the one a link leads to). OSError when it isn't
+    there: never the numbers of another drive."""
+    return shutil.disk_usage(dir_link(folder) or folder)
+
+
+def mods_same_drive(a, b):
+    """Are these two existing files or folders on the same drive? (The tests replace this: their second "drive" is
+    another temp folder.)"""
+    return os.stat(a).st_dev == os.stat(b).st_dev
+
+
+def mod_move(src, dst):
+    """Move a mod file to dst (an older file there is replaced), also to another drive. There it is copied next to dst
+    under another name first, so a copy that stops half-way (full drive, power cut) never shows up as a mod."""
+    try:
+        near = mods_same_drive(src, os.path.dirname(dst))
+    except OSError:
+        near = True                 # src or the folder is gone: shutil.move says so
+    if near:
+        shutil.move(src, dst)
+        return
+    part, had = dst + ".es-new", os.path.lexists(dst)
+    try:
+        shutil.copy2(src, part)
+        os.replace(part, dst)
+    except OSError:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+    for i in range(6):
+        try:
+            os.unlink(src)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:             # open in another program (an antivirus looks at new files for a moment)
+            if i == 5:
+                if not had:
+                    os.remove(dst)  # back as it was: never the same mod twice
+                raise
+            time.sleep(0.3)
+
+
+MODS_UNUSED_SHOWN = 5
+
+
+def _holds_zip(folder, depth=2):
+    """Is there a .zip in this folder (or in one inside it)? Looks at 500 names at most and follows no link."""
+    try:
+        with os.scandir(folder) as it:
+            for i, e in enumerate(it):
+                if i >= 500:
+                    break
+                if e.name.lower().endswith(".zip"):
+                    return True
+                if depth > 1 and e.is_dir(follow_symlinks=False) and not dir_link(e.path) and _holds_zip(e.path, depth - 1):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def mods_unused(inst):
+    """What is in the mods folders but isn't used as a mod (list_mods leaves it out): {"n": how many, "items": the first
+    five as {"name", "kind"}}. kind: shortcut (.lnk), link (a linked file or folder), folder (a folder with .zip files
+    in it), archive (.rar, .7z). Links are never followed."""
+    out = []
+    for folder in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+        try:
+            names = sorted(os.listdir(folder), key=str.lower)[:5000]
+        except OSError:
+            continue
+        for n in names:
+            p, low = os.path.join(folder, n), n.lower()
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            isdir, kind = stat.S_ISDIR(st.st_mode), ""
+            if stat.S_ISLNK(st.st_mode) or (isdir and _migrate_is_link(st, folder=True)):
+                kind = "link" if isdir or low.endswith(".zip") or os.path.isdir(p) else ""
+            elif isdir:
+                kind = "folder" if _holds_zip(p) else ""
+            elif low.endswith(".lnk"):
+                kind = "shortcut"
+            elif low.endswith((".rar", ".7z")):
+                kind = "archive"
+            if kind:
+                out.append({"name": n, "kind": kind})
+    return {"n": len(out), "items": out[:MODS_UNUSED_SHOWN]}
 
 
 # ----------------------------------------------------------------------------- mod storage + mod sets
@@ -22662,9 +22852,9 @@ MODSET_MODS_MAX = 1000      # mods in one pack an import may bring (a hostile fi
 def mods_storage(inst, mods):
     """How much room the mods take and how much is left on their drive (None when unknown)."""
     free = total = None
-    for p in (inst.CLIENT_DIR, inst.RES, inst.SERVER_DIR):
+    for p in () if mods_link_gone(inst) else (inst.CLIENT_DIR, inst.RES, inst.SERVER_DIR):
         try:
-            u = shutil.disk_usage(p)
+            u = mods_disk(p)
             free, total = u.free, u.total
             break
         except OSError:
@@ -22677,7 +22867,7 @@ def upload_room_error(size):
     """A message when an upload of size bytes won't fit (both the upload folder and the mods folder need it)."""
     for p in {UPLOAD_TMP, I().CLIENT_DIR}:
         try:
-            free = shutil.disk_usage(p).free
+            free = mods_disk(p).free
         except OSError:
             continue
         if size + UPLOAD_SPARE > free:
@@ -22691,11 +22881,1010 @@ def modb_free():
     free = None
     for p in {UPLOAD_TMP, I().CLIENT_DIR}:
         try:
-            f = shutil.disk_usage(p).free
+            f = mods_disk(p).free
         except OSError:
             continue
         free = f if free is None else min(free, f)
     return free
+
+
+# ----------------------------------------------------------------------------- the mods on another drive (1.27.2, Windows)
+# Mods page -> "Where the mods are kept". EasyServer makes its own folder on the other drive, copies every mod there,
+# checks each copy, and then replaces Resources/Client and Resources/Client-disabled by links to it (directory junctions:
+# no administrator rights needed). The order of the steps (each is in the record file before it begins):
+#   copy    the new place is filled; the mods in use are only read. Cancel or an error: the copy is deleted.
+#   switch  for each of the two folders: the real one gets another name (Client.easyserver-old), then the link is made.
+#           An error: the old names come back.
+#   clean   the new place is in use and was read through the link: only now are the old files deleted.
+#   drop    the move didn't happen: the copy is being deleted.
+# After a power cut modsdir_boot() finishes a "switch" (the copy was complete) and takes back a "copy".
+MODSDIR_BASE = "EasyServer mods"                # the folder EasyServer makes inside the one the owner picked
+MODSDIR_MARK = "easyserver-mods.json"           # in EasyServer's own folder: a secret word that is also in the record
+MODSDIR_TWO = ("Client", "Client-disabled")
+MODSDIR_OLD, MODSDIR_NEW = ".easyserver-old", ".easyserver-new"
+MODSDIR_JOBS = {}                               # server id -> the last move (memory only, for the page)
+MODSDIR_TRIES, MODSDIR_PAUSE = 30, 0.5          # a folder that a program holds open: tried again for 15 s
+_MODSDIR_BUSY = threading.Lock()                # one move (or tidying up after one) at a time on this computer
+
+
+class _ModsDirStop(Exception):
+    """The owner pressed Cancel."""
+
+
+def modsdir_ok():
+    return IS_WIN and not CONTAINER
+
+
+def _modsdir_file(iid):
+    return os.path.join(DATA_DIR, "mods-folder-%s.json" % iid)
+
+
+def modsdir_rec(iid):
+    """The record of one server: dir + token (the folder EasyServer made that is in use, "" = none), job (the step
+    under way, or None) and left (old folders that couldn't be deleted yet)."""
+    def text(x, k):
+        return x[k] if isinstance(x.get(k), str) else ""
+    d = read_json(_modsdir_file(iid), {})
+    d = d if isinstance(d, dict) else {}
+    job = d.get("job") if isinstance(d.get("job"), dict) else None
+    if job:
+        job = {k: text(job, k) for k in ("step", "to", "to_token", "from", "from_token")}
+    left = [{"dir": text(x, "dir"), "token": text(x, "token")}
+            for x in (d.get("left") if isinstance(d.get("left"), list) else []) if isinstance(x, dict)]
+    return {"dir": text(d, "dir"), "token": text(d, "token"), "job": job, "left": left[:20]}
+
+
+def _modsdir_save(iid, rec):
+    """Written through to the disk: after a power cut the record must say what was really going on."""
+    path = _modsdir_file(iid)
+    if not (rec["dir"] or rec["job"] or rec["left"]):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    shared_replace(path + ".tmp", path)
+
+
+# ---------- Windows itself (the tests on Linux replace these)
+def _md_volume(root):
+    """What Windows says about a drive ("E:\\"): type (2 removable, 3 fixed, 4 network), mapped (a made-up drive letter,
+    "subst") and acls (it keeps rights for files: NTFS, not FAT or exFAT). A network drive is asked nothing more."""
+    import ctypes
+    from ctypes import wintypes
+    out = {"type": _win_drive_type(root), "mapped": False, "acls": False}
+    if out["type"] not in (2, 3):
+        return out
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    k.QueryDosDeviceW.restype = wintypes.DWORD
+    k.GetVolumeInformationW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                        ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+                                        wintypes.DWORD]
+    k.GetVolumeInformationW.restype = wintypes.BOOL
+    buf, flags = ctypes.create_unicode_buffer(1024), wintypes.DWORD(0)
+    out["mapped"] = bool(k.QueryDosDeviceW(root[:2], buf, 1024)) and buf.value.startswith("\\??\\")
+    if k.GetVolumeInformationW(root, None, 0, None, None, ctypes.byref(flags), None, 0):
+        out["acls"] = bool(flags.value & 0x8)           # FILE_PERSISTENT_ACLS
+    return out
+
+
+def _md_sid(adv, k, psid):
+    """A SID as text ("S-1-5-...")."""
+    import ctypes
+    from ctypes import wintypes
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    adv.ConvertSidToStringSidW.restype = wintypes.BOOL
+    k.LocalFree.argtypes = [ctypes.c_void_p]
+    k.LocalFree.restype = ctypes.c_void_p
+    p = ctypes.c_void_p()
+    if not adv.ConvertSidToStringSidW(psid, ctypes.byref(p)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.wstring_at(p.value)
+    finally:
+        k.LocalFree(p)
+
+
+def _md_my_sid():
+    """The Windows account the dashboard runs as."""
+    import ctypes
+    from ctypes import wintypes
+    adv, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.argtypes = []
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.OpenProcessToken.restype = wintypes.BOOL
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    adv.GetTokenInformation.restype = wintypes.BOOL
+    tok = wintypes.HANDLE()
+    if not adv.OpenProcessToken(k.GetCurrentProcess(), 0x0008, ctypes.byref(tok)):          # TOKEN_QUERY
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        buf, n = (ctypes.c_void_p * 64)(), wintypes.DWORD(0)                                # (aligned for a pointer)
+        if not adv.GetTokenInformation(tok, 1, buf, ctypes.sizeof(buf), ctypes.byref(n)):   # TokenUser
+            raise ctypes.WinError(ctypes.get_last_error())
+        return _md_sid(adv, k, buf[0])                                                      # TOKEN_USER.User.Sid
+    finally:
+        k.CloseHandle(tok)
+
+
+def _md_mkdir(path):
+    """Make a new folder that only this account, administrators and SYSTEM can open, like the server folder
+    (Protect-EsFolder in windows/install.ps1). It has these rights from its first moment and takes none over from the
+    drive, where every account of the PC may change files. FileExistsError when there is one already."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SA(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p), ("bInheritHandle", wintypes.BOOL)]
+
+    sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;%s)" % _md_my_sid()
+    adv, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    k.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(SA)]
+    k.CreateDirectoryW.restype = wintypes.BOOL
+    k.LocalFree.argtypes = [ctypes.c_void_p]
+    k.LocalFree.restype = ctypes.c_void_p
+    sd = ctypes.c_void_p()
+    if not adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(sd), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not k.CreateDirectoryW(path, ctypes.byref(SA(ctypes.sizeof(SA), sd.value, False))):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k.LocalFree(sd)
+
+
+def _md_owned(path):
+    """Does this folder belong to this account, administrators or SYSTEM (and not to another account of the PC)?"""
+    import ctypes
+    from ctypes import wintypes
+    adv, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    P = ctypes.POINTER(ctypes.c_void_p)
+    adv.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, P, P, P, P, P]
+    adv.GetNamedSecurityInfoW.restype = wintypes.DWORD
+    k.LocalFree.argtypes = [ctypes.c_void_p]
+    k.LocalFree.restype = ctypes.c_void_p
+    owner, sd = ctypes.c_void_p(), ctypes.c_void_p()
+    if adv.GetNamedSecurityInfoW(path, 1, 1, ctypes.byref(owner), None, None, None, ctypes.byref(sd)):
+        return False                                    # (1, 1: a file or folder, only its owner; 0 = it worked)
+    try:
+        return _md_sid(adv, k, owner) in ("S-1-5-18", "S-1-5-32-544", _md_my_sid())
+    finally:
+        k.LocalFree(sd)
+
+
+def _md_link(target, link):
+    """Make link a directory junction to target."""
+    import _winapi
+    _winapi.CreateJunction(target, link)
+
+
+# ---------- files
+def _md_same(a, b):
+    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _md_inside(a, b):
+    """Is a the folder b or something in it? Links are resolved."""
+    if not a or not b:
+        return False
+    a, b = (os.path.normcase(os.path.realpath(x)).rstrip("\\/") for x in (a, b))
+    return a == b or a.startswith(b + os.sep)
+
+
+def _md_tree(top):
+    """({path inside top: (size, time)} of every file, [folders]). top itself may be a link; a link inside it is never
+    followed: ValueError."""
+    files, dirs, todo = {}, [], [""]
+    while todo:
+        rel = todo.pop()
+        for n in os.listdir(os.path.join(top, rel) if rel else top):
+            r = os.path.join(rel, n) if rel else n
+            try:
+                st = os.lstat(os.path.join(top, r))
+            except FileNotFoundError:
+                continue
+            isdir = stat.S_ISDIR(st.st_mode)
+            if _migrate_is_link(st, folder=isdir) or not (isdir or stat.S_ISREG(st.st_mode)):
+                raise ValueError("There's a link among the mods: %s. Delete it, or put the file itself there, then try "
+                                 "again." % r)
+            if isdir:
+                dirs.append(r)
+                todo.append(r)
+            else:
+                files[r] = (st.st_size, st.st_mtime_ns)
+    return files, dirs
+
+
+def _md_hash(f, job, w=None):
+    """SHA-256 of an open file; w: written there at the same time."""
+    h = hashlib.sha256()
+    while True:
+        if job and job["cancel"].is_set():
+            raise _ModsDirStop()
+        b = f.read(4 * 1024 * 1024)
+        if not b:
+            return h.hexdigest()
+        h.update(b)
+        if w:
+            w.write(b)
+        if job:
+            job["done"] += len(b)
+
+
+def _md_copy(src, dst, mtime, job=None):
+    """Copy one file and read the copy back. It gets its real name only when both are the same. Returns its SHA-256."""
+    part = dst + ".es-new"
+    with open(src, "rb") as r, open(part, "wb") as w:
+        sha = _md_hash(r, job, w)
+        w.flush()
+        os.fsync(w.fileno())
+    with open(part, "rb") as r:
+        again = _md_hash(r, job)
+    if sha != again:
+        raise ValueError("The copy of %s isn't the same as the file. Check that drive, then try again." % os.path.basename(src))
+    os.utime(part, ns=(mtime, mtime))
+    os.replace(part, dst)
+    return sha
+
+
+def _md_sync(src, dst, job=None):
+    """Make dst (always EasyServer's own copy) the same as src. A file with the same size and time there was copied and
+    checked before. Returns True when there was nothing to do."""
+    same = True
+    files, dirs = _md_tree(src)
+    os.makedirs(dst, exist_ok=True)
+    have = _md_tree(dst)[0]
+    for d in dirs:
+        os.makedirs(os.path.join(dst, d), exist_ok=True)
+    for rel in sorted(files):
+        if have.get(rel) == files[rel]:
+            continue
+        same = False
+        a, b = os.path.join(src, rel), os.path.join(dst, rel)
+        try:
+            sha = _md_copy(a, b, files[rel][1], job)
+            if rel.lower().endswith(".zip") and modscan.cached_result(a):
+                modscan.remember(b, sha)            # the virus check's answer goes with the file
+        except FileNotFoundError:
+            if os.path.lexists(a):
+                raise
+            # deleted just now: the next look sorts it out
+    for rel in have:
+        if rel not in files:
+            same = False
+            try:
+                os.remove(os.path.join(dst, rel))
+            except FileNotFoundError:               # a half copy that just got its real name
+                pass
+    return same
+
+
+def _md_merge(src, dst):
+    """Copy the files of src that dst doesn't have. True when dst now has every file of src."""
+    files, _ = _md_tree(src)
+    have, all_in = _md_tree(dst)[0], True
+    for rel in sorted(files):
+        t = os.path.join(dst, rel)
+        if os.path.lexists(t):
+            # mods.json: BeamMP-Server's own list, which it makes again
+            all_in = all_in and (have.get(rel) == files[rel] or os.path.basename(rel).lower() == "mods.json")
+            continue
+        os.makedirs(os.path.dirname(t), exist_ok=True)
+        _md_copy(os.path.join(src, rel), t, files[rel][1])
+    return all_in
+
+
+def _md_rmtree(path):
+    """Delete a folder that EasyServer made, with what is in it. A link is deleted as a link: what it leads to stays.
+    Returns True when it is gone."""
+    try:
+        st = os.lstat(path)
+        if _migrate_is_link(st, folder=stat.S_ISDIR(st.st_mode)):
+            os.unlink(path)
+            return True
+        if not stat.S_ISDIR(st.st_mode):
+            if not st.st_mode & stat.S_IWRITE:
+                os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+            os.unlink(path)
+            return True
+        gone = all([_md_rmtree(os.path.join(path, n)) for n in os.listdir(path)])
+        if gone:
+            os.rmdir(path)
+        return gone
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+
+
+def _md_rmtree_wait(path):
+    """_md_rmtree, tried again for a while: a program that looks at the files (a virus checker, Explorer) lets go soon."""
+    for i in range(MODSDIR_TRIES):
+        if _md_rmtree(path):
+            return True
+        if i < MODSDIR_TRIES - 1:
+            time.sleep(MODSDIR_PAUSE)
+    return False
+
+
+def _md_rename(a, b):
+    """Rename a folder (or a link to one). A program that has it open gets some time to let go."""
+    for i in range(MODSDIR_TRIES):
+        try:
+            return os.rename(a, b)
+        except PermissionError:
+            if i == MODSDIR_TRIES - 1:
+                raise ValueError("Windows doesn't let go of the mods folder. Close the Explorer windows and programs that "
+                                 "show it, then try again.")
+            time.sleep(MODSDIR_PAUSE)
+
+
+def _md_aside(path):
+    """Keep a folder next to where it was, under a free name ("Client.kept")."""
+    n, t = 1, path + ".kept"
+    while os.path.lexists(t):
+        n += 1
+        t = "%s.kept-%d" % (path, n)
+    _md_rename(path, t)
+
+
+# ---------- EasyServer's own folder on the other drive
+def _md_mine(d, token):
+    """Is d the folder that EasyServer made (a real folder whose file holds the right word)? Other accounts can't read
+    that word, so a folder that somebody put in its place never passes."""
+    if not d or not re.fullmatch(r"[0-9a-f]{32}", token or "") or dir_link(d) or not os.path.isdir(d):
+        return False
+    x = read_json(os.path.join(d, MODSDIR_MARK), {})
+    return isinstance(x, dict) and hmac.compare_digest(str(x.get("token") or "").encode("utf-8", "replace"), token.encode())
+
+
+def _md_in_use(d):
+    """Does a mods folder of any server lead into d?"""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    return any(_md_inside(t, d) for i in insts for t in (dir_link(i.CLIENT_DIR), dir_link(i.DISABLED_DIR)) if t)
+
+
+def _md_make_store(inst, folder, rec):
+    """Make <folder>\\EasyServer mods\\<server id> and note it in the record first. Never takes over a folder that is
+    there already, except the outer one when it is this account's own."""
+    base = os.path.join(folder, MODSDIR_BASE)
+    try:
+        _md_mkdir(base)
+    except FileExistsError:
+        if dir_link(base) or not os.path.isdir(base) or not _md_owned(base):
+            raise ValueError("There's already a folder named EasyServer mods there that EasyServer didn't make. Pick "
+                             "another folder.")
+    except PermissionError:
+        raise ValueError("Windows doesn't let EasyServer make a folder there. Pick another folder.")
+    n, d = 1, os.path.join(base, inst.id)
+    while True:
+        if not os.path.lexists(d):
+            rec["job"].update(to=d, to_token=secrets.token_hex(16))
+            _modsdir_save(inst.id, rec)
+            try:
+                _md_mkdir(d)
+                break
+            except FileExistsError:
+                pass
+        n += 1
+        d = os.path.join(base, "%s-%d" % (inst.id, n))
+    with open(os.path.join(d, MODSDIR_MARK), "w", encoding="utf-8") as f:
+        json.dump({"token": rec["job"]["to_token"], "server": inst.id,
+                   "readme": "BeamMP EasyServer keeps the mods of a server here. Don't delete or change this file."}, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    for which in MODSDIR_TWO:
+        os.mkdir(os.path.join(d, which))
+
+
+def _md_drop_store(d, token):
+    """Delete a folder that EasyServer made on another drive: only what it made, only with the right word in it, and
+    never one that is in use. True when it is gone (or isn't EasyServer's: then it is left alone for good)."""
+    if not d:
+        return True
+    if _md_in_use(d):
+        return False
+    if not os.path.lexists(d):                          # gone, or its drive isn't there now
+        up = os.path.dirname(d)
+        return os.path.isdir(up) or os.path.isdir(os.path.dirname(up))
+    if _md_mine(d, token):
+        if not all([_md_rmtree(os.path.join(d, w)) for w in MODSDIR_TWO]):
+            return False
+        try:
+            os.remove(os.path.join(d, MODSDIR_MARK))
+        except OSError:
+            return False
+    elif os.path.lexists(os.path.join(d, MODSDIR_MARK)):
+        return True                                     # another word: not the folder EasyServer made
+    for x in (d, os.path.dirname(d)):                   # only when nothing else is in them
+        try:
+            os.rmdir(x)
+        except OSError:
+            break
+    return True
+
+
+# ---------- where the mods are
+def mods_place(inst):
+    """kind: home (real folders in the server folder), own (EasyServer's folder on another drive) or link (a link made
+    by hand); path; changed: it should be EasyServer's own folder, but the word in it isn't the right one."""
+    rec = modsdir_rec(inst.id)
+    a, b = dir_link(inst.CLIENT_DIR), dir_link(inst.DISABLED_DIR)
+    if rec["dir"] and _md_same(a, os.path.join(rec["dir"], MODSDIR_TWO[0])):
+        return {"kind": "own", "path": rec["dir"], "changed": os.path.isdir(a) and not _md_mine(rec["dir"], rec["token"])}
+    return {"kind": "link" if a or b else "home", "path": a or b or inst.CLIENT_DIR, "changed": False}
+
+
+def mods_moving(iid):
+    """Is a move of this server's mods under way?"""
+    j = MODSDIR_JOBS.get(iid)
+    return bool(j and not j["finished"])
+
+
+def mods_trouble(inst):
+    """None, or {"error": text}: the mods can't be reached, or they aren't in the folder EasyServer made for them."""
+    gone = mods_gone(inst)
+    if gone or not modsdir_ok():
+        return gone
+    if mods_place(inst)["changed"]:
+        return {"error": "The folder with the mods on the other drive isn't the one EasyServer made: its file "
+                         "easyserver-mods.json is missing or different. Look at what is in it. If the mods are yours, press "
+                         "\"Move them back\" on the Mods page."}
+    return None
+
+
+def mods_start_block(inst):
+    """None, or {"error": text} when the server must not start now because of its mods folder."""
+    if not modsdir_ok():
+        return None
+    if mods_moving(inst.id):
+        return {"error": "The mods are being moved to another folder. Wait until that is done."}
+    if (modsdir_rec(inst.id)["job"] or {}).get("step") == "switch":
+        return {"error": "The last move of the mods stopped half-way. No mod is lost. Restart the computer: EasyServer then "
+                         "puts them in order."}
+    return mods_trouble(inst)
+
+
+def mods_write_block(inst):
+    """None, or {"error": text} when nothing may be added to, changed in or deleted from the mods folder now."""
+    return mods_start_block(inst) if modsdir_ok() else mods_gone(inst)
+
+
+MODS_USERS = {}                                 # server id -> how many things read or write the mods folders for a while
+
+
+@contextlib.contextmanager
+def mods_in_use(iid, on=True):
+    """Held while something reads or writes the mods folders for longer than a moment (an upload, an import, a backup
+    with mods). A move of the mods to another drive doesn't start meanwhile. Enter it first, then ask mods_write_block:
+    a move that began a moment ago is seen there, and one that begins later sees this."""
+    if not on:
+        yield
+        return
+    with LOCK:
+        MODS_USERS[iid] = MODS_USERS.get(iid, 0) + 1
+    try:
+        yield
+    finally:
+        with LOCK:
+            n = MODS_USERS.get(iid, 1) - 1
+            if n > 0:
+                MODS_USERS[iid] = n
+            else:
+                MODS_USERS.pop(iid, None)
+
+
+def mods_folder_view(inst, owner=True):
+    """What the Mods page shows. Only the owner sees the folder."""
+    p, moving = mods_place(inst), mods_moving(inst.id)
+    t = None if moving else mods_write_block(inst)
+    return {"can": modsdir_ok(), "kind": p["kind"], "path": p["path"] if owner else "", "moving": moving,
+            "gone": bool(mods_link_gone(inst)), "trouble": t["error"] if t else ""}
+
+
+def mods_move_view(iid):
+    """The running or last move for the page. state: copy, switch, clean, done, failed, cancelled."""
+    j = MODSDIR_JOBS.get(iid)
+    if not j or j["finished"] and now() - j["t"] > 3600:        # (an old result is no news any more)
+        return None
+    return {"state": j["state"], "finished": j["finished"], "back": j["back"], "done": min(j["done"], j["total"]) // 2,
+            "total": j["total"] // 2, "left": j["left"], "kept": j["kept"], "error": j["error"]}
+
+
+def _md_new_job(back=False, total=0, kept=""):
+    """left: some old files couldn't be deleted yet. kept: a folder the owner linked by hand, which stays."""
+    return {"state": "copy", "finished": False, "back": back, "done": 0, "total": total, "left": False, "kept": kept,
+            "error": "", "t": now(), "cancel": threading.Event()}
+
+
+# ---------- may the mods go there?
+def _md_clean_path(path):
+    """The folder as it was typed -> a plain full path with a drive letter. Looks only at the text: nothing may open a
+    path before it is known to be on a local drive (a network path would make Windows log in to that computer)."""
+    import ntpath
+    if not isinstance(path, str) or len(path) > 400 or re.search(r"[\x00-\x1f\x7f]", path) or _ODD_RE.search(path):
+        raise ValueError("Type the full path of a folder on this computer, like D:\\ or D:\\BeamMP mods.")
+    p = path.strip()
+    if len(p) > 2 and p[0] == p[-1] == '"':             # Explorer's "Copy as path"
+        p = p[1:-1].strip()
+    p = p.replace("/", "\\")
+    if p.startswith("\\\\"):
+        raise ValueError("A network folder doesn't work here. Use a drive in this computer or plugged into it.")
+    if re.fullmatch(r"[A-Za-z]:", p):
+        p += "\\"
+    parts = [x for x in p[3:].split("\\") if x]
+    if not re.match(r"[A-Za-z]:\\", p) or re.search(r'[<>:"|?*]', p[2:]) or any(
+            x != x.rstrip(" .") or re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?", x) for x in parts):
+        raise ValueError("Type the full path of a folder on this computer, like D:\\ or D:\\BeamMP mods.")
+    p = ntpath.normpath(p)
+    if len(p) > 120:
+        raise ValueError("That path is too long. Use a shorter one, like D:\\BeamMP mods.")
+    return p
+
+
+def _md_game_places():
+    """Folders of the game and its launcher on this PC (what can be found of them)."""
+    out = []
+    for f in (lambda: tg_steam_game()[0], tg_launcher_game):
+        try:
+            out.append(f())
+        except Exception:                               # noqa: BLE001 - only an extra check
+            pass
+    for var, subs in (("LOCALAPPDATA", ("BeamNG", "BeamNG.drive")), ("APPDATA", ("BeamMP-Launcher",))):
+        if os.environ.get(var):
+            out += [os.path.join(os.environ[var], s) for s in subs]
+    return [x for x in out if x]
+
+
+def mods_folder_check(inst, path):
+    """May the mods of this server go into this folder? {"folder", "path" (what EasyServer makes there), "need", "free",
+    "removable"}, or ValueError with the reason."""
+    p = _md_clean_path(path)
+    root = os.path.splitdrive(p)[0] + os.sep
+    vol = _md_volume(root)
+    if vol["type"] == 4:
+        raise ValueError("A network folder doesn't work here. Use a drive in this computer or plugged into it.")
+    if vol["type"] not in (2, 3) or vol["mapped"]:
+        raise ValueError("That drive isn't there or can't be used. Pick a hard disk, an SSD or a USB drive of this computer.")
+    cur, parts = root, [x for x in p[len(root):].split(os.sep) if x]
+    for part in [""] + parts:
+        cur = os.path.join(cur, part) if part else cur
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            raise ValueError("That folder isn't there. Make it first, or type only the drive, like D:\\.")
+        if part and _migrate_is_link(st):
+            raise ValueError("That path goes through a link or a OneDrive folder. Type the real folder.")
+        if not stat.S_ISDIR(st.st_mode):
+            raise ValueError("That folder isn't there. Make it first, or type only the drive, like D:\\.")
+    if any(_md_inside(p, x) for x in (SERVER_DIR, SERVERS_DIR, DATA_DIR, os.path.dirname(HERE))):
+        raise ValueError("That folder is inside the server folder. Pick one on another drive.")
+    for var in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"):
+        if _md_inside(p, os.environ.get(var) or ""):
+            raise ValueError("That folder belongs to Windows or its programs. Pick another one.")
+    low = [x.lower() for x in parts]
+    if "steamapps" in low or any(_md_inside(p, g) for g in _md_game_places()):
+        raise ValueError("That folder belongs to the game. Pick another one.")
+    with LOCK:
+        insts = list(INSTANCES.values())
+    if MODSDIR_BASE.lower() in low or any(_md_inside(p, dir_link(d)) for i in insts for d in (i.CLIENT_DIR, i.DISABLED_DIR)):
+        raise ValueError("That folder already holds the mods of a server. Pick another one.")
+    if mods_same_drive(p, inst.CLIENT_DIR):
+        raise ValueError("That folder is on the same drive as the mods are now. Pick one on another drive.")
+    if not vol["acls"]:
+        raise ValueError("That drive can't keep the mods safe from other accounts of this PC (it isn't an NTFS drive). "
+                         "Use a drive that is formatted as NTFS.")
+    need, free = _md_room(inst, p)
+    return {"folder": p, "path": os.path.join(p, MODSDIR_BASE, inst.id), "need": need, "free": free,
+            "removable": vol["type"] == 2}
+
+
+def _md_room(inst, folder):
+    """(bytes the mods take, free bytes on the drive of folder), or ValueError when they don't fit there."""
+    need = sum(size for d in (inst.CLIENT_DIR, inst.DISABLED_DIR) if os.path.isdir(d) for size, _ in _md_tree(d)[0].values())
+    free = shutil.disk_usage(folder).free
+    if need + UPLOAD_SPARE > free:
+        raise ValueError("Not enough space there: the mods need %s and only %s is free."
+                         % (fmt_bytes(need + UPLOAD_SPARE), fmt_bytes(free)))
+    return need, free
+
+
+# ---------- the move
+def _md_names(inst, job, which):
+    """(the folder in use, its name while it is set aside, the new copy) of "Client" or "Client-disabled"."""
+    cur = os.path.join(inst.RES, which)
+    return cur, cur + MODSDIR_OLD, os.path.join(job["to"], which) if job["to"] else cur + MODSDIR_NEW
+
+
+def _md_old_left(inst):
+    return any(os.path.lexists(os.path.join(inst.RES, w) + MODSDIR_OLD) for w in MODSDIR_TWO)
+
+
+def _md_switched(inst, job, which):
+    """Is the new copy already in use?"""
+    cur, _, new = _md_names(inst, job, which)
+    if job["to"]:
+        return _md_same(dir_link(cur), new)
+    return os.path.isdir(cur) and not dir_link(cur) and not os.path.lexists(new)
+
+
+def _md_switch(inst, job, which):
+    """Put the new copy of one folder in place of the old one. Also goes on from wherever a power cut left it."""
+    cur, old, new = _md_names(inst, job, which)
+    if _md_switched(inst, job, which):
+        return
+    if os.path.lexists(cur) and not os.path.lexists(old):
+        _md_rename(cur, old)
+    elif os.path.lexists(cur):
+        # something made a new folder under this name meanwhile (BeamMP-Server does when there is none): its files join
+        # the old ones; when one has a name that is taken, the folder is kept next to it
+        if dir_link(cur):
+            os.unlink(cur)
+        elif not _md_merge(cur, old) or not _md_rmtree(cur):
+            _md_aside(cur)
+    if os.path.isdir(old):                              # (a link whose drive is gone: the copy was complete before)
+        _md_sync(old, new)                              # what changed at the last moment (mostly nothing)
+    if job["to"]:
+        _md_link(new, cur)
+        if _md_tree(cur)[0] != _md_tree(new)[0]:
+            raise ValueError("The mods can't be read through the link to the other drive.")
+    else:
+        _md_rename(new, cur)
+
+
+def _md_unswitch(inst, job, which):
+    """Give one folder its old place back."""
+    cur, old, new = _md_names(inst, job, which)
+    if not os.path.lexists(old):
+        return
+    if os.path.lexists(cur):
+        if dir_link(cur):
+            os.unlink(cur)                              # only the link
+        elif not job["to"] and not os.path.lexists(new):
+            _md_rename(cur, new)
+        elif not _md_merge(cur, old) or not _md_rmtree(cur):
+            _md_aside(cur)
+    _md_rename(old, cur)
+
+
+def _md_unswitch_all(inst, job):
+    """True when both folders have their old place back."""
+    ok = True
+    for w in MODSDIR_TWO:
+        try:
+            _md_unswitch(inst, job, w)
+        except Exception as e:                          # noqa: BLE001 - the other one gets its place back all the same
+            sys.stderr.write("mods folder %s: %s\n" % (inst.id, short_err(e)))
+            ok = False
+    return ok
+
+
+def _md_drop(inst, rec):
+    """Delete the new copy of a move that didn't happen, and forget the move."""
+    job = rec["job"]
+    if job["step"] != "drop":
+        job["step"] = "drop"
+        _modsdir_save(inst.id, rec)
+    if job["to"]:
+        if not _md_drop_store(job["to"], job["to_token"]):
+            rec["left"].append({"dir": job["to"], "token": job["to_token"]})
+    elif not all([_md_rmtree(os.path.join(inst.RES, w) + MODSDIR_NEW) for w in MODSDIR_TWO]):
+        return False
+    rec["job"] = None
+    _modsdir_save(inst.id, rec)
+    return True
+
+
+def _md_clean(inst, rec):
+    """The new place is in use: delete the old files. False when some are still open in a program (tried again at the
+    next start of the dashboard)."""
+    job = rec["job"]
+    if not all(_md_switched(inst, job, w) for w in MODSDIR_TWO) or (job["to"] and not _md_mine(job["to"], job["to_token"])):
+        return False                                    # the new place can't be read now: nothing is deleted
+    if not all([_md_rmtree_wait(os.path.join(inst.RES, w) + MODSDIR_OLD) for w in MODSDIR_TWO]):
+        return False
+    if job["from"]:
+        rec["left"].append({"dir": job["from"], "token": job["from_token"]})
+    rec["job"] = None
+    _modsdir_save(inst.id, rec)
+    return _md_left(inst, rec)
+
+
+def _md_left(inst, rec):
+    """Old folders on other drives that can go now. True when none is left."""
+    keep = [x for x in rec["left"] if not _md_drop_store(x["dir"], x["token"])]
+    if keep != rec["left"]:
+        rec["left"] = keep
+        _modsdir_save(inst.id, rec)
+    return not keep
+
+
+def _md_tidy(inst, rec):
+    """Finish what a move left behind. True when nothing is in the way of a new one."""
+    step = (rec["job"] or {}).get("step")
+    if step in ("copy", "drop"):
+        _md_drop(inst, rec)
+    elif step == "clean":
+        _md_clean(inst, rec)
+    if rec["job"] is None and rec["left"]:
+        _md_left(inst, rec)
+    return rec["job"] is None
+
+
+def _md_server_off(inst):
+    return inst.server.status().get("state") in ("stopped", "failed")
+
+
+def _md_move(inst, job, folder):
+    """The whole move (see the top of this section). folder: where to ("" = back into the server folder). True when
+    nothing of the old place is left."""
+    rec = modsdir_rec(inst.id)
+    if not _md_tidy(inst, rec):
+        raise ValueError("Old files of the last move can't be deleted yet: a program has them open. Restart the computer, "
+                         "then try again.")
+    for w in MODSDIR_TWO:                               # no record speaks of these: keep them, out of the way
+        for end in (MODSDIR_OLD, MODSDIR_NEW):
+            if os.path.lexists(os.path.join(inst.RES, w) + end):
+                _md_aside(os.path.join(inst.RES, w) + end)
+    place = mods_place(inst)
+    own = place["kind"] == "own" and not place["changed"]   # only EasyServer's own folder is deleted after the move
+    rec["job"] = {"step": "copy", "to": "", "to_token": "", "from": rec["dir"] if own else "",
+                  "from_token": rec["token"] if own else ""}
+    _modsdir_save(inst.id, rec)
+    try:
+        for d in (inst.CLIENT_DIR, inst.DISABLED_DIR):
+            os.makedirs(d, exist_ok=True)
+        if folder:
+            _md_make_store(inst, folder, rec)
+        pairs = [(_md_names(inst, rec["job"], w)[0], _md_names(inst, rec["job"], w)[2]) for w in MODSDIR_TWO]
+        for _ in range(6):
+            if all([_md_sync(a, b, job) for a, b in pairs]):
+                break
+        else:
+            raise ValueError("The mods keep changing while they are copied. Close the programs that use them, then try again.")
+        with LOCK:                                      # Cancel looks at this under LOCK too
+            if job["cancel"].is_set():
+                raise _ModsDirStop()
+            job["state"] = "switch"
+        if not _md_server_off(inst):
+            raise ValueError("The server was started while the mods were copied. Stop it, then move them again.")
+        rec["job"]["step"] = "switch"
+        _modsdir_save(inst.id, rec)
+        for w in MODSDIR_TWO:
+            _md_switch(inst, rec["job"], w)
+        done = dict(rec, dir=rec["job"]["to"], token=rec["job"]["to_token"], job=dict(rec["job"], step="clean"))
+        _modsdir_save(inst.id, done)
+        rec = done
+    except BaseException:
+        if rec["job"]["step"] == "copy" or _md_unswitch_all(inst, rec["job"]) and not _md_old_left(inst):
+            _md_drop(inst, rec)
+        raise                                           # (else the record still says "switch": see modsdir_boot)
+    job["state"] = "clean"
+    try:
+        return _md_clean(inst, rec)
+    except Exception as e:                              # noqa: BLE001 - the mods are moved; the rest at the next start
+        sys.stderr.write("mods folder %s: %s\n" % (inst.id, short_err(e)))
+        return False
+
+
+def _md_error(e):
+    """The text for a move that failed."""
+    if isinstance(e, ValueError):
+        return {"error": str(e)}
+    if getattr(e, "winerror", None) in (39, 112) or getattr(e, "errno", None) == 28:    # handle disk full, disk full, ENOSPC
+        return {"error": "A drive got full. The mods are where they were."}
+    return {"error": "Moving the mods didn't work (%s). The mods are where they were." % short_err(e)}
+
+
+def _md_run(inst, job, folder):
+    use_server(inst.id)
+    end = {"state": "failed"}
+    try:
+        end = {"left": not _md_move(inst, job, folder), "state": "done"}
+    except _ModsDirStop:
+        end = {"state": "cancelled"}
+    except Exception as e:                              # noqa: BLE001
+        sys.stderr.write("mods folder %s: %s\n" % (inst.id, short_err(e)))
+        end = dict(_md_error(e), state="failed")
+        if (modsdir_rec(inst.id)["job"] or {}).get("step") == "switch":
+            end.update(error="")                        # "where they were" isn't true: the page says what to do (trouble)
+    finally:
+        job.update(end, t=now())
+        job["finished"] = True
+        _MODSDIR_BUSY.release()
+    try:
+        if end["state"] == "done":
+            APP.notifier.add("server", "The mods were moved", "Their new place is on the Mods page.", "success", send=False)
+        elif end["state"] == "failed":
+            APP.notifier.add("server", "The mods couldn't be moved", "The Mods page says why.", "warning", send=False)
+    finally:
+        _TL.inst = None
+
+
+def mods_move_start(inst, folder, back=False):
+    """Start moving the mods in the background. ValueError with the reason when it can't start."""
+    if not modsdir_ok():
+        raise ValueError("Moving the mods to another drive works on Windows only.")
+    if mods_moving(inst.id):
+        raise ValueError("The mods are being moved to another folder. Wait until that is done.")
+    if not _md_server_off(inst):
+        raise ValueError("Stop the server first. The mods can't be moved while it runs.")
+    if (modsdir_rec(inst.id)["job"] or {}).get("step") == "switch" or mods_link_gone(inst):
+        raise ValueError(mods_start_block(inst)["error"])
+    with LOCK:
+        busy = any(b["server"] == inst.id and modb_batch_live(b) for b in MODB_BATCHES.values()) or any(
+            j.get("server") == inst.id and not j.get("finished") for j in MODB_JOBS.values())
+    if busy:
+        raise ValueError("Mods are being added right now. Wait until that is done.")
+    place = mods_place(inst)
+    if back:
+        if place["kind"] == "home":
+            raise ValueError("The mods are in the server folder already.")
+        folder, need = "", _md_room(inst, inst.RES)[0]
+    else:
+        if place["changed"]:
+            raise ValueError(mods_trouble(inst)["error"])
+        got = mods_folder_check(inst, folder)
+        folder, need = got["folder"], got["need"]
+    if not _MODSDIR_BUSY.acquire(blocking=False):
+        raise ValueError("EasyServer is still moving mods or tidying up after a move. Try again in a minute.")
+    job = _md_new_job(bool(back), need * 2, place["path"] if place["kind"] == "link" else "")
+    MODSDIR_JOBS[inst.id] = job             # seen by mods_write_block from here on: only then look at who is writing
+    with LOCK:
+        writing = MODS_USERS.get(inst.id, 0)
+    if writing:                             # an upload, an import or a backup with mods that takes a while
+        MODSDIR_JOBS.pop(inst.id, None)
+        _MODSDIR_BUSY.release()
+        raise ValueError("Mods are being added or saved right now. Wait until that is done.")
+    try:
+        threading.Thread(target=_md_run, args=(inst, job, folder), daemon=True, name="mods-move").start()
+    except BaseException:
+        job.update(finished=True, state="failed")
+        _MODSDIR_BUSY.release()
+        raise
+    return job
+
+
+def mods_move_cancel(iid):
+    """Stop the copying. False when there is nothing to stop (any more)."""
+    with LOCK:
+        j = MODSDIR_JOBS.get(iid)
+        if not j or j["finished"] or j["state"] != "copy":
+            return False
+        j["cancel"].set()
+    return True
+
+
+def mods_folder_fresh(inst):
+    """The owner says the other drive is gone for good: empty mods folders in the server folder. Only the links go; a
+    folder they lead to is never touched."""
+    if not mods_link_gone(inst):
+        raise ValueError("The mods can be read, so there's no need for a new folder.")
+    if not _md_server_off(inst):
+        raise ValueError("Stop the server first. The mods can't be moved while it runs.")
+    if not _MODSDIR_BUSY.acquire(blocking=False):
+        raise ValueError("EasyServer is still moving mods or tidying up after a move. Try again in a minute.")
+    try:
+        rec = modsdir_rec(inst.id)
+        step = (rec["job"] or {}).get("step")
+        if step == "switch":
+            raise ValueError(mods_start_block(inst)["error"])
+        for w in MODSDIR_TWO:
+            d = os.path.join(inst.RES, w)
+            if dir_link(d) and not os.path.isdir(d):
+                os.unlink(d)
+            old = d + MODSDIR_OLD
+            if not os.path.lexists(d) and os.path.isdir(old) and not dir_link(old):
+                _md_rename(old, d)                      # old files that a move left behind: they may be the last copies
+            os.makedirs(d, exist_ok=True)
+        rec["dir"] = rec["token"] = ""
+        if step == "clean":                             # the new place of that move is gone: there is nothing to tidy up now
+            rec["job"] = None
+        _modsdir_save(inst.id, rec)
+        MODSDIR_JOBS.pop(inst.id, None)
+    finally:
+        _MODSDIR_BUSY.release()
+
+
+def modsdir_boot():
+    """When the dashboard starts, before anything reads or makes a mods folder: finish or take back a move that a power
+    cut stopped."""
+    if not modsdir_ok():
+        return
+    with LOCK:
+        insts = list(INSTANCES.values())
+    todo = []
+    for inst in insts:
+        try:
+            rec = modsdir_rec(inst.id)
+            job = rec["job"]
+            if not job and not rec["left"]:
+                continue
+            if job and job["step"] in ("copy", "switch"):
+                seen = _md_new_job()
+                seen.update(finished=True, state="failed")
+                if job["step"] == "copy":
+                    seen.update({"error": "The computer or the dashboard stopped during the move. The mods are where they were."})
+                elif not job["to"] or _md_mine(job["to"], job["to_token"]):
+                    for w in MODSDIR_TWO:
+                        _md_switch(inst, job, w)
+                    rec["dir"], rec["token"], job["step"] = job["to"], job["to_token"], "clean"
+                    seen.update(state="done", back=not job["to"])
+                elif _md_unswitch_all(inst, job):       # the other drive isn't there: as it was before
+                    job["step"] = "drop"
+                    seen.update({"error": "The computer or the dashboard stopped during the move. The mods are where they were."})
+                else:
+                    continue                            # Start and the Mods page say what to do
+                if job["step"] != "copy":
+                    _modsdir_save(inst.id, rec)
+                MODSDIR_JOBS[inst.id] = seen
+            todo.append((inst, rec))
+        except Exception as e:                          # noqa: BLE001 - Start and the Mods page say what to do
+            sys.stderr.write("mods folder %s: %s\n" % (inst.id, short_err(e)))
+    if todo and _MODSDIR_BUSY.acquire(blocking=False):
+        threading.Thread(target=_modsdir_boot_tidy, args=(todo,), daemon=True, name="mods-tidy").start()
+
+
+def modsdir_leftovers():
+    """[(server, record)] with old files of a move that couldn't be deleted yet (a program had them open)."""
+    with LOCK:
+        insts = list(INSTANCES.values())
+    out = []
+    for inst in insts:
+        rec = modsdir_rec(inst.id)
+        if (rec["job"] or {}).get("step") == "clean" or not rec["job"] and rec["left"]:
+            out.append((inst, rec))
+    return out
+
+
+def _modsdir_boot_tidy(todo):
+    """Deleting many gigabytes takes a while: in the background."""
+    try:
+        for inst, rec in todo:
+            try:
+                _md_tidy(inst, rec)
+            except Exception as e:                      # noqa: BLE001
+                sys.stderr.write("mods folder %s: %s\n" % (inst.id, short_err(e)))
+    finally:
+        _MODSDIR_BUSY.release()
+
+
+def mods_unlink(inst):
+    """Before a server folder is deleted: the links go as links, so nothing is ever deleted through them."""
+    for w in MODSDIR_TWO:
+        for p in (os.path.join(inst.RES, w), os.path.join(inst.RES, w) + MODSDIR_OLD):
+            if dir_link(p):
+                os.unlink(p)
+
+
+def mods_folder_deleted(iid, place, rec):
+    """A server was deleted (place and rec: how it was before). Its mods on another drive go too, but only when
+    EasyServer made that folder. Returns the folder that stays there, or ""."""
+    own = place["kind"] == "own" and not place["changed"]
+    stays = "" if own or place["kind"] == "home" else place["path"]
+    job = rec["job"] or {}
+    for d, token in ([(rec["dir"], rec["token"])] if own else []) + [(x["dir"], x["token"]) for x in rec["left"]] + [
+            (job.get("to"), job.get("to_token")), (job.get("from"), job.get("from_token"))]:
+        if d and not _md_same(d, stays) and not _md_drop_store(d, token):
+            stays = stays or d
+    MODSDIR_JOBS.pop(iid, None)
+    try:
+        os.remove(_modsdir_file(iid))                   # a new server may get this id later
+    except OSError:
+        pass
+    return stays
 
 
 def clean_set_name(n):
@@ -26286,6 +27475,12 @@ OWNER_WRITE |= {"/api/roleplay/bg"}
 # Discord user names): never grantable to another role
 OWNER_GET = {"/api/migrate", "/api/discordroles", "/api/discordroles/preview"}
 OWNER_GET |= {"/api/weeklyreport"}      # 1.24 weekly report (owner only, see OWNER_WRITE)
+OWNER_WRITE |= {"/api/mods/folder"}     # 1.27.2: where the mods are kept (a folder of this PC): never grantable either
+OWNER_GET |= {"/api/mods/folder"}
+# 1.27.2: refused while the mods are being moved or their drive isn't there (an import checks it itself)
+MODS_WRITE = {"/api/mods/upload", "/api/mods/action", "/api/mods/sets", "/api/mods/light", "/api/mods/rescan",
+              "/api/mods/update", "/api/mods/updateall", "/api/mods/packs/add", "/api/modbrowser/install",
+              "/api/plugins/install", "/api/plugins/toggle", "/api/plugins/remove"}
 ADMIN_GET = {"/api/gdrive", "/api/pi", "/api/machines", "/api/recap", "/api/overlay", "/api/export", "/api/backups/download", "/api/phoneapp", "/api/ntfy", "/api/power/offline",
              "/api/health/report", "/api/health/saved", "/api/users", "/api/activity", "/api/modpack", "/api/integrations", "/api/statuspage",
              "/api/tunnel", "/api/tunnel/test"}
@@ -27227,6 +28422,7 @@ ACTION_LABELS["/api/servers/settings"] = "Changed a server's name or start setti
 ACTION_LABELS["/api/teaminvite"] = "Team invites: {action}"
 ACTION_LABELS["/api/updates/check"] = "Checked for updates or changed the update channel"
 ACTION_LABELS["/api/logs/explain"] = "Asked to explain the log"
+ACTION_LABELS["/api/mods/folder"] = "Where the mods are kept: {action}"      # (never the folder itself)
 SAFE_FIELDS = ("action", "name", "player", "map", "state", "preset", "minutes", "reason", "enabled", "role", "on")
 
 
@@ -27646,6 +28842,25 @@ class App:
         if s.get("statuspage_on") and s.get("statuspage_map") and analytics_online():
             shared_write(laps_file("livemap.txt"), "until=%d\n" % (now() + LIVEMAP_ASK))
 
+    def win_autostart(self, inst, wait=60):
+        """Start a server that nobody pressed Start for (Windows). Just after the computer started, the other drive
+        with its mods may need a moment: then in the background, for up to a minute. Says so when it can't start."""
+        block = mods_start_block(inst)
+        if not block:
+            inst.server._win_start()
+            return
+        if wait > 0:
+            def later():
+                use_server(inst.id)
+                end = time.time() + wait
+                while mods_start_block(inst) and time.time() < end:
+                    time.sleep(2)
+                if INSTANCES.get(inst.id) is inst and not inst.server.expected_stop:
+                    self.win_autostart(inst, 0)
+            threading.Thread(target=later, daemon=True, name="mods-drive-wait").start()
+            return
+        self.notifier.add("server", "The server can't start", block["error"], "error")
+
     # ---------- background monitor
     def monitor(self):
         """Background loop: watches every server for crashes, blocked mods, joins,
@@ -27658,7 +28873,7 @@ class App:
             for inst in extra:
                 use_server(inst.id)
                 if inst.server.status()["state"] != "running":
-                    inst.server._win_start()
+                    self.win_autostart(inst)
         last = time.time()
         while True:
             time.sleep(10)
@@ -27701,6 +28916,7 @@ class App:
                              ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
                              ("map lists", self.maps_web_tick), ("new maps", self.maps_game_tick),
+                             ("old mods files", self.modsdir_tick),     # 1.27.2: what a move of the mods couldn't delete yet
                              ("owner password", self.owner_pw_tick),    # 1.24.0 owner password hashing
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
@@ -27725,6 +28941,15 @@ class App:
                     self.check_updates(notify=True)
             except Exception as e:
                 sys.stderr.write("updates: %s\n" % short_err(e))
+
+    def modsdir_tick(self):
+        """Old files of a move of the mods that a program held open are tried again every few minutes."""
+        if not modsdir_ok() or time.time() < getattr(self, "modsdir_next", 0):
+            return
+        self.modsdir_next = time.time() + 300
+        todo = modsdir_leftovers()
+        if todo and not any(mods_moving(i.id) for i, _r in todo) and _MODSDIR_BUSY.acquire(blocking=False):
+            threading.Thread(target=_modsdir_boot_tidy, args=(todo,), daemon=True, name="mods-tidy").start()
 
     # ---------- "Join without port forwarding" (the playit.gg program; see TunnelRunner)
     def tunnel_tick(self):
@@ -28030,7 +29255,9 @@ class App:
             return
         S["tamper_t"] = now()
         paths = [inst.CONFIG, inst.ALLOW_FILE, inst.VOTE_FILE, os.path.join(inst.STATS_DIR, "events.log"),
-                 os.path.join(inst.STATS_DIR, "online.json"), inst.STATS_DIR, inst.CLIENT_DIR, inst.DISABLED_DIR]
+                 os.path.join(inst.STATS_DIR, "online.json"), inst.STATS_DIR]
+        if not IS_WIN:              # on Windows an owner may link these two to another drive (1.27.2, the Mods page)
+            paths += [inst.CLIENT_DIR, inst.DISABLED_DIR]
         for folder in (inst.CLIENT_DIR, inst.DISABLED_DIR):
             try:
                 paths += [os.path.join(folder, n) for n in os.listdir(folder)[:2000]]
@@ -28083,7 +29310,7 @@ class App:
             self.notifier.add("restart", "Scheduled restart skipped",
                               "Players were online for 2 hours after the restart time of %s." % inst.name, "info")
         elif running:
-            did = "restarted"
+            did, rr = "restarted", None
             if self.settings.get("auto_update") and inst.id == "main":
                 up = self.check_updates(notify=False)
                 if up.get("latest") and up.get("installed") and newer(up["latest"], up["installed"]):
@@ -28095,11 +29322,13 @@ class App:
                     if res.get("ok"):
                         inst.server.version_cache = (None, None)
                     else:
-                        inst.server.action("restart")
+                        rr = inst.server.action("restart")
                 else:
-                    inst.server.action("restart")
+                    rr = inst.server.action("restart")
             else:
-                inst.server.action("restart")
+                rr = inst.server.action("restart")
+            if isinstance(rr, dict) and rr.get("ok") is False:      # (the mods' drive isn't there, ...): it goes on running
+                did = "couldn't be restarted (%s)" % rr.get("msg", "error")
             self.notifier.add("restart", "Scheduled restart: %s %s" % (inst.name, did),
                               "Next one: %s." % time.strftime("%a %H:%M", time.localtime(next_clear(r, t + 61))), "info")
         rs["at"] = next_clear(r, t + 61)
@@ -28161,19 +29390,32 @@ class App:
         self.save_state()
         self.run_backups(bool(s.get("backup_mods")))
 
-    def run_backups(self, include_mods):
+    def run_backups(self, include_mods, cut=None):
+        """cut: a list that gets the names of the servers whose mods could not be saved (their folder can't be reached
+        now): those were backed up without mods, which is not a failure."""
         with LOCK:
             insts = list(INSTANCES.values())
         made, errors = [], []
+        cut = [] if cut is None else cut
         for inst in insts:
             try:
-                made.append(make_backup(inst, include_mods))
+                block = mods_write_block(inst) if include_mods else None
+                if block:                           # their drive isn't there: the settings at least
+                    cut.append(inst.name)
+                    made.append(make_backup(inst, False, keep_mods=True))
+                else:
+                    made.append(make_backup(inst, include_mods))
             except Exception as e:
                 errors.append("%s: %s" % (inst.name, short_err(e)))
         if errors:
             use_server("main")
             self.notifier.add("backup", "Backup failed", "Couldn't back up " + "; ".join(errors) +
                               ". Check that the disk isn't full.", "warning")
+        if cut:
+            use_server("main")
+            self.notifier.add("backup", "Backup made without the mods", "The mods of " + "; ".join(cut) +
+                              " can't be reached now, so the backup has no mods (the settings are saved). The Mods page says why.",
+                              "warning")
         if made and self.settings.get("backup_copy"):
             threading.Thread(target=self.copy_backups, args=(made,), daemon=True, name="backup-copy").start()
         if made and self.settings.get("gdrive_on") and gdrive_connected():
@@ -29382,7 +30624,7 @@ class App:
                                   (" Restarting it..." if self.settings.get("auto_restart") else ""), "error")
                 weekly_count_crash(inst.id)      # 1.24 weekly report (writes nothing while the report is off)
                 if self.settings.get("auto_restart"):
-                    srv._win_start()
+                    self.win_autostart(inst)
             elif st["state"] == "stopped":
                 self.notifier.add("stopped", "Server stopped",
                                   "The BeamMP server stopped (not from the dashboard).", "warning")
@@ -29698,6 +30940,8 @@ class App:
         if self.monitor_job in ("backup", "mod updates"):   # the nightly backup or a mod update is being made
             return True
         if modb_batch_running():                            # mods of a pack or code wait turned off until the end
+            return True
+        if _MODSDIR_BUSY.locked():                          # the mods are being moved to another drive
             return True
         return any(t.name in ("backup-copy", "backup-gdrive", "easy-update") for t in threading.enumerate())
 
@@ -30430,6 +31674,10 @@ class Handler(BaseHTTPRequestHandler):
             if not known:
                 return self.fail(404, "That server doesn't exist (any more)")
             use_server(want)
+            if method != "GET" and path in MODS_WRITE:
+                block = mods_write_block(I())
+                if block:
+                    return self.fail(409, block["error"])
             fn(q)
             if method in ("POST", "PUT") and path not in ("/api/notifications/read", "/api/security/ack", "/api/logout") \
                     and not path.startswith("/api/2fa/begin") and not (path == "/api/power/helper" and (self._json or {}).get("action") == "test") \
@@ -30948,6 +32196,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail(400, "This server can't be deleted here")
         if str(b.get("confirm", "")).strip().lower() != inst.name.strip().lower():
             return self.fail(400, "Type the server's name to confirm")
+        if mods_moving(iid):
+            return self.fail(409, "The mods are being moved to another folder. Wait until that is done.")
+        place, rec, stays = mods_place(inst), modsdir_rec(iid), ""
         modb_batch_halt_server(iid)         # mods being added to it from a pack or code: stop now
         use_server(iid)
         if IS_WIN:
@@ -30959,7 +32210,9 @@ class Handler(BaseHTTPRequestHandler):
                 APP.secrets.set(inst.authkey_name, "")
             except Exception:
                 pass
+            mods_unlink(inst)               # 1.27.2: mods on another drive: only the links go with the server folder
             shutil.rmtree(inst.SERVER_DIR, ignore_errors=True)
+            stays = mods_folder_deleted(iid, place, rec)
         else:
             r = control("delete-server", server=iid, timeout=180)
             if not r.get("ok"):
@@ -30983,6 +32236,8 @@ class Handler(BaseHTTPRequestHandler):
             APP.bot.ev_orphan(inst)              # its events in Discord's Events list: the bot's worker removes them
         except Exception as e:
             sys.stderr.write("discord events %s: %s\n" % (iid, short_err(e)))
+        if stays:
+            return self.send(200, {"ok": True, "note": "%s was deleted. This folder with mods is still there: %s" % (inst.name, stays)})
         self.send(200, {"ok": True, "note": "%s was deleted." % inst.name})
 
     def post_servers_limits(self, q):
@@ -31877,8 +33132,38 @@ class Handler(BaseHTTPRequestHandler):
                         "light": bool(I().meta.get("light_maps")), "current_map": current_map(),
                         "all_maps_size": sum(m["size"] for m in mods if (m["enabled"] or m.get("parked")) and m["maps"]),
                         "storage": mods_storage(I(), mods), "sets": mod_sets_view(I(), mods),
+                        "folder": mods_folder_view(I(), (self.sess or {}).get("role", "owner") == "owner"),
+                        "unused": mods_unused(I()),
                         "upload_mbit": APP.settings.get("upload_mbit") or 0, "waits": join_waits(),
                         "limit_kbps": int((I().meta.get("limits") or {}).get("upload_kbps") or 0)})
+
+    def get_mods_folder(self, q):
+        """Where the mods are kept, and the move that is running (or was the last one). Owner only."""
+        self.send(200, {"folder": mods_folder_view(I()), "job": mods_move_view(I().id)})
+
+    def post_mods_folder(self, q):
+        """move: to {"path"}, a folder on another drive ({"sure": true}: also a removable one). back: into the server
+        folder again. cancel: stop the copying. fresh: new empty folders, when the drive with the mods is gone."""
+        b = self.body_json()
+        act = b.get("action")
+        self._json = {"action": act if act in ("move", "back", "cancel", "fresh") else ""}     # for the activity log
+        inst = I()
+        if act == "cancel":
+            if not mods_move_cancel(inst.id):
+                return self.fail(409, "It can't be stopped any more: the mods are copied and being switched over.")
+            return self.send(200, {"ok": True})
+        if act == "fresh":
+            mods_folder_fresh(inst)
+            APP.config_changed()
+            return self.send(200, {"ok": True, "note": "The server has a new, empty mods folder."})
+        if act not in ("move", "back"):
+            return self.fail(400, "bad action")
+        if act == "move" and modsdir_ok() and b.get("sure") is not True and mods_folder_check(inst, b.get("path"))["removable"]:
+            return self.send(409, {"ok": False, "removable": True, "error": "This is a USB stick or another removable drive. "
+                                   "The server can't start while it isn't plugged in, and a slow one makes joining slow. "
+                                   "Move the mods there?"})
+        mods_move_start(inst, b.get("path"), act == "back")
+        self.send(200, {"ok": True, "job": mods_move_view(inst.id)})
 
     def get_mods_advice(self, q):
         self.send(200, mod_advice(I()))
@@ -31961,15 +33246,19 @@ class Handler(BaseHTTPRequestHandler):
             APP.alerts.raise_("mod:%s:%s" % (I().id, name), "A mod failed the virus check: %s" % name,
                               "\n".join(result["reasons"]) + "\nThe upload was refused.")
             return self.send(422, {"ok": False, "blocked": True, "reasons": result["reasons"]})
-        try:
-            os.remove(os.path.join(I().DISABLED_DIR, name))
-        except OSError:
-            pass
         dest = os.path.join(I().CLIENT_DIR, name)
         maps = zip_maps(tmp) or []
         if not IS_WIN:
             os.chmod(tmp, 0o664)      # set while it is still in our private folder
-        shutil.move(tmp, dest)
+        with mods_in_use(I().id):
+            block = mods_write_block(I())       # the upload took a while: the mods may be being moved, or their drive is gone
+            if block:
+                return self.fail(409, block["error"])
+            mod_move(tmp, dest)
+            try:                                # the turned-off copy goes only when the new one is in place
+                os.remove(os.path.join(I().DISABLED_DIR, name))
+            except OSError:
+                pass
         modscan.remember(dest, result.get("sha256"))
         refresh_mod_desc()
         APP.config_changed()
@@ -32001,7 +33290,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.fail(404, "not found")
             r = modscan.cached_result(src)
-            shutil.move(src, dst)
+            mod_move(src, dst)
             if r:
                 modscan.remember(dst, r.get("sha256"))
         elif act == "off":
@@ -32058,7 +33347,7 @@ class Handler(BaseHTTPRequestHandler):
             if r["verdict"] == "blocked":
                 os.makedirs(I().QUAR_DIR, exist_ok=True)
                 dest = os.path.join(I().QUAR_DIR, m["name"])
-                shutil.move(os.path.join(folder, m["name"]), dest)
+                mod_move(os.path.join(folder, m["name"]), dest)
                 modscan.write_note(dest + ".why.txt", modscan.why_text(r["reasons"]))
             res.append({"name": m["name"], "verdict": r["verdict"], "reasons": r["reasons"], "skipped": bool(r.get("cached"))})
         self.send(200, {"ok": True, "results": res, "checked": sum(1 for x in res if not x["skipped"]),
@@ -35419,9 +36708,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {"ok": True, "note": "Saved."})
 
     def post_backups_now(self, q):
-        made, errors = APP.run_backups(bool(self.body_json().get("mods")))
+        cut = []
+        made, errors = APP.run_backups(bool(self.body_json().get("mods")), cut)
         if errors:
             return self.fail(500, "; ".join(errors))
+        if cut:                                     # made, only without the mods of these servers: not a failure
+            return self.send(200, {"ok": True, "note": "Backed up %d server%s, but the mods of %s weren't saved: their folder can't "
+                                   "be reached now." % (len(made), "" if len(made) == 1 else "s", "; ".join(cut))})
         self.send(200, {"ok": True, "note": "Backed up %d server%s." % (len(made), "" if len(made) == 1 else "s") +
                         (" Copying them to the other place now…" if APP.settings.get("backup_copy") else "") +
                         (" Copying them to Google Drive now…" if APP.settings.get("gdrive_on") and gdrive_connected() else "")})
@@ -37614,6 +38907,9 @@ class Handler(BaseHTTPRequestHandler):
     def _import_zip(self, tmp, q):
         """Apply an export / backup zip (the file at tmp) to the current server."""
         app = APP
+        block = mods_write_block(I()) if q.get("mods", "1") == "1" else None
+        if block:                                       # before anything of the file is used
+            return self.fail(409, block["error"])
         report = {"config": False, "settings": False, "mods_added": [], "mods_blocked": [], "skipped": []}
         try:
             z = zipfile.ZipFile(tmp)
@@ -37760,7 +39056,7 @@ class Handler(BaseHTTPRequestHandler):
                     total += zi.file_size
                     if (zi.file_size > 4 * 1024 ** 3 or total > 40 * 1024 ** 3 or
                             (zi.file_size > 50 * 1024 ** 2 and zi.file_size > 200 * max(zi.compress_size, 1)) or
-                            shutil.disk_usage(UPLOAD_TMP).free < zi.file_size + 1024 ** 3):
+                            (modb_free() or 0) < zi.file_size + 1024 ** 3):
                         report["skipped"].append(n[:120] + " (too large)")
                         if zi.file_size > 200 * max(zi.compress_size, 1):
                             app.alerts.raise_("import-bomb", "An imported backup contained a zip bomb",
@@ -37779,7 +39075,13 @@ class Handler(BaseHTTPRequestHandler):
                         if not IS_WIN:
                             os.chmod(dest_tmp, 0o664)
                         final = os.path.join(I().CLIENT_DIR if m.group(1) == "mods" else I().DISABLED_DIR, name)
-                        shutil.move(dest_tmp, final)
+                        with mods_in_use(I().id):
+                            block = mods_write_block(I())       # a move of the mods may have begun meanwhile
+                            if not block:
+                                mod_move(dest_tmp, final)
+                        if block:
+                            report["skipped"].append("the rest of the mods (their folder can't be reached now)")
+                            break
                         modscan.remember(final, r.get("sha256"))
                         report["mods_added"].append(name)
                     finally:
@@ -38063,6 +39365,10 @@ def create_instance(name, port, text, start, autostart=True, meta_extra=None):
         iid = "s%d" % n
         if IS_WIN:
             d = os.path.join(SERVERS_DIR, iid)
+            try:
+                os.remove(_modsdir_file(iid))       # of a deleted server that had this id
+            except OSError:
+                pass
             for sub in ("Resources/Client", "Resources/Client-disabled", "Resources/Quarantine",
                         "Resources/Server/EasyServerStats"):
                 os.makedirs(os.path.join(d, sub), exist_ok=True)
@@ -38725,8 +40031,13 @@ def migrate_main_unused():
 
 
 def migrate_free_space(inst):
-    """Free bytes on the emptier of the two disks an import writes to (temp folder, target server)."""
+    """Free bytes on the emptiest of the disks an import writes to (temp folder, target server, its mods)."""
     free = []
+    if inst and dir_link(inst.CLIENT_DIR):
+        try:
+            free.append(mods_disk(inst.CLIENT_DIR).free)
+        except OSError:
+            pass
     for p in (UPLOAD_TMP, inst.SERVER_DIR if inst else SERVERS_DIR):
         while p and not os.path.isdir(p) and os.path.dirname(p) != p:
             p = os.path.dirname(p)
@@ -39284,6 +40595,9 @@ def migrate_apply(job, opts):
         tinst = INSTANCES.get(target) if target != "new" else None
         if target != "new" and not tinst:
             raise ValueError("That server doesn't exist any more")
+        block = mods_write_block(tinst) if tinst else None
+        if block:
+            raise ValueError(block["error"])
         mods = list(job["_mods"]) if opts["mods"] else []
         have = set()
         for d in ((tinst.CLIENT_DIR, tinst.DISABLED_DIR) if tinst else ()):
@@ -39389,8 +40703,12 @@ def migrate_apply(job, opts):
             try:
                 if not IS_WIN:
                     os.chmod(path, 0o664)
-                os.makedirs(inst.CLIENT_DIR, exist_ok=True)
-                _move_new(path, on)
+                with mods_in_use(inst.id):
+                    block = mods_write_block(inst)      # a move of the mods may have begun in the last minutes
+                    if block:
+                        raise RuntimeError(block["error"])
+                    os.makedirs(inst.CLIENT_DIR, exist_ok=True)
+                    _move_new(path, on)
             except (RuntimeError, OSError) as e:    # one mod that can't be put in place doesn't stop the rest
                 res["mods_skipped"].append({"name": name, "why": str(e) if isinstance(e, RuntimeError) else short_err(e)})
                 continue
@@ -39710,6 +41028,7 @@ def container_settings():
 def main():
     global APP
     load_servers()
+    modsdir_boot()                              # 1.27.2: before anything makes or reads a mods folder
     APP = App()
     try:
         APP.scrub_activity_once()               # typed login names in older activity logs (1.23.0), once

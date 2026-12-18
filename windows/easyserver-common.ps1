@@ -297,6 +297,47 @@ function Write-EsResult([string]$Name, $r) {
     foreach ($x in $r.Notes) { Write-Host "      note: $x" -ForegroundColor DarkGray }
 }
 
+# Can the mods of the server in $Dir be read, and are they in the place they should be? '' = yes, else a sentence that
+# says why not. $Base = the install folder (the dashboard's record is in it), $Id = the server's id.
+# Resources\Client can be a link to a folder on another drive (dashboard, Mods page, "Where the mods are kept").
+# Test-Path says True for a link whose drive isn't there, so the folder is really read here. When the link leads to
+# the folder that EasyServer made, the secret word in that folder must be the one in the dashboard's record (the same
+# test as in the dashboard): another account of the PC may be able to rename the folder the owner picked and put its
+# own mods in a folder of the same name, and this script starts the server without the dashboard.
+function Get-EsModsTrouble([string]$Dir, [string]$Base = '', [string]$Id = 'main') {
+    if (-not $Base) { $Base = $Dir }
+    $p = Join-Path $Dir 'Resources\Client'
+    try { $a = [IO.File]::GetAttributes($p) }
+    catch {
+        # the dashboard was moving the mods when the computer stopped: it finishes that when it starts
+        if (Test-Path -LiteralPath "$p.easyserver-old") { return 'The last move of the mods is not finished. Start the dashboard (or the computer) again: it puts the mods in order.' }
+        return ''
+    }
+    if (-not ($a -band [IO.FileAttributes]::ReparsePoint)) { return '' }
+    try { [void][IO.Directory]::GetFileSystemEntries($p) }
+    catch { return 'The mods are in a folder on another drive, and that folder is not there now. Plug the drive in, then try again.' }
+    try {
+        $f = Join-Path (Get-EsDataDir $Base) "data\mods-folder-$Id.json"
+        if (-not (Test-Path -LiteralPath $f)) { return '' }
+        $rec = ConvertFrom-Json ([IO.File]::ReadAllText($f))
+        $dir = [string]$rec.dir; $tok = [string]$rec.token
+        if (-not $dir) { return '' }
+        $t = @((Get-Item -LiteralPath $p -Force).Target)
+        $to = ([string]$t[0]) -replace '^\\[\\?]\?\\', ''
+        if (-not $to) { return '' }
+        if ([IO.Path]::GetFullPath($to).TrimEnd('\') -ine [IO.Path]::GetFullPath((Join-Path $dir 'Client')).TrimEnd('\')) { return '' }   # a link made by hand
+    } catch { return '' }
+    $bad = 'The mods are in a folder on another drive that is not the one EasyServer made for them (its file easyserver-mods.json is missing or different). Look at what is in it. If the mods are yours, open the Mods page of the dashboard and press "Move them back".'
+    try {
+        if ($tok -cnotmatch '^[0-9a-f]{32}$') { return $bad }
+        $a = [IO.File]::GetAttributes($dir)
+        if (($a -band [IO.FileAttributes]::ReparsePoint) -or -not ($a -band [IO.FileAttributes]::Directory)) { return $bad }
+        $x = ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $dir 'easyserver-mods.json')))
+        if ([string]$x.token -cne $tok) { return $bad }
+    } catch { return $bad }
+    return ''
+}
+
 # Scan every mod in the mods folder; move blocked ones to Resources\Quarantine
 function Invoke-EsSweep([string]$Dir, [string]$Base = '') {
     # $Dir = the server folder, $Base = the install folder with the keys and scan cache

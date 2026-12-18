@@ -1729,7 +1729,14 @@ if ($Uninstall) {
     $sc = Get-Shortcuts
     Remove-Item $sc.Start, $sc.Folder, $sc.Mods, $sc.Dash -ErrorAction SilentlyContinue; Ok 'Shortcuts removed'
     $a = Read-Host "Also delete the server folder with your settings and mods ($dir)? (y/N)"
-    if ($a -match '^[Yy]') { Remove-EsTree $dir; Ok 'Folder deleted' }
+    if ($a -match '^[Yy]') {
+        # mods on another drive: only the links to them go with the server folder
+        $linked = @(Get-Item -Force -Path (Join-Path $dir 'Resources\Client'), (Join-Path $dir 'Resources\Client-disabled'),
+            (Join-Path $dir 'servers\*\Resources\Client'), (Join-Path $dir 'servers\*\Resources\Client-disabled') -ErrorAction SilentlyContinue |
+            Where-Object { $_.LinkType } | ForEach-Object { "$($_.Target)" -replace '\\Client(-disabled)?$', '' } | Where-Object { $_ } | Sort-Object -Unique)
+        Remove-EsTree $dir; Ok 'Folder deleted'
+        foreach ($x in $linked) { Warn "This folder with mods is still there. Delete it yourself if you don't need it: $x" }
+    }
     $m = Read-EsMove
     if ($m) {
         $a = if ($m.step -eq 'old') { $m.from } else { $m.to }
@@ -2142,7 +2149,10 @@ try {
 
     # ---- folders ----
     Step 'Creating the server folder'
-    New-Item -ItemType Directory -Force -Path $cfg.Dir, (Join-Path $cfg.Dir 'Resources\Client'), (Join-Path $cfg.Dir 'Resources\Server') | Out-Null
+    New-Item -ItemType Directory -Force -Path $cfg.Dir, (Join-Path $cfg.Dir 'Resources\Server') | Out-Null
+    # the mods folder can be a link to another drive that isn't there now: then it stays as it is
+    $trouble = Get-EsModsTrouble $cfg.Dir
+    if ($trouble) { Warn $trouble } else { New-Item -ItemType Directory -Force -Path (Join-Path $cfg.Dir 'Resources\Client') | Out-Null }
     New-Item -ItemType Directory -Force -Path (Split-Path $StateFile) | Out-Null
     Protect-EsFolder $cfg.Dir
     Show-EsForeign
