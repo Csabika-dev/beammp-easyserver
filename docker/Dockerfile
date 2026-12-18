@@ -12,7 +12,7 @@ RUN apt-get update \
  && useradd --uid 1001 --gid 1001 --no-create-home --home-dir /home/container/.easyserver --shell /usr/sbin/nologin easydash \
  && usermod -aG container easydash
 COPY dashboard/dashboard.py dashboard/webui.html dashboard/modscan.py dashboard/tlsgen.py dashboard/upnp.py \
-     dashboard/guard.py dashboard/selfupdate.py dashboard/whatsnew.json dashboard/modpacks.json \
+     dashboard/guard.py dashboard/selfupdate.py dashboard/whatsnew.json dashboard/modpacks.json dashboard/maps.json \
      dashboard/styles.json /opt/easyserver/dashboard/
 COPY dashboard/lang/ /opt/easyserver/dashboard/lang/
 COPY dashboard/EasyServerStats/main.lua /opt/easyserver/dashboard/EasyServerStats/main.lua

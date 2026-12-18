@@ -762,7 +762,8 @@
     "hirochi_raceway",
     "johnson_valley",
     "derby",
-    "driver_training"
+    "driver_training",
+    "snowy_mountain"
    ],
    "mods": [
     "demo_coastal_roads"
@@ -781,7 +782,8 @@
    "hirochi_raceway": "Hirochi Raceway",
    "johnson_valley": "Johnson Valley",
    "derby": "Derby Arenas",
-   "driver_training": "Driver Training"
+   "driver_training": "Driver Training",
+   "snowy_mountain": "North Cascades"
   }
  },
  "/api/config/diff": {
@@ -1117,6 +1119,7 @@
    "johnson_valley",
    "derby",
    "driver_training",
+   "snowy_mountain",
    "demo_coastal_roads"
   ],
   "mods": [
@@ -1975,7 +1978,8 @@
    "hirochi_raceway": "Hirochi Raceway",
    "johnson_valley": "Johnson Valley",
    "derby": "Derby Arenas",
-   "driver_training": "Driver Training"
+   "driver_training": "Driver Training",
+   "snowy_mountain": "North Cascades"
   },
   "plugin": true,
   "status_page": false,
@@ -2351,6 +2355,7 @@
    "johnson_valley",
    "derby",
    "driver_training",
+   "snowy_mountain",
    "demo_coastal_roads"
   ],
   "map_titles": {
@@ -2366,7 +2371,8 @@
    "hirochi_raceway": "Hirochi Raceway",
    "johnson_valley": "Johnson Valley",
    "derby": "Derby Arenas",
-   "driver_training": "Driver Training"
+   "driver_training": "Driver Training",
+   "snowy_mountain": "North Cascades"
   }
  },
  "/api/me": {
@@ -3391,7 +3397,8 @@
     "hirochi_raceway",
     "johnson_valley",
     "derby",
-    "driver_training"
+    "driver_training",
+    "snowy_mountain"
    ],
    "mods": [
     "demo_coastal_roads"
@@ -3410,7 +3417,8 @@
    "hirochi_raceway": "Hirochi Raceway",
    "johnson_valley": "Johnson Valley",
    "derby": "Derby Arenas",
-   "driver_training": "Driver Training"
+   "driver_training": "Driver Training",
+   "snowy_mountain": "North Cascades"
   },
   "reserved": 0
  },
@@ -5407,6 +5415,7 @@
    "johnson_valley",
    "derby",
    "driver_training",
+   "snowy_mountain",
    "demo_coastal_roads"
   ],
   "current": "west_coast_usa",
@@ -5485,7 +5494,8 @@
    "hirochi_raceway",
    "johnson_valley",
    "derby",
-   "driver_training"
+   "driver_training",
+   "snowy_mountain"
   ],
   "map_titles": {
    "gridmap_v2": "Grid Map",
@@ -5500,7 +5510,8 @@
    "hirochi_raceway": "Hirochi Raceway",
    "johnson_valley": "Johnson Valley",
    "derby": "Derby Arenas",
-   "driver_training": "Driver Training"
+   "driver_training": "Driver Training",
+   "snowy_mountain": "North Cascades"
   }
  },
  "/api/session": {

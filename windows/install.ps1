@@ -854,6 +854,9 @@ function Install-Dashboard($dir, [hashtable]$preset = $null) {
     # the ready-made mod packs (Mods page)
     $packs = Join-Path $src 'modpacks.json'
     if (Test-Path $packs) { Copy-Item -Force $packs (Join-Path $dst 'modpacks.json') }
+    # the built-in map list (new maps from the website are compared with it)
+    $mapList = Join-Path $src 'maps.json'
+    if (Test-Path $mapList) { Copy-Item -Force $mapList (Join-Path $dst 'maps.json') }
     # the server styles (Config page)
     $styles = Join-Path $src 'styles.json'
     if (Test-Path $styles) { Copy-Item -Force $styles (Join-Path $dst 'styles.json') }
@@ -1000,7 +1003,7 @@ Add-Type -AssemblyName System.Drawing
 
 $maps = @('gridmap_v2','west_coast_usa','east_coast_usa','utah','italy','jungle_rock_island',
           'industrial','small_island','automation_test_track','hirochi_raceway',
-          'johnson_valley','derby','driver_training')
+          'johnson_valley','derby','driver_training','snowy_mountain')
 
 # Pre-fill from an existing install
 $prevDir = Get-InstallDir

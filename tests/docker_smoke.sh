@@ -340,7 +340,7 @@ if not re.fullmatch(r"BeamMP-Server\.debian\.12\.(x86_64|arm64)", a):
     bad.append("asset: " + a)
 for need in ("supervisor.py", "dashboard/dashboard.py", "dashboard/webui.html", "dashboard/EasyServerStats/main.lua",
              "dashboard/lang/hu.json", "dashboard/whatsnew.json", "dashboard/modpacks.json",
-             "dashboard/styles.json"):
+             "dashboard/styles.json", "dashboard/maps.json"):
     if not os.path.isfile("/opt/easyserver/" + need):
         bad.append("missing: " + need)
 if os.path.exists("/opt/easyserver/dashboard/lang/README.md"):

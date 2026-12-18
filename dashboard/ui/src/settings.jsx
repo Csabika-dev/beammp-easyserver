@@ -233,7 +233,7 @@ export function Settings({ reload }) {
         {NOTIFY.map(([k, t, h]) => <Toggle key={k} id={"n_" + k} on={k === "report" ? N.report !== false : N[k]} title={t}>{h}</Toggle>)}
         {s.platform === "windows" && <Toggle id="auto_restart" on={s.auto_restart} title="Restart after a crash">Start the server again automatically</Toggle>}
         <Toggle id="update_check" on={s.update_check} title="Check for updates">Every 6 hours</Toggle>
-        <Toggle id="packs_web" on={s.packs_web} title="Get new mod pack lists">Once a day from the EasyServer website (on GitHub). It only downloads a public list: GitHub sees your IP address and the EasyServer version, nothing else.</Toggle>
+        <Toggle id="packs_web" on={s.packs_web} title="Get new mod pack and map lists">Once a day from the EasyServer website (on GitHub). It only downloads public lists of mod packs and maps: GitHub sees your IP address and the EasyServer version, nothing else.</Toggle>
         <p className="small muted" style={{ marginTop: 12 }}>Notifications always appear on the Notifications page. Also send them to:</p>
       </div>
       <div className="grid" style={{ alignContent: "start" }}>

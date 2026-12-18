@@ -181,14 +181,17 @@ CTL_OUT = (CONTAINER and os.environ.get("EASY_CTL_OUT")) or CTL_OUT
 
 BUILTIN_MAPS = ["gridmap_v2", "west_coast_usa", "east_coast_usa", "utah", "italy",
                 "jungle_rock_island", "industrial", "small_island", "automation_test_track",
-                "hirochi_raceway", "johnson_valley", "derby", "driver_training"]
+                "hirochi_raceway", "johnson_valley", "derby", "driver_training", "snowy_mountain"]
+# 1.27.2: this list and MAP_TITLES are the maps this version ships with. What the program works with at run time is
+# builtin_maps() / map_titles() (below, with the mod pack code): these plus new maps found by themselves.
 # 1.26: the names players know the built-in maps by (the game's own map names). Sent with the map lists, so pages
 # show "West Coast, USA" instead of "west_coast_usa". A map mod has no entry: its id is shown as it is.
 MAP_TITLES = {"gridmap_v2": "Grid Map", "west_coast_usa": "West Coast, USA", "east_coast_usa": "East Coast, USA",
               "utah": "Utah, USA", "italy": "Italy", "jungle_rock_island": "Jungle Rock Island",
               "industrial": "Industrial Site", "small_island": "Small Island, USA",
               "automation_test_track": "Automation Test Track", "hirochi_raceway": "Hirochi Raceway",
-              "johnson_valley": "Johnson Valley", "derby": "Derby Arenas", "driver_training": "Driver Training"}
+              "johnson_valley": "Johnson Valley", "derby": "Derby Arenas", "driver_training": "Driver Training",
+              "snowy_mountain": "North Cascades"}
 # 1.26 (V-4): one message about a missing AuthKey, the same on the Overview, Health, Servers and Config. The BeamMP
 # server stops by itself a few seconds after it starts with no key (private or public), the Docker supervisor and
 # the installers don't start it at all, so "can't start" is what happens.
@@ -259,7 +262,7 @@ DEFAULT_SETTINGS = {
     "mod_update_check": True,      # look for newer versions of repository mods once a day
     "mod_auto_update": False,      # ...and install them by themselves while nobody is playing
     "mod_auto_always": False,      # ...even while people play (with mod_auto_update; see mod_update_mode)
-    "packs_web": True,             # get newer ready-made mod pack lists from the EasyServer website once a day
+    "packs_web": True,             # get newer ready-made mod pack and map lists from the EasyServer website once a day
     "sleep_on": False,             # the computer goes to sleep when nobody has played for sleep_idle minutes
     "sleep_idle": 30,
     "sleep_from": "",              # ...only between these times (HH:MM, empty = any time)
@@ -1621,7 +1624,7 @@ def validate_config(text, dashboard_port, has_authkey):
                 name = map_name(v)
                 if not name:
                     add("error", key, 'Map must look like "/levels/NAME/info.json"', sec)
-                elif name not in BUILTIN_MAPS and name not in enabled_mod_maps():
+                elif name not in builtin_maps() and name not in enabled_mod_maps():
                     add("warning", key, "Map '%s' isn't a built-in map and no enabled mod contains it" % name, sec)
             if key == "ResourceFolder" and isinstance(v, str) and not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", v):
                 add("error", key, "Resource folder must be a simple folder name next to the server (normally Resources)", sec)
@@ -7690,7 +7693,7 @@ def style_plan(style, inst, may_events):
         if other is not None:
             e["on"] = False             # added switched off: two events can't run at once
             notes.append(_style_info("info.overlap", "event", "overlap", {"name": other}))
-        cleaned, err = clean_event(e, set(BUILTIN_MAPS) | set(enabled_mod_maps()), {m["name"] for m in list_mods()}, tracks)
+        cleaned, err = clean_event(e, set(builtin_maps()) | set(enabled_mod_maps()), {m["name"] for m in list_mods()}, tracks)
         if err or cleaned is None:
             cleaned = None
         else:
@@ -9261,7 +9264,7 @@ def health_report(deep=False):
     bad = [m for m in on if m["safety"] == "blocked"]
     broken = [m["name"] for m in on if not zipfile.is_zipfile(os.path.join(inst.CLIENT_DIR, m["name"]))]
     mapname = str(g.get("Map") or "").replace("/levels/", "").replace("/info.json", "").strip("/")
-    map_ok = (not mapname) or mapname in BUILTIN_MAPS or mapname in enabled_mod_maps()
+    map_ok = (not mapname) or mapname in builtin_maps() or mapname in enabled_mod_maps()
     total = sum(m["size"] for m in on)
     # 1.22.1: one whole sentence per problem, one per line: each is translated on its own, and file and map
     # names keep their case (no capitalize())
@@ -12062,7 +12065,7 @@ def _import_meta_value(k, v, skipped):
     if k == "events":
         if not isinstance(v, list):
             return None
-        avail, allmods, tracks = set(BUILTIN_MAPS) | set(enabled_mod_maps()), {x["name"] for x in list_mods()}, read_tracks()
+        avail, allmods, tracks = set(builtin_maps()) | set(enabled_mod_maps()), {x["name"] for x in list_mods()}, read_tracks()
         out = []
         for e in v[:20]:
             try:
@@ -12987,7 +12990,7 @@ def load_modpacks(path=None, strict=False):
 # Newer pack lists from the project's website (1.22), at most once a day: a public file, checked by the strict
 # loader, used only when it is newer than the shipped lists. The request carries nothing but the User-Agent with
 # the EasyServer version (and If-None-Match / If-Modified-Since of the file itself). Redirects are never followed,
-# so no request reaches another host. Settings -> "Get new mod pack lists" (packs_web) turns it off.
+# so no request reaches another host. Settings -> "Get new mod pack and map lists" (packs_web) turns it off (1.27.2: the map list too).
 MODPACKS_WEB_URL = SITE_URL + "modpacks-v1.json"
 MODPACKS_WEB_FILE = os.path.join(DATA_DIR, "modpacks-web.json")
 MODPACKS_WEB_BYTES = 256 * 1024
@@ -13010,7 +13013,7 @@ def _modpacks_web_open(req, timeout):
 
 
 def packs_web_on():
-    """The "Get new mod pack lists" switch (off when there is no App, as in plain function tests)."""
+    """The "Get new mod pack and map lists" switch (off when there is no App, as in plain function tests)."""
     return bool(APP is not None and APP.settings.get("packs_web"))
 
 
@@ -13020,22 +13023,22 @@ def _packs_web_str(v, n):
     return re.sub(r"[^\x20-\x7e]", "", v)[:n] if isinstance(v, str) else ""
 
 
-def modpacks_web_fetch(ws=None):
-    """One request for the website's pack lists -> reason: "new" (saved), "same" (304), "older" (not newer than
-    what this dashboard has), "bad", "moved" (a redirect, not followed), "offline", "nowrite", "http_<code>".
-    ws: the state dict (etag, lm); the validators of a saved answer are put there."""
-    ws = ws if isinstance(ws, dict) else {}
+def _web_get(url, limit, have_copy, ws):
+    """One request for a public list on the website -> (why, raw, got). why is None when a whole 200 answer came
+    (raw: its bytes, at most limit + 1 of them; got: its validators), else "same" (304), "moved" (a redirect, not
+    followed), "offline" or "http_<code>". have_copy: a saved copy exists (only then are the validators of the
+    last answer sent)."""
     head = {"User-Agent": "BeamMP-EasyServer/" + EASY_VERSION}
-    if os.path.isfile(MODPACKS_WEB_FILE):        # (without a copy a 304 would leave none, for good)
+    if have_copy:        # (without a copy a 304 would leave none, for good)
         with LOCK:
             etag, lm = _packs_web_str(ws.get("etag"), 200), _packs_web_str(ws.get("lm"), 100)
         if etag:
             head["If-None-Match"] = etag
         if lm:
             head["If-Modified-Since"] = lm
-    why = None
+    why, raw, got = None, b"", {}
     try:
-        req = urllib.request.Request(MODPACKS_WEB_URL, headers=head)
+        req = urllib.request.Request(url, headers=head)
         deadline = time.monotonic() + MODPACKS_WEB_DEADLINE
         with _modpacks_web_open(req, 10) as r:
             code = getattr(r, "status", None) or r.getcode()
@@ -13045,12 +13048,11 @@ def modpacks_web_fetch(ws=None):
                 hdr = r.headers
                 got = {"etag": _packs_web_str(hdr.get("ETag"), 200), "lm": _packs_web_str(hdr.get("Last-Modified"), 100)}
                 read = getattr(r, "read1", None) or r.read
-                raw = b""
-                while len(raw) <= MODPACKS_WEB_BYTES:
+                while len(raw) <= limit:
                     if time.monotonic() > deadline:
                         why = "offline"
                         break
-                    chunk = read(min(64 * 1024, MODPACKS_WEB_BYTES + 1 - len(raw)))
+                    chunk = read(min(64 * 1024, limit + 1 - len(raw)))
                     if not chunk:
                         break
                     raw += chunk
@@ -13060,11 +13062,42 @@ def modpacks_web_fetch(ws=None):
         why = "same" if e.code == 304 else "moved" if 300 <= e.code < 400 else "http_%d" % e.code
     except (OSError, ValueError, http.client.HTTPException):
         why = "offline"         # (URLError and timeouts are OSErrors)
+    return why, raw, got
+
+
+def modpacks_web_fetch(ws=None):
+    """One request for the website's pack lists -> reason: "new" (saved), "same" (304), "older" (not newer than
+    what this dashboard has), "bad", "moved" (a redirect, not followed), "offline", "nowrite", "http_<code>".
+    ws: the state dict (etag, lm); the validators of a saved answer are put there."""
+    ws = ws if isinstance(ws, dict) else {}
+    why, raw, got = _web_get(MODPACKS_WEB_URL, MODPACKS_WEB_BYTES, os.path.isfile(MODPACKS_WEB_FILE), ws)
     if why is None:
         why = _modpacks_web_take(raw, got, ws)
     if why not in ("new", "same", "older"):
         print("mod pack lists: the website's copy was not used (%s)" % why, file=sys.stderr)
     return why
+
+
+def _web_store(path, raw, got, ws):
+    """Save a checked answer as the website's copy -> "new", "off" (the switch went off while the request ran:
+    "off" deleted the copy, keep it that way) or "nowrite"."""
+    tmp = path + ".tmp"
+    with _MODPACKS_WEB["write"]:
+        if not packs_web_on():
+            return "off"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(raw)        # the raw bytes: the loader checks them again on every read
+            os.replace(tmp, path)
+        except OSError:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            return "nowrite"
+        with LOCK:
+            ws.update(got)
+    return "new"
 
 
 def _modpacks_web_take(raw, got, ws):
@@ -13081,23 +13114,7 @@ def _modpacks_web_take(raw, got, ws):
             if x["packs"]]
     if have and (d["updated"], d["rev"]) <= max(have):
         return "older"
-    tmp = MODPACKS_WEB_FILE + ".tmp"
-    with _MODPACKS_WEB["write"]:
-        if not packs_web_on():      # turned off while the request ran: "off" deleted the copy, keep it that way
-            return "off"
-        try:
-            with open(tmp, "wb") as f:
-                f.write(raw)        # the raw bytes: the loader checks them again on every read
-            os.replace(tmp, MODPACKS_WEB_FILE)
-        except OSError:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            return "nowrite"
-        with LOCK:
-            ws.update(got)
-    return "new"
+    return _web_store(MODPACKS_WEB_FILE, raw, got, ws)
 
 
 def packs_web_switched(on):
@@ -13106,27 +13123,29 @@ def packs_web_switched(on):
     app = APP
     if not on:
         with _MODPACKS_WEB["write"]:
-            for p in (MODPACKS_WEB_FILE, MODPACKS_WEB_FILE + ".tmp"):
+            for p in (MODPACKS_WEB_FILE, MODPACKS_WEB_FILE + ".tmp", MAPS_WEB_FILE, MAPS_WEB_FILE + ".tmp"):
                 try:
                     os.remove(p)
                 except OSError:
                     pass
+    _maps_rebuild(load=True)        # (1.27.2: the same switch governs the map list, and the maps it added go with it)
     if app is None:
         return
     with LOCK:
-        ws = app.state.get("packs_web")
-        if isinstance(ws, dict):
-            for k in ("next",) if on else ("etag", "lm", "next"):
-                ws.pop(k, None)
+        for key in ("packs_web", "maps_web"):
+            ws = app.state.get(key)
+            if isinstance(ws, dict):
+                for k in ("next",) if on else ("etag", "lm", "next"):
+                    ws.pop(k, None)
     app.save_state()
 
 
-def _modpacks_web_job(app, ws):
+def _web_job(app, ws, st, fetch, what):
     try:
         try:
-            why = modpacks_web_fetch(ws)
+            why = fetch(ws)
         except Exception as e:      # never let a thread die with a traceback
-            sys.stderr.write("mod pack lists: %s\n" % short_err(e))
+            sys.stderr.write("%s: %s\n" % (what, short_err(e)))
             why = "error"
         with LOCK:
             ws["why"] = why
@@ -13134,7 +13153,291 @@ def _modpacks_web_job(app, ws):
                 ws["ok"] = now()
         app.save_state()
     finally:
-        _MODPACKS_WEB["run"].release()
+        st["run"].release()
+
+
+def _modpacks_web_job(app, ws):
+    _web_job(app, ws, _MODPACKS_WEB, modpacks_web_fetch, "mod pack lists")
+
+
+def _web_tick(app, key, seen, st, every, job):
+    """A list from the website: one request a day at most (worked or not), in a thread so the monitor never waits
+    on the network. The first one comes 10-120 minutes after a start or the switch. key: its place in the state,
+    seen: the flag of this App for "the first look after a start", st: its run lock and thread (_MODPACKS_WEB)."""
+    if not app.settings.get("packs_web"):
+        return
+    t = now()
+    with LOCK:
+        ws = app.state.get(key)
+        if not isinstance(ws, dict):
+            ws = app.state[key] = {}
+        nxt = ws.get("next")
+        # (the first look after a start: a saved plan that is due - the dashboard was off for a while - waits
+        # 10-120 minutes too, so a restart never asks at once and restarted dashboards don't all ask together)
+        first = not getattr(app, seen, False)
+        setattr(app, seen, True)
+        # (no plan yet, or one more than 2 days ahead: the clock went back)
+        if type(nxt) not in (int, float) or nxt > t + 2 * 86400 or (first and nxt < t + 600):
+            ws["next"] = t + 600 + secrets.randbelow(6601)
+            due, planned = False, True
+        else:
+            due, planned = t >= nxt, False
+        if due:
+            due = st["run"].acquire(blocking=False)
+        if due:
+            ws["next"] = t + every + secrets.randbelow(3601)
+            ws["t"] = t
+    if due or planned:
+        app.save_state()
+    if due:
+        th = threading.Thread(target=job, args=(app, ws), daemon=True)
+        st["thread"] = th
+        th.start()
+
+
+# ----------------------------------------------------------------------------- new maps found by themselves (1.27.2)
+# The maps the program works with = the ones shipped (BUILTIN_MAPS) plus, only ever added to them:
+#  a) the website's list (maps-v1.json, the same request rules and switch as the mod pack lists), newer rev only,
+#  b) the maps of BeamNG.drive on this PC (Windows, Steam): content/levels/*.zip, read-only, never inside a request.
+# builtin_maps() / map_titles() give the result. Ids are compared without case ("Utah" is our "utah"), the spelling of
+# the shipped list wins, and an id only gets in when it matches MAP_ID_RE, so nothing else can reach ServerConfig.toml.
+MAPS_FILE = os.path.join(HERE, "maps.json")                 # ships with EasyServer; the website's copy is built from it
+MAPS_WEB_URL = SITE_URL + "maps-v1.json"
+MAPS_WEB_FILE = os.path.join(DATA_DIR, "maps-web.json")
+MAPS_WEB_BYTES = 64 * 1024
+MAPS_WEB_EVERY = 24 * 3600
+MAPS_MAX = 100
+MAPS_GAME_EVERY = 15 * 60
+MAPS_ZIPS_MAX = 400                 # level files looked at in the game's folder
+MAPS_INFO_BYTES = 64 * 1024         # most of a level's info.json that is read
+MAP_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_MAP_TITLE_BAD = re.compile(r"[\x00-\x1f\x7f-\x9f<>]")
+_MAP_SKIP = re.compile(r"(template|test|temp|empty)(_.*)?|.*_(test|template)", re.I)    # levels that are not maps to play
+_MAPS_WEB = {"run": threading.Lock(), "thread": None}
+_MAPS_GAME = {"run": threading.Lock(), "thread": None}
+_MAPS = {"lock": threading.Lock(), "now": None, "web": None, "game": [], "game_key": None, "on": None}
+
+
+def _maps_title_ok(t):
+    return isinstance(t, str) and 1 <= len(t) <= 60 and bool(t.strip()) and not _MAP_TITLE_BAD.search(t)
+
+
+def _maps_parse(d):
+    """The strict check of a map list (maps.json, maps-v1.json) -> {"rev": int, "maps": [{"id", "title"}]} or None.
+    Unknown keys are left out, so a later version of the file can add some."""
+    if not isinstance(d, dict) or d.get("format") != "easyserver-maps":
+        return None
+    rev, maps = d.get("rev"), d.get("maps")
+    if type(rev) is not int or not 0 <= rev <= 10 ** 9 or not isinstance(maps, list) or len(maps) > MAPS_MAX:
+        return None
+    out, seen = [], set()
+    for m in maps:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not MAP_ID_RE.fullmatch(m["id"]) \
+                or not _maps_title_ok(m.get("title")) or m["id"].lower() in seen:
+            return None
+        seen.add(m["id"].lower())
+        out.append({"id": m["id"], "title": m["title"]})
+    return {"rev": rev, "maps": out}
+
+
+def maps_load(path):
+    """A map list file, checked -> its content, or None (missing, too big, damaged, not passing the check)."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAPS_WEB_BYTES + 1)
+        if len(raw) > MAPS_WEB_BYTES:
+            return None
+        return _maps_parse(json.loads(raw.decode("utf-8-sig")))
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def _maps_rebuild(load=False):
+    """Make the list of maps again from the shipped ones, the saved website list and the maps found in the game."""
+    with _MAPS["lock"]:
+        on = packs_web_on()
+        if load or _MAPS["on"] != on:
+            web = maps_load(MAPS_WEB_FILE) if on else None
+            shipped = maps_load(MAPS_FILE)
+            _MAPS["web"] = web if web and web["rev"] > (shipped["rev"] if shipped else -1) else None
+            _MAPS["on"] = on
+        ids, titles = list(BUILTIN_MAPS), dict(MAP_TITLES)
+        seen = {m.lower() for m in ids}
+        for m in ((_MAPS["web"] or {}).get("maps") or []) + _MAPS["game"]:
+            if m["id"].lower() not in seen:
+                seen.add(m["id"].lower())
+                ids.append(m["id"])
+                titles[m["id"]] = m["title"]
+        _MAPS["now"] = (tuple(ids), titles)
+
+
+def _maps_now():
+    if _MAPS["now"] is None or _MAPS["on"] != packs_web_on():
+        _maps_rebuild()
+    return _MAPS["now"]
+
+
+def builtin_maps():
+    """The built-in maps now: the shipped ones, then new ones from the website's list and the game on this PC."""
+    return list(_maps_now()[0])
+
+
+def map_titles():
+    """{map id: the name players know it by} for builtin_maps()."""
+    return dict(_maps_now()[1])
+
+
+def _maps_web_take(raw, got, ws):
+    """A 200 answer: check it, and save it when its rev is newer than the shipped list's and the saved copy's."""
+    if len(raw) > MAPS_WEB_BYTES:
+        return "bad"
+    try:
+        d = _maps_parse(json.loads(raw.decode("utf-8-sig")))
+    except (ValueError, RecursionError):
+        d = None
+    if not d:
+        return "bad"
+    have = [x["rev"] for x in (maps_load(MAPS_FILE), maps_load(MAPS_WEB_FILE)) if x]
+    if have and d["rev"] <= max(have):
+        return "older"
+    why = _web_store(MAPS_WEB_FILE, raw, got, ws)
+    if why == "new":
+        _maps_rebuild(load=True)
+    return why
+
+
+def maps_web_fetch(ws=None):
+    """One request for the website's map list -> reason, as modpacks_web_fetch gives it."""
+    ws = ws if isinstance(ws, dict) else {}
+    why, raw, got = _web_get(MAPS_WEB_URL, MAPS_WEB_BYTES, os.path.isfile(MAPS_WEB_FILE), ws)
+    if why is None:
+        why = _maps_web_take(raw, got, ws)
+    if why not in ("new", "same", "older"):
+        print("map lists: the website's copy was not used (%s)" % why, file=sys.stderr)
+    return why
+
+
+def _maps_web_job(app, ws):
+    _web_job(app, ws, _MAPS_WEB, maps_web_fetch, "map lists")
+
+
+def _maps_game_zips(game):
+    """[(file name, size, modified)] of the level files of a BeamNG.drive folder, sorted. OSError when it has none."""
+    out = []
+    with os.scandir(os.path.join(game, "content", "levels")) as it:
+        for e in it:
+            if e.name.lower().endswith(".zip") and e.is_file():
+                st = e.stat()
+                out.append((e.name, st.st_size, int(st.st_mtime)))
+                if len(out) >= MAPS_ZIPS_MAX:
+                    break
+    return sorted(out)
+
+
+def _maps_readable_title(i):
+    return " ".join(w[:1].upper() + w[1:] for w in re.split(r"[_-]+", i) if w) or i
+
+
+def _maps_level_info(path, errs=None):
+    """(id, title) of the level in a game zip, or None for one to leave out: damaged, no levels/<id>/info.json,
+    an auxiliary or template/test level. info.json is not strict JSON (BeamNG allows comments and a missing comma),
+    so the two fields are read with patterns, from at most MAPS_INFO_BYTES. A file that could not be opened at all
+    (in use, no right to read it) is also None, and its path is added to errs (a list) when one is given."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            zi = None
+            for x in z.infolist():
+                m = re.fullmatch(r"levels/([A-Za-z0-9_-]{1,64})/info\.json", x.filename, re.I)
+                if m:
+                    zi = x
+                    break
+            if zi is None or zi.file_size > MAPS_INFO_BYTES:
+                return None
+            with z.open(zi) as fh:
+                raw = fh.read(MAPS_INFO_BYTES + 1)
+    except OSError:
+        if errs is not None:
+            errs.append(path)
+        return None
+    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, ValueError, zlib.error):
+        return None
+    if len(raw) > MAPS_INFO_BYTES:
+        return None
+    mid = m.group(1)
+    text = raw.decode("utf-8-sig", "replace")
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    text = re.sub(r"(?m)(^|(?<=\s))//[^\n]*", "", text)
+    if re.search(r'"isAuxiliary"\s*:\s*true\b', text, re.I) or _MAP_SKIP.fullmatch(mid):
+        return None
+    title = ""
+    t = re.search(r'"title"\s*:\s*"((?:[^"\\\r\n]|\\.)*)"', text)
+    if t:
+        try:
+            title = json.loads('"%s"' % t.group(1))
+        except ValueError:
+            title = ""
+    # "levels.snowy_mountain.info.title" is a translation key, not a name
+    if not _maps_title_ok(title) or re.fullmatch(r"[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+", title):
+        title = _maps_readable_title(mid)
+    return mid, title.strip()
+
+
+def maps_scan_game(game, errs=None):
+    """The playable maps in the level files of a BeamNG.drive folder -> [{"id", "title"}], sorted by id. Errors and
+    odd files only mean fewer maps; files that could not be opened are added to errs (a list) when one is given.
+    Plain function (no state): tests give it a made-up folder."""
+    try:
+        zips = _maps_game_zips(game)
+    except OSError:
+        return []
+    out, seen = [], set()
+    for name, _size, _mt in zips:
+        info = _maps_level_info(os.path.join(game, "content", "levels", name), errs)
+        if info and info[0].lower() not in seen:
+            seen.add(info[0].lower())
+            out.append({"id": info[0], "title": info[1]})
+    return sorted(out, key=lambda m: m["id"].lower())
+
+
+def maps_game_refresh(game=None):
+    """Look at the game's level files (game: a folder, else the Steam game of this PC) -> True when the maps found
+    changed. The work is skipped while the listing (names, sizes, times) is the same. Nothing found (no game, no
+    folder, an error) keeps what was found before. When a level file could not be opened (the game or Steam was
+    using it), the listing is not remembered, so the next look tries again, and no map found earlier is dropped."""
+    try:
+        if game is None:
+            game = tg_steam_game()[0]
+        if not game:
+            return False
+        key = tuple(_maps_game_zips(game))
+        with _MAPS["lock"]:
+            if key == _MAPS["game_key"]:
+                return False
+        errs = []
+        found = maps_scan_game(game, errs)
+    except OSError:
+        return False
+    except Exception as e:
+        sys.stderr.write("new maps: %s\n" % short_err(e))
+        return False
+    with _MAPS["lock"]:
+        if errs:
+            have = {m["id"].lower() for m in found}
+            found = sorted(found + [m for m in _MAPS["game"] if m["id"].lower() not in have], key=lambda m: m["id"].lower())
+        else:
+            _MAPS["game_key"] = key
+        changed = found != _MAPS["game"]
+        _MAPS["game"] = found
+    if changed:
+        _maps_rebuild()
+    return changed
+
+
+def _maps_game_job():
+    try:
+        maps_game_refresh()
+    finally:
+        _MAPS_GAME["run"].release()
 
 
 def repo_mod_states():
@@ -16908,7 +17211,7 @@ def totw_tracks(inst=None):
 
 def totw_installed():
     """The maps this server can play: the built-in ones and those in enabled mods (as switch_map checks them)."""
-    return set(BUILTIN_MAPS) | set(enabled_mod_maps())
+    return set(builtin_maps()) | set(enabled_mod_maps())
 
 
 def totw_candidates(cfg, tracks=None, avail=None, cur=None, exclude=(), rule=None):
@@ -27242,36 +27545,26 @@ class App:
                 pass
 
     def packs_web_tick(self):
-        """Newer mod pack lists from the website: one request a day at most (worked or not), in a thread so the
-        monitor never waits on the network. The first one comes 10-120 minutes after a start or the switch."""
-        if not self.settings.get("packs_web"):
+        """Newer mod pack lists from the website (see _web_tick)."""
+        _web_tick(self, "packs_web", "packs_web_seen", _MODPACKS_WEB, MODPACKS_WEB_EVERY, _modpacks_web_job)
+
+    def maps_web_tick(self):
+        """1.27.2: newer map lists from the website - the same switch, the same rules, its own plan."""
+        _web_tick(self, "maps_web", "maps_web_seen", _MAPS_WEB, MAPS_WEB_EVERY, _maps_web_job)
+
+    def maps_game_tick(self):
+        """1.27.2: new maps of the game on this PC (Windows, Steam): a look every 15 minutes, in a thread (it opens
+        zip files). It only reads; the list is the same until a map file of the game changes."""
+        if not IS_WIN:
             return
         t = now()
         with LOCK:
-            ws = self.state.get("packs_web")
-            if not isinstance(ws, dict):
-                ws = self.state["packs_web"] = {}
-            nxt = ws.get("next")
-            # (the first look after a start: a saved plan that is due - the dashboard was off for a while - waits
-            # 10-120 minutes too, so a restart never asks at once and restarted dashboards don't all ask together)
-            first = not getattr(self, "packs_web_seen", False)
-            self.packs_web_seen = True
-            # (no plan yet, or one more than 2 days ahead: the clock went back)
-            if type(nxt) not in (int, float) or nxt > t + 2 * 86400 or (first and nxt < t + 600):
-                ws["next"] = t + 600 + secrets.randbelow(6601)
-                due, planned = False, True
-            else:
-                due, planned = t >= nxt, False
-            if due:
-                due = _MODPACKS_WEB["run"].acquire(blocking=False)
-            if due:
-                ws["next"] = t + MODPACKS_WEB_EVERY + secrets.randbelow(3601)
-                ws["t"] = t
-        if due or planned:
-            self.save_state()
-        if due:
-            th = threading.Thread(target=_modpacks_web_job, args=(self, ws), daemon=True)
-            _MODPACKS_WEB["thread"] = th
+            if t < getattr(self, "maps_game_next", 0):
+                return
+            self.maps_game_next = t + MAPS_GAME_EVERY
+        if _MAPS_GAME["run"].acquire(blocking=False):
+            th = threading.Thread(target=_maps_game_job, daemon=True)
+            _MAPS_GAME["thread"] = th
             th.start()
 
     # ---------- config helpers
@@ -27331,7 +27624,7 @@ class App:
         """Change the map and restart the server if it is running. Returns (ok, note)."""
         if not re.fullmatch(r"[A-Za-z0-9_\-.]{1,80}", name or ""):
             return False, "Pick a valid map"
-        if name not in BUILTIN_MAPS and name not in enabled_mod_maps():
+        if name not in builtin_maps() and name not in enabled_mod_maps():
             return False, "Map '%s' is not built in and no enabled mod contains it" % name
         self.write_config_text(toml_set(self.read_config_text(), "General", "Map", "/levels/%s/info.json" % name))
         if self.server.status()["state"] in ("running", "starting", "restarting"):
@@ -27407,6 +27700,7 @@ class App:
                              ("weekly report", self.weekly_report_tick),      # 1.24 weekly report (only reads; sends in a thread)
                              ("upnp", self.upnp_tick), ("tunnel", self.tunnel_tick), ("supporter", self.supporter_tick), ("other computers", self.remote_tick),
                              ("mod pack lists", self.packs_web_tick),
+                             ("map lists", self.maps_web_tick), ("new maps", self.maps_game_tick),
                              ("owner password", self.owner_pw_tick),    # 1.24.0 owner password hashing
                              ("easyserver update", self.easy_update_tick)):
                 # EasyServer is updating itself and restarts this dashboard in a moment: a backup or a
@@ -27414,6 +27708,8 @@ class App:
                 if name in ("backup", "mod updates") and self.easy_auto()["pending"]:
                     continue
                 if name == "mod pack lists" and self.easy_auto()["pending"]:     # (it catches up later too)
+                    continue
+                if name == "map lists" and self.easy_auto()["pending"]:
                     continue
                 self.monitor_job = name
                 try:
@@ -27813,7 +28109,7 @@ class App:
         """Map rotation (Config -> Map rotation): the next map from the list every few hours,
         with a countdown in the chat."""
         r = rotation_cfg(inst)
-        maps = [m for m in r["maps"] if m in BUILTIN_MAPS or m in enabled_mod_maps()]
+        maps = [m for m in r["maps"] if m in builtin_maps() or m in enabled_mod_maps()]
         if inst.meta.get("event_active"):
             return                                  # an event is running - it switches the map back itself
         if not r["on"] or len(maps) < 2:
@@ -30576,7 +30872,7 @@ class Handler(BaseHTTPRequestHandler):
                         "has_authkey": inst.has_authkey()})
         # maps: the ones "Add a server" may pick (post_servers_create takes only built-in maps), with their names
         self.send(200, {"servers": out, "system": system_info(), "platform": "windows" if IS_WIN else "linux",
-                        "maps": BUILTIN_MAPS, "map_titles": MAP_TITLES})
+                        "maps": builtin_maps(), "map_titles": map_titles()})
 
     def post_servers_create(self, q):
         b = self.body_json()
@@ -30600,7 +30896,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 1 <= maxp <= 100:
             return self.fail(400, "Max players must be between 1 and 100")
         mp = str(b.get("map") or "gridmap_v2")
-        if mp not in BUILTIN_MAPS:
+        if mp not in builtin_maps():
             return self.fail(400, "Pick a built-in map (map mods can be added after the server is created)")
         src = str(b.get("clone_from") or "")
         with LOCK:
@@ -30791,7 +31087,7 @@ class Handler(BaseHTTPRequestHandler):
             "mod_updates": sum(1 for u in ((getattr(app, "mod_updates", {}) or {}).get(I().id) or {}).values() if u.get("update")),
             "restart_needed": app.server.restart_needed, "platform": "windows" if IS_WIN else "linux",
             "installed_version": up.get("installed") or app.server.installed_version(),
-            "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES,
+            "maps": {"builtin": builtin_maps(), "mods": enabled_mod_maps()}, "map_titles": map_titles(),
             "reserved": reserved_cfg(I())["places"] if reserved_cfg(I())["on"] else 0,
         })
 
@@ -30805,12 +31101,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def get_mapvote(self, q):
         on, maps = read_mapvote()
-        self.send(200, {"enabled": on, "maps": maps, "available": BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS],
-                        "map_titles": MAP_TITLES})
+        bm = builtin_maps()
+        self.send(200, {"enabled": on, "maps": maps, "available": bm + [m for m in enabled_mod_maps() if m not in bm],
+                        "map_titles": map_titles()})
 
     def post_mapvote(self, q):
         b = self.body_json()
-        avail = set(BUILTIN_MAPS) | set(enabled_mod_maps())
+        avail = set(builtin_maps()) | set(enabled_mod_maps())
         maps = []
         raw = b.get("maps")
         for m in (raw if isinstance(raw, list) else [])[:100]:
@@ -31117,7 +31414,7 @@ class Handler(BaseHTTPRequestHandler):
                            "advanced": bool(opt.get("advanced"))})
         self.send(200, {"fields": fields, "raw": text, "issues": issues,
                         "has_authkey": I().has_authkey(),
-                        "maps": {"builtin": BUILTIN_MAPS, "mods": enabled_mod_maps()}, "map_titles": MAP_TITLES})
+                        "maps": {"builtin": builtin_maps(), "mods": enabled_mod_maps()}, "map_titles": map_titles()})
 
     def _map_change_ok(self, old_text, new_text):
         """A config text may only switch the map for an account that may switch maps (POST /api/map)."""
@@ -31789,7 +32086,7 @@ class Handler(BaseHTTPRequestHandler):
         g = toml_parse(APP.read_config_text())[0].get("General", {})
         ccfg = read_classes_cfg()
         self.send(200, dict(cfg, radii=list(LAP_RADII), tracks=laps_summary(25, classes=True), map=map_name(g.get("Map")) or "",
-                            map_titles=MAP_TITLES, plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
+                            map_titles=map_titles(), plugin=os.path.exists(os.path.join(I().STATS_DIR, "main.lua")),
                             status_page=bool(APP.settings.get("statuspage_on")),
                             classes={"on": ccfg["on"], "list": [{"id": c["id"], "name": c["name"]} for c in ccfg["classes"]
                                                                 if c["on"]] if ccfg["on"] else []}))
@@ -34227,7 +34524,8 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- map rotation
     def get_rotation(self, q):
         r = rotation_cfg(I())
-        avail = BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS]
+        avail = builtin_maps()
+        avail += [m for m in enabled_mod_maps() if m not in avail]
         self.send(200, dict(r, available=avail, current=current_map(),
                             next=next_clear(r) if r["on"] else None, every_choices=list(CLEAR_EVERY),
                             warn_choices=[0, 1, 2, 5, 10]))
@@ -34235,7 +34533,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_rotation(self, q):
         b = self.body_json()
         r = rotation_cfg(I())
-        avail = set(BUILTIN_MAPS) | set(enabled_mod_maps())
+        avail = set(builtin_maps()) | set(enabled_mod_maps())
         if "maps" in b:
             maps = []
             for m in (b["maps"] if isinstance(b["maps"], list) else [])[:50]:
@@ -34312,7 +34610,7 @@ class Handler(BaseHTTPRequestHandler):
         may_map = self._may_do("POST", "/api/map")
         if b.get("map") and not may_map:
             note += " Map not switched: your role can't switch maps."
-        if b.get("map") and may_map and (tp["map"] in BUILTIN_MAPS or tp["map"] in enabled_mod_maps()):
+        if b.get("map") and may_map and (tp["map"] in builtin_maps() or tp["map"] in enabled_mod_maps()):
             app.write_config_text(text)
             ok, n2 = app.switch_map(tp["map"])
             note += " " + n2
@@ -36580,7 +36878,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- scheduled events
     def get_events(self, q):
-        avail = BUILTIN_MAPS + [m for m in enabled_mod_maps() if m not in BUILTIN_MAPS]
+        avail = builtin_maps()
+        avail += [m for m in enabled_mod_maps() if m not in avail]
         act = I().meta.get("event_active")
         evs = []
         t = now()
@@ -36615,7 +36914,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = b.get("events")
         if not isinstance(raw, list) or len(raw) > 20:
             return self.fail(400, "At most 20 events")
-        avail = set(BUILTIN_MAPS) | set(enabled_mod_maps())
+        avail = set(builtin_maps()) | set(enabled_mod_maps())
         allmods = {m["name"] for m in list_mods()}
         tracks = read_tracks()
         out = []
@@ -38479,7 +38778,7 @@ def migrate_preview(src, target=None):
         "plugins": plugins,
         "skipped": lay["skipped"][:50], "skipped_count": len(lay["skipped"]),
         "space_needed": mods_size + sum(p["size"] for p in usable) + UPLOAD_SPARE, "space_free": migrate_free_space(tinst),
-        "map": mp, "map_ok": not mp or mp in BUILTIN_MAPS,
+        "map": mp, "map_ok": not mp or mp in builtin_maps(),
     }
     private = {"_kind": src.kind, "_path": src.path, "_prefix": lay["prefix"], "_res": lay["res"], "_cfg": lay["config"],
                "_stamp": src.stamp(), "_cfg_sha": lay["sha"],
@@ -39102,7 +39401,7 @@ def migrate_apply(job, opts):
             APP.config_changed()
         # 9. a mod map that didn't come along
         cur = map_name((toml_parse(APP.read_config_text())[0].get("General") or {}).get("Map"))
-        if ("General", "Map") in [(s, k) for s, k, _v in sets] and cur and cur not in BUILTIN_MAPS and cur not in enabled_mod_maps():
+        if ("General", "Map") in [(s, k) for s, k, _v in sets] and cur and cur not in builtin_maps() and cur not in enabled_mod_maps():
             APP.write_config_text(toml_set(APP.read_config_text(), "General", "Map", "/levels/gridmap_v2/info.json"), why="import")
             res["map_note"] = "The map %s needs a mod that wasn't imported, so the map was set to gridmap_v2." % cur
         # 10. plugins: straight into the off folder, never through Resources/Server

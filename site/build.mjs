@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readNews } from "./news.mjs";
 import { publishPacks, readPacks } from "./packs.mjs";
+import { publishMaps, readMaps } from "./maps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const docs = join(here, "..", "docs");
@@ -32,6 +33,15 @@ console.log("Mod packs:", PACKS.packs.map(p => `${p.id} (${p.mods.length})`).joi
   const text = publishPacks(PACKS, previous);
   writeFileSync(file, text);
   console.log("modpacks-v1.json", Math.round(text.length / 1024) + " KB");
+}
+// The built-in map list for dashboards (1.27.2: fetched once a day, only ever adds maps): the same way.
+{
+  const file = join(docs, "maps-v1.json");
+  let previous = null;
+  try { previous = readFileSync(file, "utf8"); } catch { previous = null; }
+  const text = publishMaps(readMaps(join(here, "..", "dashboard", "maps.json")), previous);
+  writeFileSync(file, text);
+  console.log("maps-v1.json", text.length + " bytes");
 }
 
 const common = {

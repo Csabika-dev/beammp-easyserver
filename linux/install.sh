@@ -567,7 +567,7 @@ ask_secret() {
 # ---- configuration -----------------------------------------------------------
 MAPS=(gridmap_v2 west_coast_usa east_coast_usa utah italy jungle_rock_island
       industrial small_island automation_test_track hirochi_raceway
-      johnson_valley derby driver_training)
+      johnson_valley derby driver_training snowy_mountain)
 
 toml_escape() { local s="$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; printf '%s' "$s"; }
 
@@ -1415,8 +1415,9 @@ EOF
 
 # the dashboard's own program files (selfupdate.py is the updater)
 # (modpacks.json: the ready-made mod packs of the Mods page - lists of beamng.com mod ids, no mod files;
+#  maps.json: the built-in maps (folder ids and names), the version of the list the website's newer one is compared with;
 #  styles.json: the server styles of the Config page - settings, chat lines and pack ids, no mod files)
-ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py modpacks.json styles.json)
+ES_FILES=(dashboard.py webui.html modscan.py tlsgen.py upnp.py guard.py selfupdate.py modpacks.json maps.json styles.json)
 install_es_files() { # the dashboard, the root helper, the updater and the statistics plugin
   local es="$ES_DIR" f
   mkdir -p "$es/dashboard/lang"
