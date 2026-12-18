@@ -325,7 +325,7 @@ print(last())
             stats, client = os.path.join(d, "stats"), os.path.join(d, "client")
             os.makedirs(stats)
             os.makedirs(client)
-            inst = types.SimpleNamespace(STATS_DIR=stats, CLIENT_DIR=client, TOOLS_FILE=os.path.join(stats, "tools.txt"))
+            inst = types.SimpleNamespace(id="main", STATS_DIR=stats, CLIENT_DIR=client, DISABLED_DIR=client + "-disabled", TOOLS_FILE=os.path.join(stats, "tools.txt"))
             with open(inst.TOOLS_FILE, "w") as f:
                 f.write("tp=off\nrepair=free\nsuggest=off\n")
             with open(os.path.join(stats, "games.txt"), "w") as f:
