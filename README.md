@@ -105,7 +105,7 @@ In English, German, Spanish, Hungarian, Polish, French, Brazilian Portuguese, Tu
 2. Double-click **`Install-BeamMP-Server.bat`** in the new folder (not inside the zip)
 3. Windows may show a blue box, "Windows protected your PC", because EasyServer is free and not signed. Click **More info**, then **Run anyway**. (Or a "Security Warning" box: click **Run**.)
 4. Click **Yes** when Windows asks for permission
-5. Fill in the window (paste your AuthKey) and press **Install**. Cars per player, the port, the install folder and the VirusTotal key are under **More options**.
+5. Fill in the window (paste your AuthKey, and pick another **Install folder** if you want the server on another drive) and press **Install**. Cars per player, the port and the VirusTotal key are under **More options**.
 6. A second window asks how friends outside your home get in: **Do it for me (recommended)**, **I'll do it myself** or **Not now**. Pick one and press **Continue**. You can change it later on the dashboard's **Health** page.
 
 That's it. You get the shortcuts **Start BeamMP Server**, **BeamMP Dashboard** and **BeamMP Server Folder** on your desktop.
@@ -1009,6 +1009,26 @@ Forgot the password or lost your phone? Linux: `sudo beammp reset-login`. Mac: `
 - **Google Drive** (only the owner): the **Google Drive** card in **Settings** copies every nightly backup to your own Google Drive. It first needs a free Google app of your own, a one-time set-up of about 5 minutes; the card shows the steps. On a new computer, do the same set-up, connect the same Google account and press **Restore**.
 - **Move or restore:** **Settings → Backup / move to another computer → Export settings** (or **Export settings + mods**). On the new EasyServer: **Import…** the file. Mods are virus-checked again; keys and passwords are never exported, so paste the AuthKey again. Your own alert and email settings stay, unless you tick **Also take the alert and email settings from the file** (only for a file you made yourself).
 - **A plain BeamMP server** (not EasyServer): see [Move an existing BeamMP server into EasyServer](#move-an-existing-beammp-server-into-easyserver).
+</details>
+
+<details>
+<summary><b>Move the server to another drive (Windows)</b></summary>
+
+Is your C: drive too small? Don't move the folder yourself: the shortcuts, the start at login and the firewall would still look for it in the old place. The installer does it for you.
+
+1. Run `Install-BeamMP-Server.bat` again.
+2. At **Install folder**, click **Browse...** and choose the other drive. You see how much space is free there.
+3. Press **Install**, then **Move**. (**Keep it where it is** changes nothing.)
+
+Settings, mods, players, backups and passwords go along, and nothing is downloaded again. The server is off while the files are copied, and every file is checked. If something goes wrong, your server stays where it was and works as before.
+
+When the server runs from the new folder, the installer asks if it may delete the old copy. Until you say yes, the old copy stays, with your keys and passwords in it. If you say no, the installer asks again the next time you run it.
+
+- The new folder must be empty or new, on a drive in this computer that is formatted as NTFS. Network drives don't work.
+- The new folder can't be in OneDrive: it would copy your keys and passwords to the internet.
+- If your server is on a drive that is not connected, the installer stops and tells you which one, instead of making a new, empty server.
+- If your mods folder is a link (junction) to another drive, the link goes along and the mods stay where they are.
+
 </details>
 
 ---
