@@ -48,6 +48,7 @@ import importlib.util
 import ipaddress
 import ntpath
 import os
+import platform
 import re
 import shlex
 import socket
@@ -1260,6 +1261,7 @@ def installed():
 
 def _install():
     _move_folders()
+    platform.uname()        # Python keeps the answer. On a busy PC it runs "cmd /c ver" for it, which the guard would refuse
     import ctypes
     _ORIG["WinDLL"] = getattr(ctypes, "WinDLL", None)
     _ORIG["execute_child"] = subprocess.Popen._execute_child
