@@ -887,7 +887,6 @@ class NotUsed(Base):
         self.assertEqual(D.mods_unused(self.inst)["items"], [{"name": "car.zip", "kind": "link"}])
 
 
-@unittest.skipUnless(D.IS_WIN, "Windows only")
 class WhileSomethingWrites(Base):
     """An upload, an import or a backup with mods keeps a move from starting; a move that began stops them."""
 
@@ -954,6 +953,7 @@ class WhileSomethingWrites(Base):
         self.assertNotIn(self.inst.id, D.MODS_USERS)
 
 
+@unittest.skipUnless(D.IS_WIN, "Windows only")
 class RealWindows(unittest.TestCase):
     """The Windows calls themselves, in a temp folder."""
 

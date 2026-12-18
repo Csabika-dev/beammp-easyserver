@@ -453,8 +453,9 @@ Set-EsLinkRights "$Work\lr\link"
     @unittest.skipUnless(sec.ELEVATED, "needs an administrator: the link is first locked so that only SYSTEM can open it")
     def test_a_link_that_only_system_can_open_gets_your_rights(self):
         out = self.run_ps(self.LINK + r'''
-& icacls.exe "$Work\lr\link" /L /inheritance:r | Out-Null
-& icacls.exe "$Work\lr\link" /L /grant:r '*S-1-5-18:F' | Out-Null
+# (not with icacls: a new link can have rights of its own, which /inheritance:r and /grant:r leave there)
+[EsFs]::Privileges($true)
+try { $h = [EsFs]::Open("$Work\lr\link", $true, 1); try { [EsFs]::Secure($h, '', @('S-1-5-18'), @(0x1F01FF), 1) } finally { $h.Dispose() } } finally { [EsFs]::Privileges($false) }
 $before = Count-Aces "$Work\lr\link"
 Set-EsLinkRights "$Work\lr\link"
 [ordered]@{ before = $before; after = (Count-Aces "$Work\lr\link") } | ConvertTo-Json -Compress
