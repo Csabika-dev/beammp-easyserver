@@ -905,7 +905,7 @@ class WhileSomethingWrites(Base):
         return mock.patch.object(D.modscan, "scan", scan)
 
     def test_a_move_waits_for_a_writer(self):
-        with D.mods_in_use(self.inst.id):
+        with D.mods_hold(self.inst.id):
             with self.assertRaisesRegex(ValueError, "being added or saved"):
                 D.mods_move_start(self.inst, self.other)
         self.assertNotIn(self.inst.id, D.MODSDIR_JOBS)
@@ -914,8 +914,8 @@ class WhileSomethingWrites(Base):
         self.assertEqual(self.move(self.other)["state"], "done")
 
     def test_the_count_goes_down_after_an_error_too(self):
-        with self.assertRaises(KeyError), D.mods_in_use(self.inst.id):
-            with D.mods_in_use(self.inst.id):
+        with self.assertRaises(KeyError), D.mods_hold(self.inst.id):
+            with D.mods_hold(self.inst.id):
                 self.assertEqual(D.MODS_USERS[self.inst.id], 2)
             self.assertEqual(D.MODS_USERS[self.inst.id], 1)
             raise KeyError

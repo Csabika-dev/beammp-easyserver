@@ -1353,8 +1353,10 @@ if [[ -z "$REC" ]]; then
 fi
 # only the mod zips and the config count (the server writes its own mods.json)
 # (read as the dashboard user, never as root: these folders belong to the server)
+# (sed: the number of hard links doesn't count. It changes when another server gets the same mod, and this server must
+# not restart for that)
 NOW=$(setpriv --reuid=beammp-dash --regid=beammp-dash --init-groups -- timeout 20 sh -c \
-  'ls -l --time-style=+%s "$1"/Resources/Client/*.zip 2>/dev/null; head -c 262144 "$1/ServerConfig.toml" 2>/dev/null' sh "$DIR" \
+  'ls -l --time-style=+%s "$1"/Resources/Client/*.zip 2>/dev/null | sed -E "s/^([^ ]+) +[0-9]+ /\1 1 /"; head -c 262144 "$1/ServerConfig.toml" 2>/dev/null' sh "$DIR" \
   | md5sum | cut -d' ' -f1)
 [[ -n "$REC" ]] && { echo "$NOW" > "$STATE"; exit 0; }
 [[ -f "$STATE" && "$(cat "$STATE")" == "$NOW" ]] && exit 0

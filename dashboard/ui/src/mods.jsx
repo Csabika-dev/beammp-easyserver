@@ -438,6 +438,25 @@ function YourPacks({ sets, anyOn, nameRef, owner, later, onChange, onStarted, st
   </Fold>);
 }
 
+/* ---------------- a whole mods folder that is a symbolic link: did the owner make it? (1.27.2, owner only) */
+function LinkAsk({ ask, onChange }) {
+  const [busy, setBusy] = useState(false);
+  if (!ask || !ask.length) return null;
+  const yes = async x => {
+    setBusy(true);
+    try { const r = await L.api("/api/mods/folder", { json: { action: "link", which: x.which, target: x.target } }); L.toast(r.note, 6000); }
+    catch (e) { L.toast(e.message, 7000); }
+    setBusy(false); onChange();
+  };
+  return <>{ask.map(x => <div className="card" style={{ marginBottom: 16 }} key={x.which}>
+    <h2 style={{ margin: 0 }}>{"Did you make this link?"}</h2>
+    <p className="small" style={{ margin: "8px 0 0", overflowWrap: "anywhere" }}><span>{"This folder of the server is a link:"}</span>{" "}<span className="mono">{"Resources/" + x.which}</span></p>
+    <p className="small" style={{ margin: "4px 0 0", overflowWrap: "anywhere" }}><span>{"It leads to:"}</span>{" "}<span className="mono">{x.target}</span></p>
+    <p style={{ margin: "10px 0 0" }}><button type="button" className="btn sm" disabled={busy} onClick={() => yes(x)}>{"Yes, I made it"}</button></p>
+    <p className="small muted" style={{ margin: "8px 0 0" }}>{"If you didn't make it, a server plugin may have. Stop the server, delete the link (only the link) and remove server plugins you don't know."}</p>
+  </div>)}</>;
+}
+
 /* ---------------- files in the mods folder that aren't used as mods (1.27.2) */
 const NOT_USED = { shortcut: "a shortcut", link: "a link", folder: "a folder with .zip files in it", archive: "not a .zip file" };
 function UnusedFiles({ u, canMove }) {
@@ -604,6 +623,7 @@ export function Mods({ reload }) {
             <button type="button" className="btn" onClick={() => document.getElementById("mod_files")?.click()}>Upload a .zip</button></>}>
             Drag a mod .zip onto this page, pick one from the BeamNG repository, or open a ready-made pack below. Each one is virus-checked before players can download it.</Empty></div>}
     </div>
+    <LinkAsk ask={FOLDER.ask} onChange={again} />
     <UnusedFiles u={d.unused} canMove={canMove} />
     <ModUpdates mu={mu} mods={d.mods} busyHere={!!batch && !batch.finished} onStarted={started} onChange={again} />
     <BrokenMods mods={d.mods} hidden={gone} later={later} onChange={again} />

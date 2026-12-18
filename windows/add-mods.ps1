@@ -84,7 +84,10 @@ foreach ($f in $files) {
         $a = Read-Host '      Add it anyway? Only if you trust where it came from (y/N)'
         if ($a -notmatch '^[Yy]') { Write-Host '      Not added.'; continue }
     }
-    Copy-Item -LiteralPath $f -Destination (Join-Path $Client $name) -Force
+    # a new file that then gets the name, never a copy into the old file: another server may use that one too
+    $to = Join-Path $Client $name
+    Copy-Item -LiteralPath $f -Destination "$to.es-new" -Force
+    Move-Item -LiteralPath "$to.es-new" -Destination $to -Force
     Write-Host "      Added." -ForegroundColor Green
     $added++
     $foundMaps += Get-ZipMaps $f

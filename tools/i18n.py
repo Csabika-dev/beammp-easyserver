@@ -479,7 +479,7 @@ SINK_TABLES = {"LOG_RULES": (3, 4, 5), "PERM_GROUPS": (1, 2), "VEH_PRESETS": (0,
 # Network tips, the notes of a toast
 SINK_LISTS = {"reasons", "tips", "notes"}
 # functions whose every returned text is shown (a text that comes back from a small helper)
-RETURN_FUNCS = {"nat_tip"}
+RETURN_FUNCS = {"nat_tip", "mods_reused_note"}
 # modscan.py: return "blocked", [reason, ...], note
 SCAN_VERDICTS = {"clean", "blocked", "warning"}
 # functions that look like a helper (a parameter goes into "title" / "message") but send the text elsewhere, not

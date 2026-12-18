@@ -476,6 +476,8 @@ No mods yet? **Mods → Ready-made mod packs** has lists of cars to tick and add
 
 **Running out of space:** the download card shows how much room the mods take and how much is free on the drive. Sort the list **Biggest first** to see what to turn off or delete. An upload that won't fit is refused before it starts. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card. On Windows the mods can also live on another drive: see [My drive is full](#when-something-goes-wrong) below.
 
+**Several servers, one download:** when you add or update a mod from the BeamNG repository and another server on this dashboard already has that version, EasyServer uses that file instead of downloading it again. On the same drive it takes no extra space. This works for mods added with version 1.27.2 or newer.
+
 **Share or move mods:** **Mods → Your mod packs → Download as .zip** gives you one .zip of all enabled mods with checksums. On another EasyServer: **Import a .zip…** (virus-checked again). Players on slow internet can copy the files from the modpack's `mods` folder into `Documents\BeamNG.drive\mods\multiplayer` before joining.
 
 **Mod updates:** the **Mod updates** card, right under **Your mods**, lists the mods from the BeamNG repository that have a newer version (once a day the dashboard asks beamng.com, or press **Check now**; with **Off** chosen you can also **Turn off the daily check**). **Update** or **Update all** downloads them one at a time, virus-checks each one and puts them in together. Under **Install updates by themselves**: **Off - only tell me**; **When nobody is playing** installs them while the server is empty; **Always, as soon as an update is found** (it asks you first) installs them even while people play - the server restarts, so players have to rejoin and download the new version. They get a chat warning a minute before, and a running race, tournament round, party game or event step can finish first (at most 15 minutes). An update of a mod that is turned off, or a map waiting for light mode, goes in without a restart. Mods uploaded by hand can't be checked. Each server may download at most 120 mods an hour from beamng.com (300 for the whole dashboard).
@@ -974,7 +976,7 @@ Don't move the server folder by hand: only the mods need the room, and they can 
 
 - The drive has to be in this computer or plugged into it, and formatted as NTFS. Network folders don't work. With a USB drive: the server can't start while the drive isn't plugged in, and the Mods page, Health and Start say so.
 - `Resources\Client` in the server folder is then a link (a junction) to the other drive. Everything that used that folder goes on using it.
-- **You linked the folder yourself** (`mklink /J`)? That works too. Link the *folder* `Resources\Client`, not single files: EasyServer doesn't use shortcuts or links to .zip files, and the Mods page names the ones it finds.
+- **You linked the folder yourself** (`mklink /J`)? That works too. With `mklink /D` the Mods page asks once if you made the link: press **Yes, I made it**. Link the *folder* `Resources\Client`, not single files: EasyServer doesn't use shortcuts or links to .zip files, and the Mods page names the ones it finds.
 - Deleting the server in the dashboard also deletes the folder EasyServer made on the other drive. Uninstalling EasyServer leaves it there and shows you where it is. A folder that you linked yourself is never deleted.
 </details>
 
