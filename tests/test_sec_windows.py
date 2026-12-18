@@ -737,6 +737,7 @@ class InstallerSource(unittest.TestCase):
 
 START = os.path.join(ROOT, "windows", "start-server.ps1")
 FAKE_COMMON = """function Invoke-EsSweep([string]$Dir, [string]$Base = '') { return 0 }
+function Get-EsModsTrouble([string]$Dir, [string]$Base = '', [string]$Id = 'main') { return '' }
 function Get-EsSecret([string]$Dir, [string]$Name) { return 'TEST-KEY-not-real-1234' }
 """
 
@@ -1150,6 +1151,83 @@ class GuardPorts(unittest.TestCase):
         self.assertIn("'BeamMP-Server'", t)
         self.assertIn("Get-NetTCPConnection -State Listen -ErrorAction Stop", t)
         self.assertIn("Get-NetUDPEndpoint -ErrorAction Stop", t)
+
+
+@unittest.skipUnless(WIN, "Windows only")
+class ModsFolderStartCheck(unittest.TestCase):
+    """Get-EsModsTrouble (easyserver-common.ps1): start-server.ps1 and add-mods.ps1 run without the dashboard, so they
+    must refuse a mods folder on another drive that isn't the one EasyServer made (the secret word of the record)."""
+    TOKEN = "0123456789abcdef0123456789abcdef"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="es-modsstart-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.srv = os.path.join(self.tmp, "srv")
+        self.store = os.path.join(self.tmp, "drive", "EasyServer mods", "main")
+
+    def layout(self, rec_name="mods-folder-main.json", mark=True, rec=True, folder=None):
+        folder = folder or self.srv
+        os.makedirs(os.path.join(folder, "Resources"))
+        os.makedirs(os.path.join(self.srv, "EasyServer", "data"))
+        os.makedirs(os.path.join(self.store, "Client"))
+        if mark:
+            with open(os.path.join(self.store, "easyserver-mods.json"), "w", encoding="ascii") as f:
+                json.dump({"token": self.TOKEN}, f)
+        if rec:
+            with open(os.path.join(self.srv, "EasyServer", "data", rec_name), "w", encoding="ascii") as f:
+                json.dump({"dir": self.store, "token": self.TOKEN, "job": None, "left": []}, f)
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(folder, "Resources", "Client"),
+                            os.path.join(self.store, "Client")], capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def trouble(self, args="(Join-Path $Work 'srv')"):
+        script = os.path.join(self.tmp, "t.ps1")
+        with open(script, "w", encoding="ascii") as f:
+            f.write(SCANNER + "\n@{ trouble = [string](Get-EsModsTrouble %s) } | ConvertTo-Json -Compress\n" % args)
+        r = ps(script, COMMON, self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])["trouble"]
+
+    def test_the_folder_that_easyserver_made_passes(self):
+        self.layout()
+        self.assertEqual(self.trouble(), "")
+
+    def test_another_word_in_the_folder_is_refused(self):
+        self.layout()
+        with open(os.path.join(self.store, "easyserver-mods.json"), "w", encoding="ascii") as f:
+            json.dump({"token": "f" * 32}, f)
+        self.assertIn("not the one EasyServer made", self.trouble())
+
+    def test_a_folder_that_somebody_put_in_its_place_is_refused(self):
+        # another account renames the folder the owner picked and makes one of the same name with its own mods
+        self.layout()
+        os.rename(os.path.join(self.tmp, "drive"), os.path.join(self.tmp, "drive-renamed"))
+        os.makedirs(os.path.join(self.store, "Client"))
+        self.assertIn("not the one EasyServer made", self.trouble())
+
+    def test_a_missing_word_file_is_refused(self):
+        self.layout(mark=False)
+        self.assertIn("not the one EasyServer made", self.trouble())
+
+    def test_a_link_made_by_hand_is_left_alone(self):
+        self.layout(rec=False, mark=False)
+        self.assertEqual(self.trouble(), "")
+
+    def test_a_server_that_is_not_the_main_one(self):
+        x1 = os.path.join(self.srv, "servers", "x1")
+        self.layout(rec_name="mods-folder-x1.json", folder=x1)
+        self.assertEqual(self.trouble("(Join-Path $Work 'srv\\servers\\x1') (Join-Path $Work 'srv') 'x1'"), "")
+        os.remove(os.path.join(self.store, "easyserver-mods.json"))
+        self.assertIn("not the one EasyServer made", self.trouble("(Join-Path $Work 'srv\\servers\\x1') (Join-Path $Work 'srv') 'x1'"))
+
+    def test_a_drive_that_is_gone_is_said_first(self):
+        self.layout()
+        shutil.rmtree(os.path.join(self.tmp, "drive"))
+        self.assertIn("not there now", self.trouble())
+
+    def test_the_scripts_ask_with_their_folders(self):
+        self.assertIn("Get-EsModsTrouble $Dir $Base $Server", read(START))
+        self.assertIn("Get-EsModsTrouble $Dir", read(os.path.join(ROOT, "windows", "add-mods.ps1")))
 
 
 if __name__ == "__main__":

@@ -182,7 +182,7 @@ class Windows(Base):
     def update(self, swap):
         tmp = D.EXE + ".download"
         self.addCleanup(lambda: os.path.exists(tmp) and os.remove(tmp))
-        fake_os = types.SimpleNamespace(replace=swap, path=os.path, remove=os.remove)
+        fake_os = types.SimpleNamespace(**dict(vars(os), replace=swap))
         with mock.patch.object(D.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"MZ made up")), \
                 mock.patch.object(D, "INSTANCES", {"main": self.inst}), mock.patch.object(D, "os", fake_os):
             return testguard.real("dashboard.ServerManager.update")(self.srv)

@@ -17,6 +17,8 @@ if (-not (Test-Path $Exe)) {
     Write-Host "No BeamMP server found in $Dir - run Install-BeamMP-Server.bat first." -ForegroundColor Red
     Read-Host 'Press Enter to close'; exit
 }
+$trouble = Get-EsModsTrouble $Dir
+if ($trouble) { Write-Host $trouble -ForegroundColor Red; Read-Host 'Press Enter to close'; exit }
 New-Item -ItemType Directory -Force -Path $Client | Out-Null
 
 # Add-Mods.bat hands the dropped names over through the environment (ES_ADDMODS_N and

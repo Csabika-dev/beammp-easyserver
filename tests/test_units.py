@@ -261,7 +261,8 @@ class WindowsStartOnce(unittest.TestCase):
             p = mock.patch.object(obj, name, testguard.real(real))
             p.start()
             self.addCleanup(p.stop)
-        self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp))
+        self.srv = D.ServerManager(mock.Mock(id="main", meta={}, SERVER_DIR=self.tmp, CLIENT_DIR=os.path.join(self.tmp, "Client"),
+                                          DISABLED_DIR=os.path.join(self.tmp, "Client-disabled")))
 
     def cim(self, *a, **k):
         out = "".join("%d|0|0|%s||%s\n" % p for p in self.procs)      # no exe path: Windows hid it (stays main)

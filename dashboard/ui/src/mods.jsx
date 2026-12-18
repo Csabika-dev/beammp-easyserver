@@ -2,7 +2,7 @@
 // share code and .zip, the mod list, server plugins, quarantine.
 import { useEffect, useRef, useState } from "react";
 import * as L from "./legacy.js";
-import { cacheGet, cachedApi, Dialog, DialogButtons, Empty, Fold, Oops, PageWait, SkelCard, ask as askFirst, plural, revealIn } from "./ui.jsx";
+import { cacheGet, cachedApi, Dialog, DialogButtons, Empty, Fold, Oops, PageWait, SkelCard, ask as askFirst, plural, revealIn, useEveryVisible } from "./ui.jsx";
 import { BatchProgress, ReadyPacks, warnReason } from "./modpacks.jsx";
 
 const S = () => L.state();
@@ -438,6 +438,70 @@ function YourPacks({ sets, anyOn, nameRef, owner, later, onChange, onStarted, st
   </Fold>);
 }
 
+/* ---------------- files in the mods folder that aren't used as mods (1.27.2) */
+const NOT_USED = { shortcut: "a shortcut", link: "a link", folder: "a folder with .zip files in it", archive: "not a .zip file" };
+function UnusedFiles({ u, canMove }) {
+  if (!u || !u.n) return null;
+  return <div className="card" style={{ marginBottom: 16 }}>
+    <h2 style={{ margin: 0 }}>{"Some files in the mods folder aren't used"}</h2>
+    <ul className="small" style={{ margin: "8px 0", paddingLeft: 20 }}>{u.items.map((x, i) => <li key={i}><b><FileName n={x.name} /></b>{" "}<span className="muted">{NOT_USED[x.kind]}</span></li>)}
+      {u.n > u.items.length && <li className="muted">{plural(u.n - u.items.length, "1 more", "{} more")}</li>}</ul>
+    <p className="small muted" style={{ margin: 0 }}>{"Only .zip files right in the mods folder are used. Copy the .zip file itself there. Unpack .rar and .7z files first."}</p>
+    {canMove && <p className="small muted" style={{ margin: "4px 0 0" }}>{"Is this drive too small for the mods? Use “Where the mods are kept” below."}</p>}
+  </div>;
+}
+
+/* ---------------- where the mods are kept (1.27.2, Windows, owner only): on another drive when this one is full */
+const KEPT = { home: "In the server folder:", own: "On another drive, in a folder that EasyServer made:", link: "In a folder that you linked yourself:" };
+function ModsFolder({ f, onChange }) {
+  const [job, setJob] = useState(null), [path, setPath] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const running = !!job && !job.finished, pct = job && job.total ? Math.min(100, Math.round(job.done / job.total * 100)) : 0;
+  const load = async () => { const r = await L.api("/api/mods/folder"); setJob(r.job); return r.job; };
+  useEffect(() => { load().catch(() => {}); }, [f.kind, f.path, f.moving]);
+  useEveryVisible(() => { load().then(j => { if (!j || j.finished) onChange(); }, () => {}); }, running ? 1500 : 0);
+  const send = async json => {
+    setErr(""); setBusy(true);
+    try {
+      let r;
+      try { r = await L.api("/api/mods/folder", { json }); }
+      catch (e) {      // a removable drive: asked first
+        if (!(e.data && e.data.removable)) throw e;
+        if (!(await askFirst({ title: "Use this drive?", text: e.message, ok: "Move the mods there" }))) { setBusy(false); return; }
+        r = await L.api("/api/mods/folder", { json: { ...json, sure: true } });
+      }
+      if (r.note) L.toast(r.note);
+      if (r.job) setJob(r.job); else { await load(); onChange(); }
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const fresh = async () => {
+    if (await askFirst({ title: "Use a new, empty mods folder?", text: "Only do this when the other drive is gone for good. The mods on it stay there, but this server doesn't use them any more.", ok: "Use an empty folder", danger: true })) send({ action: "fresh" });
+  };
+  return <div style={{ marginTop: 16 }}>
+    <h3 style={{ margin: 0 }}>{"Where the mods are kept"}</h3>
+    <p className="small" style={{ margin: "4px 0 0", overflowWrap: "anywhere" }}><span>{KEPT[f.kind]}</span>{" "}<span className="mono">{f.path}</span></p>
+    {running ? <div style={{ marginTop: 8 }} aria-live="polite">
+      <div className="row small"><span>{job.state === "copy" ? `Copying the mods: ${L.fmtSize(job.done)} of ${L.fmtSize(job.total)}` : job.state === "switch" ? "Switching over to the copy…" : "Deleting the old files…"}</span><span className="spacer" />
+        {job.state === "copy" && <button type="button" className="btn sm" disabled={busy} onClick={() => send({ action: "cancel" })}>Cancel</button>}</div>
+      <div className="bar" style={{ margin: "6px 0 0" }} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress"><i style={{ width: pct + "%" }} /></div>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>{"The server can't start until this is done. You can leave this page."}</p>
+    </div> : <>
+      {job && <p className="small" aria-live="polite" style={{ margin: "6px 0 0", color: job.state === "failed" ? "var(--crit-ink)" : undefined }}>
+        {job.error ? <span>{job.error}</span> : job.state === "done" ? <span>{"The mods were moved."}</span> : job.state === "cancelled" ? <span>{"Cancelled. The mods are where they were."}</span> : null}
+        {job.left && <>{" "}<span>{"Some old files are still open in a program. They are deleted the next time the dashboard starts."}</span></>}
+        {job.state === "done" && job.kept && <>{" "}<span>{"The folder you linked yourself is still there. Delete it yourself when you don't need it:"}</span>{" "}<span className="mono">{job.kept}</span></>}</p>}
+      {f.gone ? <p style={{ margin: "10px 0 0" }}><button type="button" className="btn sm" disabled={busy} onClick={fresh}>{"Use a new, empty mods folder"}</button></p>
+        : <form className="row" style={{ marginTop: 10, flexWrap: "wrap", gap: 8, alignItems: "flex-end" }} onSubmit={e => { e.preventDefault(); if (path.trim()) send({ action: "move", path }); }}>
+          <label className="f" style={{ flex: "1 1 220px", margin: 0 }}><span>{"Folder on another drive"}</span>
+            <input type="text" value={path} onChange={e => setPath(e.target.value)} placeholder="D:\BeamMP mods" maxLength={200} autoComplete="off" spellCheck={false} /></label>
+          <button type="submit" className="btn" disabled={busy || !path.trim()}>{"Move the mods there"}</button>
+          {f.kind !== "home" && <button type="button" className="btn ghost" disabled={busy} onClick={() => send({ action: "back" })}>{"Move them back"}</button>}</form>}
+      {!f.gone && <p className="small muted" style={{ margin: "6px 0 0" }}>{"Stop the server first. EasyServer makes its own folder there, copies the mods, checks every copy and then deletes the old files. The server needs that drive from then on."}</p>}
+    </>}
+    {err && <p className="small" role="alert" style={{ margin: "6px 0 0", color: "var(--crit-ink)" }}>{err}</p>}
+  </div>;
+}
+
 /* ---------------- the page */
 export function Mods({ reload }) {
   const [tick, setTick] = useState(0), [err, setErr] = useState("");
@@ -466,6 +530,7 @@ export function Mods({ reload }) {
   // Delete with Undo: it disappears now and is really deleted a few seconds later.
   const later = (k, msg, path, json) => { hide(k, true); L.undoable(msg, path, json, { onUndo: () => hide(k, false), after: r => { if (r && r.note) L.toast(r.note); again(); } }); };
   const { SESSION } = S();
+  const FOLDER = d.folder || {}, canMove = !!FOLDER.can && (SESSION.role === "owner" || !SESSION.role);
 
   const toggleSetting = (path, on, ms = 8000, refresh = true) => async e => {
     const el = e.target;
@@ -513,6 +578,8 @@ export function Mods({ reload }) {
 
   return (<>
     <div className="row"><div><h1>Mods</h1><p className="sub">Drop mod .zip files here, or find mods in the BeamNG repository. Every mod is virus-checked before players can download it.</p></div><span className="spacer" /><button className="btn primary" onClick={() => L.modBrowser()}>Browse mods</button></div>
+    {FOLDER.trouble && <div className="card" role="alert" style={{ marginBottom: 16, borderColor: "var(--crit-ink)" }}><h2 style={{ margin: 0 }}>{"The mods can't be used right now"}</h2>
+      <p className="small" style={{ margin: "6px 0 0" }}>{FOLDER.trouble}</p></div>}
     <Uploads roomLeft={roomLeft} onDone={again} />
     {anyOn && <div className="row" style={{ marginTop: 8 }}><button type="button" className="linkbtn small mp-jump" onClick={savePack}>{"Save the mods that are on as a mod pack"}</button></div>}
     <div style={{ height: 16 }} />
@@ -537,6 +604,7 @@ export function Mods({ reload }) {
             <button type="button" className="btn" onClick={() => document.getElementById("mod_files")?.click()}>Upload a .zip</button></>}>
             Drag a mod .zip onto this page, pick one from the BeamNG repository, or open a ready-made pack below. Each one is virus-checked before players can download it.</Empty></div>}
     </div>
+    <UnusedFiles u={d.unused} canMove={canMove} />
     <ModUpdates mu={mu} mods={d.mods} busyHere={!!batch && !batch.finished} onStarted={started} onChange={again} />
     <BrokenMods mods={d.mods} hidden={gone} later={later} onChange={again} />
     <ModAdvice version={d} onChange={again} />
@@ -549,8 +617,10 @@ export function Mods({ reload }) {
         <div className="row small"><span>Mods take <b>{L.fmtSize(ST.mods)}</b> on this drive</span><span className="spacer" />
           <span className={ST.low ? "" : "muted"} style={ST.low ? { color: "var(--warn-ink)", fontWeight: 600 } : undefined}>{`${L.fmtSize(ST.free)} free of ${L.fmtSize(ST.total)}`}</span></div>
         <div className="bar" role="img" aria-label={`Disk space: ${L.fmtSize(ST.total - ST.free)} used of ${L.fmtSize(ST.total)}`}><i style={{ width: Math.min(100, Math.round((ST.total - ST.free) / ST.total * 100)) + "%", ...(ST.low ? { background: "var(--warning)" } : {}) }} /></div>
-        {ST.low && <p className="small" style={{ color: "var(--warn-ink)", margin: "6px 0 0" }}>This drive is almost full. Turn off or delete mods you don't play (sort by size below), or move the server to a bigger drive. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card.</p>}
+        {ST.low && canMove && <p className="small" style={{ color: "var(--warn-ink)", margin: "6px 0 0" }}>{"This drive is almost full. Delete mods you don't play (sort by size below), or move the mods to another drive here."}</p>}
+        {ST.low && !canMove && <p className="small" style={{ color: "var(--warn-ink)", margin: "6px 0 0" }}>This drive is almost full. Turn off or delete mods you don't play (sort by size below), or move the server to a bigger drive. On a Raspberry Pi, a USB 3 stick or SSD is faster and bigger than the SD card.</p>}
       </div>}
+      {canMove && <ModsFolder f={FOLDER} onChange={again} />}
       <label className="toggle" style={{ marginTop: 10 }}><input type="checkbox" defaultChecked={!!d.light} key={"l" + !!d.light} onChange={toggleSetting("/api/mods/light", "on")} /><span><b>Light mode: only send the map being played</b><small>Map mods for other maps wait and come back by themselves when you switch to their map (Config, map vote, rotation or events). Mods that aren't maps are always sent. Players join much faster on servers with several map mods</small></span></label>
       <label className="toggle" style={{ marginTop: 10 }}><input type="checkbox" defaultChecked={!!d.desc_modsize} key={"d" + !!d.desc_modsize} onChange={toggleSetting("/api/mods/desc", "enabled", 7000, false)} /><span><b>Show the download size in the server description</b><small>{`Adds "| Mods: ${d.download ? L.fmtSize(d.download) : "0"}" to the end of the description in the BeamMP server list and keeps it up to date. Takes effect after the server restarts`}</small></span></label>
     </div>

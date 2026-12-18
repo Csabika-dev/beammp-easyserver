@@ -2594,6 +2594,18 @@
    "low": false,
    "spare": 536870912
   },
+  "folder": {
+   "can": false,
+   "kind": "home",
+   "path": "",
+   "moving": false,
+   "gone": false,
+   "trouble": ""
+  },
+  "unused": {
+   "n": 0,
+   "items": []
+  },
   "sets": [],
   "upload_mbit": 0,
   "waits": {
@@ -2630,6 +2642,17 @@
   "enough": true,
   "secs_now": null,
   "secs_after": null
+ },
+ "/api/mods/folder": {
+  "folder": {
+   "can": false,
+   "kind": "home",
+   "path": "",
+   "moving": false,
+   "gone": false,
+   "trouble": ""
+  },
+  "job": null
  },
  "/api/mods/packs": {
   "packs": [

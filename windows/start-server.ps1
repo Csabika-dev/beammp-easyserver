@@ -67,6 +67,18 @@ if ($other -and $other -ne $PID) {
 # A key left behind by an earlier start that crashed (or whose window was closed too early)
 Clear-EsRunKey $runCfg
 
+# The mods can be on another drive, which may need a moment after the computer started
+$trouble = Get-EsModsTrouble $Dir $Base $Server
+if ($trouble) { Write-Host 'Waiting for the folder with the mods...' -ForegroundColor Yellow }
+for ($i = 0; $trouble -and $i -lt 30; $i++) { Start-Sleep -Seconds 2; $trouble = Get-EsModsTrouble $Dir $Base $Server }
+if ($trouble) {
+    # not started: without its mods the server would let nobody see that they are missing
+    Remove-Item $mark -Force -ErrorAction SilentlyContinue
+    Write-Host $trouble -ForegroundColor Red
+    if (-not $Auto) { Read-Host 'Press Enter to close' } else { Start-Sleep -Seconds 10 }
+    exit 1
+}
+
 Write-Host 'Checking mods for viruses...' -ForegroundColor Cyan
 try {
     $n = Invoke-EsSweep $Dir $Base
