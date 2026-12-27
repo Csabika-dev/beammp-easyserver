@@ -316,6 +316,7 @@ export function Home() {
             <DownloadButton />
             <a className="btn" href={GH} data-goatcounter-click="github">{t.common.viewOnGithub}</a>
           </div>
+          <p className="star"><Md s={t.common.star} /></p>
         </div>
       </main>
       <Footer note={h.footnote} />

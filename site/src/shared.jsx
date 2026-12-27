@@ -124,7 +124,7 @@ export function DownloadButton({ home = "" }) {
 }
 
 function LangPicker() {
-  const { lang, file, t, root } = useSite();
+  const { lang, file, t, root, enOnly } = useSite();
   const here = LANGS.find(l => l.code === lang);
   const ref = useRef(null);
   useEffect(() => {   // close when clicking elsewhere
@@ -142,7 +142,7 @@ function LangPicker() {
       <ul>
         {LANGS.map(l => (
           <li key={l.code}>
-            <a href={pageHref(root, l.code, file)} hrefLang={l.code} lang={l.code}
+            <a href={pageHref(root, l.code, enOnly && l.code !== "en" ? "help.html" : file)} hrefLang={l.code} lang={l.code}
               aria-current={l.code === lang ? "true" : undefined} onClick={() => remember(l.code)}>{l.name}</a>
           </li>
         ))}
@@ -191,11 +191,11 @@ export function Nav({ page, spy = [] }) {
 }
 
 export function Footer({ note }) {
-  const { t } = useSite();
+  const { t, root } = useSite();
   return (
     <footer><div className="wrap">
       {note && <p>{note}</p>}
-      <p><Md s={t.common.license} /> <a href="modpacks.html">{t.nav.modpacks}</a> · <a href="privacy.html">{t.nav.privacy}</a></p>
+      <p><Md s={t.common.license} /> <a href="modpacks.html">{t.nav.modpacks}</a> · <a href={root + "guides.html"}>{t.nav.guides}</a> · <a href="privacy.html">{t.nav.privacy}</a></p>
     </div></footer>
   );
 }

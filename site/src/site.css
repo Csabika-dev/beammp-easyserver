@@ -428,3 +428,19 @@ html.js .mp-meta{padding-left:28px}
   .mp-bar .btns .btn{flex:1}
 }
 @media (prefers-reduced-motion:reduce){.mp-pack > summary::after{transition:none}}
+
+/* Fix guides */
+.guide-head h1{font-size:clamp(32px,4.4vw,52px);line-height:1.08}
+.guide-back{margin:0 0 10px !important}
+.guide{max-width:46em}
+.guide ol{padding-left:22px}
+.guide h2{margin-bottom:10px}
+.guide section > div > :first-child{margin-top:0}
+.guide-easy .btns{margin:18px 0;align-items:flex-start}
+.guide-list{list-style:none;padding:0;margin:0 0 40px;max-width:46em}
+.guide-list li{border-top:1px solid var(--line)}
+.guide-list a{display:block;padding:16px 0;text-decoration:none;color:var(--ink)}
+.guide-list b{display:block;font-size:20px;margin-bottom:4px}
+.guide-list span{color:var(--mute)}
+.guide-list a:hover b,.guide-list a:focus-visible b{text-decoration:underline}
+.closing .star{margin:18px 0 0;font-size:15px}

@@ -36,11 +36,13 @@ export default {
   },
 
   nav: {
+    guides: "Fix guides",
     start: "Get started", what: "What it does", downloads: "Downloads", faq: "FAQ",
     features: "Features", modpacks: "Mod packs", help: "Help", language: "Language", privacy: "Privacy",
   },
 
   common: {
+    star: "Is EasyServer useful to you? [A star on GitHub]({GH}) helps other people find it.",
     // "What's new": {v} is the version from CHANGELOG.md.
     newTitle: "New in {v}", newRolling: "In Rolling now. They come to Stable once they've been tested.", newStable: "Out now in the Stable version.",
     download: "Download",

@@ -24,7 +24,7 @@ function CopyLink({ id }) {
 }
 
 export function Help() {
-  const { t, lang } = useSite();
+  const { t, lang, root } = useSite();
   const h = t.help;
   const QA = useMemo(() => h.qa.map(([id, cat, q, a, top]) => ({ id, cat, q, a, top: !!top, text: (q + " " + blocksText(a)).toLocaleLowerCase(lang) })), [h, lang]);
   const [query, setQuery] = useState("");
@@ -104,6 +104,7 @@ export function Help() {
           <div className="btns">
             <a className="btn go" href={ASK}>{h.askButton}</a>
             <a className="btn" href={GH + "/discussions"}>{h.forumButton}</a>
+            <a className="btn" href={root + "guides.html"}>{t.nav.guides}</a>
           </div>
         </div>
       </main>

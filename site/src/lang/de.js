@@ -34,11 +34,13 @@ export default {
   },
 
   nav: {
+    guides: "Problemlösungen (Englisch)",
     start: "Loslegen", what: "Was es kann", downloads: "Downloads", faq: "FAQ",
     features: "Funktionen", modpacks: "Modpacks", help: "Hilfe", language: "Sprache", privacy: "Datenschutz",
   },
 
   common: {
+    star: "Gefällt dir EasyServer? [Ein Stern auf GitHub]({GH}) hilft anderen, es zu finden.",
     // "What's new": {v} is the version from CHANGELOG.md.
     newTitle: "Neu in {v}", newRolling: "Jetzt in Rolling. Sie kommen nach Stable, sobald sie getestet sind.", newStable: "Jetzt in der Stable-Version.",
     download: "Herunterladen",

@@ -34,11 +34,13 @@ export default {
   },
 
   nav: {
+    guides: "Hibaelhárító útmutatók (angolul)",
     start: "Kezdés", what: "Mit tud", downloads: "Letöltések", faq: "GYIK",
     features: "Funkciók", modpacks: "Modcsomagok", help: "Súgó", language: "Nyelv", privacy: "Adatvédelem",
   },
 
   common: {
+    star: "Hasznos neked az EasyServer? [Egy csillag a GitHubon]({GH}) segít, hogy mások is megtalálják.",
     // "What's new": {v} is the version from CHANGELOG.md.
     newTitle: "Az {v} újdonságai", newRolling: "Már a Rollingban. Tesztelés után kerülnek a Stable-be.", newStable: "Már a Stable verzióban.",
     download: "Letöltés",

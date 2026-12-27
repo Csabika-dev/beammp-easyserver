@@ -1,4 +1,5 @@
 import { Features } from "./Features.jsx";
+import { Guide, Guides } from "./Guides.jsx";
 import { Help } from "./Help.jsx";
 import { Home } from "./Home.jsx";
 import { Modpacks } from "./Modpacks.jsx";
@@ -12,3 +13,5 @@ export const PAGES = [
   { id: "help", file: "help.html", Page: Help },
   { id: "privacy", file: "privacy.html", Page: Privacy },
 ];
+// English only: the list of fix guides, and the page that shows one guide (one file each, see guides.js).
+export const GUIDE_PAGES = { guides: Guides, guide: Guide };

@@ -3,7 +3,7 @@
 [![Tests](https://github.com/Csabika-dev/beammp-easyserver/actions/workflows/tests.yml/badge.svg)](https://github.com/Csabika-dev/beammp-easyserver/actions/workflows/tests.yml)
 [![Latest release](https://img.shields.io/github/v/release/Csabika-dev/beammp-easyserver)](https://github.com/Csabika-dev/beammp-easyserver/releases/latest)
 
-**🌐 Website:** [csabika-dev.github.io/beammp-easyserver](https://csabika-dev.github.io/beammp-easyserver/) · **Found a bug?** [Open an issue](https://github.com/Csabika-dev/beammp-easyserver/issues/new/choose) · **Want to help?** [CONTRIBUTING.md](CONTRIBUTING.md)
+**🌐 Website:** [csabika-dev.github.io/beammp-easyserver](https://csabika-dev.github.io/beammp-easyserver/) · **Found a bug?** [Open an issue](https://github.com/Csabika-dev/beammp-easyserver/issues/new/choose) · **Server not working?** [Fix guides](https://csabika-dev.github.io/beammp-easyserver/guides.html) · **Want to help?** [CONTRIBUTING.md](CONTRIBUTING.md)
 
 [![▶ Watch the 2-minute setup video](docs/img/setup-video.jpg)](https://youtu.be/DWD9HcW1OIc)
 
@@ -1237,7 +1237,7 @@ Want your plugin in the list? Open a pull request that adds it to `docs/plugins.
 
 ## ❤️ Support the project
 
-BeamMP EasyServer is free. If it saved you some time, you can buy me a coffee using the **Sponsor** button at the top of this page. Thank you!
+BeamMP EasyServer is free. If it saved you some time, you can buy me a coffee using the **Sponsor** button at the top of this page. A star costs nothing and helps other people find the project. Thank you!
 
 ## License
 
